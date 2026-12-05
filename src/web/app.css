@@ -1025,3 +1025,30 @@ h1, h2, h3, h4 { text-wrap: balance; }
   .mpin-end .mpin-q { width: 44px; height: 44px; }
 }
 .mpin-end { justify-content: flex-start; }
+
+/* ---- F28 chat list: last message, time, unread, risk ---- */
+.chat-item { height: 68px; }
+.chat-item .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ci-meta { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; align-self: stretch; justify-content: center; }
+.ci-meta time { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-item.on .ci-meta time { color: var(--navy-sub); }
+.ci-flags { display: inline-flex; align-items: center; gap: 6px; min-height: 18px; }
+.ci-unread { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #087f76; color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.ci-risk { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.ci-risk.caution { background: var(--caution-dot, #c18c27); }
+.ci-risk.danger { background: var(--danger, #ab3333); }
+@media (max-width: 640px) { .ci-meta time { color: var(--t-muted); } }
+/* F40 notice action, F29 toast action, F42 empty card, F22 risk help */
+.notice-act { margin-top: 10px; }
+.toast { display: flex; align-items: center; gap: 14px; }
+.toast[hidden] { display: none; }
+.toast-act { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 4px 2px; }
+.mk-none { flex-basis: 100%; margin: 4px 0 0; }
+.mk-why { display: block; font-size: 12px; color: var(--mk-muted); margin-top: 2px; font-weight: 400; }
+.mk-help { margin-top: 12px; }
+.rh-levels { display: grid; gap: 8px; margin: 14px 0 18px; }
+.rh-levels > div { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.rh-levels .b { min-width: 86px; text-align: center; }
+.rh-item { padding: 12px 0; border-top: 1px solid var(--divider); }
+.rh-item h3 { font-size: 15px; margin: 0 0 4px; }
+.rh-item p { margin: 0; font-size: 14px; color: var(--muted); }

@@ -22,8 +22,24 @@ async function api(method, url, body) {
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; throw e; }
   return data;
 }
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 4000); }
+function toast(msg, act) {
+  const t = $("toast"); t.replaceChildren(el("span", { text: msg })); t.hidden = false; clearTimeout(toast.t);
+  if (act) t.append(el("button", { type: "button", class: "toast-act", text: act.label, onclick: () => { clearTimeout(toast.t); t.hidden = true; act.onClick(); } }));
+  toast.t = setTimeout(() => { t.hidden = true; act?.onTimeout?.(); }, act ? 6000 : 4000);
+}
 const errText = (e) => (e instanceof Error ? e.message : String(e));
+
+// The app's own yes/no question, instead of the browser's confirm(). Resolves true only on the named action.
+function confirmBox({ title, body, ok, cancel = "Cancel" }) {
+  return new Promise((resolve) => {
+    const m = $("modal"); m.textContent = "";
+    const done = (v) => { m._onClose = null; closeModal(); resolve(v); };
+    m._onClose = () => resolve(false);
+    m.append(el("div", { class: "card" }, el("h2", { text: title }), body ? el("p", { class: "muted", text: body }) : "",
+      el("div", { class: "row", style: "margin-top:20px" }, el("button", { class: "btn primary", text: ok, onclick: () => done(true) }), el("button", { class: "btn", text: cancel, onclick: () => done(false) }))));
+    showDialog(m);
+  });
+}
 
 // ---- Formatting ----
 const num = (s) => (s == null || s === "" ? null : Number(s));
@@ -278,13 +294,31 @@ function renderMe() {
   $("m-me").replaceChildren(avatar(name, "m42"));
   $("me-name").textContent = name;
 }
+// Today: 14:05. This week: Mon. Older: 3 Dec.
+function listTime(t) {
+  const d = new Date(t), now = new Date();
+  if (d.toDateString() === now.toDateString()) return hhmm(t);
+  if (now - d < 6 * 86400e3) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+// Keep last messages and unread counts fresh while the app is open.
+setInterval(async () => {
+  if (document.hidden || !S.convos.length) return;
+  try { S.convos = (await api("GET", "/api/conversations")).conversations; renderChatList(); } catch { /* keep the list as is */ }
+}, 30_000);
 function renderChatList() {
   const nav = $("chat-list"); nav.textContent = "";
   for (const c of S.convos) {
     nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null, onclick: () => { openConvo(c.id); setMView("chat"); } },
       avatar(c.title, "", c.kind === "group"),
-      el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }), el("div", { class: "sub", text: c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
-      c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : null));
+      el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
+        el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
+      el("span", { class: "ci-meta" },
+        c.lastMessage ? el("time", { text: listTime(c.lastMessage.sentAt) }) : "",
+        el("span", { class: "ci-flags" },
+          c.risk ? el("i", { class: "ci-risk " + c.risk, title: `${LEVEL[c.risk]} call in the last 24h`, "aria-label": `${LEVEL[c.risk]} call in the last 24 hours` }) : "",
+          c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
+          c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : ""))));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
 }
@@ -497,7 +531,7 @@ function renderMembers() {
   if (fetched) { S.lastFetch = fetched; renderFetched(); }
 }
 async function invite(m) {
-  if (!confirm(`Send ${m.name || "this person"} a private WhatsApp message with an invite link? It goes to them only, never to the group.`)) return;
+  if (!(await confirmBox({ title: `Invite ${m.name || "this person"} to Maces?`, body: "Maces sends them a private WhatsApp message with an invite link. It goes to them only, never to the group.", ok: "Send invite" }))) return;
   try { const r = await api("POST", "/api/invites", { conversationId: S.convoId, sendToMemberKey: m.memberKey }); toast(r.sent === "dropped" ? "Not sent: daily message limit reached. Link: " + r.link : "Invite sent"); } catch (e) { toast(errText(e)); }
 }
 function renderFetched() {
@@ -533,7 +567,8 @@ function renderMessages(messages) {
     if (m.notice) {
       const a = m.notice;
       box.append(el("div", { class: "msg notice " + a.risk.level }, el("div", { class: "who" }, el("span", { class: "mark", "aria-hidden": "true", text: "m." }), "Maces · only visible to you", el("time", { text: hhmm(a.at) })),
-        el("div", { class: "body", text: `${LEVEL[a.risk.level]} · ${a.who || "Someone"} ${a.side} ${a.token.symbol}. ${a.risk.reasons[0] || ""}` })));
+        el("div", { class: "body", text: `${LEVEL[a.risk.level]} · ${a.who || "Someone"} ${a.side} ${a.token.symbol}. ${riskWhy(a.risk.level, a.risk.reasons.slice(0, 1))}` }),
+        el("button", { type: "button", class: "link small notice-act", onclick: () => openMarket(null, a.token.address) }, icon("chart", 14), `Check ${a.token.symbol || "this token"} in Market`)));
       continue;
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
@@ -622,7 +657,7 @@ async function loadRiskNow(address) {
 }
 function renderMarketRow() {
   const box = $("market-row"); box.textContent = "";
-  box.append(el("div", {}, el("div", { class: "lbl", text: "SOL · token price" }), el("div", { class: "big" + (S.sol && Date.now() - new Date(S.sol.fetchedAt) > 5 * 60_000 ? " stale" : ""), text: S.sol ? price(S.sol.priceUsd) : "—" }), S.sol?.fetchedAt ? el("div", { class: "asof" + (Date.now() - new Date(S.sol.fetchedAt) > 5 * 60_000 ? " stale" : ""), text: "CoinGecko · " + (Date.now() - new Date(S.sol.fetchedAt) < 60_000 ? "just now" : ago(S.sol.fetchedAt)) + (Date.now() - new Date(S.sol.fetchedAt) > 5 * 60_000 ? " · may be out of date" : "") }) : ""));
+  // No standalone SOL price here: the card is about what this chat is trading.
   // Every pinned call in this chat, newest first, each with its result, risk and a Quote button.
   const pinned = S.calls.slice(0, 5);
   const call = pinned[0]; const act = S.activity.find((a) => a.token.address !== SOL_MINT);
@@ -646,6 +681,8 @@ function renderMarketRow() {
         el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
     }
     box.append(list);
+  } else if (!act) {
+    box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
   } else if (act) {
     // No calls yet: the token most recently traded here, with its risk said as of the trade.
     const now = S.riskNow[act.token.address];
@@ -879,7 +916,12 @@ function renderPriceAlerts() {
     el("p", {}, el("b", { class: a.state === "close" ? "lvl-caution" : a.state === "crossed" ? "lvl-danger" : null, text: stateText }), " · " + (a.shared ? (a.isYours ? "shared with chat" : "set by " + (a.setBy || "a member")) : "only you")),
     el("div", { class: "bar" }, el("i", { style: `width:${a.state === "crossed" ? 100 : bar}%` })),
     el("p", { class: "small", text: a.crossedAt && a.crossedPriceUsd ? `Crossed at ${price(a.crossedPriceUsd)} · ${ago(a.crossedAt)} · now ${price(a.priceNowUsd)}` : `Now ${price(a.priceNowUsd)} · ${sideOf(a)}` }),
-    a.isYours ? el("button", { class: "link small", text: a.state === "crossed" ? "Clear" : "Remove", onclick: async () => { await api("DELETE", `/api/price-alerts/${a.id}`).catch((e) => toast(errText(e))); loadPriceAlerts(); } }) : "");
+    a.isYours ? el("button", { class: "link small", text: a.state === "crossed" ? "Clear" : "Remove", onclick: () => {
+      // Hide it now, delete it only if Undo isn't pressed within a few seconds.
+      S.alerts = S.alerts.filter((x) => x.id !== a.id); renderPriceAlerts();
+      toast(a.state === "crossed" ? "Alert cleared" : "Alert removed", { label: "Undo", onClick: () => loadPriceAlerts(),
+        onTimeout: () => api("DELETE", `/api/price-alerts/${a.id}`).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
+    } }) : "");
   if (S.alerts.length > 1) {
     const more = el("div", { class: "more" });
     for (const k of S.alerts.slice(1, 5)) more.append(el("div", { class: "it" }, el("b", { text: alertTitle(k) }), el("span", { class: k.state === "close" ? "lvl-caution" : k.state === "crossed" ? "lvl-danger" : "muted", text: k.state === "crossed" ? "crossed" : k.awayPct != null ? Math.abs(Number(k.awayPct)).toFixed(1) + "% away" : "" })));
@@ -936,7 +978,7 @@ function hideDialog(d) {
   const back = dialogOpener.get(d); dialogOpener.delete(d);
   if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
 }
-function closeModal() { hideDialog($("modal")); }
+function closeModal() { const m = $("modal"); const cb = m._onClose; m._onClose = null; hideDialog(m); cb?.(); }
 function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
@@ -1096,7 +1138,8 @@ async function showToken(box, address, focus) {
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), badge(tk.risk.level)),
     el("div", { class: "mk-ck mk-th" }, el("span", { text: "Check" }), el("span", { text: "Status" })));
-  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", { text: c.reason }), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
+  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", {}, c.reason, RISK_HELP[c.id] ? el("small", { class: "mk-why", text: RISK_HELP[c.id].short }) : ""), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
+  risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
 
   // Forms that the action bar opens
@@ -1247,6 +1290,32 @@ function askToShare(c) {
     el("div", { class: "row", style: "margin-top:20px" }, el("button", { class: "btn primary", text: "Allow", onclick: decide("approved") }), el("button", { class: "btn", text: "Not now", onclick: decide("not_now") }))));
 }
 
+// ---- Risk help: what each check means, in plain words ----
+const RISK_HELP = {
+  honeypot: { name: "Honeypot", short: "Whether you can sell after you buy.", long: "Some tokens let you buy but block selling. Maces checks CoinGecko's security data for this trap." },
+  freeze_authority: { name: "Freeze authority", short: "Whether the creator can lock your tokens.", long: "If the creator still has freeze authority, they can lock your tokens so you can't move or sell them. Regulated stablecoins keep it on purpose." },
+  mint_authority: { name: "Mint authority", short: "Whether the creator can print more tokens.", long: "If the creator can still mint, they can create new tokens at will, which can push the price of yours down." },
+  top10_holders: { name: "Top 10 holders", short: "How much the 10 biggest wallets own.", long: "Caution above 50%, Danger above 80%. A few big wallets can move or dump the price on everyone else." },
+  pool_liquidity: { name: "Liquidity", short: "How much money is in the trading pool.", long: "Caution under $50k, Danger under $10k. Thin pools mean big price moves when anyone buys or sells, and you may not get out at the price you see." },
+  exit_risk: { name: "Exit risk", short: "How big a position is compared with the pool.", long: "Caution above 1% of the pool, Danger above 5%. Selling a large slice of a pool moves the price against you." },
+  concentration: { name: "Concentration", short: "How much of a portfolio sits in one token.", long: "Caution above 40%, Danger above 70%. SOL and USDC don't count." },
+  price_age: { name: "Price age", short: "How fresh the price is.", long: "Caution when the price is more than 5 minutes old, Danger when there is no price at all." },
+  lookalike: { name: "Lookalike name", short: "Whether it copies a well-known token's name.", long: "Scam tokens copy names like USDC or JUP. Always check the contract address, not the name." },
+  hidden_characters: { name: "Hidden characters", short: "Invisible characters in the name.", long: "Invisible characters can make a fake name look identical to a real one." },
+};
+function openRiskHelp() {
+  const body = openDrawer();
+  body.append(el("h2", { text: "How risk checks work" }),
+    el("p", { text: "Every token gets the same checks, using data from CoinGecko. The token's level is its worst check." }),
+    el("div", { class: "rh-levels" },
+      el("div", {}, badge("ok"), el("span", { text: "Every check passed." })),
+      el("div", {}, badge("caution"), el("span", { text: "Something to look at before buying." })),
+      el("div", {}, badge("danger"), el("span", { text: "A known way to lose money." })),
+      el("div", {}, badge("not_checked"), el("span", { text: "No data yet. Unknown is never treated as safe." }))));
+  for (const h of Object.values(RISK_HELP)) body.append(el("div", { class: "rh-item" }, el("h3", { text: h.name }), el("p", { text: h.long })));
+  body.append(el("p", { class: "drawer-foot", text: "These are Maces' own rules, not financial advice. Data by CoinGecko." }));
+}
+
 // ---- Settings ----
 $("btn-settings").addEventListener("click", openSettings);
 async function openSettings() {
@@ -1261,10 +1330,10 @@ async function openSettings() {
   if (sh) {
     const s = sh.settings;
     const toggle = (key, label, desc, warn) => el("div", { class: "setting" }, el("div", {}, el("b", { text: label }), el("div", { class: "d", text: desc })),
-      el("input", { type: "checkbox", checked: s[key], onchange: (ev) => { if (warn && ev.target.checked && !confirm(warn)) { ev.target.checked = false; return; } patch({ [key]: ev.target.checked }); } }));
+      el("input", { type: "checkbox", checked: s[key], onchange: async (ev) => { const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; } patch({ [key]: box.checked }); } }));
     body.append(el("h3", { text: "Sharing" }),
       toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused."),
-      toggle("shareWithAll", "Share with all followed chats", "Skip the question for each chat.", "Every chat you follow will see your portfolio, including new ones. Continue?"),
+      toggle("shareWithAll", "Share with all followed chats", "Skip the question for each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
       el("div", { class: "setting" }, el("div", {}, el("b", { text: "Large group limit" }), el("div", { class: "d", text: "Groups bigger than this always ask first." })),
         el("input", { class: "field", type: "number", min: "2", max: "1024", value: String(s.largeGroupLimit), style: "width:90px", onchange: (ev) => patch({ largeGroupLimit: Number(ev.target.value) }) })));
     if (sh.hiddenTokens.length) {
@@ -1288,7 +1357,7 @@ async function openSettings() {
       el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } })),
     el("div", { class: "setting" }, el("div", {}, el("b", { text: "WhatsApp" }), el("div", { class: "d", text: wa?.status === "connected" ? "Linked" : "Not linked" })),
       wa?.status === "connected"
-        ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!confirm("Unlink Maces from WhatsApp?")) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings(); } })
+        ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings(); } })
         : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })));
   if (us) body.append(el("h3", { text: "CoinGecko credits" }), el("p", { class: "small", text: `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : "") }));
   if (S.convoId) {
@@ -1296,8 +1365,9 @@ async function openSettings() {
     body.append(el("h3", { text: "This chat" }), el("div", { class: "row" },
       unpinAllBtn(S.convoId, "Unpin all my calls here"),
       el("button", { class: "btn small", text: "Stop sharing here", onclick: async () => { await api("POST", "/api/sharing/decision", { conversationId: S.convoId, status: "stopped" }); toast("Stopped sharing with " + (c?.title || "this chat")); loadConvo(); } }),
-      el("button", { class: "btn small", text: "Unfollow chat", onclick: async () => { if (!confirm("Stop following " + (c?.title || "this chat") + "?")) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
+      el("button", { class: "btn small", text: "Unfollow chat", onclick: async () => { if (!(await confirmBox({ title: `Unfollow ${c?.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
   }
+  body.append(el("h3", { text: "Help" }), el("div", { class: "row" }, el("button", { class: "btn small", text: "How risk checks work", onclick: openRiskHelp })));
   body.append(el("h3", { text: "Your calls" }), el("div", { class: "setting" },
     el("div", {}, el("b", { text: "Unpin all my calls" }), el("div", { class: "d", text: "Removes every call you made from Maces in every chat. Nothing is sent to WhatsApp." })),
     unpinAllBtn(null, "Unpin all")));

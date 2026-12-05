@@ -117,9 +117,25 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       `SELECT c.id::int AS id, c.kind, c.title, c.member_count,
          (SELECT m.display_name FROM conversation_members m
             LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
-            WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name
+            WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name,
+         last.body AS last_body, last.kind AS last_kind, last.sent_at AS last_at, last.sender AS last_sender, last.mine AS last_mine,
+         (SELECT count(*)::int FROM messages msg
+            WHERE msg.conversation_id = c.id AND msg.sent_at > GREATEST(f.created_at, COALESCE(f.last_read_at, f.created_at))
+              AND NOT ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid))) AS unread,
+         (SELECT CASE WHEN bool_or(k.risk_level_at_call = 'danger') THEN 'danger' WHEN bool_or(k.risk_level_at_call = 'caution') THEN 'caution' END
+            FROM calls k WHERE k.conversation_id = c.id AND k.called_at > now() - interval '24 hours' AND k.unpinned_at IS NULL
+              AND (k.expires_at IS NULL OR k.expires_at > now())) AS risk
        FROM conversations c JOIN follows f ON f.conversation_id = c.id
-       WHERE f.user_id = $1 ORDER BY c.title NULLS LAST`,
+       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       LEFT JOIN LATERAL (
+         SELECT msg.body, msg.kind, msg.sent_at, COALESCE(mm.display_name, msg.sender_name) AS sender,
+                ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid)) AS mine
+         FROM messages msg
+         LEFT JOIN conversation_members mm ON mm.conversation_id = msg.conversation_id
+           AND ((msg.sender_pn IS NOT NULL AND mm.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND mm.lid_jid = msg.sender_lid))
+         WHERE msg.conversation_id = c.id AND msg.sent_at >= f.created_at
+         ORDER BY msg.sent_at DESC LIMIT 1) last ON true
+       WHERE f.user_id = $1 ORDER BY last.sent_at DESC NULLS LAST, c.title NULLS LAST`,
       [uid],
     );
     const out = [];
@@ -130,6 +146,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         title: r.kind === "direct" ? (r.other_name ?? "Direct chat") : r.title,
         memberCount: r.member_count,
         needsSharingDecision: await sharing.needsPrompt(uid, r.id),
+        // For the chat list: the latest message (text only, trimmed), unread count and recent call risk.
+        lastMessage: r.last_at
+          ? { body: r.last_kind === "text" ? String(r.last_body).replace(/\s+/g, " ").slice(0, 90) : "Media message", sentAt: r.last_at, senderName: r.last_sender ?? null, isYou: !!r.last_mine }
+          : null,
+        unread: r.unread ?? 0,
+        risk: r.risk ?? null,
       });
     }
     return { conversations: out };
@@ -283,6 +305,8 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        ORDER BY msg.sent_at DESC LIMIT 100`,
       [p.data.id, uid, before],
     );
+    // Loading the newest page means you are looking at the chat: it counts as read.
+    if (!req.query.before) await db.query("UPDATE follows SET last_read_at = now() WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
     return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you })) };
   });
 
