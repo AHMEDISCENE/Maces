@@ -1,10 +1,32 @@
 # Maces
 
-Shared, permission-based Solana portfolio monitoring beside your WhatsApp conversations, priced by CoinGecko, with the risk of every token and position visible.
+**Lock in with your pals without ever leaving WhatsApp to check apes.**
 
-Entry for the CoinGecko x Superteam "Long Tail" hackathon, Trading & Financial Markets track.
+Maces sits beside your WhatsApp chats. Friends choose to share their Solana portfolios with a chat, and everyone sees holdings, PnL and the risk of every token they buy, priced live by CoinGecko. When someone apes into a token that can be frozen, has thin liquidity or a few wallets holding most of it, the chat knows before the next message.
 
-Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions, invites, calls detected from chats, swaps read from transactions, and personal alerts.
+Entry for the CoinGecko × Superteam "Long Tail" hackathon, Trading & Financial Markets track.
+
+- **Live app:** https://maces-production.up.railway.app
+- **Judges:** https://maces-production.up.railway.app/judge (read-only demo account, access code below)
+- **Demo video:** _link coming_
+
+![Maces workspace design](docs/workspace-design.png)
+_The workspace design (Figma, sample data). The live app follows it._
+
+## For judges
+
+1. Open https://maces-production.up.railway.app/judge
+2. Type the access code: `JUDGE CODE GOES HERE`
+3. You land in the team's demo account, read only. Nothing you do posts anywhere, and every trade links to Solscan so the numbers can be checked.
+
+## What it does
+
+- **Shared portfolios, by permission.** Each person decides which chats see their portfolio, can hide tokens and can pause sharing with one click. Wallet addresses are never shown to friends.
+- **Risk on every trade.** Honeypots, freeze or mint authority, thin liquidity, holder concentration, exit risk and copycat names, each with a plain reason (see [Risk rules](#risk-rules)). Unknown is never treated as safe.
+- **Calls and pins.** Pin a long or short call into a chat. Price and risk are frozen at the moment of the call, followers are tracked, and calls show on the market chart where they were made.
+- **Alerts.** Set a price level ("SOL < $78") and share it with the chat or keep it to yourself. Maces messages your own WhatsApp when it is crossed, when a token you hold moves sharply, or when its risk gets worse.
+- **Only the chats that matter.** You pick which WhatsApp chats Maces follows (search by name or number). Everything else is ignored and never stored.
+- **Market drawer.** Search any Solana token by name, ticker or address, ranked by liquidity, with chart, volume, holders and GeckoTerminal score.
 
 ## Run it locally
 
@@ -36,7 +58,7 @@ Tests (the end-to-end test needs a throwaway Postgres database):
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
 ```
 
-## Judge view
+## Judge view setup
 
 Judges open `/judge`, type the access code, and see the team's demo account read-only: chats, shared portfolios, calls, price alerts and the market drawer. They cannot send messages, pin calls, set alerts, change sharing, or see the demo phone's full chat list; the server refuses every change. Set `JUDGE_ACCESS_CODE` (12+ characters) and `JUDGE_USER_ID` (the demo account's `userId` from `/api/me`) to turn it on.
 
