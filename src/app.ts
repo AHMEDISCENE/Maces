@@ -12,6 +12,7 @@ import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { SharingService } from "./sharing/service.js";
 import { parseHeliusPayload } from "./trades/helius.js";
+import type { HeliusApi } from "./trades/helius-api.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
 
@@ -21,9 +22,10 @@ export interface AppDeps {
   sync: WalletSync;
   wa?: WhatsAppManager | null;
   calls?: CallService | null;
+  helius?: HeliusApi | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -113,10 +115,12 @@ export async function buildApp({ config, db, sync, wa = null, calls = null }: Ap
     if (uid == null) {
       // A new wallet joins the signed-in user, or creates a new user.
       uid = signedIn ?? (await db.query<{ id: number }>("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0]!.id;
-      await db.query(
-        "INSERT INTO wallets (user_id, network, address, signed_message, signature) VALUES ($1, 'solana', $2, $3, $4)",
+      const { rows: nw } = await db.query<WalletRef>(
+        "INSERT INTO wallets (user_id, network, address, signed_message, signature) VALUES ($1, 'solana', $2, $3, $4) RETURNING id::int AS id, address, network",
         [uid, address, row.message, signature],
       );
+      // Fill in swaps made before this wallet was linked, in the background.
+      if (helius && nw[0]) void sync.backfill(nw[0], helius).catch((err) => req.log.warn({ err: String(err) }, "history backfill failed"));
     } else if (signedIn != null && signedIn !== uid) {
       return reply.code(409).send({ error: "This wallet is already linked to another Maces account" });
     }
@@ -160,6 +164,20 @@ export async function buildApp({ config, db, sync, wa = null, calls = null }: Ap
     return { newTrades: fresh.length };
   });
 
+  // Re-read past swaps from Helius history (at most once an hour per wallet).
+  app.post<{ Params: { id: string } }>("/api/wallets/:id/backfill", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!helius) return reply.code(503).send({ error: "History backfill needs HELIUS_API_KEY on the server" });
+    const w = await ownWallet(uid, Number(req.params.id));
+    if (!w) return reply.code(404).send({ error: "Wallet not found" });
+    const { rows } = await db.query<{ backfilled_at: Date | null }>("SELECT backfilled_at FROM wallets WHERE id = $1", [w.id]);
+    const last = rows[0]?.backfilled_at;
+    if (last && Date.now() - last.getTime() < 60 * 60_000) return reply.code(429).send({ error: "History was read less than an hour ago" });
+    const added = await sync.backfill(w, helius);
+    return { added };
+  });
+
   app.get<{ Params: { id: string } }>("/api/wallets/:id/portfolio", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -177,7 +195,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null }: Ap
     if (!w) return reply.code(404).send({ error: "Wallet not found" });
     const { rows } = await db.query(
       `SELECT id, tx_hash, block_time, kind, pool_address, pool_dex, from_token, to_token, from_amount, to_amount,
-              price_from_usd, price_to_usd, volume_usd FROM trades WHERE wallet_id = $1 ORDER BY block_time DESC LIMIT 100`,
+              price_from_usd, price_to_usd, volume_usd, source, price_note FROM trades WHERE wallet_id = $1 ORDER BY block_time DESC LIMIT 100`,
       [w.id],
     );
     return { trades: rows, attribution: "Data by CoinGecko" };
@@ -197,8 +215,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null }: Ap
         [all],
       );
       for (const w of rows) {
-        const sig = signals.find((s) => s.accounts.has(w.address))?.signature ?? null;
-        void sync.onChainActivity(w, sig); // answer Helius now; the sync runs in the background
+        const signal = signals.find((s) => s.accounts.has(w.address));
+        void sync.onChainActivity(w, signal?.signature ?? null, signal?.tx ?? null); // answer Helius now; the sync runs in the background
       }
       req.log.info({ transactions: signals.length, matchedWallets: rows.length }, "helius signal");
     }

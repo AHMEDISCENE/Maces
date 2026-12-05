@@ -130,6 +130,37 @@ export class CoinGecko {
     return id && id.startsWith(network + "_") ? id.slice(network.length + 1) : null;
   }
 
+  /**
+   * USD close of the one-minute candle at or before `beforeUnix`, priced for `token`
+   * ("base", "quote" or a token address in the pool). Null when the pool had no trade near then.
+   */
+  async poolMinuteClose(pool: string, beforeUnix: number, token: string, network = "solana"): Promise<{ price: string; at: Date } | null> {
+    const res = await this.get<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
+      "pool_ohlcv",
+      `/onchain/networks/${network}/pools/${pool}/ohlcv/minute`,
+      { aggregate: 1, before_timestamp: beforeUnix, limit: 1, currency: "usd", token },
+    );
+    const c = res.data?.attributes?.ohlcv_list?.[0];
+    if (!c || c.length < 5 || !(Number(c[4]) > 0)) return null;
+    return { price: String(c[4]), at: new Date(Number(c[0]) * 1000) };
+  }
+
+  /** A token's pools, deepest first as CoinGecko lists them. */
+  async tokenPools(tokenAddress: string, network = "solana") {
+    const res = await this.get<{ data?: { attributes: { address: string; reserve_in_usd: string | null }; relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[] }>(
+      "token_pools",
+      `/onchain/networks/${network}/tokens/${tokenAddress}/pools`,
+      { page: 1 },
+    );
+    const strip = (id: string) => (id.startsWith(network + "_") ? id.slice(network.length + 1) : id);
+    return (res.data ?? []).map((p) => ({
+      address: p.attributes.address,
+      reserveUsd: p.attributes.reserve_in_usd,
+      base: strip(p.relationships.base_token.data.id),
+      quote: strip(p.relationships.quote_token.data.id),
+    }));
+  }
+
   /** Up to 100 addresses per call; larger lists are split automatically. */
   async tokenPrices(addresses: string[], network = "solana") {
     const prices: Record<string, string | null> = {};

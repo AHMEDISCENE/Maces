@@ -2,12 +2,18 @@ import { EventEmitter } from "node:events";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgBalance, CgPnlTokenStat, CgTokenInfo, CgTrade } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
+import { mergeStats, statsFromTrades, type TradeRow } from "../portfolio/costbasis.js";
 import { buildPortfolio, isLikelySpam, type PortfolioView } from "../portfolio/engine.js";
-import { NATIVE_SOL } from "../risk/rules.js";
+import { CONCENTRATION_EXEMPT, NATIVE_SOL } from "../risk/rules.js";
+import type { HeliusApi } from "./helius-api.js";
+import { swapFromEnhancedTx } from "./onchain.js";
+import { priceSwap } from "./pricing.js";
 
 const RISK_TTL_MS = 30 * 60_000;
 /** When Helius reports a transaction, CoinGecko usually lists the trade within about 15 seconds. */
 export const TX_POLL_DELAYS_MS = [5_000, 10_000, 15_000, 30_000];
+/** History backfill reads at most this many past transactions per wallet (100 per page). */
+export const BACKFILL_MAX_PAGES = 10;
 
 export interface WalletRef {
   id: number;
@@ -38,7 +44,7 @@ export class WalletSync extends EventEmitter {
   /** Fetch new trades since the last one stored. Returns trades that were not stored before. */
   async syncTrades(w: WalletRef): Promise<CgTrade[]> {
     const { rows } = await this.db.query<{ last: Date | null }>(
-      "SELECT max(block_time) AS last FROM trades WHERE wallet_id = $1",
+      "SELECT max(block_time) AS last FROM trades WHERE wallet_id = $1 AND source = 'coingecko'",
       [w.id],
     );
     const last = rows[0]?.last ?? null;
@@ -61,7 +67,11 @@ export class WalletSync extends EventEmitter {
            a.from_token_address, a.to_token_address, a.from_token_amount, a.to_token_amount,
            a.price_from_in_usd, a.price_to_in_usd, a.volume_in_usd, a.is_anomalous],
         );
-        if (ins.rowCount) fresh.push(t);
+        if (ins.rowCount) {
+          fresh.push(t);
+          // CoinGecko now lists a swap Maces had read from the transaction: CoinGecko's record wins.
+          await this.db.query("DELETE FROM trades WHERE wallet_id = $1 AND tx_hash = $2 AND source = 'maces'", [w.id, a.tx_hash]);
+        }
       }
       cursor = res.meta?.next_cursor ?? undefined;
       if (!cursor || res.data.length === 0) break;
@@ -126,7 +136,13 @@ export class WalletSync extends EventEmitter {
     if (!bal) return null;
     const ex = opts.exclude ?? new Set<string>();
     const balances: CgBalance[] = (bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address));
-    const stats: CgPnlTokenStat[] = ((pnl?.payload.data.attributes.token_stats ?? []) as CgPnlTokenStat[]).filter((t) => !ex.has(t.address));
+    const cgStats = (pnl?.payload.data.attributes.token_stats ?? []) as CgPnlTokenStat[];
+    const own = await this.db.query<TradeRow>(
+      `SELECT from_token, to_token, from_amount::text, to_amount::text, price_from_usd::text, price_to_usd::text, block_time
+       FROM trades WHERE wallet_id = $1 ORDER BY block_time`,
+      [w.id],
+    );
+    const stats = mergeStats(cgStats, statsFromTrades(own.rows, w.network)).filter((t) => !ex.has(t.address));
     const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
       `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
        WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,
@@ -150,11 +166,92 @@ export class WalletSync extends EventEmitter {
   }
 
   /**
+   * Stores a swap read from a Helius enhanced transaction, priced from CoinGecko candles at the
+   * swap's minute. Skipped when the transaction is not a swap or is already stored.
+   * Returns the trade in CoinGecko's shape, so call-follow matching treats it like any other.
+   */
+  async recordOnchainSwap(w: WalletRef, tx: any): Promise<CgTrade | null> {
+    const swap = swapFromEnhancedTx(tx, w.address);
+    if (!swap) return null;
+    const exists = await this.db.query("SELECT 1 FROM trades WHERE wallet_id = $1 AND tx_hash = $2", [w.id, swap.signature]);
+    if (exists.rows.length) return null;
+    let prices = null;
+    try {
+      prices = await priceSwap(this.cg, swap);
+    } catch (err) {
+      this.log.warn({ err: String(err), signature: swap.signature }, "swap price lookup failed");
+    }
+    const stableOrSol = (m: string) => CONCENTRATION_EXEMPT.has(m);
+    const kind = stableOrSol(swap.bought.mint) && !stableOrSol(swap.sold.mint) ? "sell" : "buy";
+    const id = `maces:${swap.signature}`;
+    const dex = typeof tx.source === "string" ? tx.source.toLowerCase() : null;
+    const slot = Number.isFinite(Number(tx.slot)) ? Number(tx.slot) : 0;
+    const note = prices?.note ?? "Read from the transaction; no reliable price was found for that minute, so it has no price";
+    const ins = await this.db.query(
+      `INSERT INTO trades (id, wallet_id, network, tx_hash, block_number, block_time, pool_address, pool_dex, kind,
+         from_token, to_token, from_amount, to_amount, price_from_usd, price_to_usd, volume_usd, source, price_note)
+       VALUES ($1,$2,$3,$4,$5,$6,NULL,$7,$8,$9,$10,$11,$12,$13,$14,$15,'maces',$16) ON CONFLICT (id) DO NOTHING`,
+      [id, w.id, w.network, swap.signature, slot, swap.timestamp, dex, kind, swap.sold.mint, swap.bought.mint,
+       swap.sold.amount.toString(), swap.bought.amount.toString(), prices?.soldUsd ?? null, prices?.boughtUsd ?? null,
+       prices?.volumeUsd ?? null, note],
+    );
+    if (!ins.rowCount) return null;
+    this.log.info({ walletId: w.id, signature: swap.signature, priced: !!prices }, "swap read from transaction");
+    return {
+      id,
+      type: "trade",
+      attributes: {
+        block_number: slot,
+        block_timestamp: swap.timestamp.toISOString(),
+        tx_hash: swap.signature,
+        pool_address: null,
+        pool_dex: dex,
+        kind,
+        from_token_address: swap.sold.mint,
+        to_token_address: swap.bought.mint,
+        from_token_amount: swap.sold.amount.toString(),
+        to_token_amount: swap.bought.amount.toString(),
+        price_from_in_usd: prices?.soldUsd ?? null,
+        price_to_in_usd: prices?.boughtUsd ?? null,
+        volume_in_usd: prices?.volumeUsd ?? null,
+        is_anomalous: false,
+      },
+    } as unknown as CgTrade;
+  }
+
+  /**
+   * Fills in past swaps from the Helius history API, newest first, up to BACKFILL_MAX_PAGES pages.
+   * Swaps already stored (from CoinGecko or an earlier run) are skipped. Returns how many were added.
+   */
+  async backfill(w: WalletRef, helius: HeliusApi): Promise<number> {
+    let before: string | undefined;
+    let added = 0;
+    let scanned = 0;
+    for (let page = 0; page < BACKFILL_MAX_PAGES; page++) {
+      const txs = await helius.transactions(w.address, before);
+      for (const tx of txs) {
+        scanned++;
+        try {
+          if (await this.recordOnchainSwap(w, tx)) added++;
+        } catch (err) {
+          this.log.warn({ err: String(err), walletId: w.id }, "backfill skipped a transaction");
+        }
+      }
+      const last = txs[txs.length - 1];
+      if (txs.length < 100 || typeof last?.signature !== "string") break;
+      before = last.signature;
+    }
+    await this.db.query("UPDATE wallets SET backfilled_at = now() WHERE id = $1", [w.id]);
+    this.log.info({ walletId: w.id, scanned, added }, "history backfill done");
+    return added;
+  }
+
+  /**
    * Called when Helius reports a transaction for a linked wallet. Polls CoinGecko until the
    * transaction shows up as a trade (or gives up: transfers and staking are not trades),
    * then refreshes the portfolio either way.
    */
-  onChainActivity(w: WalletRef, signature: string | null): Promise<void> {
+  onChainActivity(w: WalletRef, signature: string | null, tx: unknown = null): Promise<void> {
     const prev = this.running.get(w.id) ?? Promise.resolve();
     const next = prev
       .catch(() => undefined)
@@ -164,6 +261,11 @@ export class WalletSync extends EventEmitter {
           await this.sleep(delay);
           fresh = fresh.concat(await this.syncTrades(w));
           if (!signature || fresh.some((t) => t.attributes.tx_hash === signature)) break;
+        }
+        // Not listed by CoinGecko (e.g. a market-maker fill): read the swap from the transaction itself.
+        if (tx && signature && !fresh.some((t) => t.attributes.tx_hash === signature)) {
+          const own = await this.recordOnchainSwap(w, tx);
+          if (own) fresh.push(own);
         }
         await this.refreshSnapshots(w);
         for (const trade of fresh) this.emit("trade", { walletId: w.id, trade } satisfies NewTradeEvent);

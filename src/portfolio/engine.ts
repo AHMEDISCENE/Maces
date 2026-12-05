@@ -34,6 +34,8 @@ export interface HoldingView {
   change24hPct: string | null;
   totalReserveUsd: string | null;
   avgBuyUsd: string | null;
+  /** Where the entry came from: CoinGecko's PnL, or Maces reading the wallet's transactions. */
+  entrySource: "coingecko" | "maces" | null;
   /** null when Maces cannot know the entry (e.g. tokens received by transfer, never bought). */
   unrealizedPnlUsd: string | null;
   unrealizedPnlPct: string | null;
@@ -147,6 +149,7 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
       change24hPct: r.b.h24_price_change_percentage,
       totalReserveUsd: r.b.total_reserve_in_usd,
       avgBuyUsd: r.avgBuy ? r.avgBuy.toString() : null,
+      entrySource: r.avgBuy ? (r.stat?.source ?? "coingecko") : null,
       unrealizedPnlUsd: r.unrealized ? money(r.unrealized) : null,
       unrealizedPnlPct: r.unrealizedPct ? pct(r.unrealizedPct) : null,
       realizedPnlUsd: d(r.stat?.realized_pnl_usd) ? money(d(r.stat!.realized_pnl_usd)!) : null,

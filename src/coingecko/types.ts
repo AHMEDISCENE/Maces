@@ -74,6 +74,8 @@ export interface CgPnlTokenStat {
   total_sell_token_amount: string | null;
   total_buy_usd: string | null;
   total_sell_usd: string | null;
+  /** Set by Maces when the stat was worked out from the wallet's own transactions. */
+  source?: "coingecko" | "maces";
 }
 
 export interface CgPnlResponse {

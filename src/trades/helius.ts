@@ -1,11 +1,13 @@
 /**
  * Helius sends an array of transactions for the wallets we watch. Maces only needs to know
  * WHICH wallets were involved and the transaction signature; the priced trade details come
- * from CoinGecko afterwards. Supports Helius "enhanced" and "raw" webhook formats.
+ * from CoinGecko afterwards, or from the transaction itself when CoinGecko does not list it. Supports Helius "enhanced" and "raw" webhook formats.
  */
 export interface ChainSignal {
   signature: string | null;
   accounts: Set<string>;
+  /** The transaction as Helius sent it. Enhanced transactions let Maces read swaps CoinGecko misses. */
+  tx: unknown;
 }
 
 export function parseHeliusPayload(body: unknown): ChainSignal[] {
@@ -35,7 +37,7 @@ export function parseHeliusPayload(body: unknown): ChainSignal[] {
       (typeof tx.signature === "string" && tx.signature) ||
       (Array.isArray(tx.transaction?.signatures) && typeof tx.transaction.signatures[0] === "string" && tx.transaction.signatures[0]) ||
       null;
-    if (accounts.size) out.push({ signature, accounts });
+    if (accounts.size) out.push({ signature, accounts, tx });
   }
   return out;
 }

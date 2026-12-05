@@ -80,6 +80,7 @@ footer{color:var(--grey);font-size:12px;margin-top:20px}
     <h2>4. Your portfolio</h2>
     <p class="hint">Pulls your trades, balances, PnL and risk from CoinGecko.</p>
     <button class="primary" id="btn-sync">Sync now</button>
+    <button id="btn-backfill">Read past swaps</button>
     <div id="portfolio"></div>
     <div class="err" id="pf-err"></div>
   </section>
@@ -216,7 +217,7 @@ function portfolioTable(p) {
       el("td", { class: "n", text: Number(h.amount).toLocaleString("en-US", { maximumFractionDigits: 4 }) }),
       el("td", { class: "n", text: usd(h.valueUsd) }),
       el("td", { class: "n", text: price(h.priceUsd) }),
-      el("td", { class: "n", text: price(h.avgBuyUsd) }),
+      el("td", { class: "n" }, price(h.avgBuyUsd), h.entrySource === "maces" ? el("div", { class: "why", text: "from your transactions" }) : null),
       el("td", { class: "n", text: pct(h.unrealizedPnlPct) }),
       el("td", {}, badge(h.risk.level), el("div", { class: "why", text: h.risk.reasons.join(" · ") || "Checks clear" }))));
   }
@@ -235,6 +236,18 @@ $("btn-sync").addEventListener("click", async () => {
     const p = await api("GET", `/api/wallets/${w}/portfolio`);
     $("portfolio").textContent = ""; $("portfolio").append(portfolioTable(p));
   } catch (e) { fail("pf-err", e); } finally { btn.disabled = false; btn.textContent = "Sync now"; }
+});
+
+$("btn-backfill").addEventListener("click", async () => {
+  clear("pf-err");
+  if (!me?.wallets.length) return fail("pf-err", "Sign in with your wallet first");
+  const btn = $("btn-backfill"); btn.disabled = true; btn.textContent = "Reading history…";
+  try {
+    const w = me.wallets[0].id;
+    const r = await api("POST", `/api/wallets/${w}/backfill`);
+    const p = await api("GET", `/api/wallets/${w}/portfolio`);
+    $("portfolio").textContent = ""; $("portfolio").append(el("p", { class: "hint", text: r.added + " past swaps added." }), portfolioTable(p));
+  } catch (e) { fail("pf-err", e); } finally { btn.disabled = false; btn.textContent = "Read past swaps"; }
 });
 
 // ---- 5. Followed chats ----

@@ -46,7 +46,9 @@ TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
 ### Numbers
 
 - **Unrealized PnL** = balance × (current price − average buy price). Maces does not use CoinGecko's unrealized figure, because tests showed it can count tokens that already left the wallet by transfer. The average buy price and realized PnL come from CoinGecko's wallet PnL endpoint.
-- Tokens received without a buy have **no entry and no PnL**, shown as "unknown", never guessed.
+- **Swaps CoinGecko does not list.** CoinGecko builds wallet trades from DEX pools, so a swap filled by a market maker (common for small swaps in Phantom) never appears there. For those, Maces reads the swap from the transaction Helius sends: the exact amounts that left and arrived in the wallet (network fee and token-account rent excluded). It values the SOL, USDC or USDT side at that minute's price from a deep CoinGecko pool candle, and the other side follows from the amounts. These trades are marked "priced by Maces from the on-chain amounts", with the pool and minute used. CoinGecko's record always wins: if CoinGecko lists the swap later, it replaces Maces' copy, and CoinGecko's PnL is used for any token it has buys for.
+- **History.** With a Helius API key, Maces reads the wallet's last 1,000 transactions once when it is linked and fills in past swaps the same way.
+- Tokens received without a buy have **no entry and no PnL**, shown as "unknown", never guessed. A swap with no reliable price for its minute is kept without a price.
 - **Not counted in totals:** tokens with no price, and dust under $1 in pools under $1,000 (usually airdropped spam). They are listed separately, not hidden.
 - Money is calculated with exact decimals (`decimal.js`), not floating point.
 
@@ -96,13 +98,15 @@ When a member buys that token within 7 days, the trade is linked to the first ca
 | `/onchain/networks/solana/tokens/{address}/info` | Risk facts: honeypot, mint and freeze authority, holder spread, GeckoTerminal score |
 | `/onchain/simple/networks/solana/token_price/{addresses}` | Current prices, up to 100 tokens per call |
 | `/onchain/networks/solana/pools/{address}` | Turns a pool link posted in a chat into its token |
+| `/onchain/networks/solana/pools/{address}/ohlcv/minute` | Price at the exact minute of a swap CoinGecko's trade list does not include |
+| `/onchain/networks/solana/tokens/{address}/pools` | Finds a deep pool to price a token-for-token swap |
 
 Calls are rate-limited below the plan's limit and counted per day in the database; the server warns when a day passes its budget. Data by CoinGecko.
 
 ## How Solana is used
 
 - Users prove wallet ownership by signing a message (Sign-In With Solana).
-- Helius watches linked wallets on mainnet and signals each new transaction.
+- Helius watches linked wallets on mainnet and signals each new transaction. Maces reads swaps from those transactions when CoinGecko does not list them, and uses the Helius history API to fill in past swaps.
 - Every trade, holding and PnL figure comes from on-chain Solana activity, priced from real Solana DEX pools.
 
 ## License

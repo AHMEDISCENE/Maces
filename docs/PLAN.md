@@ -316,3 +316,10 @@ Telegram connector (user login via GramJS), new-token sharing delay, mentoring m
 - Bug found and fixed: real USDC was graded danger because Circle keeps freeze and mint authority. The exact USDC and USDT contracts now show this as a fact; copies stay danger.
 - Finding: the demo wallet's swaps (small SOL to USDC in Phantom) do not appear in CoinGecko wallet trades or PnL, while balances are correct. The likely cause is that the swaps were filled by a market maker (RFQ) rather than a DEX pool; CoinGecko on-chain data is built from pool trades. Maces shows "entry unknown" instead of guessing. For the demo, trade tokens that route through pools (memecoins on Raydium, Orca, Meteora, pump.fun).
 - Built: calls. Tokens posted in followed chats are recorded with price and risk at the call; later buys by members are linked as "followed this call", under the same sharing rules as portfolios. Tested end to end (75 tests).
+
+## 20. Swaps CoinGecko does not list (5 Dec)
+
+- Built: Maces reads swaps straight from Helius enhanced transactions (exact balance changes, fee and rent excluded), prices the SOL/USDC/USDT side from a CoinGecko one-minute pool candle at the swap's minute (checked live: minute data exists 120 days back), and stores the trade as source "maces" with a plain-words price note.
+- CoinGecko wins: a later CoinGecko record replaces Maces' copy; CoinGecko PnL is used for any token it has buys for. Maces' own average buy price fills in only the rest.
+- History backfill: optional HELIUS_API_KEY; reads the last 1,000 transactions once per wallet on link and at server start; "Read past swaps" button re-runs it (once an hour).
+- Not testable from the build container (Helius is blocked there): the real webhook payload and history API are covered by format-faithful fixtures; confirm on Railway with a real swap.

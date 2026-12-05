@@ -6,6 +6,7 @@ import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
 import { Sealer } from "./lib/crypto.js";
 import { usageRecorder } from "./lib/usage.js";
+import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
 
@@ -34,10 +35,22 @@ wa?.on("message", (_conversationId: number, msg) => {
 sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
 });
-const app = await buildApp({ config, db, sync, wa, calls });
+const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
+if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
+const app = await buildApp({ config, db, sync, wa, calls, helius });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
+
+// Wallets linked before the history backfill existed (or before the key was added) are filled in once.
+if (helius) {
+  void (async () => {
+    const { rows } = await db.query<{ id: number; address: string; network: string }>(
+      "SELECT id::int AS id, address, network FROM wallets WHERE backfilled_at IS NULL ORDER BY id",
+    );
+    for (const w of rows) await sync.backfill(w, helius).catch((e) => logger.warn({ err: String(e), walletId: w.id }, "history backfill failed"));
+  })();
+}
 
 const shutdown = async () => {
   await wa?.shutdown();
