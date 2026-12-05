@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maces · setup</title>
+<style>
+:root{--ink:#202528;--grey:#596169;--line:#d6dee8;--bg:#e8eff5;--navy:#173a56;--red:#ab3333;--redbg:#fbe6e1;--amb:#855c0d;--ambbg:#fbf0d7;--ok:#2e6b54;--okbg:#e0f2e8;--mute:#f3f6f9}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 Inter,system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+main{max-width:860px;margin:0 auto;padding:28px 18px 64px}
+h1{font-size:38px;margin:0;letter-spacing:-.02em}
+.lede{color:var(--grey);margin:4px 0 22px}
+section{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:14px}
+h2{font-size:19px;margin:0 0 4px}
+p{margin:6px 0}
+.hint{color:var(--grey);font-size:13px}
+button{font:inherit;font-weight:700;font-size:14px;border-radius:8px;padding:10px 16px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer;margin:8px 8px 0 0}
+button.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible{outline:3px solid #8fb3d1;outline-offset:2px}
+input[type=text]{font:inherit;padding:9px 12px;border:1px solid var(--line);border-radius:8px;width:240px;margin-top:8px}
+.status{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:6px;background:var(--mute);color:var(--grey);margin-left:8px;vertical-align:2px}
+.status.ok{background:var(--okbg);color:var(--ok)}.status.bad{background:var(--redbg);color:var(--red)}
+.err{color:var(--red);font-size:14px;margin-top:8px;min-height:1px}
+.qr{margin-top:12px}.qr img{width:240px;height:240px;border:1px solid var(--line);border-radius:10px}
+.code{font:700 34px/1.2 ui-monospace,monospace;letter-spacing:.12em;margin-top:10px}
+.chat{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.chat:last-child{border-bottom:0}
+table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--grey);text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.n{text-align:right;white-space:nowrap}
+.ca{font:12px ui-monospace,monospace;color:var(--grey)}
+.b{display:inline-block;font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px}
+.b.ok{background:var(--okbg);color:var(--ok)}.b.caution{background:var(--ambbg);color:var(--amb)}.b.danger{background:var(--redbg);color:var(--red)}.b.not_checked{border:1px dashed var(--grey);color:var(--grey)}
+.why{font-size:12px;color:var(--grey)}
+.msg{padding:6px 0;border-bottom:1px solid var(--mute)}.msg b{margin-right:6px}
+.convo{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px}
+footer{color:var(--grey);font-size:12px;margin-top:20px}
+</style>
+</head>
+<body>
+<main>
+  <h1>maces.</h1>
+  <p class="lede">Setup and test page. Everything here is real data from your own wallet and WhatsApp.</p>
+
+  <section id="s-wallet">
+    <h2>1. Sign in with your wallet <span class="status" id="wallet-status">Not signed in</span></h2>
+    <p class="hint">Phantom asks you to sign a message. It is not a transaction and costs nothing.</p>
+    <button class="primary" id="btn-phantom">Connect Phantom</button>
+    <button id="btn-logout" hidden>Sign out</button>
+    <p class="hint" id="no-phantom" hidden>Phantom was not found. Open this page in a browser with the Phantom extension, or in the browser inside the Phantom app.</p>
+    <div class="err" id="wallet-err"></div>
+  </section>
+
+  <section id="s-wa">
+    <h2>2. Link WhatsApp <span class="status" id="wa-status">Not linked</span></h2>
+    <p class="hint">On your phone: WhatsApp, Settings, Linked devices, Link a device. Use a spare number for testing.</p>
+    <button class="primary" id="btn-qr">Show QR code</button>
+    <span>or</span>
+    <input type="text" id="pair-phone" placeholder="e.g. 2348012345678" aria-label="Phone number with country code">
+    <button id="btn-code">Get a code to type instead</button>
+    <button id="btn-wa-off" hidden>Unlink WhatsApp</button>
+    <div class="qr" id="qr"></div>
+    <div id="pair" hidden><p class="hint">On your phone tap "Link with phone number instead" and type:</p><div class="code" id="pair-code"></div></div>
+    <div class="err" id="wa-err"></div>
+  </section>
+
+  <section id="s-chats">
+    <h2>3. Choose chats to follow</h2>
+    <p class="hint">Only these chats are saved, text only. The rest of your WhatsApp is ignored.</p>
+    <button id="btn-load-chats">Load my chats</button>
+    <div id="chat-list"></div>
+    <button class="primary" id="btn-follow" hidden>Follow selected</button>
+    <div class="err" id="chats-err"></div>
+  </section>
+
+  <section id="s-portfolio">
+    <h2>4. Your portfolio</h2>
+    <p class="hint">Pulls your trades, balances, PnL and risk from CoinGecko.</p>
+    <button class="primary" id="btn-sync">Sync now</button>
+    <div id="portfolio"></div>
+    <div class="err" id="pf-err"></div>
+  </section>
+
+  <section id="s-convos">
+    <h2>5. Followed chats and sharing</h2>
+    <p class="hint">Nothing is shared until you approve a chat.</p>
+    <button id="btn-convos">Refresh</button>
+    <div id="convos"></div>
+    <div class="err" id="convos-err"></div>
+  </section>
+
+  <footer>Data by CoinGecko. Risk thresholds are Maces' own rules. Not financial advice.</footer>
+</main>
+<script>
+"use strict";
+// Every value from the server is added with textContent, never as HTML: token names can be hostile.
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+}
+async function api(method, url, body) {
+  const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+function setStatus(id, text, kind) { const s = $(id); s.textContent = text; s.className = "status" + (kind ? " " + kind : ""); }
+function fail(id, e) { $(id).textContent = e instanceof Error ? e.message : String(e); }
+function clear(id) { $(id).textContent = ""; }
+const usd = (s) => s == null ? "—" : "$" + Number(s).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const price = (s) => s == null ? "—" : "$" + (Number(s) >= 1 ? Number(s).toFixed(2) : Number(s).toPrecision(3));
+const pct = (s) => s == null ? "entry unknown" : (Number(s) >= 0 ? "+" : "−") + Math.abs(Number(s)).toFixed(1) + "%";
+const label = { ok: "OK", caution: "Caution", danger: "Danger", not_checked: "Not checked" };
+const badge = (l) => el("span", { class: "b " + l, text: label[l] || l });
+
+let me = null;
+
+// ---- 1. Wallet ----
+async function loadMe() {
+  try { me = await api("GET", "/api/me"); } catch { me = null; }
+  if (me && me.wallets.length) {
+    const a = me.wallets[0].address;
+    setStatus("wallet-status", "Signed in · " + a.slice(0, 4) + "…" + a.slice(-4), "ok");
+    $("btn-phantom").hidden = true; $("btn-logout").hidden = false;
+  } else {
+    setStatus("wallet-status", "Not signed in"); $("btn-phantom").hidden = false; $("btn-logout").hidden = true;
+  }
+}
+$("btn-phantom").addEventListener("click", async () => {
+  clear("wallet-err");
+  const provider = window.phantom?.solana ?? (window.solana?.isPhantom ? window.solana : null);
+  if (!provider) { $("no-phantom").hidden = false; return; }
+  try {
+    const { publicKey } = await provider.connect();
+    const address = publicKey.toString();
+    const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
+    const { signature } = await provider.signMessage(new TextEncoder().encode(message), "utf8");
+    const b64 = btoa(String.fromCharCode(...signature));
+    await api("POST", "/api/auth/verify", { address, nonce, signature: b64 });
+    await loadMe(); await pollWa();
+  } catch (e) { fail("wallet-err", e); }
+});
+$("btn-logout").addEventListener("click", async () => { await api("POST", "/api/auth/logout"); await loadMe(); });
+
+// ---- 2. WhatsApp ----
+let waTimer = null;
+async function pollWa() {
+  if (!me) return;
+  try {
+    const s = await api("GET", "/api/whatsapp/status");
+    const names = { idle: "Not linked", connecting: "Connecting…", qr: "Waiting for your phone", connected: "Linked", disconnected: "Disconnected", logged_out: "Unlinked" };
+    setStatus("wa-status", names[s.status] || s.status, s.status === "connected" ? "ok" : (s.status === "disconnected" || s.status === "logged_out") ? "bad" : "");
+    const qr = $("qr"); qr.textContent = "";
+    if (s.qrDataUrl) qr.append(el("img", { src: s.qrDataUrl, alt: "WhatsApp link QR code" }));
+    $("pair").hidden = !s.pairingCode; $("pair-code").textContent = s.pairingCode || "";
+    $("btn-wa-off").hidden = s.status !== "connected";
+    clearTimeout(waTimer);
+    if (["connecting", "qr"].includes(s.status)) waTimer = setTimeout(pollWa, 2000);
+  } catch (e) { fail("wa-err", e); }
+}
+async function startWa(body) {
+  clear("wa-err");
+  if (!me) return fail("wa-err", "Sign in with your wallet first");
+  try { await api("POST", "/api/whatsapp/connect", body); await pollWa(); } catch (e) { fail("wa-err", e); }
+}
+$("btn-qr").addEventListener("click", () => startWa({}));
+$("btn-code").addEventListener("click", () => {
+  const phone = $("pair-phone").value.trim();
+  if (!phone) return fail("wa-err", "Type your WhatsApp number with country code first");
+  startWa({ pairingPhone: phone });
+});
+$("btn-wa-off").addEventListener("click", async () => {
+  if (!confirm("Unlink Maces from this WhatsApp number?")) return;
+  try { await api("POST", "/api/whatsapp/disconnect"); await pollWa(); } catch (e) { fail("wa-err", e); }
+});
+
+// ---- 3. Chats ----
+$("btn-load-chats").addEventListener("click", async () => {
+  clear("chats-err");
+  try {
+    const { chats } = await api("GET", "/api/whatsapp/chats");
+    const list = $("chat-list"); list.textContent = "";
+    if (!chats.length) list.append(el("p", { class: "hint", text: "No chats found yet. Wait a minute after linking, then try again." }));
+    for (const c of chats) {
+      const id = "c-" + c.jid;
+      list.append(el("label", { class: "chat", for: id },
+        el("input", Object.assign({ type: "checkbox", id, "data-jid": c.jid }, c.followed ? { checked: "" } : {})),
+        el("span", {}, el("b", { text: c.title }), el("span", { class: "hint", text: "  " + (c.kind === "group" ? "Group · " + (c.memberCount ?? "?") + " members" : "Direct chat") + (c.followed ? " · following" : "") }))));
+    }
+    $("btn-follow").hidden = !chats.length;
+  } catch (e) { fail("chats-err", e); }
+});
+$("btn-follow").addEventListener("click", async () => {
+  clear("chats-err");
+  const jids = [...document.querySelectorAll("#chat-list input:checked")].map((i) => i.dataset.jid);
+  if (!jids.length) return fail("chats-err", "Pick at least one chat");
+  try { await api("POST", "/api/conversations/follow", { jids }); await loadConvos(); $("s-convos").scrollIntoView({ behavior: "smooth" }); } catch (e) { fail("chats-err", e); }
+});
+
+// ---- 4. Portfolio ----
+function portfolioTable(p) {
+  const wrap = el("div");
+  wrap.append(el("p", {}, el("b", { text: "Total " + usd(p.totalValueUsd) }), " · unrealized " + pct(p.unrealizedPnlPct) + " · ", badge(p.level), " " + p.summary));
+  const t = el("table", {}, el("tr", {}, ...["Token", "Amount", "Value", "Price", "Avg buy", "PnL", "Risk"].map((h, i) => el("th", { class: i && i < 6 ? "n" : "", text: h }))));
+  for (const h of p.holdings) {
+    t.append(el("tr", {},
+      el("td", {}, el("b", { text: h.symbol }), el("div", { class: "ca", text: h.address.slice(0, 5) + "…" + h.address.slice(-4) })),
+      el("td", { class: "n", text: Number(h.amount).toLocaleString("en-US", { maximumFractionDigits: 4 }) }),
+      el("td", { class: "n", text: usd(h.valueUsd) }),
+      el("td", { class: "n", text: price(h.priceUsd) }),
+      el("td", { class: "n", text: price(h.avgBuyUsd) }),
+      el("td", { class: "n", text: pct(h.unrealizedPnlPct) }),
+      el("td", {}, badge(h.risk.level), el("div", { class: "why", text: h.risk.reasons.join(" · ") || "Checks clear" }))));
+  }
+  wrap.append(t);
+  if (p.spam?.length) wrap.append(el("p", { class: "hint", text: "Not counted (no price or dust): " + p.spam.map((s) => s.symbol).join(", ") }));
+  wrap.append(el("p", { class: "hint", text: "Data by CoinGecko · fetched " + new Date(p.fetchedAt).toLocaleString() }));
+  return wrap;
+}
+$("btn-sync").addEventListener("click", async () => {
+  clear("pf-err");
+  if (!me?.wallets.length) return fail("pf-err", "Sign in with your wallet first");
+  const btn = $("btn-sync"); btn.disabled = true; btn.textContent = "Syncing…";
+  try {
+    const w = me.wallets[0].id;
+    await api("POST", `/api/wallets/${w}/sync`);
+    const p = await api("GET", `/api/wallets/${w}/portfolio`);
+    $("portfolio").textContent = ""; $("portfolio").append(portfolioTable(p));
+  } catch (e) { fail("pf-err", e); } finally { btn.disabled = false; btn.textContent = "Sync now"; }
+});
+
+// ---- 5. Followed chats ----
+async function loadConvos() {
+  clear("convos-err");
+  if (!me) return;
+  try {
+    const { conversations } = await api("GET", "/api/conversations");
+    const box = $("convos"); box.textContent = "";
+    if (!conversations.length) box.append(el("p", { class: "hint", text: "You are not following any chats yet." }));
+    for (const c of conversations) {
+      const body = el("div");
+      const decide = (status) => async () => { try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status }); await loadConvos(); } catch (e) { fail("convos-err", e); } };
+      box.append(el("div", { class: "convo" },
+        el("b", { text: c.title || "Chat" }), el("span", { class: "hint", text: "  " + (c.kind === "group" ? c.memberCount + " members" : "Direct chat") }),
+        c.needsSharingDecision ? el("p", {}, "Share your portfolio with this chat? ", el("button", { class: "primary", text: "Allow", onclick: decide("approved") }), el("button", { text: "Not now", onclick: decide("not_now") })) : null,
+        el("div", {}, el("button", { text: "Open", onclick: () => openConvo(c.id, body) }), el("button", { text: "Stop sharing", onclick: decide("stopped") })),
+        body));
+    }
+  } catch (e) { fail("convos-err", e); }
+}
+async function openConvo(id, body) {
+  try {
+    const c = await api("GET", `/api/conversations/${id}`);
+    const { messages } = await api("GET", `/api/conversations/${id}/messages`);
+    body.textContent = "";
+    const t = el("table", {}, el("tr", {}, ...["Member", "Value", "PnL", "Risk"].map((h) => el("th", { text: h }))));
+    const why = { not_on_maces: "Not on Maces yet", not_approved: "Has not shared with this chat", paused: "Sharing paused", stopped: "Stopped sharing", not_now: "Not shared", large_group: "Asks first in large groups", excluded: "Not shared", not_member: "Not in this chat" };
+    for (const m of c.members) {
+      const name = (m.name || "Member") + (m.isYou ? " (you)" : "");
+      if (m.summary) t.append(el("tr", {}, el("td", { text: name }), el("td", { class: "n", text: usd(m.summary.totalValueUsd) }), el("td", { class: "n", text: pct(m.summary.unrealizedPnlPct) }), el("td", {}, badge(m.summary.level), el("div", { class: "why", text: m.summary.summary }))));
+      else t.append(el("tr", {}, el("td", { text: name }), el("td", { colspan: "3", class: "why", text: why[m.why] || (m.isYou ? "Sync your wallet first" : "Not shared") })));
+    }
+    body.append(t, el("p", { class: "hint", text: c.attribution }));
+    const msgs = el("div");
+    if (!messages.length) msgs.append(el("p", { class: "hint", text: "Messages since you followed this chat will appear here." }));
+    for (const m of messages) msgs.append(el("div", { class: "msg" }, el("b", { text: m.isYou ? "You" : (m.senderName || "Member") }), el("span", { text: m.body })));
+    body.append(el("h2", { text: "Messages", style: "font-size:15px;margin-top:12px" }), msgs);
+  } catch (e) { fail("convos-err", e); }
+}
+$("btn-convos").addEventListener("click", loadConvos);
+
+loadMe().then(() => { pollWa(); loadConvos(); });
+</script>
+</body>
+</html>

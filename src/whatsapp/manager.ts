@@ -34,6 +34,9 @@ interface Session {
   sock: WASocket | null;
   status: WaStatus;
   qr: string | null;
+  /** Optional: link by typing a code on the phone instead of scanning a QR (for phone-only users). */
+  pairingPhone: string | null;
+  pairingCode: string | null;
   me: PersonIds;
   /** Direct chats seen in this session, kept in memory only and never stored. */
   directChats: Map<string, string>;
@@ -57,10 +60,16 @@ export class WhatsAppManager extends EventEmitter {
     super();
   }
 
-  status(userId: number): { status: WaStatus; qr: string | null; me: PersonIds | null } {
+  status(userId: number): { status: WaStatus; qr: string | null; pairingCode: string | null; me: PersonIds | null } {
     const s = this.sessions.get(userId);
-    if (!s) return { status: "idle", qr: null, me: null };
-    return { status: s.status, qr: s.status === "qr" ? s.qr : null, me: s.status === "connected" ? s.me : null };
+    if (!s) return { status: "idle", qr: null, pairingCode: null, me: null };
+    const waiting = s.status === "qr";
+    return {
+      status: s.status,
+      qr: waiting && !s.pairingPhone ? s.qr : null,
+      pairingCode: waiting ? s.pairingCode : null,
+      me: s.status === "connected" ? s.me : null,
+    };
   }
 
   /** Restart sessions that were connected before the server restarted. */
@@ -69,13 +78,24 @@ export class WhatsAppManager extends EventEmitter {
     for (const r of rows) await this.connect(r.user_id).catch((e) => this.log.error({ err: String(e), userId: r.user_id }, "restore failed"));
   }
 
-  async connect(userId: number): Promise<void> {
+  /** pairingPhone: digits with country code, e.g. "2348012345678", to get a code instead of a QR. */
+  async connect(userId: number, opts: { pairingPhone?: string } = {}): Promise<void> {
     const existing = this.sessions.get(userId);
+    // Switching from QR to a typed code while WhatsApp is waiting to link.
+    if (existing?.status === "qr" && existing.sock && opts.pairingPhone) {
+      existing.pairingPhone = opts.pairingPhone.replace(/\D/g, "") || null;
+      if (existing.pairingPhone) existing.pairingCode = await existing.sock.requestPairingCode(existing.pairingPhone);
+      return;
+    }
     if (existing && ["connecting", "qr", "connected"].includes(existing.status)) return;
     const s: Session = existing ?? {
-      sock: null, status: "connecting", qr: null, me: { pn: null, lid: null }, directChats: new Map(), names: new Map(),
-      attempts: 0, sendChain: Promise.resolve(), stopping: false,
+      sock: null, status: "connecting", qr: null, pairingPhone: null, pairingCode: null, me: { pn: null, lid: null },
+      directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false,
     };
+    if (opts.pairingPhone !== undefined) {
+      s.pairingPhone = opts.pairingPhone.replace(/\D/g, "") || null;
+      s.pairingCode = null;
+    }
     s.status = "connecting";
     s.stopping = false;
     this.sessions.set(userId, s);
@@ -101,11 +121,17 @@ export class WhatsAppManager extends EventEmitter {
         if (u.qr) {
           s.qr = u.qr;
           s.status = "qr";
+          // WhatsApp is ready to link. For phone-only users, ask for a code to type instead.
+          if (s.pairingPhone && !s.pairingCode && !state.creds.registered) {
+            s.pairingCode = await sock.requestPairingCode(s.pairingPhone);
+          }
           await store.setConnectionStatus(this.db, userId, "qr");
         }
         if (u.connection === "open") {
           s.status = "connected";
           s.qr = null;
+          s.pairingCode = null;
+          s.pairingPhone = null;
           s.attempts = 0;
           s.me = personIds(sock.user?.id, (sock.user as { lid?: string } | undefined)?.lid);
           await store.saveIdentity(this.db, userId, s.me, sock.user?.name ?? null);
@@ -326,7 +352,7 @@ export class WhatsAppManager extends EventEmitter {
 
   /** For tests: install a session without a real socket. */
   _testSession(userId: number, me: PersonIds): Session {
-    const s: Session = { sock: null, status: "connected", qr: null, me, directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
+    const s: Session = { sock: null, status: "connected", qr: null, pairingPhone: null, pairingCode: null, me, directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
     this.sessions.set(userId, s);
     return s;
   }

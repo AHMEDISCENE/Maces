@@ -40,8 +40,11 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     const wa = uid != null && waOr503(reply);
     if (uid == null || !wa) return;
-    await wa.connect(uid);
-    return wa.status(uid);
+    const body = z.object({ pairingPhone: z.string().regex(/^\+?[0-9 ]{8,20}$/).optional() }).safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "Phone number should be digits with country code, e.g. 2348012345678" });
+    await wa.connect(uid, { pairingPhone: body.data.pairingPhone });
+    const s = wa.status(uid);
+    return { status: s.status };
   });
 
   app.get("/api/whatsapp/status", async (req, reply) => {
@@ -49,7 +52,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const wa = uid != null && waOr503(reply);
     if (uid == null || !wa) return;
     const s = wa.status(uid);
-    return { status: s.status, qrDataUrl: s.qr ? await QRCode.toDataURL(s.qr, { margin: 1, width: 280 }) : null };
+    return { status: s.status, qrDataUrl: s.qr ? await QRCode.toDataURL(s.qr, { margin: 1, width: 280 }) : null, pairingCode: s.pairingCode };
   });
 
   app.post("/api/whatsapp/disconnect", async (req, reply) => {

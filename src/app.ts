@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -48,6 +51,18 @@ export async function buildApp({ config, db, sync, wa = null }: AppDeps) {
     );
     return rows[0] ?? null;
   }
+
+  // Setup and test page (the full workspace UI comes later). Served from src/ so it ships as-is.
+  const setupHtml = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web", "setup.html"), "utf8");
+  const sendSetup = (_req: FastifyRequest, reply: FastifyReply) =>
+    reply
+      .header("content-type", "text/html; charset=utf-8")
+      .header("x-frame-options", "DENY")
+      .header("referrer-policy", "no-referrer")
+      .header("content-security-policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+      .send(setupHtml);
+  app.get("/", sendSetup);
+  app.get("/setup", sendSetup);
 
   app.get("/healthz", async () => {
     await db.query("SELECT 1");
