@@ -505,7 +505,9 @@ function msgBody(text) {
   while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
   if (!q.length) return el("div", { class: "body", text });
   const quote = q.join("\n"); const call = callFromQuote(quote);
-  const block = call ? el("button", { class: "quote call", onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market", text: quote }) : el("div", { class: "quote", text: quote });
+  const shown = quote.replace(/^📌 /, "");
+  const block = call ? el("button", { class: "quote call", onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, icon(quote.startsWith("📌") ? "pin" : "quote", 14), el("span", { text: shown }))
+    : el("div", { class: "quote" }, icon(quote.startsWith("📌") ? "pin" : "quote", 14), el("span", { text: shown }));
   return el("div", { class: "body" }, block, lines.join("\n"));
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
@@ -521,7 +523,7 @@ function openCpop(kind) {
     pop.className = "cpop attach";
     const calls = S.calls.slice(0, 4);
     pop.append(el("div", { class: "cpop-h", text: calls.length ? "Quote a pinned call" : "No pinned calls in this chat yet" }));
-    for (const c of calls) pop.append(el("button", { type: "button", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { text: "📌 " }), el("b", { text: callTitle(c) }), el("span", { class: "muted", text: " · " + (c.caller.isYou ? "you" : c.caller.name || "member") })));
+    for (const c of calls) pop.append(el("button", { type: "button", onclick: () => { quoteCall(c); pop.hidden = true; } }, icon("pin", 15), " ", el("b", { text: callTitle(c) }), el("span", { class: "muted", text: " · " + (c.caller.isYou ? "you" : c.caller.name || "member") })));
     pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Find a token in Market…"));
   }
 }
@@ -606,7 +608,7 @@ function quoteLine(c) {
 function quoteCall(c) {
   S.quote = c;
   const chip = $("quote-chip"); chip.hidden = false;
-  chip.replaceChildren(el("span", { class: "q" }, el("b", { text: "Quoting" }), el("span", { text: quoteLine(c) })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", text: "×", onclick: clearQuote }));
+  chip.replaceChildren(icon("quote", 16), el("span", { class: "q" }, el("b", { text: "Quoting" }), el("span", { text: quoteLine(c).replace(/^📌 /, "") })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
@@ -616,6 +618,18 @@ function callFromQuote(q) { return S.calls.find((c) => q.startsWith(`📌 ${call
 // ---- Phone: pinned calls hang above the chat; swipe up for the next one ----
 let pinIdx = 0;
 let pinBusy = false;
+// Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
+const ICONS = {
+  pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
+  quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
+  up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+};
+function icon(name, size = 18) {
+  const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
+  for (const d of ICONS[name]) s.append(svgEl("path", { d }));
+  return s;
+}
+
 // ---- Phone: pinned calls as a stack of cards above the chat ----
 // Each card is its own element and moves on its own: swipe the top one up and it flies off
 // while the ones behind step forward one by one. Tap a card for its actions. The stack can be
@@ -626,14 +640,14 @@ function pinCard(c, slot, total) {
   const r = callResult(c);
   const card = el("div", { class: "pc", "data-slot": String(slot) },
     el("div", { class: "pc-row" },
-      el("span", { class: "pb-pin", text: "📌" }),
+      el("span", { class: "pb-pin" }, icon("pin", 17)),
       el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? pctEl(r, "") : "",
         el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
       total > 1 ? el("span", { class: "pb-n", text: `${(S.calls.slice(0, 5).indexOf(c)) + 1}/${total}` }) : "",
-      el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", text: "⌃", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } })),
+      el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } }, icon("up", 18))),
     el("div", { class: "pc-acts" },
-      el("button", { type: "button", text: "Open in Market", onclick: (ev) => { ev.stopPropagation(); openMarket(null, c.token.address); } }),
-      el("button", { type: "button", text: "❝ Quote in chat", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } })));
+      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); openMarket(null, c.token.address); } }, icon("chart", 16), "Open in Market"),
+      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } }, icon("quote", 16), "Quote in chat")));
   return card;
 }
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
@@ -642,7 +656,7 @@ function renderPinBar() {
   if (!order.length) { bar.hidden = true; return; }
   bar.hidden = false; pinBusy = false;
   if (localStorage.getItem("maces.pinsHidden") === "1") {
-    bar.replaceChildren(el("button", { type: "button", class: "pin-pill", onclick: () => setPinsHidden(false) }, "📌 ", el("b", { text: `${order.length} pinned` }), el("span", { text: " · Show" })));
+    bar.replaceChildren(el("button", { type: "button", class: "pin-pill", "aria-label": "Show pinned calls", onclick: () => setPinsHidden(false) }, icon("pin", 15), el("b", { text: `${order.length} pinned` }), el("span", { text: " · Show" })));
     return;
   }
   const stack = el("div", { class: "pin-stack" + (order.length > 1 ? " multi" : "") });
@@ -706,10 +720,10 @@ function renderCalls() {
     el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + (c.riskAtCall.reasons[0] || "Checks clear")),
     c.note ? el("p", { class: "small muted", text: "“" + c.note + "”" }) : "",
     f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
-    el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("button", { class: "link small quote-btn", text: "❝ Quote in chat", onclick: () => quoteCall(c) })));
+    el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("button", { class: "link small quote-btn", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat")));
   if (S.calls.length > 1) {
     const more = el("div", { class: "more" });
-    for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), el("span", { class: "row" }, pctEl(callResult(k), ""), el("button", { class: "link small", "aria-label": "Quote " + callTitle(k) + " in chat", title: "Quote in chat", text: "❝", onclick: () => quoteCall(k) }))));
+    for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), el("span", { class: "row" }, pctEl(callResult(k), ""), el("button", { class: "link small", "aria-label": "Quote " + callTitle(k) + " in chat", title: "Quote in chat", onclick: () => quoteCall(k) }, icon("quote", 14)))));
     box.append(more);
   }
 }
@@ -827,7 +841,7 @@ async function openMarket(query, address, focus) {
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: "Market" }), el("button", { class: "mk-close", "aria-label": "Close", text: "×", onclick: closeDrawer })),
+    el("div", { class: "mk-title" }, el("h2", { text: "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
     el("label", { class: "mk-search" }, input)), results, detail);
   let t = null;
   const run = async (q) => {
