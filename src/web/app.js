@@ -372,6 +372,7 @@ async function openConvo(id) {
   clearQuote(); pinIdx = 0;
   $("m-name").textContent = meta?.title || "Chat";
   $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
+  $("m-tab-ov").textContent = meta?.kind === "group" ? "Group overview" : "Overview";
   $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group") : "");
   $("chat-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp group` : "WhatsApp chat") : "";
   $("messages").replaceChildren(el("div", { class: "empty", text: id ? "Loading…" : "Follow a chat to start." }));
@@ -599,18 +600,42 @@ function renderPinBar() {
     el("button", { class: "pb-q", "aria-label": "Quote in chat", text: "❝", onclick: () => quoteCall(c) }),
     calls.length > 1 ? el("button", { class: "pb-n", "aria-label": "Next pinned call", text: `${pinIdx + 1}/${calls.length}`, onclick: nextPin }) : "");
 }
+// Like an iOS notification stack: the top card follows your finger, flies up and fades,
+// and the next card rises from behind it.
+const EASE = "cubic-bezier(.22,.9,.3,1)";
+let pinBusy = false;
 function nextPin() {
-  const bar = $("pin-bar"); bar.classList.add("leaving");
-  setTimeout(() => { pinIdx++; renderPinBar(); bar.classList.remove("leaving"); bar.classList.add("entering"); requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove("entering"))); }, 180);
+  if (pinBusy) return; pinBusy = true;
+  const bar = $("pin-bar");
+  bar.style.transition = `transform .26s ${EASE}, opacity .2s ease`;
+  bar.style.transform = "translateY(-120%) scale(.96)"; bar.style.opacity = "0";
+  setTimeout(() => {
+    pinIdx++; renderPinBar();
+    bar.style.transition = "none";
+    bar.style.transform = "translateY(10px) scale(.94)"; bar.style.opacity = "0.4";
+    void bar.offsetHeight; // apply the start position before animating
+    bar.style.transition = `transform .32s ${EASE}, opacity .24s ease`;
+    bar.style.transform = ""; bar.style.opacity = "";
+    setTimeout(() => { pinBusy = false; }, 320);
+  }, 240);
 }
 (() => {
-  const bar = $("pin-bar"); let y0 = null;
-  bar.addEventListener("touchstart", (ev) => { y0 = ev.touches[0].clientY; }, { passive: true });
-  bar.addEventListener("touchmove", (ev) => { if (y0 != null) bar.style.transform = `translateY(${Math.min(0, ev.touches[0].clientY - y0)}px)`; }, { passive: true });
-  bar.addEventListener("touchend", (ev) => {
-    const dy = (ev.changedTouches[0]?.clientY ?? y0) - y0; y0 = null; bar.style.transform = "";
-    if (dy < -30 && S.calls.length > 1) nextPin();
-  });
+  const bar = $("pin-bar"); let y0 = null, dy = 0;
+  bar.addEventListener("touchstart", (ev) => { if (pinBusy) return; y0 = ev.touches[0].clientY; dy = 0; bar.style.transition = "none"; }, { passive: true });
+  bar.addEventListener("touchmove", (ev) => {
+    if (y0 == null) return;
+    const d = ev.touches[0].clientY - y0;
+    dy = d < 0 ? d : d * 0.25; // pulling down resists
+    bar.style.transform = `translateY(${dy}px)`;
+    bar.style.opacity = String(Math.max(0.35, 1 + Math.min(0, dy) / 140));
+  }, { passive: true });
+  const end = () => {
+    if (y0 == null) return; y0 = null;
+    if (dy < -28 && S.calls.length > 1) { nextPin(); return; }
+    bar.style.transition = `transform .3s ${EASE}, opacity .2s ease`;
+    bar.style.transform = ""; bar.style.opacity = "";
+  };
+  bar.addEventListener("touchend", end); bar.addEventListener("touchcancel", end);
 })();
 
 function renderCalls() {

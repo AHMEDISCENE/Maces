@@ -588,11 +588,9 @@ body.judge .mk-btns { opacity: .45; pointer-events: none; }
 .pin-bar { display: none; }
 @media (max-width: 640px) {
   .quote-chip { margin: 6px 14px 0; background: var(--t-tint); color: var(--t-ink); }
-  .pin-bar:not([hidden]) { display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 3; margin: 10px 14px 10px; padding: 8px 8px 8px 12px; background: var(--t-surface); color: var(--t-ink); border-radius: 18px; box-shadow: 0 6px 18px rgba(10,20,40,.14); transition: transform .18s ease, opacity .18s ease; touch-action: pan-x; }
+  .pin-bar:not([hidden]) { display: flex; align-items: center; gap: 4px; position: sticky; top: 0; z-index: 3; margin: 10px 14px 10px; padding: 8px 8px 8px 12px; background: var(--t-surface); color: var(--t-ink); border-radius: 18px; box-shadow: 0 6px 18px rgba(10,20,40,.14); touch-action: pan-x; will-change: transform; }
   .pin-bar.stacked { margin-bottom: 18px; }
   .pin-bar.stacked::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: -7px; height: 7px; border-radius: 0 0 14px 14px; background: var(--t-surface); opacity: .55; z-index: -1; }
-  .pin-bar.leaving { transform: translateY(-70%); opacity: 0; }
-  .pin-bar.entering { transform: translateY(40%); opacity: 0; transition: none; }
   .pin-bar button { border: 0; background: none; color: inherit; font: inherit; }
   .pb-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 0; }
   .pb-main .grow { min-width: 0; font-size: 15px; }
@@ -611,16 +609,22 @@ body.judge .mk-btns { opacity: .45; pointer-events: none; }
 .m-nav { display: none; }
 @media (max-width: 640px) {
   #workspace:not([hidden]) ~ .m-nav { display: grid; }
+  /* Icons only, the current section also shows its name (Figma 65:65). iOS-style frosted glass. */
+  #workspace:not([hidden]) ~ .m-nav { display: flex; }
   .m-nav { position: fixed; left: 50%; bottom: calc(15px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
-    width: min(344px, calc(100vw - 28px)); height: 54px; padding: 4px; grid-template-columns: repeat(3, 1fr); gap: 2px;
-    border-radius: 27px; border: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink);
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 4px 14px rgba(20,36,59,.16); }
-  .m-nav button { border: 0; border-radius: 22px; background: transparent; color: inherit; font: 500 15px Inter, system-ui, sans-serif; }
-  .m-nav button[aria-current="true"] { background: var(--nav-on); font-weight: 700; }
+    height: 54px; padding: 4px; gap: 0; align-items: stretch;
+    border-radius: 27px; border: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-muted);
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 4px 14px rgba(20,36,59,.16), inset 0 1px 0 rgba(255,255,255,.18); }
+  .m-nav button { display: flex; align-items: center; justify-content: center; gap: 9px; width: 78px; border: 0; border-radius: 22px; background: transparent; color: inherit;
+    font: 700 15px Inter, system-ui, sans-serif; transition: width .3s cubic-bezier(.22,.9,.3,1), background-color .2s ease, color .2s ease; overflow: hidden; }
+  .m-nav button span { display: none; }
+  .m-nav button[aria-current="true"] { width: 126px; background: var(--nav-on); color: var(--nav-ink); }
+  .m-nav button[aria-current="true"] span { display: inline; }
+  .m-nav svg { flex: none; }
   .left { padding-bottom: 100px; }
   .data, .ws.swapped .data { padding-bottom: 100px; }
   .chat { height: calc(100dvh - 137px - 84px); }
 }
-:root, [data-theme="blue"] { --nav-bg: rgba(255,255,255,.78); --nav-line: rgba(255,255,255,.63); --nav-on: rgba(203,229,239,.95); --nav-ink: #233a46; }
-[data-theme="pistachio"] { --nav-bg: rgba(255,255,255,.78); --nav-line: rgba(255,255,255,.63); --nav-on: rgba(217,236,186,.95); --nav-ink: #233a46; }
-[data-theme="night"] { --nav-bg: rgba(19,32,58,.78); --nav-line: rgba(187,205,243,.63); --nav-on: rgba(58,83,121,.95); --nav-ink: #f0f5ff; }
+:root, [data-theme="blue"], [data-theme="pistachio"] { --nav-bg: rgba(255,255,255,.62); --nav-line: rgba(255,255,255,.63); --nav-on: rgba(255,255,255,.94); --nav-ink: #203341; --nav-muted: #60727d; }
+[data-theme="night"] { --nav-bg: rgba(19,32,58,.62); --nav-line: rgba(187,205,243,.45); --nav-on: rgba(70,91,123,.94); --nav-ink: #f0f5ff; --nav-muted: #a9b8cc; }
