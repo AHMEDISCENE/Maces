@@ -458,7 +458,7 @@ function renderMarketRow() {
       el("div", { class: "row" }, el("span", { class: "big", text: tok.price ? price(tok.price) : "" }), badge(tok.level))));
   }
   box.append(el("div", { class: "acts" },
-    el("button", { class: "btn primary small", text: "+ Pin call", onclick: () => openMarket(null, tok?.address || SOL_MINT) }),
+    el("button", { class: "btn primary small", text: "+ Pin call", onclick: () => openMarket(null, tok?.address || SOL_MINT, "pin") }),
     el("button", { class: "btn small", text: "+ Set alert", onclick: () => openMarket(null, tok?.address || SOL_MINT, "alert") })));
 }
 let qTimer = null;
@@ -530,7 +530,7 @@ function renderPriceAlerts() {
 }
 
 // ================= Drawers =================
-function openDrawer() { $("dim").hidden = false; $("drawer").hidden = false; $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; return $("drawer-body"); }
+function openDrawer() { $("dim").hidden = false; $("drawer").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; return $("drawer-body"); }
 function closeDrawer() { $("dim").hidden = true; $("drawer").hidden = true; drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
@@ -590,10 +590,12 @@ async function openHoldings(m) {
 // ---- Market drawer ----
 let drawerToken = null;
 async function openMarket(query, address, focus) {
-  const body = openDrawer();
-  const input = el("input", { type: "search", value: query || "", placeholder: "Name, ticker or contract address", autocomplete: "off" });
-  const results = el("div"); const detail = el("div");
-  body.append(el("h2", { text: "Market", style: "margin-bottom:14px" }), el("label", { class: "search", style: "max-width:none;padding:10px 14px" }, el("span", { text: "⌕" }), input), results, detail);
+  const body = openDrawer(); $("drawer").classList.add("market");
+  const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
+  const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
+  body.append(el("header", { class: "mk-head" },
+    el("div", { class: "mk-title" }, el("h2", { text: "Market" }), el("button", { class: "mk-close", "aria-label": "Close", text: "×", onclick: closeDrawer })),
+    el("label", { class: "mk-search" }, input)), results, detail);
   let t = null;
   const run = async (q) => {
     results.textContent = "";
@@ -602,7 +604,7 @@ async function openMarket(query, address, focus) {
     try {
       const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
       results.textContent = "";
-      results.append(el("p", { class: "caps muted", style: "margin:14px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
+      results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { [...results.querySelectorAll(".res")].forEach((b) => b.classList.remove("on")); showToken(detail, x.address, focus); results.querySelectorAll(".res")[r.results.indexOf(x)].classList.add("on"); } },
           el("span", {}, el("b", { text: `${x.symbol || "?"} · ${x.name || ""}` }), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
@@ -616,6 +618,22 @@ async function openMarket(query, address, focus) {
   if (address) showToken(detail, address, focus);
   if (!address) input.focus();
 }
+// $294.68M, $1.17B: short money for the stat tiles.
+function money(s) {
+  const n = num(s); if (n == null || !isFinite(n)) return "—";
+  const a = Math.abs(n);
+  if (a >= 1e9) return "$" + (n / 1e9).toFixed(2) + "B";
+  if (a >= 1e6) return "$" + (n / 1e6).toFixed(2) + "M";
+  if (a >= 1e3) return "$" + (n / 1e3).toFixed(1) + "k";
+  return usd(n, { whole: true });
+}
+function count(n) { if (n == null) return "—"; return n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : n.toLocaleString(); }
+function tokenIcon(tk) {
+  const sym = (tk.symbol || "?").replace(/^\$/, "");
+  let h = 0; for (const c of tk.address) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
+  return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
+}
 async function showToken(box, address, focus) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
@@ -623,67 +641,88 @@ async function showToken(box, address, focus) {
   try { tk = (await api("GET", `/api/market/tokens/${address}`)).token; } catch (e) { box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
   if (drawerToken !== address) return;
   box.textContent = "";
-  const chart = el("div", { class: "chart" });
-  const tf = el("div", { class: "tf" });
-  // Open on a time range that shows the latest call pinned on this token, if there is one.
+  const chat = S.convos.find((c) => c.id === S.convoId);
+
+  // Overview
+  const ch = num(tk.change24hPct);
+  box.append(el("section", { class: "mk-card mk-over" },
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("div", {}, el("b", { text: tk.name || "Token" }), el("div", { class: "mk-sub", text: `${tk.symbol || "?"}  ·  Solana` }))),
+    el("div", { class: "mk-price" }, el("span", { class: "mk-big", text: price(tk.priceUsd) }), el("span", { class: "mk-sub", text: "Token price" }),
+      ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : ""), text: pct(ch) + " 24h" }) : ""),
+    el("div", { class: "mk-ca", text: tk.address })));
+
+  // Price history
+  const chart = el("div", { class: "mk-chart" });
+  const tf = el("div", { class: "mk-tf", role: "group", "aria-label": "Time range" });
   const lastPin = Math.max(0, ...S.calls.filter((c) => c.token.address === address).map((c) => new Date(c.calledAt).getTime()));
   const age = lastPin ? (Date.now() - lastPin) / 3600_000 : 0;
   const start = !lastPin ? "1d" : age < 0.9 ? "1h" : age < 3.8 ? "4h" : age < 23 ? "1d" : "1w";
-  for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); drawChart(chart, tk, f); } }));
-  box.append(el("h3", { text: `${tk.name || "Token"} (${tk.symbol || "?"})`, style: "margin-top:22px" }),
-    el("div", { class: "row", style: "justify-content:space-between" }, el("div", { class: "row" }, el("span", { class: "bigprice", text: price(tk.priceUsd) }), el("b", {}, pctEl(tk.change24hPct, ""), tk.change24hPct != null ? " 24h" : "")), tf),
-    el("div", { class: "muted small" }, "Token price · Data by CoinGecko · fetched " + ago(tk.fetchedAt), " · ", el("span", { class: "ca", text: tk.address })),
-    chart);
+  for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
+  box.append(el("section", { class: "mk-card" }, el("div", { class: "mk-row" }, el("h3", { text: "Price history" }), tf), chart));
   drawChart(chart, tk, start);
+
+  // Stats
   const liqLvl = (tk.risk.checks.find((c) => c.id === "liquidity") || {}).level;
   const score = tk.gtScore;
-  box.append(el("div", { class: "stats" },
-    el("div", {}, el("div", { class: "lbl", text: "Liquidity" }), el("div", { class: "v lvl-" + (liqLvl === "danger" || liqLvl === "caution" ? liqLvl : "x"), text: usd(tk.liquidityUsd, { whole: true }) })),
-    el("div", {}, el("div", { class: "lbl", text: "24h volume" }), el("div", { class: "v", text: usd(tk.volume24hUsd, { whole: true }) })),
-    el("div", {}, el("div", { class: "lbl", text: "Holders" }), el("div", { class: "v", text: tk.holders != null ? tk.holders.toLocaleString() : "—" })),
-    el("div", {}, el("div", { class: "lbl", text: "GeckoTerminal score" }), el("div", { class: "v" + (score != null && score < 30 ? " lvl-danger" : ""), text: score != null ? Math.round(score) + " / 100" : "—" }))));
-  const checks = el("div", { class: "checks" });
-  for (const c of tk.risk.checks) checks.append(el("div", { class: "ck" }, el("span", { text: c.reason }), el("span", { class: "pill " + c.level, text: LEVEL[c.level] })));
-  box.append(el("div", { class: "row" }, el("h3", { text: "Risk", style: "margin:8px 0" }), badge(tk.risk.level)), checks);
+  const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
+  box.append(el("section", { class: "mk-card mk-stats" },
+    stat("Liquidity", money(tk.liquidityUsd), liqLvl === "danger" || liqLvl === "caution" ? "lvl-" + liqLvl : ""),
+    stat("24h volume", money(tk.volume24hUsd)),
+    stat("Holders", count(tk.holders)),
+    stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : "")));
 
-  // Actions: pin a call into this chat, or set a price level.
+  // Risk checks
+  const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), badge(tk.risk.level)));
+  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", { text: c.reason }), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
+  box.append(risk);
+
+  // Forms that the action bar opens
   let dir = "long";
   const seg = el("div", { class: "seg" });
   for (const d of ["long", "short"]) seg.append(el("button", { class: d === dir ? "on" : null, text: d === "long" ? "Long" : "Short", onclick: (ev) => { dir = d; seg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); } }));
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
-  const chat = S.convos.find((c) => c.id === S.convoId);
-  const pin = el("button", { class: "btn primary", text: "+ Pin call", disabled: !chat, onclick: async () => {
-    pin.disabled = true;
+  const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
+    pinGo.disabled = true;
     try { await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined }); toast(`Call pinned in ${chat.title}`); closeDrawer(); loadCalls(); }
-    catch (e) { toast(errText(e)); pin.disabled = false; }
+    catch (e) { toast(errText(e)); pinGo.disabled = false; }
   } });
-  const alertForm = el("div", { class: "row", style: "margin-top:12px", hidden: focus !== "alert" });
+  const pinForm = el("section", { class: "mk-card mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
+    el("div", { class: "row" }, seg, note, pinGo),
+    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   const side = el("select", { class: "field" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
   const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", style: "width:130px", value: tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "" });
   const share = el("input", { type: "checkbox", checked: !!chat });
-  alertForm.append(el("span", { text: `Alert me when ${tk.symbol || "it"}` }), side, level,
-    chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "",
-    el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
-      const v = level.value.trim().replace(/[$,\s]/g, "");
-      if (!/^\d+(\.\d+)?$/.test(v)) return toast("Type a price, like 78 or 0.0001");
-      try { await api("POST", "/api/price-alerts", { tokenAddress: tk.address, direction: side.value, targetUsd: v, conversationId: chat && share.checked ? chat.id : null }); toast("Price alert saved. Maces messages you on WhatsApp when it's crossed."); closeDrawer(); loadPriceAlerts(); }
-      catch (e) { toast(errText(e)); }
-    } }));
-  box.append(el("div", { class: "row", style: "margin-top:18px" }, seg, note, pin, el("button", { class: "btn", text: "+ Set alert", onclick: () => { alertForm.hidden = !alertForm.hidden; } })), alertForm,
-    el("p", { class: "drawer-foot", text: "Calls are opinions, not financial advice. Price and risk are saved with the call and can't be edited." + (chat ? "" : " Follow a chat to pin calls.") }));
-  if (focus === "alert") level.focus();
+  const alertForm = el("section", { class: "mk-card mk-form", hidden: true }, el("h3", { text: "Set a price alert" }),
+    el("div", { class: "row" }, el("span", { text: `Alert me when ${tk.symbol || "it"}` }), side, level,
+      chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "",
+      el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
+        const v = level.value.trim().replace(/[$,\s]/g, "");
+        if (!/^\d+(\.\d+)?$/.test(v)) return toast("Type a price, like 78 or 0.0001");
+        try { await api("POST", "/api/price-alerts", { tokenAddress: tk.address, direction: side.value, targetUsd: v, conversationId: chat && share.checked ? chat.id : null }); toast("Price alert saved. Maces messages you on WhatsApp when it's crossed."); closeDrawer(); loadPriceAlerts(); }
+        catch (e) { toast(errText(e)); }
+      } })),
+    el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when the level is crossed." }));
+  box.append(pinForm, alertForm);
+  const show = (f) => { const open = f.hidden; pinForm.hidden = alertForm.hidden = true; f.hidden = !open; if (open) { f.scrollIntoView({ behavior: "smooth", block: "nearest" }); (f === alertForm ? level : note).focus(); } };
+
+  // Action bar, pinned to the bottom of the drawer
+  box.append(el("footer", { class: "mk-actions" },
+    el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
+    el("div", { class: "mk-btns" },
+      el("button", { class: "mk-btn", text: "Pin call", onclick: () => show(pinForm) }),
+      el("button", { class: "mk-btn dark", text: "Set price alert", onclick: () => show(alertForm) }))));
+  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm);
 }
 async function drawChart(box, tk, frame) {
   box.textContent = "";
-  if (!tk.chartPool) { box.append(el("p", { class: "muted small", style: "padding:14px", text: "No chart: CoinGecko has no pool data for this token." })); return; }
+  if (!tk.chartPool) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No chart: CoinGecko has no pool data for this token." })); return; }
   let candles;
-  try { candles = (await api("GET", `/api/market/tokens/${tk.address}/candles?pool=${tk.chartPool}&frame=${frame}`)).candles; } catch (e) { box.append(el("p", { class: "err", style: "padding:14px", text: errText(e) })); return; }
-  if (!candles.length) { box.append(el("p", { class: "muted small", style: "padding:14px", text: "No trades in this period." })); return; }
+  try { candles = (await api("GET", `/api/market/tokens/${tk.address}/candles?pool=${tk.chartPool}&frame=${frame}`)).candles; } catch (e) { box.append(el("p", { class: "err", text: errText(e) })); return; }
+  if (!candles.length) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No trades in this period." })); return; }
   candles = [...candles].sort((p, q) => p.t - q.t);
-  const W = 600, H = 150, P = 8;
+  const W = 500, H = 120, P = 6;
   const t0 = candles[0].t, span = candles.length > 1 ? candles[1].t - candles[0].t : 60, t1 = candles[candles.length - 1].t + span;
 
-  // Calls pinned in this chat on this token, and price alerts on it, inside the time shown.
   const pins = S.calls.filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
     .map((c) => ({ c, t: new Date(c.calledAt).getTime() / 1000, p: Number(c.priceAtCallUsd) }));
   const inRange = pins.filter((x) => x.t >= t0 && x.t <= t1);
@@ -691,18 +730,38 @@ async function drawChart(box, tk, frame) {
 
   let hi = Math.max(...candles.map((c) => c.h)), lo = Math.min(...candles.map((c) => c.l));
   for (const x of inRange) { hi = Math.max(hi, x.p); lo = Math.min(lo, x.p); }
-  const pad = (hi - lo) * 0.08 || hi * 0.02; hi += pad; lo = Math.max(0, lo - pad);
-  const y = (v) => P + (hi === lo ? H / 2 : (hi - v) / (hi - lo) * (H - 2 * P));
-  const xt = (t) => P + (t - t0) / (t1 - t0) * (W - 2 * P);
-  const step = (W - 2 * P) / candles.length;
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": "Price chart" });
+  // Never stretch tiny moves to fill the chart: the range is at least 0.1% of the price,
+  // so a stablecoin moving a hundredth of a cent stays calm instead of looking like a crash.
+  // The range is centred on a round number so the scale reads 1.0004 / 1.0000 / 0.9996.
+  const minSpan = ((hi + lo) / 2) * 0.001;
+  if (hi - lo < minSpan) {
+    const unit = Math.pow(10, Math.floor(Math.log10(minSpan / 2)));
+    const mid = Math.round((hi + lo) / 2 / unit) * unit;
+    const half = Math.max(minSpan / 2, hi - mid, mid - lo) * 1.1;
+    hi = mid + half; lo = mid - half;
+  }
+  else { const pad = (hi - lo) * 0.08; hi += pad; lo = Math.max(0, lo - pad); }
+  const y = (v) => P + (hi - v) / (hi - lo) * (H - 2 * P);
+  const xt = (t) => (t - t0) / (t1 - t0) * W;
+  const step = W / candles.length;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `${tk.symbol || "Token"} price chart` });
+  const axis = el("div", { class: "mk-y" });
+  // Three grid lines on round prices (steps of 1, 2 or 5), e.g. 1.0005 / 1.0000 / 0.9995.
+  const raw = (hi - lo) / 3, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const gstep = [1, 2, 5, 10].map((k) => k * mag).find((v) => v >= raw * 0.8) || 10 * mag;
+  const gmid = Math.round((hi + lo) / 2 / gstep) * gstep;
+  const digits = Math.min(10, Math.max(0, -Math.floor(Math.log10(gstep))));
+  for (const v of [gmid + gstep, gmid, gmid - gstep]) {
+    if (v > hi || v < lo || v < 0) continue;
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#e1e8ec", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+    axis.append(el("span", { style: `top:${(y(v) / H * 100).toFixed(2)}%`, text: v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }) }));
+  }
   candles.forEach((c, i) => {
-    const x = P + i * step + step / 2;
-    const up = c.c >= c.o;
-    const col = up ? "#17324d" : "#aab6c3";
+    const x = i * step + step / 2;
+    const col = c.c >= c.o ? "#255d74" : "#8ea7b6";
     svg.append(svgEl("line", { x1: x, x2: x, y1: y(c.h), y2: y(c.l), stroke: col, "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
     const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
-    svg.append(svgEl("rect", { x: x - Math.max(1, step * 0.3), y: top, width: Math.max(2, step * 0.6), height: Math.max(1, bot - top), fill: col }));
+    svg.append(svgEl("rect", { x: x - Math.max(1, step * 0.3), y: top, width: Math.max(2, step * 0.6), height: Math.max(1.5, bot - top), fill: col }));
   });
   const overlay = el("div", { class: "chart-pins" });
   for (const { a, p } of lines) {
@@ -718,9 +777,11 @@ async function drawChart(box, tk, frame) {
     overlay.append(el("span", { class: "chart-pin " + (c.direction === "short" ? "short" : "long") + (Number(left) > 70 ? " flip" : ""), style: `left:${left}%;top:${top}%`, title: tip, tabindex: "0", "aria-label": tip },
       el("i"), el("b", { text: `${c.direction === "short" ? "▼" : "▲"} ${who}` })));
   }
-  box.append(svg, overlay);
+  const fmt = (t) => { const d = new Date(t * 1000); return frame === "1w" ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  box.append(el("div", { class: "mk-plot" }, svg, overlay), axis,
+    el("div", { class: "mk-x" }, el("span", { text: fmt(t0) }), el("span", { text: fmt((t0 + t1) / 2) }), el("span", { text: fmt(t1) })));
   const older = pins.length - inRange.length;
-  if (pins.length) box.append(el("div", { class: "chart-note", text: `${pins.length} call${pins.length > 1 ? "s" : ""} pinned in this chat` + (older ? ` · ${older} outside this time range, try a longer one` : "") }));
+  if (pins.length) box.append(el("div", { class: "mk-sub", style: "margin-top:6px", text: `${pins.length} call${pins.length > 1 ? "s" : ""} pinned in this chat` + (older ? ` · ${older} outside this time range, try a longer one` : "") }));
 }
 
 // ---- Sharing prompt ----

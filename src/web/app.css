@@ -325,6 +325,75 @@ body.judge .sharing-card button, body.judge .market-row .acts button, body.judge
 .judge-ticks li::before { content: "✓"; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--ok-bg); color: #2e6b4f; font-size: 11px; font-weight: 700; margin-right: 10px; }
 @media (max-width: 900px) { .judge-bar .jb-text { display: none; } .judge-bar { gap: 12px; padding: 0 12px; } }
 
+/* ---- Market drawer (Figma 52:2 desktop, 52:265 mobile) ---- */
+.drawer.market { width: min(632px, 100vw); padding: 0; background: #edf2f5; display: flex; flex-direction: column; overflow-y: auto; }
+.drawer.market > .x { display: none; }
+.drawer.market #drawer-body { display: flex; flex-direction: column; flex: 1 0 auto; }
+.mk-head { position: sticky; top: 0; z-index: 3; background: #fff; padding: 13px 28px 17px; }
+.mk-title { display: flex; justify-content: space-between; align-items: center; }
+.mk-title h2 { font-size: 27px; font-weight: 700; color: #172b39; margin: 0; }
+.mk-close { width: 40px; height: 40px; border-radius: 20px; border: 0; background: #edf2f5; color: #172b39; font-size: 24px; line-height: 1; }
+.mk-search { display: flex; align-items: center; margin-top: 14px; height: 38px; border-radius: 12px; background: #edf2f5; padding: 0 14px; }
+.mk-search input { flex: 1; border: 0; outline: none; background: transparent; font-size: 14px; color: #172b39; }
+.mk-search input::placeholder { color: #536878; }
+.mk-search:focus-within { box-shadow: 0 0 0 2px #172b39; }
+.mk-results { padding: 0 28px; }
+.mk-results:not(:empty) { padding-top: 13px; }
+.mk-body { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 17px 28px 0; }
+.mk-body > .mk-card:last-of-type { margin-bottom: 12px; }
+.mk-body > p { margin: 0; }
+.mk-card { background: #fff; border-radius: 16px; padding: 14px 15px 16px; color: #172b39; }
+.mk-card h3 { font-size: 18px; font-weight: 700; margin: 0; }
+.mk-sub { font-size: 12px; color: #536878; margin: 0; }
+.mk-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.mk-id { display: flex; align-items: center; gap: 10px; }
+.mk-id b { font-size: 18px; }
+.mk-id .mk-sub { margin-top: 3px; white-space: pre; }
+.mk-icon { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 19px; flex: none; }
+.mk-price { display: flex; align-items: baseline; gap: 14px; margin-top: 6px; flex-wrap: wrap; }
+.mk-big { font-size: 42px; font-weight: 700; letter-spacing: -.5px; }
+.mk-price .mk-sub { font-size: 13px; }
+.mk-chg { font-size: 13px; font-weight: 700; color: #40533f; }
+.mk-chg.down { color: #172b39; text-decoration: underline; text-underline-offset: 2px; }
+.mk-ca { font-size: 13px; color: #536878; margin-top: 8px; overflow-wrap: anywhere; }
+.mk-tf { display: flex; gap: 3px; }
+.mk-tf button { width: 34px; height: 27px; border: 0; border-radius: 9px; background: #f2f5f7; font-size: 12px; color: #172b39; padding: 0; }
+.mk-tf button.on { background: #d8f694; font-weight: 700; }
+.mk-chart { position: relative; margin-top: 12px; padding-right: 52px; }
+.mk-plot { position: relative; height: 120px; }
+.mk-plot svg { width: 100%; height: 100%; display: block; }
+.mk-y { position: absolute; top: 0; right: 0; width: 46px; height: 120px; }
+.mk-y span { position: absolute; left: 0; transform: translateY(-50%); font-size: 11px; color: #536878; font-variant-numeric: tabular-nums; }
+.mk-x { display: flex; justify-content: space-between; font-size: 11px; color: #536878; margin-top: 8px; }
+.mk-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 13px 15px 16px; }
+.mk-lbl { font-size: 12px; color: #536878; }
+.mk-val { font-size: 20px; font-weight: 700; margin-top: 6px; white-space: nowrap; }
+.mk-risk { background: #f8fafb; }
+.mk-risk h3 { font-size: 17px; }
+.mk-risk .mk-row { margin-bottom: 8px; }
+.mk-ck { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; font-size: 14px; color: #536878; border-top: 1px solid #e9eef1; }
+.mk-ck:first-of-type { border-top: 0; }
+.mk-pill { flex: none; height: 28px; border-radius: 14px; padding: 0 11px; display: inline-flex; align-items: center; font-size: 13px; font-weight: 700; background: #e3e9ee; color: #172b39; }
+.mk-pill.ok { background: var(--ok-bg); color: var(--ok); }
+.mk-pill.caution { background: var(--caution-bg); color: var(--caution); }
+.mk-pill.danger { background: var(--danger-bg); color: var(--danger-text); }
+.mk-form h3 { margin-bottom: 12px; }
+.mk-form .mk-sub { margin-top: 10px; }
+.mk-actions { position: sticky; bottom: 0; z-index: 3; margin: auto -28px 0; background: #fff; padding: 10px 28px 20px; }
+.mk-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.mk-btn { height: 46px; border: 0; border-radius: 14px; background: #e5edf1; color: #172b39; font-weight: 700; font-size: 14px; }
+.mk-btn.dark { background: #172b39; color: #fff; }
+body.judge .mk-btns { opacity: .45; pointer-events: none; }
+@media (max-width: 640px) {
+  .drawer.market { top: 16px; width: 100vw; border-radius: 20px 20px 0 0; }
+  .drawer.market .mk-head { padding: 22px 16px 14px; border-radius: 20px 20px 0 0; }
+  .drawer.market .mk-head::before { content: ""; position: absolute; top: 8px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #c9d3da; }
+  .mk-body, .mk-results { padding-left: 16px; padding-right: 16px; }
+  .mk-actions { margin: 12px -16px 0; padding: 10px 16px 18px; }
+  .mk-stats { grid-template-columns: 1fr 1fr; row-gap: 14px; }
+  .mk-big { font-size: 36px; }
+}
+
 /* Pins on the market chart: calls from this chat and price alert levels */
 .chart { position: relative; margin-bottom: 30px; }
 .chart-pins { position: absolute; inset: 0; pointer-events: none; }
@@ -337,4 +406,3 @@ body.judge .sharing-card button, body.judge .market-row .acts button, body.judge
 .chart-pin:focus { outline: none; }
 .chart-pin:focus b, .chart-pin:hover b { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--navy); }
 .chart-level { position: absolute; right: 4px; transform: translateY(-100%); font-size: 10px; font-weight: 700; color: var(--caution-text); background: var(--caution-bg); padding: 1px 5px; border-radius: 3px; }
-.chart-note { position: absolute; left: 0; bottom: -22px; font-size: 12px; color: var(--muted); }
