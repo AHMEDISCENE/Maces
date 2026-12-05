@@ -956,10 +956,10 @@ function nextPin() {
 function wireTop(stack) {
   const top = stack.firstElementChild; if (!top) return;
   const canUnpin = !!stack.querySelector(".pc-under");
-  let x0 = null, y0 = null, dx = 0, dy = 0, axis = null, base = 0;
+  let x0 = null, y0 = null, dx = 0, dy = 0, rawY = 0, axis = null, base = 0;
   top.addEventListener("touchstart", (ev) => {
     if (pinBusy) return;
-    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; dx = dy = 0; axis = null;
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; dx = dy = rawY = 0; axis = null;
     base = top.classList.contains("swiped") ? -SWIPE_W : 0; top.style.transition = "none";
   }, { passive: true });
   top.addEventListener("touchmove", (ev) => {
@@ -975,8 +975,10 @@ function wireTop(stack) {
       if (canUnpin) stack.classList.add("swiping");
       top.style.transform = `translateX(${dx}px)`;
     } else if (axis === "y" && base === 0) {
-      dy = my < 0 ? my : my * 0.2;
-      top.style.transform = `translateY(${dy}px)`; top.style.opacity = String(Math.max(0.3, 1 + Math.min(0, dy) / 130));
+      // Up shows the next call; down folds the stack away (with some weight, so it feels deliberate).
+      rawY = my; dy = my < 0 ? my : Math.min(my * 0.45, 40);
+      top.style.transform = dy < 0 ? `translateY(${dy}px)` : `translateY(${dy}px) scale(${1 - dy / 600})`;
+      top.style.opacity = String(Math.max(0.3, 1 - Math.abs(dy) / 130));
     }
   }, { passive: true });
   const end = () => {
@@ -988,6 +990,11 @@ function wireTop(stack) {
       return;
     }
     if (axis === "y" && dy < -28 && pinOrder().length > 1) { top.style.opacity = ""; nextPin(); return; }
+    if (axis === "y" && rawY > 56) {
+      stack.style.transition = `opacity .2s ease, transform .24s ${PIN_EASE}`; stack.style.opacity = "0"; stack.style.transform = "translateY(10px) scale(.96)";
+      setTimeout(() => { setPinsHidden(true); toast("Pinned calls folded. Tap “Show” to bring them back."); }, 200);
+      return;
+    }
     top.style.transition = `transform .34s ${PIN_EASE}, opacity .2s ease`;
     top.style.transform = top.classList.contains("swiped") ? `translateX(${-SWIPE_W}px)` : ""; top.style.opacity = "";
   };
