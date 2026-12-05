@@ -673,6 +673,23 @@ function unpinBtn(c, cls = "link small") {
   } }, icon("x", 14), el("span", { text: "Unpin" }));
   return b;
 }
+// Unpin all your own calls in one chat (id) or everywhere (null). First tap arms, second tap acts.
+function unpinAllBtn(convoId, label) {
+  const b = el("button", { type: "button", class: "btn small", text: label, onclick: async () => {
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1"; b.textContent = "Tap again to confirm";
+      setTimeout(() => { if (b.isConnected && b.dataset.armed === "1") { b.dataset.armed = ""; b.textContent = label; } }, 3000);
+      return;
+    }
+    b.disabled = true;
+    try {
+      const r = await api("POST", "/api/calls/unpin-mine", { conversationId: convoId });
+      toast(r.unpinned ? `Unpinned ${r.unpinned} call${r.unpinned === 1 ? "" : "s"}. Nothing was sent to WhatsApp.` : "You have no pinned calls" + (convoId ? " here." : "."));
+      b.dataset.armed = ""; b.textContent = label; b.disabled = false; if (S.convoId) loadCalls();
+    } catch (e) { toast(errText(e)); b.disabled = false; }
+  } });
+  return b;
+}
 function callTitle(c) { return (c.direction ? (c.direction === "long" ? "Long " : "Short ") : "") + (c.token.symbol || short(c.token.address)); }
 function callResult(c) {
   // A short gains when the price falls.
@@ -1224,9 +1241,13 @@ async function openSettings() {
   if (S.convoId) {
     const c = S.convos.find((x) => x.id === S.convoId);
     body.append(el("h3", { text: "This chat" }), el("div", { class: "row" },
+      unpinAllBtn(S.convoId, "Unpin all my calls here"),
       el("button", { class: "btn small", text: "Stop sharing here", onclick: async () => { await api("POST", "/api/sharing/decision", { conversationId: S.convoId, status: "stopped" }); toast("Stopped sharing with " + (c?.title || "this chat")); loadConvo(); } }),
       el("button", { class: "btn small", text: "Unfollow chat", onclick: async () => { if (!confirm("Stop following " + (c?.title || "this chat") + "?")) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
   }
+  body.append(el("h3", { text: "Your calls" }), el("div", { class: "setting" },
+    el("div", {}, el("b", { text: "Unpin all my calls" }), el("div", { class: "d", text: "Removes every call you made from Maces in every chat. Nothing is sent to WhatsApp." })),
+    unpinAllBtn(null, "Unpin all")));
   body.append(el("p", { class: "drawer-foot" }, el("a", { class: "link", href: "/setup", text: "Advanced setup page" }), " · Data by CoinGecko"));
 }
 

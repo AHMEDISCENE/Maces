@@ -8,6 +8,9 @@ import type { PersonIds } from "../whatsapp/identity.js";
 import { findTokenMentions } from "./detect.js";
 
 /** A buy counts as following a call when it happens within this time after the call. */
+/** Calls picked up from a token link in the chat stop showing after this. */
+const DETECTED_CALL_TTL_MS = 3 * 24 * 3600_000;
+
 export const FOLLOW_WINDOW_MS = 7 * 24 * 60 * 60_000;
 /** Token lookups per chat per hour, so a spammy group cannot burn the CoinGecko budget. */
 export const LOOKUPS_PER_CHAT_PER_HOUR = 20;
@@ -131,12 +134,12 @@ export class CallService extends EventEmitter {
       });
       const { rows } = await this.db.query<{ id: number }>(
         `INSERT INTO calls (conversation_id, message_id, caller_pn, caller_lid, caller_name, token_address, symbol, name,
-           called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+           called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
          ON CONFLICT (message_id, token_address) DO NOTHING RETURNING id::int AS id`,
         [m.conversationId, m.id, m.sender.pn, m.sender.lid, m.senderName, token.address,
          cleanTokenText(token.info.symbol, 16), cleanTokenText(token.info.name, 48), m.sentAt, price, reserve,
-         risk.level, JSON.stringify(risk.reasons)],
+         risk.level, JSON.stringify(risk.reasons), new Date(m.sentAt.getTime() + DETECTED_CALL_TTL_MS)],
       );
       if (!rows[0]) continue;
       const call = (await this.byIds([rows[0].id]))[0]!;
@@ -253,6 +256,27 @@ export class CallService extends EventEmitter {
       [callId, new Date(this.now()), price],
     );
     return (r.rowCount ?? 0) > 0;
+  }
+
+  /**
+   * Unpin every live call this user made, in one chat or (conversationId null) in every chat.
+   * Silent like a single unpin; each call keeps its price at this moment. Returns how many ended.
+   */
+  async unpinAll(userId: number, conversationId: number | null): Promise<number> {
+    const { rows } = await this.db.query<{ id: number; token_address: string }>(
+      `SELECT c.id::int AS id, c.token_address FROM calls c
+       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       WHERE c.unpinned_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2)
+         AND (c.pinned_by = $1 OR (c.caller_pn IS NOT NULL AND c.caller_pn = me.pn_jid) OR (c.caller_lid IS NOT NULL AND c.caller_lid = me.lid_jid))`,
+      [userId, conversationId],
+    );
+    if (!rows.length) return 0;
+    const prices = await this.currentPrices(rows.map((r) => r.token_address)).catch(() => new Map<string, string | null>());
+    const at = new Date(this.now());
+    for (const r of rows) {
+      await this.db.query("UPDATE calls SET unpinned_at = $2, price_at_unpin_usd = $3 WHERE id = $1 AND unpinned_at IS NULL", [r.id, at, prices.get(r.token_address) ?? null]);
+    }
+    return rows.length;
   }
 
   private async byIds(ids: number[]): Promise<CallRow[]> {

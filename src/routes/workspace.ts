@@ -221,6 +221,17 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
+  // ---- Unpin all of your calls, in one chat or everywhere (silent) ----
+  app.post("/api/calls/unpin-mine", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = z.object({ conversationId: z.number().int().positive().nullable() }).strict().safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid request" });
+    if (body.data.conversationId != null && !(await followedOr404(uid, body.data.conversationId, reply))) return;
+    if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
+    return { unpinned: await ctx.calls.unpinAll(uid, body.data.conversationId) };
+  });
+
   // ---- Price alerts on a level ----
   app.get<{ Querystring: { conversationId?: string } }>("/api/price-alerts", async (req, reply) => {
     const uid = requireUser(req, reply);
