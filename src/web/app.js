@@ -1045,7 +1045,7 @@ async function drawChart(box, tk, frame) {
   const digits = Math.min(10, Math.max(0, -Math.floor(Math.log10(gstep))));
   for (const v of [gmid + gstep, gmid, gmid - gstep]) {
     if (v > hi || v < lo || v < 0) continue;
-    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#e9eef1", "stroke-width": 1, "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), style: "stroke:var(--mk-line)", "stroke-width": 1, "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }));
     axis.append(el("span", { style: `top:${(y(v) / H * 100).toFixed(2)}%`, text: v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }) }));
   }
   // Closing prices as a line with a soft fill under it: green when the range ends up, red when down.
