@@ -10,12 +10,15 @@ export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
 
 /** Records one call per endpoint name. Backed by the api_usage table in production. */
 export type UsageRecorder = (endpoint: string) => Promise<void> | void;
+export type BudgetCheck = (priority: "user" | "background", endpoint: string) => Promise<void>;
 
 export interface CoinGeckoOptions {
   apiKey: string;
   /** Calls allowed per minute. The Analyst plan allows 500; stay under it. */
   perMinute?: number;
   recordUsage?: UsageRecorder;
+  /** Throws to stop a call that would go over budget. */
+  checkBudget?: BudgetCheck;
   fetchImpl?: typeof fetch;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -56,6 +59,8 @@ export class CoinGecko {
   private readonly limiter: MinuteLimiter;
   private readonly fetchImpl: typeof fetch;
   private readonly sleep: (ms: number) => Promise<void>;
+  /** "background" for Maces' own checks; those pause first when the day's budget is used. */
+  protected priority: "user" | "background" = "user";
 
   constructor(private readonly opts: CoinGeckoOptions) {
     this.fetchImpl = opts.fetchImpl ?? fetch;
@@ -63,11 +68,19 @@ export class CoinGecko {
     this.limiter = new MinuteLimiter(opts.perMinute ?? 400, opts.now ?? Date.now, this.sleep);
   }
 
+  /** The same client (same rate limiter and counters), with its calls marked as background work. */
+  background(): CoinGecko {
+    const bg = Object.create(this) as CoinGecko;
+    bg.priority = "background";
+    return bg;
+  }
+
   /** endpoint is a short stable name used for usage counting, e.g. "wallet_balances". */
   async get<T>(endpoint: string, path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
     const url = new URL(CG_BASE + path);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
 
+    await this.opts.checkBudget?.(this.priority, endpoint);
     let attempt = 0;
     for (;;) {
       await this.limiter.take();

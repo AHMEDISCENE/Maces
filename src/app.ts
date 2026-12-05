@@ -16,6 +16,7 @@ import { parseHeliusPayload } from "./trades/helius.js";
 import type { HeliusApi } from "./trades/helius-api.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
+import { BudgetError, type UsageMeter } from "./lib/usage.js";
 
 export interface AppDeps {
   config: Config;
@@ -25,9 +26,10 @@ export interface AppDeps {
   calls?: CallService | null;
   helius?: HeliusApi | null;
   alerts?: AlertService | null;
+  usage?: UsageMeter | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -37,6 +39,17 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
   });
+
+  // Out of CoinGecko credits: a plain message instead of a server error.
+  app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
+    if (err instanceof BudgetError) {
+      return reply.code(503).send({ error: "Maces has used its CoinGecko allowance for now. Saved data still shows; live numbers come back when the budget resets." });
+    }
+    req.log.error({ err }, "request failed");
+    const status = err.statusCode;
+    return reply.code(status && status >= 400 && status < 500 ? status : 500).send({ error: status && status < 500 ? err.message : "Something went wrong" });
+  });
+
   await app.register(cookie);
 
   const origin = new URL(config.APP_ORIGIN);
@@ -201,6 +214,14 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       [w.id],
     );
     return { trades: rows, attribution: "Data by CoinGecko" };
+  });
+
+  // ---- CoinGecko credits used (counts only, no personal data) ----
+  app.get("/api/usage", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!usage) return reply.code(503).send({ error: "Usage is not tracked on this server" });
+    return usage.snapshot();
   });
 
   // ---- Personal alerts (WhatsApp to yourself) ----

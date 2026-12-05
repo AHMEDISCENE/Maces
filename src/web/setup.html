@@ -101,6 +101,13 @@ footer{color:var(--grey);font-size:12px;margin-top:20px}
     <div class="err" id="al-err"></div>
   </section>
 
+  <section id="s-usage">
+    <h2>7. CoinGecko credits <button id="btn-usage" type="button">Refresh</button></h2>
+    <p class="hint">How many CoinGecko calls Maces made. Background checks (alerts, calls, past swaps) pause for the day at the daily budget; everything stops at the total reserve.</p>
+    <div id="usage"></div>
+    <div class="err" id="us-err"></div>
+  </section>
+
   <footer>Data by CoinGecko. Risk thresholds are Maces' own rules. Not financial advice.</footer>
 </main>
 <script>
@@ -338,7 +345,20 @@ async function saveAlerts() {
 $("al-on").addEventListener("change", saveAlerts);
 $("al-pct").addEventListener("change", saveAlerts);
 
-loadMe().then(() => { pollWa(); loadConvos(); loadAlerts(); });
+// ---- 7. CoinGecko credits ----
+async function loadUsage() {
+  clear("us-err");
+  if (!me) return;
+  try {
+    const u = await api("GET", "/api/usage");
+    const box = $("usage"); box.textContent = "";
+    box.append(el("p", { text: `Today: ${u.today.toLocaleString()} of ${u.dailyBudget.toLocaleString()} · All time: ${u.total.toLocaleString()} of ${u.totalBudget.toLocaleString()}` + (u.backgroundPaused ? " · background checks paused" : "") }));
+    for (const [k, v] of Object.entries(u.byEndpointToday)) box.append(el("div", { class: "hint", text: `${k}: ${v}` }));
+  } catch (e) { fail("us-err", e); }
+}
+$("btn-usage").addEventListener("click", loadUsage);
+
+loadMe().then(() => { pollWa(); loadConvos(); loadAlerts(); loadUsage(); });
 </script>
 </body>
 </html>

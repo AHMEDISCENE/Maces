@@ -1,3 +1,4 @@
+import { BudgetError } from "../lib/usage.js";
 import { EventEmitter } from "node:events";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgBalance, CgPnlTokenStat, CgTokenInfo, CgTrade } from "../coingecko/types.js";
@@ -31,6 +32,8 @@ type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: s
 export class WalletSync extends EventEmitter {
   /** One sync at a time per wallet; a new signal during a sync just queues one more pass. */
   private running = new Map<number, Promise<void>>();
+  /** Per wallet, the pass that is queued but not started yet. */
+  private waiting = new Map<number, { items: { signature: string | null; tx: unknown }[]; done: Promise<void> }>();
 
   constructor(
     private readonly db: Db,
@@ -39,7 +42,11 @@ export class WalletSync extends EventEmitter {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
   ) {
     super();
+    this.bg = cg.background();
   }
+
+  /** The same CoinGecko client with its calls marked as background work (history backfill). */
+  private readonly bg: CoinGecko;
 
   /** Fetch new trades since the last one stored. Returns trades that were not stored before. */
   async syncTrades(w: WalletRef): Promise<CgTrade[]> {
@@ -99,7 +106,8 @@ export class WalletSync extends EventEmitter {
   }
 
   /** Token info is cached for 30 minutes per token, and never fetched for spam (saves credits). */
-  async ensureRisk(addresses: string[], network = "solana"): Promise<void> {
+  async ensureRisk(addresses: string[], network = "solana", background = false): Promise<void> {
+    const cg = background ? this.bg : this.cg;
     for (const address of new Set(addresses)) {
       const { rows } = await this.db.query<{ fetched_at: Date }>(
         "SELECT fetched_at FROM risk_snapshots WHERE network=$1 AND token_address=$2 ORDER BY fetched_at DESC LIMIT 1",
@@ -107,7 +115,7 @@ export class WalletSync extends EventEmitter {
       );
       if (rows[0] && Date.now() - rows[0].fetched_at.getTime() < RISK_TTL_MS) continue;
       try {
-        const info = (await this.cg.tokenInfo(address, network)).data.attributes;
+        const info = (await cg.tokenInfo(address, network)).data.attributes;
         await this.db.query(
           `INSERT INTO risk_snapshots (network, token_address, is_honeypot, mint_authority, freeze_authority, top10_holders_pct, gt_score, payload)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -170,15 +178,17 @@ export class WalletSync extends EventEmitter {
    * swap's minute. Skipped when the transaction is not a swap or is already stored.
    * Returns the trade in CoinGecko's shape, so call-follow matching treats it like any other.
    */
-  async recordOnchainSwap(w: WalletRef, tx: any): Promise<CgTrade | null> {
+  async recordOnchainSwap(w: WalletRef, tx: any, cg: CoinGecko = this.cg): Promise<CgTrade | null> {
     const swap = swapFromEnhancedTx(tx, w.address);
     if (!swap) return null;
     const exists = await this.db.query("SELECT 1 FROM trades WHERE wallet_id = $1 AND tx_hash = $2", [w.id, swap.signature]);
     if (exists.rows.length) return null;
     let prices = null;
     try {
-      prices = await priceSwap(this.cg, swap);
+      prices = await priceSwap(cg, swap);
     } catch (err) {
+      // Out of CoinGecko credits: store nothing, so the swap is priced properly on a later run.
+      if (err instanceof BudgetError) throw err;
       this.log.warn({ err: String(err), signature: swap.signature }, "swap price lookup failed");
     }
     const stableOrSol = (m: string) => CONCENTRATION_EXEMPT.has(m);
@@ -232,8 +242,13 @@ export class WalletSync extends EventEmitter {
       for (const tx of txs) {
         scanned++;
         try {
-          if (await this.recordOnchainSwap(w, tx)) added++;
+          if (await this.recordOnchainSwap(w, tx, this.bg)) added++;
         } catch (err) {
+          if (err instanceof BudgetError) {
+            // Stop here and leave the wallet marked as not filled in: the next start or button press continues.
+            this.log.warn({ walletId: w.id, added, err: err.message }, "history backfill paused by the CoinGecko budget");
+            return added;
+          }
           this.log.warn({ err: String(err), walletId: w.id }, "backfill skipped a transaction");
         }
       }
@@ -252,30 +267,56 @@ export class WalletSync extends EventEmitter {
    * then refreshes the portfolio either way.
    */
   onChainActivity(w: WalletRef, signature: string | null, tx: unknown = null): Promise<void> {
+    // Signals that arrive while a pass is still waiting to start join that pass (a burst of spam
+    // airdrops costs one refresh, not one each).
+    const waiting = this.waiting.get(w.id);
+    if (waiting) {
+      waiting.items.push({ signature, tx });
+      return waiting.done;
+    }
+    const batch: { items: { signature: string | null; tx: unknown }[]; done: Promise<void> } = { items: [{ signature, tx }], done: Promise.resolve() };
+    this.waiting.set(w.id, batch);
     const prev = this.running.get(w.id) ?? Promise.resolve();
     const next = prev
       .catch(() => undefined)
       .then(async () => {
+        this.waiting.delete(w.id);
+        // Only swaps are worth asking CoinGecko's trade list about. A transaction Helius gave us in full
+        // that is plainly not a swap (a transfer, an airdrop, staking) skips the polling: about 4 calls saved.
+        const lookFor = batch.items.filter((i) => !i.tx || needsTradePoll(i.tx, w.address));
+        const signatures = lookFor.map((i) => i.signature);
         let fresh: CgTrade[] = [];
-        for (const delay of TX_POLL_DELAYS_MS) {
-          await this.sleep(delay);
-          fresh = fresh.concat(await this.syncTrades(w));
-          if (!signature || fresh.some((t) => t.attributes.tx_hash === signature)) break;
+        if (lookFor.length) {
+          for (const delay of TX_POLL_DELAYS_MS) {
+            await this.sleep(delay);
+            fresh = fresh.concat(await this.syncTrades(w));
+            if (signatures.every((s) => !s || fresh.some((t) => t.attributes.tx_hash === s))) break;
+          }
         }
         // Not listed by CoinGecko (e.g. a market-maker fill): read the swap from the transaction itself.
-        if (tx && signature && !fresh.some((t) => t.attributes.tx_hash === signature)) {
-          const own = await this.recordOnchainSwap(w, tx);
-          if (own) fresh.push(own);
+        for (const i of lookFor) {
+          if (i.tx && i.signature && !fresh.some((t) => t.attributes.tx_hash === i.signature)) {
+            const own = await this.recordOnchainSwap(w, i.tx);
+            if (own) fresh.push(own);
+          }
         }
         await this.refreshSnapshots(w);
         for (const trade of fresh) this.emit("trade", { walletId: w.id, trade } satisfies NewTradeEvent);
-        this.log.info({ walletId: w.id, newTrades: fresh.length }, "wallet synced after on-chain activity");
+        this.log.info({ walletId: w.id, signals: batch.items.length, polled: lookFor.length > 0, newTrades: fresh.length }, "wallet synced after on-chain activity");
       })
       .catch((err) => this.log.error({ err: String(err), walletId: w.id }, "wallet sync failed"))
       .finally(() => {
         if (this.running.get(w.id) === next) this.running.delete(w.id);
       });
+    batch.done = next;
     this.running.set(w.id, next);
     return next;
   }
+}
+
+/** A transaction worth looking up in CoinGecko's trade list: Helius calls it a swap, or its balance changes read as one. */
+export function needsTradePoll(tx: any, wallet: string): boolean {
+  // No Helius type (not an enhanced payload): we cannot tell, so check.
+  if (typeof tx?.type !== "string" || tx.type === "SWAP") return true;
+  return swapFromEnhancedTx(tx, wallet) != null;
 }

@@ -12,6 +12,8 @@ const schema = z.object({
   APP_ORIGIN: z.string().url().default("http://localhost:3000"),
   PORT: z.coerce.number().int().positive().default(3000),
   COINGECKO_DAILY_BUDGET: z.coerce.number().int().positive().default(15000),
+  /** All calls ever, across days. The key has 500,000 credits; this keeps a reserve for judging day. */
+  COINGECKO_TOTAL_BUDGET: z.coerce.number().int().positive().default(480000),
   /** 64 hex characters. Encrypts stored WhatsApp logins. Without it, WhatsApp features are off. */
   WA_SESSION_KEY: z.string().default(""),
   NODE_ENV: z.string().default("development"),

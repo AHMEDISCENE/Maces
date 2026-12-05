@@ -2,6 +2,7 @@ import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgBalance, CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
+import { BudgetError } from "../lib/usage.js";
 import { isLikelySpam } from "../portfolio/engine.js";
 import { cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenRisk, type Level } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
@@ -86,6 +87,13 @@ export class AlertService {
     this.running = true;
     try {
       return await this.check();
+    } catch (err) {
+      // Out of today's CoinGecko budget: skip quietly, the next day's checks carry on.
+      if (err instanceof BudgetError) {
+        this.log.info({ reason: err.message }, "alert check skipped");
+        return 0;
+      }
+      throw err;
     } finally {
       this.running = false;
     }
@@ -96,7 +104,7 @@ export class AlertService {
     if (!watched.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
     const { prices, reserves } = await this.cg.tokenPrices(keys);
-    await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL));
+    await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
     const info = await this.latestInfo(keys);
     const now = this.now();
 

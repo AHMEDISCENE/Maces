@@ -110,7 +110,17 @@ At most 3 alerts per check, through the same slow, capped send queue as everythi
 | `/onchain/networks/solana/pools/{address}/ohlcv/minute` | Price at the exact minute of a swap CoinGecko's trade list does not include |
 | `/onchain/networks/solana/tokens/{address}/pools` | Finds a deep pool to price a token-for-token swap |
 
-Calls are rate-limited below the plan's limit and counted per day in the database; the server warns when a day passes its budget. Data by CoinGecko.
+### Staying within the CoinGecko allowance
+
+Every call is counted per day and endpoint in the database (`GET /api/usage`, also on the setup page).
+
+- **Rate:** at most 400 calls a minute, below the plan's limit.
+- **Two priorities.** Requests a person is waiting for (sign-in, Sync now, their own new trade) always go first. Maces' own background work (alerts, call detection, prices on the calls list, history backfill) pauses for the rest of the day once `COINGECKO_DAILY_BUDGET` (default 15,000) is used.
+- **Hard stop:** all calls stop at `COINGECKO_TOTAL_BUDGET` (default 480,000 of the 500,000 credits), so a reserve is left for judging day. Saved data still shows; the API answers 503 with a plain message instead of failing.
+- **Webhook savings:** a transaction Helius labels as not a swap (transfer, airdrop, staking) skips the trade-list polling and only refreshes balances; signals that arrive while a refresh is waiting join it.
+- **Caching:** token risk 30 minutes, call prices 1 minute, one price call for all watched tokens per alert check, nothing fetched for spam tokens.
+
+Data by CoinGecko.
 
 ## How Solana is used
 

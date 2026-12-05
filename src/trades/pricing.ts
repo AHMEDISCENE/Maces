@@ -1,3 +1,4 @@
+import { BudgetError } from "../lib/usage.js";
 import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import { KNOWN_TOKENS } from "../risk/rules.js";
@@ -70,7 +71,8 @@ async function referencePool(cg: CoinGecko, mint: string): Promise<{ pool: strin
       .filter((p) => Number(p.reserveUsd ?? 0) >= MIN_POOL_RESERVE_USD)
       .sort((a, b) => Number(b.reserveUsd) - Number(a.reserveUsd))[0];
     return best ? { pool: best.address, token: mint, label: `deepest ${mint.slice(0, 4)}… pool` } : null;
-  } catch {
+  } catch (err) {
+    if (err instanceof BudgetError) throw err; // out of credits is not "no price": try again later
     return null;
   }
 }

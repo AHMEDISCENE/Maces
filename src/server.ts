@@ -6,7 +6,7 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
 import { Sealer } from "./lib/crypto.js";
-import { usageRecorder } from "./lib/usage.js";
+import { UsageMeter } from "./lib/usage.js";
 import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
@@ -16,9 +16,11 @@ const db = createPool(config.DATABASE_URL);
 await migrate(db);
 
 const warn = (m: string) => console.warn(m);
+const usage = new UsageMeter(db, config.COINGECKO_DAILY_BUDGET, config.COINGECKO_TOTAL_BUDGET, warn);
 const cg = new CoinGecko({
   apiKey: config.COINGECKO_API_KEY,
-  recordUsage: usageRecorder(db, config.COINGECKO_DAILY_BUDGET, warn),
+  recordUsage: (e) => usage.record(e),
+  checkBudget: (p, e) => usage.check(p, e),
 });
 const logger = {
   info: (o: unknown, m?: string) => console.log(m ?? "", o),
@@ -28,7 +30,7 @@ const logger = {
 const sync = new WalletSync(db, cg, logger);
 const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
 if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
-const calls = new CallService(db, cg, logger);
+const calls = new CallService(db, cg.background(), logger); // calls are Maces' own work: they pause first
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 wa?.on("message", (_conversationId: number, msg) => {
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
@@ -38,8 +40,8 @@ sync.on("trade", (e: NewTradeEvent) => {
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
-const alerts = new AlertService(db, cg, sync, wa, logger);
-const app = await buildApp({ config, db, sync, wa, calls, helius, alerts });
+const alerts = new AlertService(db, cg.background(), sync, wa, logger);
+const app = await buildApp({ config, db, sync, wa, calls, helius, alerts, usage });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
