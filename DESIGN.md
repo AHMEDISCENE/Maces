@@ -1,0 +1,257 @@
+---
+name: Maces
+description: Lock in with your pals without ever leaving WhatsApp to check apes.
+colors:
+  harbour-navy: "#173b56"
+  send-teal: "#087f76"
+  glacier-mint: "#bfe4ea"
+  blue-hour-mist: "#e8eff5"
+  paper-panel: "#fafcff"
+  surface-white: "#ffffff"
+  tide-tint: "#deeaf2"
+  chat-theirs: "#e6edf6"
+  chat-mine: "#c6e5ea"
+  ink: "#20251f"
+  ink-navy: "#173b56"
+  slate-muted: "#536a7b"
+  hairline: "#d6dee8"
+  divider: "#ebede7"
+  risk-danger: "#ab3333"
+  risk-danger-bg: "#fbe6e1"
+  risk-caution: "#846019"
+  risk-caution-bg: "#fbf0d7"
+  risk-ok: "#40533f"
+  risk-ok-bg: "#e3efe4"
+  pistachio-bg: "#f1f4eb"
+  pistachio-tint: "#e6eddc"
+  pistachio-accent: "#cde7a2"
+  pistachio-ink: "#232b21"
+  after-hours-bg: "#0a1024"
+  after-hours-surface: "#14213a"
+  after-hours-tint: "#243653"
+  after-hours-accent: "#a9c4ed"
+  after-hours-ink: "#eff4fb"
+  after-hours-muted: "#bbccdd"
+typography:
+  display:
+    fontFamily: "Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+    fontSize: "43px"
+    fontWeight: 700
+    lineHeight: 1.2
+  headline:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "34px"
+    fontWeight: 700
+    lineHeight: 1.2
+  title:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "22px"
+    fontWeight: 700
+  body:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1.4
+  body-sm:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+  label:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "11px"
+    fontWeight: 700
+    letterSpacing: "0.06em"
+  data:
+    fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "20px"
+    fontWeight: 700
+    fontFeature: "\"tnum\" 1, \"cv11\" 1"
+rounded:
+  xs: "6px"
+  sm: "9px"
+  md: "12px"
+  lg: "18px"
+  xl: "22px"
+  field: "26px"
+  full: "999px"
+spacing:
+  xxs: "4px"
+  xs: "6px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
+components:
+  button-primary:
+    backgroundColor: "{colors.harbour-navy}"
+    textColor: "{colors.surface-white}"
+    rounded: "{rounded.xs}"
+    padding: "7px 12px"
+  button-secondary:
+    backgroundColor: "{colors.surface-white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.xs}"
+    padding: "7px 12px"
+  button-send:
+    backgroundColor: "{colors.send-teal}"
+    textColor: "{colors.surface-white}"
+    rounded: "{rounded.full}"
+    size: "50px"
+  chat-field:
+    backgroundColor: "{colors.surface-white}"
+    textColor: "{colors.ink-navy}"
+    rounded: "{rounded.field}"
+    height: "52px"
+  tab-active:
+    backgroundColor: "{colors.glacier-mint}"
+    textColor: "{colors.ink-navy}"
+    rounded: "{rounded.md}"
+    height: "40px"
+  message-theirs:
+    backgroundColor: "{colors.surface-white}"
+    textColor: "{colors.ink-navy}"
+    rounded: "{rounded.lg}"
+    padding: "10px 14px 16px 12px"
+  message-mine:
+    backgroundColor: "{colors.tide-tint}"
+    textColor: "{colors.ink-navy}"
+    rounded: "{rounded.lg}"
+    padding: "10px 14px 16px 12px"
+  risk-badge-danger:
+    backgroundColor: "{colors.risk-danger-bg}"
+    textColor: "{colors.risk-danger}"
+    rounded: "{rounded.xs}"
+    padding: "5px 10px"
+  risk-badge-caution:
+    backgroundColor: "{colors.risk-caution-bg}"
+    textColor: "{colors.risk-caution}"
+    rounded: "{rounded.xs}"
+    padding: "5px 10px"
+  risk-badge-ok:
+    backgroundColor: "{colors.risk-ok-bg}"
+    textColor: "{colors.risk-ok}"
+    rounded: "{rounded.xs}"
+    padding: "5px 10px"
+---
+
+# Design System: Maces
+
+## Overview
+
+**Creative North Star: "The Group Chat Desk"**
+
+Maces is a calm desk set up beside the group chat. It borrows the softness of a messaging app (rounded bubbles, pill fields, friendly avatars) so it feels like part of the conversation, then turns precise wherever money and risk appear: tabular numbers, exact prices with their source and time, and risk in plain words.
+
+Density is moderate. Desktop is a three-part workspace (chats, conversation, group data) with a draggable splitter; phones get one screen at a time with a floating navigation bar. Surfaces are flat and tinted at rest; only things that float above the page cast a shadow. Colour carries meaning: navy and teal for actions, mint for "you are here", and red and amber only for risk.
+
+Three themes share one structure: **Blue Hour** (default, cool daylight), **Pistachio** (soft green daylight) and **After Hours** (deep night gradient). A theme swaps colours, never layout.
+
+**Key Characteristics:**
+- Soft, tactile containers; precise, tabular data inside them.
+- Flat tinted surfaces; shadows only on floating elements.
+- Red and amber are reserved for risk.
+- Inter throughout, one family for everything.
+- Same structure in all three themes.
+
+## Colors
+
+A cool, low-saturation base with one confident navy, one action teal and a strictly reserved risk palette.
+
+### Primary
+- **Harbour Navy**: primary buttons on desktop, selected chat row, the ink of phone screens. The brand's anchor.
+- **Send Teal**: the send button, quote and pin accents, focus rings, text selection and the caret. The one "do it now" colour.
+- **Glacier Mint**: the active tab and "you are here" highlights in Blue Hour (Pistachio uses its green accent, After Hours its periwinkle).
+
+### Neutral
+- **Blue Hour Mist**: page background.
+- **Paper Panel** and **Surface White**: panels, cards, chat bubbles from others, the chat field.
+- **Tide Tint**: your own bubbles, quote previews, secondary card fills, pills.
+- **Ink** and **Slate Muted**: body text and secondary text.
+- **Hairline** and **Divider**: 1px borders and inset dividers.
+
+### Risk
+- **Risk Danger**, **Risk Caution**, **Risk OK**, each with its own light background, used for badges, notices and risk rows.
+
+### Named Rules
+**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip.
+
+**The Unknown Is Not Green Rule.** A token with missing or unchecked data never gets the OK colour. It shows as unknown or Caution with a plain reason.
+
+**The Theme Swaps Colour Only Rule.** Pistachio and After Hours redefine the same roles (background, surface, tint, accent, ink, muted, danger); components never branch on theme for layout.
+
+## Typography
+
+**Display Font:** Inter (with ui-sans-serif, system-ui fallback)
+**Body Font:** Inter
+**Label/Mono Font:** Inter for labels; system monospace only for contract addresses.
+
+**Character:** One sturdy, neutral family that reads like a messaging app at small sizes and like a trading terminal in numbers. Tabular figures are always on.
+
+### Hierarchy
+- **Display** (logo "maces.", phone "Chats" heading): bold, the brand's voice.
+- **Headline** (desktop chat title, "Group overview"): bold, single line, truncates.
+- **Title** (phone chat title, card headings, big prices): bold.
+- **Body** (messages, chat field): regular, comfortable reading in bubbles.
+- **Body small** (meta, previews, timestamps): regular, muted.
+- **Label** (section labels, risk badges): bold, sometimes uppercase with wide tracking.
+- **Data** (prices, PnL, stats): bold with tabular numerals so columns line up.
+
+### Named Rules
+**The Tabular Money Rule.** Every price, percentage and amount uses tabular figures and shows its unit ($, %, token symbol).
+
+## Layout
+
+Desktop: three columns (followed chats about 248px, conversation about 520px and resizable, group data fills the rest), swappable so data can sit in the centre. Below 1100px the columns stack. At 640px and under, the app becomes phone screens: chat list, then a thread with Conversation and Group overview tabs, plus a floating bottom navigation that hides inside a thread. Spacing steps are 4, 6, 8, 12, 16 and 24px; 12px is the default gap. The page resizes for the on-screen keyboard so the chat field stays visible.
+
+## Elevation & Depth
+
+Mostly flat. Cards, bubbles and panels separate by tint, not shadow. Shadows are reserved for elements that float above the page: the floating navigation, pinned-call cards, pop-up menus, the market drawer and toasts. Every shadow has a vertical offset and a soft blur in navy-tinted black, never a hard or zero-offset halo.
+
+### Named Rules
+**The Only Floaters Cast Shadows Rule.** If it scrolls with the page, it is flat. If it hovers over the page, it gets one soft, offset shadow.
+
+## Shapes
+
+Soft and rounded, scaled to size: small controls and badges about 6px, cards about 9 to 12px, message bubbles and phone cards about 18px, the navigation bar and chat field as full pills, avatars and the send button as circles. Dividers are inset (they stop short of the edges). No side bars down one edge of a box; emphasis uses a tint, a full border or a leading icon.
+
+## Components
+
+### Buttons
+- **Shape:** gently rounded (6px) on desktop; full pills or circles for phone actions.
+- **Primary:** Harbour Navy with white bold text.
+- **Secondary:** white with a hairline border.
+- **Send:** a 50px Send Teal circle with a paper-plane icon, beside the chat field; dims when WhatsApp is disconnected.
+- **Hover / Focus / Active:** a slight brighten on hover, a 2px Send Teal focus ring for keyboards only, a small scale-down on press.
+
+### Chat field
+- **Style:** a white pill (52px tall) with an emoji button on the left and an attach button on the right; quotes show as a tinted preview inside the top of the field with a remove button.
+- **Focus:** a soft 2px accent ring around the whole field.
+
+### Navigation
+- **Phone:** a floating, frosted-glass pill with three icon tabs (Chats, Thread, Overview). One highlight glides to the chosen tab, which widens to show its name. Hidden inside a thread.
+- **Desktop:** the left column of followed chats; the selected chat is filled Harbour Navy.
+
+### Message bubbles
+- **Theirs:** white; **yours:** Tide Tint, right-aligned; **Maces notices:** the risk background colour, visible only to you. Each has avatar, name, time and body; quoted calls render as a tinted, tappable quote with a pin icon.
+
+### Pinned-call stack (signature)
+A stack of cards above the thread on phones. Each card shows the call, its result since the call, who made it and the entry price. Swipe the top card up and the cards behind step forward one by one; tap a card for "Open in Market" and "Quote in chat"; fold the stack into a small pill.
+
+### Risk badge
+- **Style:** small rounded label in the risk colour on its light background, with the level name (OK, Caution, Danger) and always a plain reason nearby.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** keep red and amber for risk and errors only.
+- **Do** show every price with its source and how long ago it was fetched.
+- **Do** use drawn line icons (2px stroke) for actions; emoji belong in message content only.
+- **Do** keep motion short (about 0.2 to 0.3s), ease-out with no bounce, and respect reduced-motion settings.
+- **Do** label all demo and design data as sample data.
+
+### Don't:
+- **Don't** show missing data as OK or green.
+- **Don't** add shadows to flat, in-page cards.
+- **Don't** put a coloured bar down one side of a box.
+- **Don't** use emoji or text symbols as UI icons.
+- **Don't** change layout between themes; only colours change.

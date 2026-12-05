@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T21:00:00Z",
+  "title": "Design System: Maces",
+  "extensions": {
+    "colorMeta": {
+      "harbour-navy": {
+        "role": "primary",
+        "displayName": "Harbour Navy",
+        "tonalRamp": [
+          "#0b1d2b",
+          "#12304a",
+          "#173b56",
+          "#2f5675",
+          "#557894",
+          "#8aa3b8",
+          "#c3d1dd",
+          "#eaf0f5"
+        ]
+      },
+      "send-teal": {
+        "role": "primary",
+        "displayName": "Send Teal",
+        "tonalRamp": [
+          "#033a36",
+          "#055c56",
+          "#087f76",
+          "#2b9a91",
+          "#5ab4ad",
+          "#8fcdc8",
+          "#c4e6e3",
+          "#ecf7f6"
+        ]
+      },
+      "glacier-mint": {
+        "role": "primary",
+        "displayName": "Glacier Mint",
+        "tonalRamp": [
+          "#1f4a52",
+          "#3d727b",
+          "#6aa3ac",
+          "#94c8d0",
+          "#bfe4ea",
+          "#d4edf1",
+          "#e6f5f7",
+          "#f5fbfc"
+        ]
+      },
+      "blue-hour-mist": {
+        "role": "neutral",
+        "displayName": "Blue Hour Mist"
+      },
+      "tide-tint": {
+        "role": "neutral",
+        "displayName": "Tide Tint"
+      },
+      "slate-muted": {
+        "role": "neutral",
+        "displayName": "Slate Muted"
+      },
+      "risk-danger": {
+        "role": "tertiary",
+        "displayName": "Risk Danger"
+      },
+      "risk-caution": {
+        "role": "tertiary",
+        "displayName": "Risk Caution"
+      },
+      "risk-ok": {
+        "role": "tertiary",
+        "displayName": "Risk OK"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Logo and the phone Chats heading."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Prices, PnL and stats with tabular figures."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float-sm",
+        "value": "0 4px 12px rgba(10,20,40,.1)",
+        "purpose": "Small floating pills (folded pinned calls)."
+      },
+      {
+        "name": "float-md",
+        "value": "0 6px 18px rgba(10,20,40,.12)",
+        "purpose": "Pinned-call cards."
+      },
+      {
+        "name": "nav",
+        "value": "0 4px 14px rgba(20,36,59,.16), inset 0 1px 0 rgba(255,255,255,.18)",
+        "purpose": "Floating phone navigation."
+      },
+      {
+        "name": "popover",
+        "value": "0 10px 30px rgba(20,36,59,.18)",
+        "purpose": "Emoji and attach pop-ups."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(.32,.72,0,1)",
+        "purpose": "Default easing; no overshoot."
+      },
+      {
+        "name": "duration-standard",
+        "value": "300ms",
+        "purpose": "Nav highlight, pinned-card movement."
+      },
+      {
+        "name": "duration-fast",
+        "value": "180ms",
+        "purpose": "Pop-ups and hover states."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "stacked",
+        "value": "1100px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Main desktop action, e.g. + Pin call.",
+      "html": "<button class=\"ds-btn-primary\">+ Pin call</button>",
+      "css": ".ds-btn-primary{background:#173b56;color:#fff;border:0;border-radius:6px;padding:7px 12px;font:700 13px Inter,system-ui,sans-serif;transition:filter .18s}.ds-btn-primary:hover{filter:brightness(1.12)}.ds-btn-primary:focus-visible{outline:2px solid #087f76;outline-offset:2px}.ds-btn-primary:active{transform:scale(.97)}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Lesser action, e.g. + Set alert.",
+      "html": "<button class=\"ds-btn-secondary\">+ Set alert</button>",
+      "css": ".ds-btn-secondary{background:#fff;color:#20251f;border:1px solid #d6dee8;border-radius:6px;padding:7px 12px;font:700 13px Inter,system-ui,sans-serif}.ds-btn-secondary:hover{background:#f4f7fa}.ds-btn-secondary:focus-visible{outline:2px solid #087f76;outline-offset:2px}"
+    },
+    {
+      "name": "Chat Bar",
+      "kind": "input",
+      "refersTo": "chat-field",
+      "description": "Pill field with emoji and attach, plus the round teal send button.",
+      "html": "<form class=\"ds-chat\"><div class=\"ds-field\"><span class=\"ds-ic\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8.5 14.5s1.3 1.8 3.5 1.8 3.5-1.8 3.5-1.8\"/></svg></span><input placeholder=\"Write a message…\"><span class=\"ds-ic\"><svg viewBox=\"0 0 24 24\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"m21 11-8.6 8.6a5 5 0 0 1-7-7l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l8-8\"/></svg></span></div><button class=\"ds-send\" aria-label=\"Send\"><svg viewBox=\"0 0 22 22\" width=\"22\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linejoin=\"round\"><path d=\"M3.4 2.8 20 11 3.4 19.2 5.4 11z\"/><path d=\"M5.4 11h14.8\"/></svg></button></form>",
+      "css": ".ds-chat{display:flex;gap:10px;align-items:center;background:#e8eff5;padding:12px}.ds-field{flex:1;display:flex;align-items:center;gap:8px;height:52px;padding:0 14px;background:#fff;border-radius:26px}.ds-field:focus-within{box-shadow:0 0 0 2px #bfe4ea}.ds-field input{flex:1;border:0;outline:0;font:15px Inter,system-ui,sans-serif;color:#173b56;caret-color:#087f76}.ds-ic{color:#64757e}.ds-send{width:50px;height:50px;border-radius:25px;border:0;background:#087f76;color:#fff;display:grid;place-items:center}.ds-send:active{transform:scale(.94)}"
+    },
+    {
+      "name": "Floating Navigation",
+      "kind": "nav",
+      "description": "Phone tab bar; one highlight glides to the active tab.",
+      "html": "<nav class=\"ds-nav\"><a>Chats</a><a class=\"on\">Thread</a><a>Overview</a></nav>",
+      "css": ".ds-nav{display:inline-flex;gap:0;padding:4px;height:54px;border-radius:27px;background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.63);backdrop-filter:blur(24px) saturate(180%);box-shadow:0 4px 14px rgba(20,36,59,.16)}.ds-nav a{width:78px;display:grid;place-items:center;border-radius:22px;color:#60727d;font:700 15px Inter,system-ui,sans-serif}.ds-nav a.on{width:126px;background:rgba(255,255,255,.94);color:#203341;transition:width .3s cubic-bezier(.32,.72,0,1)}"
+    },
+    {
+      "name": "Phone Tabs",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Conversation / Group overview switch.",
+      "html": "<div class=\"ds-tabs\"><button class=\"on\">Conversation</button><button>Group overview</button></div>",
+      "css": ".ds-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px 4px;background:#fff;border-radius:16px;width:362px}.ds-tabs button{height:40px;border:0;border-radius:13px;background:#fff;color:#173b56;font:700 14px Inter,system-ui,sans-serif;text-align:left;padding:0 20px}.ds-tabs .on{background:#bfe4ea;color:#192f39}"
+    },
+    {
+      "name": "Message Bubble",
+      "kind": "card",
+      "refersTo": "message-theirs",
+      "description": "Chat message from another member.",
+      "html": "<div class=\"ds-msg\"><div class=\"ds-who\"><b>Sample Ade</b><time>10:41</time></div><p>SOL looking heavy today</p></div>",
+      "css": ".ds-msg{width:323px;background:#fff;border-radius:18px;padding:10px 14px 16px 12px;color:#173b56;font:15px Inter,system-ui,sans-serif}.ds-who{display:flex;justify-content:space-between;font-size:14px}.ds-who time{font-size:12px;color:#536a7b}.ds-msg p{margin:14px 0 0 2px}"
+    },
+    {
+      "name": "Pinned-call Card",
+      "kind": "custom",
+      "description": "Top card of the phone pinned-call stack.",
+      "html": "<div class=\"ds-pin\"><span class=\"ds-pin-ic\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M12 17v5M9 3h6l-1 7 4 4H6l4-4z\"/></svg></span><div><b>Long SOL</b> <span class=\"ds-up\">+4.2%</span><small>Sample Ade · $142.10 entry · 1h ago</small></div><span class=\"ds-n\">1/3</span></div>",
+      "css": ".ds-pin{display:flex;align-items:center;gap:10px;width:362px;background:#fff;color:#173b56;border-radius:18px;padding:10px 12px;box-shadow:0 6px 18px rgba(10,20,40,.12);font:15px Inter,system-ui,sans-serif}.ds-pin div{flex:1}.ds-pin small{display:block;font-size:12px;color:#536a7b;margin-top:3px}.ds-up{color:#13824a;font-weight:700}.ds-pin-ic{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:#deeaf2}.ds-n{height:24px;padding:0 9px;border-radius:12px;background:#deeaf2;font-size:12px;font-weight:700;display:inline-flex;align-items:center}"
+    },
+    {
+      "name": "Risk Badge",
+      "kind": "chip",
+      "refersTo": "risk-badge-danger",
+      "description": "Risk level label; always paired with a plain reason.",
+      "html": "<span class=\"ds-risk danger\">Danger</span> <span class=\"ds-risk caution\">Caution</span> <span class=\"ds-risk ok\">OK</span>",
+      "css": ".ds-risk{display:inline-block;border-radius:6px;padding:5px 10px;font:700 11px Inter,system-ui,sans-serif;text-transform:uppercase;letter-spacing:.04em}.ds-risk.danger{background:#fbe6e1;color:#ab3333}.ds-risk.caution{background:#fbf0d7;color:#846019}.ds-risk.ok{background:#e3efe4;color:#40533f}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Group Chat Desk",
+    "overview": "Maces is a calm desk set up beside the group chat. It borrows the softness of a messaging app so it feels like part of the conversation, then turns precise wherever money and risk appear. Surfaces are flat and tinted at rest; only floating things cast a shadow. Three themes share one structure.",
+    "keyCharacteristics": [
+      "Soft, tactile containers; precise, tabular data inside them.",
+      "Flat tinted surfaces; shadows only on floating elements.",
+      "Red and amber are reserved for risk.",
+      "Inter throughout, one family for everything.",
+      "Same structure in all three themes."
+    ],
+    "rules": [
+      {
+        "name": "The Risk Owns Red Rule",
+        "body": "Red and amber appear only to communicate risk or errors.",
+        "section": "colors"
+      },
+      {
+        "name": "The Unknown Is Not Green Rule",
+        "body": "Missing or unchecked data never gets the OK colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The Theme Swaps Colour Only Rule",
+        "body": "Themes redefine the same roles; layout never changes per theme.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Money Rule",
+        "body": "Every price, percentage and amount uses tabular figures and shows its unit.",
+        "section": "typography"
+      },
+      {
+        "name": "The Only Floaters Cast Shadows Rule",
+        "body": "In-page surfaces are flat; floating ones get one soft, offset shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep red and amber for risk and errors only.",
+      "Do show every price with its source and how long ago it was fetched.",
+      "Do use drawn line icons (2px stroke) for actions; emoji belong in message content only.",
+      "Do keep motion short (about 0.2 to 0.3s), ease-out with no bounce, and respect reduced-motion settings.",
+      "Do label all demo and design data as sample data."
+    ],
+    "donts": [
+      "Don't show missing data as OK or green.",
+      "Don't add shadows to flat, in-page cards.",
+      "Don't put a coloured bar down one side of a box.",
+      "Don't use emoji or text symbols as UI icons.",
+      "Don't change layout between themes; only colours change."
+    ]
+  }
+}
