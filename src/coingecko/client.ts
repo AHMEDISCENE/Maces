@@ -1,0 +1,145 @@
+import type {
+  CgBalancesResponse,
+  CgPnlResponse,
+  CgTokenInfoResponse,
+  CgTokenPriceResponse,
+  CgTradesResponse,
+} from "./types.js";
+
+export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
+
+/** Records one call per endpoint name. Backed by the api_usage table in production. */
+export type UsageRecorder = (endpoint: string) => Promise<void> | void;
+
+export interface CoinGeckoOptions {
+  apiKey: string;
+  /** Calls allowed per minute. The Analyst plan allows 500; stay under it. */
+  perMinute?: number;
+  recordUsage?: UsageRecorder;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export class CoinGeckoError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly endpoint: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Sliding one-minute window. Waits instead of letting CoinGecko reject the call. */
+class MinuteLimiter {
+  private stamps: number[] = [];
+  constructor(
+    private readonly limit: number,
+    private readonly now: () => number,
+    private readonly sleep: (ms: number) => Promise<void>,
+  ) {}
+  async take(): Promise<void> {
+    for (;;) {
+      const t = this.now();
+      this.stamps = this.stamps.filter((s) => t - s < 60_000);
+      if (this.stamps.length < this.limit) {
+        this.stamps.push(t);
+        return;
+      }
+      await this.sleep(60_000 - (t - this.stamps[0]!) + 5);
+    }
+  }
+}
+
+export class CoinGecko {
+  private readonly limiter: MinuteLimiter;
+  private readonly fetchImpl: typeof fetch;
+  private readonly sleep: (ms: number) => Promise<void>;
+
+  constructor(private readonly opts: CoinGeckoOptions) {
+    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.limiter = new MinuteLimiter(opts.perMinute ?? 400, opts.now ?? Date.now, this.sleep);
+  }
+
+  /** endpoint is a short stable name used for usage counting, e.g. "wallet_balances". */
+  async get<T>(endpoint: string, path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
+    const url = new URL(CG_BASE + path);
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
+
+    let attempt = 0;
+    for (;;) {
+      await this.limiter.take();
+      await this.opts.recordUsage?.(endpoint);
+      const res = await this.fetchImpl(url, {
+        headers: { accept: "application/json", "x-cg-pro-api-key": this.opts.apiKey },
+      });
+      if (res.ok) return (await res.json()) as T;
+
+      // 429 and 5xx are worth retrying with backoff; anything else is a real error.
+      const retryable = res.status === 429 || res.status >= 500;
+      if (retryable && attempt < 3) {
+        const wait = Number(res.headers.get("retry-after")) * 1000 || 1000 * 2 ** attempt;
+        attempt++;
+        await this.sleep(wait);
+        continue;
+      }
+      const body = (await res.text()).slice(0, 300);
+      // Never include the URL's query string or headers in errors: keep keys out of logs.
+      throw new CoinGeckoError(`CoinGecko ${endpoint} failed with ${res.status}: ${body}`, res.status, endpoint);
+    }
+  }
+
+  walletBalances(address: string, network = "solana") {
+    return this.get<CgBalancesResponse>("wallet_balances", `/onchain/wallets/${address}/balances`, {
+      networks: network,
+      per_page: 100,
+    });
+  }
+
+  /** from/to are ISO strings (YYYY-MM-DDTHH:MM). CoinGecko requires both or neither. */
+  walletTrades(address: string, opts: { network?: string; from?: string; to?: string; cursor?: string } = {}) {
+    const network = opts.network ?? "solana";
+    return this.get<CgTradesResponse>("wallet_trades", `/onchain/networks/${network}/wallets/${address}/trades`, {
+      from: opts.from,
+      to: opts.to,
+      cursor: opts.cursor,
+      per_page: 300,
+    });
+  }
+
+  walletPnl(address: string, network = "solana") {
+    return this.get<CgPnlResponse>("wallet_pnl", `/onchain/wallets/${address}/pnl`, {
+      networks: network,
+      per_page: 100,
+    });
+  }
+
+  tokenInfo(tokenAddress: string, network = "solana") {
+    return this.get<CgTokenInfoResponse>("token_info", `/onchain/networks/${network}/tokens/${tokenAddress}/info`);
+  }
+
+  /** Up to 100 addresses per call; larger lists are split automatically. */
+  async tokenPrices(addresses: string[], network = "solana") {
+    const prices: Record<string, string | null> = {};
+    const reserves: Record<string, string | null> = {};
+    const unique = [...new Set(addresses)];
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
+      const res = await this.get<CgTokenPriceResponse>(
+        "token_price",
+        `/onchain/simple/networks/${network}/token_price/${chunk.join(",")}`,
+        { include_total_reserve_in_usd: true },
+      );
+      // Solana addresses are case-sensitive: match exactly first. Fall back to a case-insensitive
+      // match only for keys CoinGecko returned in another case (EVM addresses are lower-cased).
+      const asked = new Set(chunk);
+      const byLower = new Map(chunk.map((a) => [a.toLowerCase(), a]));
+      const key = (k: string) => (asked.has(k) ? k : (byLower.get(k.toLowerCase()) ?? k));
+      for (const [k, v] of Object.entries(res.data.attributes.token_prices ?? {})) prices[key(k)] = v;
+      for (const [k, v] of Object.entries(res.data.attributes.total_reserve_in_usd ?? {})) reserves[key(k)] = v;
+    }
+    return { prices, reserves };
+  }
+}

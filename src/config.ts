@@ -1,0 +1,32 @@
+import "dotenv/config";
+import { z } from "zod";
+
+// All configuration comes from environment variables. Secrets are never hard-coded.
+const schema = z.object({
+  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  COINGECKO_API_KEY: z.string().default(""),
+  HELIUS_WEBHOOK_SECRET: z.string().default(""),
+  SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
+  APP_ORIGIN: z.string().url().default("http://localhost:3000"),
+  PORT: z.coerce.number().int().positive().default(3000),
+  COINGECKO_DAILY_BUDGET: z.coerce.number().int().positive().default(15000),
+  NODE_ENV: z.string().default("development"),
+});
+
+export type Config = z.infer<typeof schema>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("\n  ");
+    throw new Error(`Invalid configuration:\n  ${problems}`);
+  }
+  const cfg = parsed.data;
+  if (cfg.NODE_ENV === "production") {
+    if (!cfg.COINGECKO_API_KEY) throw new Error("COINGECKO_API_KEY is required in production");
+    if (cfg.HELIUS_WEBHOOK_SECRET.length < 32) {
+      throw new Error("HELIUS_WEBHOOK_SECRET must be at least 32 characters in production");
+    }
+  }
+  return cfg;
+}

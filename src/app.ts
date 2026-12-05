@@ -1,0 +1,188 @@
+import cookie from "@fastify/cookie";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
+import { z } from "zod";
+import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } from "./auth/session.js";
+import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
+import type { Config } from "./config.js";
+import type { Db } from "./db/pool.js";
+import { parseHeliusPayload } from "./trades/helius.js";
+import type { WalletRef, WalletSync } from "./trades/sync.js";
+
+export interface AppDeps {
+  config: Config;
+  db: Db;
+  sync: WalletSync;
+}
+
+export async function buildApp({ config, db, sync }: AppDeps) {
+  const app = Fastify({
+    logger: {
+      level: config.NODE_ENV === "test" ? "silent" : "info",
+      // Never log credentials.
+      redact: ["req.headers.authorization", "req.headers.cookie", "req.headers['x-cg-pro-api-key']"],
+    },
+    trustProxy: true,
+    bodyLimit: 2 * 1024 * 1024,
+  });
+  await app.register(cookie);
+
+  const origin = new URL(config.APP_ORIGIN);
+  const secureCookie = origin.protocol === "https:";
+
+  function userId(req: FastifyRequest): number | null {
+    return readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]);
+  }
+  function requireUser(req: FastifyRequest, reply: FastifyReply): number | null {
+    const id = userId(req);
+    if (id == null) void reply.code(401).send({ error: "Sign in first" });
+    return id;
+  }
+  async function ownWallet(uid: number, walletId: number): Promise<WalletRef | null> {
+    const { rows } = await db.query<WalletRef>(
+      "SELECT id::int AS id, address, network FROM wallets WHERE id = $1 AND user_id = $2",
+      [walletId, uid],
+    );
+    return rows[0] ?? null;
+  }
+
+  app.get("/healthz", async () => {
+    await db.query("SELECT 1");
+    return { ok: true };
+  });
+
+  // ---- Wallet sign-in ----
+  app.post("/api/auth/nonce", async (req, reply) => {
+    const body = z.object({ address: z.string() }).safeParse(req.body);
+    if (!body.success || !isSolanaAddress(body.data.address)) return reply.code(400).send({ error: "Not a Solana address" });
+    const nonce = newNonce();
+    const message = buildMessage({ domain: origin.host, origin: origin.origin, address: body.data.address, nonce, issuedAt: new Date() });
+    await db.query("DELETE FROM auth_nonces WHERE expires_at < now()");
+    await db.query("INSERT INTO auth_nonces (nonce, address, message, expires_at) VALUES ($1,$2,$3,$4)", [
+      nonce,
+      body.data.address,
+      message,
+      new Date(Date.now() + NONCE_TTL_MS),
+    ]);
+    return { nonce, message };
+  });
+
+  app.post("/api/auth/verify", async (req, reply) => {
+    const body = z.object({ address: z.string(), nonce: z.string(), signature: z.string() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Missing address, nonce or signature" });
+    const { address, nonce, signature } = body.data;
+    // Single use: the nonce is deleted whether or not the signature is valid.
+    const { rows } = await db.query<{ message: string; address: string; expires_at: Date }>(
+      "DELETE FROM auth_nonces WHERE nonce = $1 RETURNING message, address, expires_at",
+      [nonce],
+    );
+    const row = rows[0];
+    if (!row || row.address !== address || row.expires_at < new Date()) {
+      return reply.code(400).send({ error: "Sign-in request expired. Try again." });
+    }
+    if (!verifySignature(row.message, signature, address)) {
+      return reply.code(401).send({ error: "Signature does not match this wallet" });
+    }
+
+    const existing = await db.query<{ user_id: number }>(
+      "SELECT user_id::int AS user_id FROM wallets WHERE network = 'solana' AND address = $1",
+      [address],
+    );
+    let uid = existing.rows[0]?.user_id ?? null;
+    const signedIn = userId(req);
+    if (uid == null) {
+      // A new wallet joins the signed-in user, or creates a new user.
+      uid = signedIn ?? (await db.query<{ id: number }>("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0]!.id;
+      await db.query(
+        "INSERT INTO wallets (user_id, network, address, signed_message, signature) VALUES ($1, 'solana', $2, $3, $4)",
+        [uid, address, row.message, signature],
+      );
+    } else if (signedIn != null && signedIn !== uid) {
+      return reply.code(409).send({ error: "This wallet is already linked to another Maces account" });
+    }
+
+    reply.setCookie(SESSION_COOKIE, signSession(config.SESSION_SECRET, uid), {
+      path: "/",
+      httpOnly: true,
+      secure: secureCookie,
+      sameSite: "lax",
+      maxAge: Math.floor(SESSION_TTL_MS / 1000),
+    });
+    return { userId: uid };
+  });
+
+  app.post("/api/auth/logout", async (_req, reply) => {
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  app.get("/api/me", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const wallets = await db.query(
+      "SELECT id::int AS id, network, address, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
+      [uid],
+    );
+    return { userId: uid, wallets: wallets.rows };
+  });
+
+  // ---- Own wallets (sharing with others comes with the chat features) ----
+  const lastManualSync = new Map<number, number>();
+  app.post<{ Params: { id: string } }>("/api/wallets/:id/sync", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const w = await ownWallet(uid, Number(req.params.id));
+    if (!w) return reply.code(404).send({ error: "Wallet not found" });
+    const last = lastManualSync.get(w.id) ?? 0;
+    if (Date.now() - last < 30_000) return reply.code(429).send({ error: "Synced less than 30 seconds ago" });
+    lastManualSync.set(w.id, Date.now());
+    const fresh = await sync.syncNow(w);
+    return { newTrades: fresh.length };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/wallets/:id/portfolio", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const w = await ownWallet(uid, Number(req.params.id));
+    if (!w) return reply.code(404).send({ error: "Wallet not found" });
+    const view = await sync.portfolio(w);
+    if (!view) return reply.code(404).send({ error: "Not synced yet" });
+    return { ...view, attribution: "Data by CoinGecko" };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/wallets/:id/trades", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const w = await ownWallet(uid, Number(req.params.id));
+    if (!w) return reply.code(404).send({ error: "Wallet not found" });
+    const { rows } = await db.query(
+      `SELECT id, tx_hash, block_time, kind, pool_address, pool_dex, from_token, to_token, from_amount, to_amount,
+              price_from_usd, price_to_usd, volume_usd FROM trades WHERE wallet_id = $1 ORDER BY block_time DESC LIMIT 100`,
+      [w.id],
+    );
+    return { trades: rows, attribution: "Data by CoinGecko" };
+  });
+
+  // ---- Helius webhook: "one of your wallets just did something on-chain" ----
+  app.post("/webhooks/helius", async (req, reply) => {
+    const given = req.headers.authorization ?? "";
+    if (!config.HELIUS_WEBHOOK_SECRET || !safeEqual(given, config.HELIUS_WEBHOOK_SECRET)) {
+      return reply.code(401).send({ error: "unauthorized" });
+    }
+    const signals = parseHeliusPayload(req.body);
+    const all = [...new Set(signals.flatMap((s) => [...s.accounts]))];
+    if (all.length) {
+      const { rows } = await db.query<WalletRef>(
+        "SELECT id::int AS id, address, network FROM wallets WHERE network = 'solana' AND address = ANY($1)",
+        [all],
+      );
+      for (const w of rows) {
+        const sig = signals.find((s) => s.accounts.has(w.address))?.signature ?? null;
+        void sync.onChainActivity(w, sig); // answer Helius now; the sync runs in the background
+      }
+      req.log.info({ transactions: signals.length, matchedWallets: rows.length }, "helius signal");
+    }
+    return { ok: true };
+  });
+
+  return app;
+}

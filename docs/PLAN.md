@@ -289,4 +289,13 @@ Telegram connector (user login via GramJS), new-token sharing delay, mentoring m
 - **Risk fields exist** on token info: `gt_score` with breakdown, `mint_authority`, `freeze_authority`, `is_honeypot`, top-10 holder share. Values are text: "yes", "no" or **"unknown"**. "Unknown" must show as "not checked", not as safe and not as danger.
 - ⚠️ **Fake tokens confirmed:** a real wallet held several tokens named "USD Coin / USDC" that are not real USDC (different contract, no price, almost no liquidity). The pool-size filter and showing the contract address are required, not optional.
 - ⚠️ **PnL endpoint's unrealized figure can disagree with real holdings:** one wallet showed 222 SOL still "held" in PnL (303 bought, 81 sold) but no SOL in its balances, likely because tokens moved out by transfer are not counted. **Fix:** use the PnL endpoint for average buy price and realized PnL only. Compute unrealized ourselves: actual balance × (current price − average buy price). To confirm with our own wallets.
-- Still to test: native SOL in balances, pump.fun tokens, Helius webhook, Baileys on Railway.
+- **Native SOL is included** in wallet balances (`token_type: "native"`, address `111...111`, symbol sometimes empty). Its buy history is recorded under wrapped SOL, so Maces maps native SOL to wSOL for the entry price.
+- ⚠️ **Disguised token names confirmed:** a real wallet held a token named "CDSU" with a hidden right-to-left character, so it displays as "USDC". Maces strips hidden characters for display and rates such tokens danger.
+- Still to test: pump.fun tokens, Helius webhook (needs the Railway URL), Baileys on Railway.
+
+## 17. Back end built (5 Dec)
+
+- Wallet sign-in (SIWS), Helius webhook with a shared secret, CoinGecko client with rate limit, retries and a daily call counter.
+- Trade sync: waits for the exact Helius transaction to appear in CoinGecko trades, then refreshes balances, PnL and risk.
+- Portfolio engine and risk rules, with 33 automated tests, including an end-to-end API test on Postgres.
+- New rule added: share of a portfolio in danger-rated tokens, caution over 5%, danger over 25%. SOL and stablecoins are exempt from the concentration rule.

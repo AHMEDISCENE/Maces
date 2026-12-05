@@ -4,6 +4,90 @@ Shared, permission-based Solana portfolio monitoring beside your WhatsApp conver
 
 Entry for the CoinGecko x Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
-Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md).
+Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths and risk grading.
 
-Setup steps, "How CoinGecko API is used" and "How Solana is used" sections will be added before submission.
+## Run it locally
+
+Needs Node 20 or newer and Postgres.
+
+1. Install packages:
+   ```bash
+   npm install
+   ```
+2. Copy `.env.example` to `.env` and fill it in. Never commit `.env`.
+3. Create the database tables:
+   ```bash
+   npm run migrate
+   ```
+4. Start the server:
+   ```bash
+   npm run dev
+   ```
+
+Check any public wallet against live CoinGecko data, without a database:
+
+```bash
+npm run check:wallet -- <solana-wallet-address>
+```
+
+Tests (the end-to-end test needs a throwaway Postgres database):
+
+```bash
+TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
+```
+
+## How it works
+
+1. **Sign in with your wallet.** You sign a plain-text message in Phantom. It is not a transaction and costs nothing. The server checks the signature against the wallet's public key (`src/auth/siws.ts`).
+2. **Helius says "this wallet just did something".** A Helius webhook, protected by a shared secret, sends the transaction signature (`/webhooks/helius`).
+3. **CoinGecko supplies the priced facts.** Maces polls CoinGecko wallet trades until that exact transaction appears (about 15 seconds in tests), then refreshes balances, PnL and token risk (`src/trades/sync.ts`).
+4. **Maces does the maths and grades the risk** (`src/portfolio/engine.ts`, `src/risk/rules.ts`). Every raw CoinGecko response is stored with its fetch time, so each number can be traced to its source.
+
+### Numbers
+
+- **Unrealized PnL** = balance × (current price − average buy price). Maces does not use CoinGecko's unrealized figure, because tests showed it can count tokens that already left the wallet by transfer. The average buy price and realized PnL come from CoinGecko's wallet PnL endpoint.
+- Tokens received without a buy have **no entry and no PnL**, shown as "unknown", never guessed.
+- **Not counted in totals:** tokens with no price, and dust under $1 in pools under $1,000 (usually airdropped spam). They are listed separately, not hidden.
+- Money is calculated with exact decimals (`decimal.js`), not floating point.
+
+### Risk rules
+
+These thresholds are **Maces' own rules**, not CoinGecko's verdict. CoinGecko supplies the facts; Maces grades them.
+
+| Check | Caution | Danger |
+|---|---|---|
+| Honeypot (can buy, cannot sell) | | Yes |
+| Creator can freeze holders' tokens | | Yes |
+| Creator can create more tokens | Yes | |
+| Top 10 wallets own | over 50% | over 80% |
+| Token liquidity | under $50,000 | under $10,000 |
+| Exit risk: position as % of liquidity | over 1% | over 5% |
+| One token as % of the portfolio (SOL and stablecoins exempt) | over 40% | over 70% |
+| Share of the portfolio in danger-rated tokens | over 5% | over 25% |
+| Price age | over 5 minutes | no price |
+| Copies a well-known name (e.g. "USDC") at another contract | | Yes |
+| Hidden or direction-changing characters in the name | | Yes |
+
+When CoinGecko answers "unknown", the check shows **not checked**: unknown is never treated as safe.
+
+## How CoinGecko API is used
+
+| Endpoint | Use |
+|---|---|
+| `/onchain/wallets/{address}/balances` | Holdings, prices and liquidity, including native SOL |
+| `/onchain/networks/solana/wallets/{address}/trades` | Buys and sells with USD prices at trade time |
+| `/onchain/wallets/{address}/pnl` | Average buy price and realized PnL per token |
+| `/onchain/networks/solana/tokens/{address}/info` | Risk facts: honeypot, mint and freeze authority, holder spread, GeckoTerminal score |
+| `/onchain/simple/networks/solana/token_price/{addresses}` | Current prices, up to 100 tokens per call |
+
+Calls are rate-limited below the plan's limit and counted per day in the database; the server warns when a day passes its budget. Data by CoinGecko.
+
+## How Solana is used
+
+- Users prove wallet ownership by signing a message (Sign-In With Solana).
+- Helius watches linked wallets on mainnet and signals each new transaction.
+- Every trade, holding and PnL figure comes from on-chain Solana activity, priced from real Solana DEX pools.
+
+## License
+
+MIT
