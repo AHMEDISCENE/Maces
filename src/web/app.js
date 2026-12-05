@@ -290,12 +290,17 @@ const phone = matchMedia("(max-width: 640px)");
 function setMView(v) {
   if (v !== "list" && !S.convoId) v = "list";
   document.body.dataset.mview = v;
-  for (const b of $("m-nav").querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.v === v));
+  const btns = [...$("m-nav").querySelectorAll("button")];
+  btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
+  // The highlight is one pill that glides to the chosen tab (tabs are 78px, the chosen one 126px).
+  const i = Math.max(0, btns.findIndex((b) => b.dataset.v === v));
+  $("m-nav").style.setProperty("--ind-x", `${i * 78}px`);
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
   if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
 }
 $("m-back").addEventListener("click", () => setMView("list"));
+$("m-market").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
@@ -503,6 +508,30 @@ function msgBody(text) {
   const block = call ? el("button", { class: "quote call", onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market", text: quote }) : el("div", { class: "quote", text: quote });
   return el("div", { class: "body" }, block, lines.join("\n"));
 }
+// ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
+const EMOJI = ["🔥", "🚀", "👀", "😭", "💀", "😂", "🙏", "✅", "❌", "📈", "📉", "💎", "🫡", "🤝", "⚠️", "🎯"];
+function openCpop(kind) {
+  const pop = $("cpop");
+  if (!pop.hidden && pop.dataset.kind === kind) { pop.hidden = true; return; }
+  pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false;
+  if (kind === "emoji") {
+    pop.className = "cpop emoji";
+    for (const e of EMOJI) pop.append(el("button", { type: "button", text: e, onclick: () => insertText(e) }));
+  } else {
+    pop.className = "cpop attach";
+    const calls = S.calls.slice(0, 4);
+    pop.append(el("div", { class: "cpop-h", text: calls.length ? "Quote a pinned call" : "No pinned calls in this chat yet" }));
+    for (const c of calls) pop.append(el("button", { type: "button", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { text: "📌 " }), el("b", { text: callTitle(c) }), el("span", { class: "muted", text: " · " + (c.caller.isYou ? "you" : c.caller.name || "member") })));
+    pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Find a token in Market…"));
+  }
+}
+function insertText(t) {
+  const i = $("msg-input"); const a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
+  i.value = i.value.slice(0, a) + t + i.value.slice(b); i.focus(); i.selectionStart = i.selectionEnd = a + t.length;
+}
+$("btn-emoji").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("emoji"); });
+$("btn-attach").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("attach"); });
+document.addEventListener("click", (ev) => { if (!ev.target.closest("#cpop")) $("cpop").hidden = true; });
 $("composer").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const input = $("msg-input"); const text = input.value.trim();
@@ -577,7 +606,7 @@ function quoteLine(c) {
 function quoteCall(c) {
   S.quote = c;
   const chip = $("quote-chip"); chip.hidden = false;
-  chip.replaceChildren(el("span", { class: "q", text: quoteLine(c) }), el("button", { class: "x", "aria-label": "Remove quote", text: "×", onclick: clearQuote }));
+  chip.replaceChildren(el("span", { class: "q" }, el("b", { text: "Quoting" }), el("span", { text: quoteLine(c) })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", text: "×", onclick: clearQuote }));
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
@@ -586,57 +615,83 @@ function callFromQuote(q) { return S.calls.find((c) => q.startsWith(`📌 ${call
 
 // ---- Phone: pinned calls hang above the chat; swipe up for the next one ----
 let pinIdx = 0;
-function renderPinBar() {
-  const bar = $("pin-bar"); const calls = S.calls.slice(0, 5);
-  if (!calls.length) { bar.hidden = true; return; }
-  bar.hidden = false; pinIdx %= calls.length;
-  const c = calls[pinIdx];
+let pinBusy = false;
+// ---- Phone: pinned calls as a stack of cards above the chat ----
+// Each card is its own element and moves on its own: swipe the top one up and it flies off
+// while the ones behind step forward one by one. Tap a card for its actions. The stack can be
+// folded into a small "pinned" pill.
+const PIN_EASE = "cubic-bezier(.22,.9,.3,1)";
+function pinOrder() { const calls = S.calls.slice(0, 5); const n = calls.length; return calls.map((_, i) => calls[(pinIdx + i) % n]); }
+function pinCard(c, slot, total) {
   const r = callResult(c);
-  bar.classList.toggle("stacked", calls.length > 1);
-  bar.replaceChildren(el("button", { class: "pb-main", onclick: () => openMarket(null, c.token.address) },
+  const card = el("div", { class: "pc", "data-slot": String(slot) },
+    el("div", { class: "pc-row" },
       el("span", { class: "pb-pin", text: "📌" }),
       el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? pctEl(r, "") : "",
-        el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` }))),
-    el("button", { class: "pb-q", "aria-label": "Quote in chat", text: "❝", onclick: () => quoteCall(c) }),
-    calls.length > 1 ? el("button", { class: "pb-n", "aria-label": "Next pinned call", text: `${pinIdx + 1}/${calls.length}`, onclick: nextPin }) : "");
+        el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
+      total > 1 ? el("span", { class: "pb-n", text: `${(S.calls.slice(0, 5).indexOf(c)) + 1}/${total}` }) : "",
+      el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", text: "⌃", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } })),
+    el("div", { class: "pc-acts" },
+      el("button", { type: "button", text: "Open in Market", onclick: (ev) => { ev.stopPropagation(); openMarket(null, c.token.address); } }),
+      el("button", { type: "button", text: "❝ Quote in chat", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } })));
+  return card;
 }
-// Like an iOS notification stack: the top card follows your finger, flies up and fades,
-// and the next card rises from behind it.
-const EASE = "cubic-bezier(.22,.9,.3,1)";
-let pinBusy = false;
+function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
+function renderPinBar() {
+  const bar = $("pin-bar"); const order = pinOrder();
+  if (!order.length) { bar.hidden = true; return; }
+  bar.hidden = false; pinBusy = false;
+  if (localStorage.getItem("maces.pinsHidden") === "1") {
+    bar.replaceChildren(el("button", { type: "button", class: "pin-pill", onclick: () => setPinsHidden(false) }, "📌 ", el("b", { text: `${order.length} pinned` }), el("span", { text: " · Show" })));
+    return;
+  }
+  const stack = el("div", { class: "pin-stack" + (order.length > 1 ? " multi" : "") });
+  order.slice(0, 3).forEach((c, i) => stack.append(pinCard(c, i, order.length)));
+  bar.replaceChildren(stack);
+  wireTop(stack);
+}
+function toggleCard(card, open = !card.classList.contains("open")) {
+  card.classList.toggle("open", open);
+  card.parentElement?.classList.toggle("open", open);
+}
 function nextPin() {
-  if (pinBusy) return; pinBusy = true;
-  const bar = $("pin-bar");
-  bar.style.transition = `transform .26s ${EASE}, opacity .2s ease`;
-  bar.style.transform = "translateY(-120%) scale(.96)"; bar.style.opacity = "0";
+  const stack = $("pin-bar").querySelector(".pin-stack"); const order = pinOrder();
+  if (!stack || pinBusy || order.length < 2) return; pinBusy = true;
+  const cards = [...stack.children]; const top = cards[0];
+  toggleCard(top, false);
+  top.style.transition = `transform .34s ${PIN_EASE}, opacity .26s ease`;
+  top.classList.add("gone"); top.style.transform = "";
+  // The cards behind each step forward, one after another.
+  cards.slice(1).forEach((c, i) => { c.style.transitionDelay = `${40 + i * 45}ms`; c.dataset.slot = String(i); });
+  // A card joins at the back so the stack keeps its depth.
+  const n = order.length, entering = n <= 3 ? order[0] : order[3];
+  const back = pinCard(entering, 3, n); back.style.transitionDelay = "120ms"; stack.append(back);
+  void back.offsetHeight; back.dataset.slot = String(Math.min(n, 3) - 1);
   setTimeout(() => {
-    pinIdx++; renderPinBar();
-    bar.style.transition = "none";
-    bar.style.transform = "translateY(10px) scale(.94)"; bar.style.opacity = "0.4";
-    void bar.offsetHeight; // apply the start position before animating
-    bar.style.transition = `transform .32s ${EASE}, opacity .24s ease`;
-    bar.style.transform = ""; bar.style.opacity = "";
-    setTimeout(() => { pinBusy = false; }, 320);
-  }, 240);
+    top.remove(); pinIdx++;
+    for (const c of stack.children) c.style.transitionDelay = "";
+    // Counters follow the new order.
+    renderPinBar();
+  }, 420);
 }
-(() => {
-  const bar = $("pin-bar"); let y0 = null, dy = 0;
-  bar.addEventListener("touchstart", (ev) => { if (pinBusy) return; y0 = ev.touches[0].clientY; dy = 0; bar.style.transition = "none"; }, { passive: true });
-  bar.addEventListener("touchmove", (ev) => {
+function wireTop(stack) {
+  const top = stack.firstElementChild; if (!top) return;
+  let y0 = null, dy = 0, moved = false;
+  top.addEventListener("touchstart", (ev) => { if (pinBusy) return; y0 = ev.touches[0].clientY; dy = 0; moved = false; top.style.transition = "none"; }, { passive: true });
+  top.addEventListener("touchmove", (ev) => {
     if (y0 == null) return;
-    const d = ev.touches[0].clientY - y0;
-    dy = d < 0 ? d : d * 0.25; // pulling down resists
-    bar.style.transform = `translateY(${dy}px)`;
-    bar.style.opacity = String(Math.max(0.35, 1 + Math.min(0, dy) / 140));
+    const d = ev.touches[0].clientY - y0; if (Math.abs(d) > 6) moved = true;
+    dy = d < 0 ? d : d * 0.2;
+    top.style.transform = `translateY(${dy}px)`; top.style.opacity = String(Math.max(0.3, 1 + Math.min(0, dy) / 130));
   }, { passive: true });
   const end = () => {
     if (y0 == null) return; y0 = null;
-    if (dy < -28 && S.calls.length > 1) { nextPin(); return; }
-    bar.style.transition = `transform .3s ${EASE}, opacity .2s ease`;
-    bar.style.transform = ""; bar.style.opacity = "";
+    if (dy < -28 && pinOrder().length > 1) { top.style.opacity = ""; nextPin(); return; }
+    top.style.transition = `transform .34s ${PIN_EASE}, opacity .2s ease`; top.style.transform = ""; top.style.opacity = "";
   };
-  bar.addEventListener("touchend", end); bar.addEventListener("touchcancel", end);
-})();
+  top.addEventListener("touchend", end); top.addEventListener("touchcancel", end);
+  top.addEventListener("click", () => { if (!moved) toggleCard(top); moved = false; });
+}
 
 function renderCalls() {
   renderPinBar();
