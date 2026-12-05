@@ -852,3 +852,6 @@ textarea, input { caret-color: #087f76; }
 .mpins-h > span:last-child { width: 84px; }
 .mpins-h .c-risk { width: 68px; }
 @media (max-width: 640px) { .mpins-h { display: flex; justify-content: space-between; } .mpins-h .c-now, .mpins-h .c-risk, .mpins-h > span:last-child { display: none; } }
+.mpins-h > span { white-space: nowrap; }
+.mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) auto 76px auto auto; }
+@media (max-width: 640px) { .mpin { grid-template-columns: minmax(0, 1fr) auto auto; } }
