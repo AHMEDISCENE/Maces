@@ -202,7 +202,7 @@ export class CoinGecko {
     const res = await this.get<{
       data?: { attributes: { address: string; name: string; reserve_in_usd: string | null; volume_usd?: { h24?: string } };
         relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[];
-      included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null } }[];
+      included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null } }[];
     }>("search_pools", "/onchain/search/pools", { query, network, include: "base_token,quote_token", page: 1 });
     const strip = (id: string) => (id.startsWith(network + "_") ? id.slice(network.length + 1) : id);
     const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.attributes.address, t.attributes]));
@@ -218,7 +218,7 @@ export class CoinGecko {
   /** One token's market data, with its top pools (for 24h change and the chart). */
   async token(address: string, network = "solana") {
     const res = await this.get<{
-      data: { attributes: { address: string; name: string | null; symbol: string | null; price_usd: string | null;
+      data: { attributes: { address: string; name: string | null; symbol: string | null; price_usd: string | null; image_url?: string | null;
         total_reserve_in_usd: string | null; volume_usd?: { h24?: string | null }; fdv_usd?: string | null; market_cap_usd?: string | null } };
       included?: { type: string; attributes: { address: string; reserve_in_usd?: string | null; price_change_percentage?: { h24?: string };
         base_token_price_usd?: string; token_price_usd?: string }; relationships?: { base_token?: { data?: { id?: string } } } }[];

@@ -108,8 +108,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
-  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.

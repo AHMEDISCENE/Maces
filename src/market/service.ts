@@ -28,6 +28,16 @@ export interface SearchResult {
   volume24hUsd: string | null;
   /** Shares a ticker with a deeper token in the results: "possible copy, check the contract". */
   possibleCopy: boolean;
+  imageUrl?: string | null;
+}
+
+/** Token logos come from CoinGecko's image hosts only; anything else is dropped. */
+export function safeImage(u: string | null | undefined): string | null {
+  if (!u) return null;
+  try {
+    const url = new URL(u);
+    return url.protocol === "https:" && (url.hostname === "coin-images.coingecko.com" || url.hostname === "assets.coingecko.com") && !url.pathname.includes("missing") ? url.href : null;
+  } catch { return null; }
 }
 
 export type Timeframe = "1h" | "4h" | "1d" | "1w";
@@ -49,6 +59,7 @@ export interface TokenDetail {
   holders: number | null;
   gtScore: number | null;
   risk: RiskResult;
+  imageUrl: string | null;
   chartPool: string | null;
   fetchedAt: string;
 }
@@ -89,7 +100,7 @@ export class MarketService {
       const t = QUOTES.has(p.base.address) && !QUOTES.has(p.quote.address) ? p.quote : p.base;
       const cur = byToken.get(t.address) ?? {
         address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48),
-        liquidityUsd: null, volume24hUsd: null, possibleCopy: false, liq: new Decimal(0), vol: new Decimal(0),
+        liquidityUsd: null, volume24hUsd: null, possibleCopy: false, imageUrl: safeImage((t as { image_url?: string | null }).image_url), liq: new Decimal(0), vol: new Decimal(0),
       };
       cur.liq = cur.liq.plus(p.reserveUsd ?? 0);
       cur.vol = cur.vol.plus(p.volume24hUsd ?? 0);
@@ -102,7 +113,7 @@ export class MarketService {
       const known = KNOWN_TOKENS[ticker];
       const possibleCopy = (known != null && known !== r.address) || (ticker !== "" && seen.has(ticker));
       seen.add(ticker);
-      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy };
+      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, imageUrl: r.imageUrl };
     });
     this.searches.set(key, { at: this.now(), results });
     return results;
@@ -135,6 +146,7 @@ export class MarketService {
       holders: info?.holders?.count ?? null,
       gtScore: info?.gt_score ?? null,
       risk,
+      imageUrl: safeImage(t.image_url),
       chartPool: top?.address ?? null,
       fetchedAt: fetchedAt.toISOString(),
     };

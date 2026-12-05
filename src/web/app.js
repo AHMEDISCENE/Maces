@@ -132,9 +132,15 @@ function renderObWallet() {
       el("div", { class: "row wallet-links" },
         el("a", { class: "btn", href: `https://phantom.app/ul/browse/${url}?ref=${ref}`, text: "Phantom" }),
         el("a", { class: "btn", href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}`, text: "Solflare" }),
-        el("a", { class: "btn", href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}`, text: "Backpack" })),
-      el("p", { class: "muted small", text: "Using another wallet, like Jupiter? Open this page in its built-in browser. On a computer, any Solana wallet extension works." }));
+        el("a", { class: "btn", href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}`, text: "Backpack" }),
+        el("button", { class: "btn", text: "Jupiter", onclick: () => copyForWallet("Jupiter: open the app, tap the globe icon at the top right, paste the link.") }),
+        el("button", { class: "btn", text: "Other wallet", onclick: () => copyForWallet("Open your wallet app's browser (often a globe or compass icon) and paste the link.") })),
+      el("p", { class: "muted small", id: "wallet-how", text: "On a computer, any Solana wallet extension works: Phantom, Solflare, Backpack, Jupiter and others." }));
   }
+}
+async function copyForWallet(how) {
+  try { await navigator.clipboard.writeText(location.href); $("wallet-how").textContent = "Link copied. " + how; }
+  catch { $("wallet-how").textContent = how.replace("paste the link", "type " + location.host); }
 }
 // Every Solana wallet that follows the Wallet Standard (Phantom, Solflare, Backpack, Jupiter and
 // others) announces itself here, so Maces is not tied to one wallet.
@@ -355,6 +361,7 @@ async function openConvo(id) {
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
+  clearQuote(); pinIdx = 0;
   $("m-name").textContent = meta?.title || "Chat";
   $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
   $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group") : "");
@@ -473,17 +480,27 @@ function renderMessages(messages) {
       continue;
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const body = m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : el("div", { class: "body", text: m.body || "" });
+    const body = m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
     box.append(el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm"), who, el("time", { text: hhmm(m.sentAt) })), body));
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
 }
+// WhatsApp quote lines ("> text") show as a quote block; a quoted pinned call opens its token.
+function msgBody(text) {
+  const lines = text.split("\n"); const q = [];
+  while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
+  if (!q.length) return el("div", { class: "body", text });
+  const quote = q.join("\n"); const call = callFromQuote(quote);
+  const block = call ? el("button", { class: "quote call", onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market", text: quote }) : el("div", { class: "quote", text: quote });
+  return el("div", { class: "body" }, block, lines.join("\n"));
+}
 $("composer").addEventListener("submit", async (ev) => {
   ev.preventDefault();
-  const input = $("msg-input"); const body = input.value.trim();
-  if (!body || !S.convoId) return;
+  const input = $("msg-input"); const text = input.value.trim();
+  if (!text || !S.convoId) return;
+  const body = S.quote ? `> ${quoteLine(S.quote)}\n${text}` : text;
   input.disabled = true;
-  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body }); input.value = ""; setTimeout(loadMessages, 1500); }
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); } finally { input.disabled = S.wa?.status !== "connected"; input.focus(); }
 });
 $("msg-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("composer").requestSubmit(); } });
@@ -541,7 +558,55 @@ function callResult(c) {
   if (c.changeSinceCallPct == null) return null;
   return c.direction === "short" ? String(-Number(c.changeSinceCallPct)) : c.changeSinceCallPct;
 }
+// ---- Quoting a pinned call in the chat ----
+// The quote goes out as WhatsApp quote text ("> 📌 Long SOL · ..."), so friends on WhatsApp
+// see it too. In Maces a quote that names a pinned call opens that call's token.
+function quoteLine(c) {
+  const by = c.caller.isYou ? "me" : c.caller.name || "a member";
+  return `📌 ${callTitle(c)} · pinned by ${by}` + (c.priceAtCallUsd != null ? ` at ${price(c.priceAtCallUsd)}` : "");
+}
+function quoteCall(c) {
+  S.quote = c;
+  const chip = $("quote-chip"); chip.hidden = false;
+  chip.replaceChildren(el("span", { class: "q", text: quoteLine(c) }), el("button", { class: "x", "aria-label": "Remove quote", text: "×", onclick: clearQuote }));
+  if (phone.matches) setMView("chat");
+  $("msg-input").focus();
+}
+function clearQuote() { S.quote = null; $("quote-chip").hidden = true; }
+function callFromQuote(q) { return S.calls.find((c) => q.startsWith(`📌 ${callTitle(c)} `)); }
+
+// ---- Phone: pinned calls hang above the chat; swipe up for the next one ----
+let pinIdx = 0;
+function renderPinBar() {
+  const bar = $("pin-bar"); const calls = S.calls.slice(0, 5);
+  if (!calls.length) { bar.hidden = true; return; }
+  bar.hidden = false; pinIdx %= calls.length;
+  const c = calls[pinIdx];
+  const r = callResult(c);
+  bar.classList.toggle("stacked", calls.length > 1);
+  bar.replaceChildren(el("button", { class: "pb-main", onclick: () => openMarket(null, c.token.address) },
+      el("span", { class: "pb-pin", text: "📌" }),
+      el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? pctEl(r, "") : "",
+        el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` }))),
+    el("button", { class: "pb-q", "aria-label": "Quote in chat", text: "❝", onclick: () => quoteCall(c) }),
+    calls.length > 1 ? el("button", { class: "pb-n", "aria-label": "Next pinned call", text: `${pinIdx + 1}/${calls.length}`, onclick: nextPin }) : "");
+}
+function nextPin() {
+  const bar = $("pin-bar"); bar.classList.add("leaving");
+  setTimeout(() => { pinIdx++; renderPinBar(); bar.classList.remove("leaving"); bar.classList.add("entering"); requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.remove("entering"))); }, 180);
+}
+(() => {
+  const bar = $("pin-bar"); let y0 = null;
+  bar.addEventListener("touchstart", (ev) => { y0 = ev.touches[0].clientY; }, { passive: true });
+  bar.addEventListener("touchmove", (ev) => { if (y0 != null) bar.style.transform = `translateY(${Math.min(0, ev.touches[0].clientY - y0)}px)`; }, { passive: true });
+  bar.addEventListener("touchend", (ev) => {
+    const dy = (ev.changedTouches[0]?.clientY ?? y0) - y0; y0 = null; bar.style.transform = "";
+    if (dy < -30 && S.calls.length > 1) nextPin();
+  });
+})();
+
 function renderCalls() {
+  renderPinBar();
   const box = $("calls"); box.textContent = "";
   const c = S.calls[0];
   if (!c) { box.append(el("h4", { text: "No calls yet", style: "font-size:22px" }), el("p", { class: "muted", text: "Paste a token address or DEX link in this chat, or pin a long or short from Market." }), el("p", { class: "muted small", text: "Not financial advice" })); return; }
@@ -553,10 +618,10 @@ function renderCalls() {
     el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + (c.riskAtCall.reasons[0] || "Checks clear")),
     c.note ? el("p", { class: "small muted", text: "“" + c.note + "”" }) : "",
     f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
-    el("p", { class: "small muted", text: "Not financial advice" }));
+    el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("button", { class: "link small quote-btn", text: "❝ Quote in chat", onclick: () => quoteCall(c) })));
   if (S.calls.length > 1) {
     const more = el("div", { class: "more" });
-    for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), pctEl(callResult(k), "")));
+    for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), el("span", { class: "row" }, pctEl(callResult(k), ""), el("button", { class: "link small", "aria-label": "Quote " + callTitle(k) + " in chat", title: "Quote in chat", text: "❝", onclick: () => quoteCall(k) }))));
     box.append(more);
   }
 }
@@ -687,7 +752,7 @@ async function openMarket(query, address, focus) {
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { [...results.querySelectorAll(".res")].forEach((b) => b.classList.remove("on")); showToken(detail, x.address, focus); results.querySelectorAll(".res")[r.results.indexOf(x)].classList.add("on"); } },
-          el("span", {}, el("b", { text: `${x.symbol || "?"} · ${x.name || ""}` }), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { text: `${x.symbol || "?"} · ${x.name || ""}` }), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
@@ -710,6 +775,7 @@ function money(s) {
 function count(n) { if (n == null) return "—"; return n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : n.toLocaleString(); }
 function tokenIcon(tk) {
   const sym = (tk.symbol || "?").replace(/^\$/, "");
+  if (tk.imageUrl) return el("img", { class: "mk-icon img", src: tk.imageUrl, alt: "", referrerpolicy: "no-referrer", onerror: (ev) => ev.target.replaceWith(tokenIcon({ ...tk, imageUrl: null })) });
   let h = 0; for (const c of tk.address) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
   return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
@@ -725,20 +791,20 @@ async function showToken(box, address, focus) {
 
   // Overview
   const ch = num(tk.change24hPct);
-  box.append(el("section", { class: "mk-card mk-over" },
-    el("div", { class: "mk-id" }, tokenIcon(tk), el("div", {}, el("b", { text: tk.name || "Token" }), el("div", { class: "mk-sub", text: `${tk.symbol || "?"}  ·  Solana` }))),
-    el("div", { class: "mk-price" }, el("span", { class: "mk-big", text: price(tk.priceUsd) }), el("span", { class: "mk-sub", text: "Token price" }),
-      ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : ""), text: pct(ch) + " 24h" }) : ""),
-    el("div", { class: "mk-ca", text: tk.address })));
-
-  // Price history
   const chart = el("div", { class: "mk-chart" });
   const tf = el("div", { class: "mk-tf", role: "group", "aria-label": "Time range" });
   const lastPin = Math.max(0, ...S.calls.filter((c) => c.token.address === address).map((c) => new Date(c.calledAt).getTime()));
   const age = lastPin ? (Date.now() - lastPin) / 3600_000 : 0;
   const start = !lastPin ? "1d" : age < 0.9 ? "1h" : age < 3.8 ? "4h" : age < 23 ? "1d" : "1w";
   for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
-  box.append(el("section", { class: "mk-card" }, el("div", { class: "mk-row" }, el("h3", { text: "Price history" }), tf), chart));
+  // One card like a trading app: who it is, the price and its move, then the chart.
+  box.append(el("section", { class: "mk-card mk-over" },
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), el("span", { class: "mk-net", text: "Solana" })),
+    el("div", { class: "mk-price" },
+      el("span", { class: "mk-big", text: price(tk.priceUsd) }),
+      ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : ""), text: (ch < 0 ? "▼ " : "▲ ") + pct(Math.abs(ch)).replace("+", "") + " 24h" }) : "",
+      el("span", { class: "grow" }), tf),
+    chart));
   drawChart(chart, tk, start);
 
   // Stats
@@ -749,10 +815,12 @@ async function showToken(box, address, focus) {
     stat("Liquidity", money(tk.liquidityUsd), liqLvl === "danger" || liqLvl === "caution" ? "lvl-" + liqLvl : ""),
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
-    stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : "")));
+    stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
+    el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract " }), el("span", { text: tk.address }))));
 
   // Risk checks
-  const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), badge(tk.risk.level)));
+  const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), badge(tk.risk.level)),
+    el("div", { class: "mk-ck mk-th" }, el("span", { text: "Check" }), el("span", { text: "Status" })));
   for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", { text: c.reason }), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
   box.append(risk);
 
@@ -800,7 +868,7 @@ async function drawChart(box, tk, frame) {
   try { candles = (await api("GET", `/api/market/tokens/${tk.address}/candles?pool=${tk.chartPool}&frame=${frame}`)).candles; } catch (e) { box.append(el("p", { class: "err", text: errText(e) })); return; }
   if (!candles.length) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No trades in this period." })); return; }
   candles = [...candles].sort((p, q) => p.t - q.t);
-  const W = 500, H = 120, P = 6;
+  const W = 500, H = 180, P = 8;
   const t0 = candles[0].t, span = candles.length > 1 ? candles[1].t - candles[0].t : 60, t1 = candles[candles.length - 1].t + span;
 
   const pins = S.calls.filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
@@ -833,16 +901,20 @@ async function drawChart(box, tk, frame) {
   const digits = Math.min(10, Math.max(0, -Math.floor(Math.log10(gstep))));
   for (const v of [gmid + gstep, gmid, gmid - gstep]) {
     if (v > hi || v < lo || v < 0) continue;
-    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#e1e8ec", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), stroke: "#e9eef1", "stroke-width": 1, "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }));
     axis.append(el("span", { style: `top:${(y(v) / H * 100).toFixed(2)}%`, text: v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }) }));
   }
-  candles.forEach((c, i) => {
-    const x = i * step + step / 2;
-    const col = c.c >= c.o ? "#255d74" : "#8ea7b6";
-    svg.append(svgEl("line", { x1: x, x2: x, y1: y(c.h), y2: y(c.l), stroke: col, "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
-    const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
-    svg.append(svgEl("rect", { x: x - Math.max(1, step * 0.3), y: top, width: Math.max(2, step * 0.6), height: Math.max(1.5, bot - top), fill: col }));
-  });
+  // Closing prices as a line with a soft fill under it: green when the range ends up, red when down.
+  const up = candles[candles.length - 1].c >= candles[0].o;
+  const col = up ? "#13824a" : "#c4302b";
+  const pts = candles.map((c, i) => [i * step + step / 2, y(c.c)]);
+  const line = pts.map(([px, py], i) => (i ? "L" : "M") + px.toFixed(1) + " " + py.toFixed(1)).join(" ");
+  const gid = "mkfill" + Math.random().toString(36).slice(2, 8);
+  const grad = svgEl("linearGradient", { id: gid, x1: 0, x2: 0, y1: 0, y2: 1 });
+  grad.append(svgEl("stop", { offset: "0%", "stop-color": col, "stop-opacity": 0.22 }), svgEl("stop", { offset: "100%", "stop-color": col, "stop-opacity": 0 }));
+  const defs = svgEl("defs", {}); defs.append(grad); svg.append(defs);
+  svg.append(svgEl("path", { d: `${line} L${pts[pts.length - 1][0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H} Z`, fill: `url(#${gid})` }));
+  svg.append(svgEl("path", { d: line, fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
   const overlay = el("div", { class: "chart-pins" });
   for (const { a, p } of lines) {
     if (p > hi || p < lo) continue;
@@ -858,7 +930,23 @@ async function drawChart(box, tk, frame) {
       el("i"), el("b", { text: `${c.direction === "short" ? "▼" : "▲"} ${who}` })));
   }
   const fmt = (t) => { const d = new Date(t * 1000); return frame === "1w" ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
-  box.append(el("div", { class: "mk-plot" }, svg, overlay), axis,
+  // Hover (or drag on a phone) to read the price at any point.
+  const hover = el("div", { class: "mk-hover", hidden: true }, el("i"));
+  const tip = el("div", { class: "mk-tip", hidden: true });
+  const plot = el("div", { class: "mk-plot", style: `--mk-line:${col}` }, svg, overlay, hover, tip);
+  const fmtFull = (t) => new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const move = (ev) => {
+    const r = plot.getBoundingClientRect(); const cx = (ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left;
+    const i = Math.max(0, Math.min(candles.length - 1, Math.floor(cx / r.width * candles.length)));
+    const c = candles[i]; const lx = (i * step + step / 2) / W * 100, ly = y(c.c) / H * 100;
+    hover.hidden = tip.hidden = false;
+    hover.style.left = lx + "%"; hover.firstChild.style.top = ly + "%";
+    tip.style.left = Math.min(85, Math.max(15, lx)) + "%"; tip.style.top = ly + "%";
+    tip.replaceChildren(el("small", { text: fmtFull(c.t) }), el("b", { text: price(c.c) }));
+  };
+  plot.addEventListener("pointermove", move); plot.addEventListener("touchmove", move, { passive: true });
+  plot.addEventListener("pointerleave", () => { hover.hidden = tip.hidden = true; });
+  box.append(plot, axis,
     el("div", { class: "mk-x" }, el("span", { text: fmt(t0) }), el("span", { text: fmt((t0 + t1) / 2) }), el("span", { text: fmt(t1) })));
   const older = pins.length - inRange.length;
   if (pins.length) box.append(el("div", { class: "mk-sub", style: "margin-top:6px", text: `${pins.length} call${pins.length > 1 ? "s" : ""} pinned in this chat` + (older ? ` · ${older} outside this time range, try a longer one` : "") }));
