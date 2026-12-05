@@ -6,6 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } from "./auth/session.js";
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
+import type { CallService } from "./calls/service.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
@@ -19,9 +20,10 @@ export interface AppDeps {
   db: Db;
   sync: WalletSync;
   wa?: WhatsAppManager | null;
+  calls?: CallService | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -203,7 +205,7 @@ export async function buildApp({ config, db, sync, wa = null }: AppDeps) {
     return { ok: true };
   });
 
-  await registerChatRoutes(app, { db, sharing: new SharingService(db, sync), wa, appOrigin: origin.origin, requireUser });
+  await registerChatRoutes(app, { db, sharing: new SharingService(db, sync), wa, calls, appOrigin: origin.origin, requireUser });
 
   return app;
 }

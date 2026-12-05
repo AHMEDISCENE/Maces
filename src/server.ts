@@ -1,11 +1,12 @@
 import { buildApp } from "./app.js";
+import { CallService } from "./calls/service.js";
 import { CoinGecko } from "./coingecko/client.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
 import { Sealer } from "./lib/crypto.js";
 import { usageRecorder } from "./lib/usage.js";
-import { WalletSync } from "./trades/sync.js";
+import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
 
 const config = loadConfig();
@@ -25,7 +26,15 @@ const logger = {
 const sync = new WalletSync(db, cg, logger);
 const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
 if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
-const app = await buildApp({ config, db, sync, wa });
+const calls = new CallService(db, cg, logger);
+// Calls are detected from followed chats; follows from new trades of linked wallets.
+wa?.on("message", (_conversationId: number, msg) => {
+  calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
+});
+sync.on("trade", (e: NewTradeEvent) => {
+  calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
+});
+const app = await buildApp({ config, db, sync, wa, calls });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();

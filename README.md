@@ -4,7 +4,7 @@ Shared, permission-based Solana portfolio monitoring beside your WhatsApp conver
 
 Entry for the CoinGecko x Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
-Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions and invites.
+Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions, invites and calls detected from chats.
 
 ## Run it locally
 
@@ -80,6 +80,12 @@ When CoinGecko answers "unknown", the check shows **not checked**: unknown is ne
 - **Nothing is shared until the owner approves a chat.** "Share with all" covers every chat except excluded ones and groups over 50 members, which still ask first. "Pause" hides you everywhere. Hidden tokens are removed before totals are calculated, so they leave no trace. Friends never see wallet addresses. The rules live in `src/sharing/permissions.ts`.
 - Maces sends WhatsApp messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.
 
+### Calls
+
+When someone posts a Solana token in a followed chat (an address, a DEX Screener, Birdeye, pump.fun or GeckoTerminal link, or a well-known ticker like `$BONK`), Maces records a **call**: the token, who posted it, and its price and risk grade at that moment. Wallet addresses are not calls: Maces checks each address with CoinGecko and ignores anything that is not a token or a pool. At most 3 tokens per message and 20 lookups per chat per hour, so a busy group cannot burn the API budget.
+
+When a member buys that token within 7 days, the trade is linked to the first call of it in that chat ("followed this call"). The chat then shows how the token moved since the call and how each follower is doing. A follow is a member's trade, so it follows the same sharing rules as their portfolio: shown only if they share with that chat, and never for a token they hid. Hidden follows are left out, not counted. The code is in `src/calls/`.
+
 ## How CoinGecko API is used
 
 | Endpoint | Use |
@@ -89,6 +95,7 @@ When CoinGecko answers "unknown", the check shows **not checked**: unknown is ne
 | `/onchain/wallets/{address}/pnl` | Average buy price and realized PnL per token |
 | `/onchain/networks/solana/tokens/{address}/info` | Risk facts: honeypot, mint and freeze authority, holder spread, GeckoTerminal score |
 | `/onchain/simple/networks/solana/token_price/{addresses}` | Current prices, up to 100 tokens per call |
+| `/onchain/networks/solana/pools/{address}` | Turns a pool link posted in a chat into its token |
 
 Calls are rate-limited below the plan's limit and counted per day in the database; the server warns when a day passes its budget. Data by CoinGecko.
 

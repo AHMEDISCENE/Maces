@@ -120,6 +120,16 @@ export class CoinGecko {
     return this.get<CgTokenInfoResponse>("token_info", `/onchain/networks/${network}/tokens/${tokenAddress}/info`);
   }
 
+  /** A pool's base token, used when a chat link points at a pool rather than a token. */
+  async poolBaseToken(poolAddress: string, network = "solana"): Promise<string | null> {
+    const res = await this.get<{ data?: { relationships?: { base_token?: { data?: { id?: string } } } } }>(
+      "pool",
+      `/onchain/networks/${network}/pools/${poolAddress}`,
+    );
+    const id = res.data?.relationships?.base_token?.data?.id ?? null; // "solana_<address>"
+    return id && id.startsWith(network + "_") ? id.slice(network.length + 1) : null;
+  }
+
   /** Up to 100 addresses per call; larger lists are split automatically. */
   async tokenPrices(addresses: string[], network = "solana") {
     const prices: Record<string, string | null> = {};

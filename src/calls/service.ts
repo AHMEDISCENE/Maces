@@ -1,0 +1,287 @@
+import { Decimal } from "decimal.js";
+import { EventEmitter } from "node:events";
+import { CoinGeckoError, type CoinGecko } from "../coingecko/client.js";
+import type { CgTokenInfo, CgTrade } from "../coingecko/types.js";
+import type { Db } from "../db/pool.js";
+import { cleanTokenText, CONCENTRATION_EXEMPT, tokenRisk, type Level } from "../risk/rules.js";
+import type { PersonIds } from "../whatsapp/identity.js";
+import { findTokenMentions } from "./detect.js";
+
+/** A buy counts as following a call when it happens within this time after the call. */
+export const FOLLOW_WINDOW_MS = 7 * 24 * 60 * 60_000;
+/** Token lookups per chat per hour, so a spammy group cannot burn the CoinGecko budget. */
+export const LOOKUPS_PER_CHAT_PER_HOUR = 20;
+const RISK_TTL_MS = 30 * 60_000;
+const PRICE_TTL_MS = 60_000;
+
+export interface StoredMessage {
+  id: number;
+  conversationId: number;
+  sender: PersonIds;
+  senderName: string | null;
+  body: string;
+  sentAt: Date;
+}
+
+export interface CallRow {
+  id: number;
+  conversationId: number;
+  tokenAddress: string;
+  symbol: string | null;
+  name: string | null;
+  callerName: string | null;
+  callerUserId: number | null;
+  calledAt: Date;
+  priceAtCallUsd: string | null;
+  riskLevelAtCall: Level;
+  riskReasonsAtCall: string[];
+}
+
+export interface FollowRow {
+  callId: number;
+  userId: number;
+  followedAt: Date;
+  entryPriceUsd: string | null;
+}
+
+type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
+
+interface ResolvedToken {
+  address: string;
+  info: CgTokenInfo;
+}
+
+/** % change from a to b, or null when either is unknown or a is zero. Never guessed. */
+export function changePct(from: string | null, to: string | null): string | null {
+  if (from == null || to == null) return null;
+  const a = new Decimal(from);
+  if (a.lte(0)) return null;
+  return new Decimal(to).minus(a).div(a).mul(100).toDecimalPlaces(2).toString();
+}
+
+export class CallService extends EventEmitter {
+  private lookups = new Map<number, number[]>();
+  private priceCache = new Map<string, { at: number; price: string | null; reserve: string | null }>();
+
+  constructor(
+    private readonly db: Db,
+    private readonly cg: CoinGecko,
+    private readonly log: Logger,
+    private readonly now: () => number = Date.now,
+  ) {
+    super();
+  }
+
+  /** Called for every new stored chat message. Records a call for each real token it mentions. */
+  async onMessage(m: StoredMessage): Promise<CallRow[]> {
+    const mentions = findTokenMentions(m.body);
+    const calls: CallRow[] = [];
+    for (const candidate of mentions) {
+      if (!this.allowLookup(m.conversationId)) {
+        this.log.warn({ conversationId: m.conversationId }, "call lookups paused for this chat (hourly limit)");
+        break;
+      }
+      const token = await this.resolve(candidate);
+      if (!token || CONCENTRATION_EXEMPT.has(token.address)) continue;
+      const { price, reserve } = await this.price(token.address, true);
+      const risk = tokenRisk({
+        address: token.address,
+        symbol: token.info.symbol,
+        name: token.info.name,
+        info: token.info,
+        totalReserveUsd: reserve,
+        priceUsd: price,
+        priceFetchedAt: new Date(this.now()),
+        now: new Date(this.now()),
+      });
+      const { rows } = await this.db.query<{ id: number }>(
+        `INSERT INTO calls (conversation_id, message_id, caller_pn, caller_lid, caller_name, token_address, symbol, name,
+           called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+         ON CONFLICT (message_id, token_address) DO NOTHING RETURNING id::int AS id`,
+        [m.conversationId, m.id, m.sender.pn, m.sender.lid, m.senderName, token.address,
+         cleanTokenText(token.info.symbol, 16), cleanTokenText(token.info.name, 48), m.sentAt, price, reserve,
+         risk.level, JSON.stringify(risk.reasons)],
+      );
+      if (!rows[0]) continue;
+      const call = (await this.byIds([rows[0].id]))[0]!;
+      calls.push(call);
+      this.emit("call", call);
+      this.log.info({ conversationId: m.conversationId, token: token.address, level: risk.level }, "call detected");
+    }
+    return calls;
+  }
+
+  /**
+   * Called for every new trade of a linked wallet. A buy of a token that was called in a chat the
+   * buyer is in, within the follow window, is recorded as following the first such call in that chat.
+   */
+  async onTrade(walletId: number, trade: CgTrade): Promise<FollowRow[]> {
+    const a = trade.attributes;
+    const token = a.to_token_address;
+    if (!token || CONCENTRATION_EXEMPT.has(token)) return [];
+    const at = new Date(a.block_timestamp);
+    const { rows: w } = await this.db.query<{ user_id: number }>("SELECT user_id::int AS user_id FROM wallets WHERE id = $1", [walletId]);
+    const userId = w[0]?.user_id;
+    if (userId == null) return [];
+
+    // The earliest call of this token per chat the buyer belongs to, not made by the buyer.
+    const { rows: calls } = await this.db.query<{ id: number }>(
+      `SELECT DISTINCT ON (c.conversation_id) c.id::int AS id
+       FROM calls c
+       JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       WHERE c.token_address = $2 AND c.called_at <= $3 AND c.called_at >= $4
+         AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.conversation_id
+                     AND ((cm.pn_jid IS NOT NULL AND cm.pn_jid = me.pn_jid) OR (cm.lid_jid IS NOT NULL AND cm.lid_jid = me.lid_jid)))
+         AND NOT ((c.caller_pn IS NOT NULL AND c.caller_pn = me.pn_jid) OR (c.caller_lid IS NOT NULL AND c.caller_lid = me.lid_jid))
+       ORDER BY c.conversation_id, c.called_at ASC`,
+      [userId, token, at, new Date(at.getTime() - FOLLOW_WINDOW_MS)],
+    );
+    const out: FollowRow[] = [];
+    for (const c of calls) {
+      const ins = await this.db.query(
+        `INSERT INTO call_follows (call_id, user_id, wallet_id, trade_id, followed_at, entry_price_usd, token_amount)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (call_id, trade_id) DO NOTHING`,
+        [c.id, userId, walletId, trade.id, at, a.price_to_in_usd, a.to_token_amount],
+      );
+      if (ins.rowCount) {
+        const f = { callId: c.id, userId, followedAt: at, entryPriceUsd: a.price_to_in_usd };
+        out.push(f);
+        this.emit("follow", f);
+      }
+    }
+    return out;
+  }
+
+  /** Calls in a chat, newest first. */
+  async forConversation(conversationId: number, limit = 50): Promise<CallRow[]> {
+    const { rows } = await this.db.query<{ id: number }>(
+      "SELECT id::int AS id FROM calls WHERE conversation_id = $1 ORDER BY called_at DESC LIMIT $2",
+      [conversationId, limit],
+    );
+    return this.byIds(rows.map((r) => r.id));
+  }
+
+  async followsFor(callIds: number[]): Promise<FollowRow[]> {
+    if (!callIds.length) return [];
+    const { rows } = await this.db.query(
+      `SELECT call_id::int AS call_id, user_id::int AS user_id, followed_at, entry_price_usd::text AS entry
+       FROM call_follows WHERE call_id = ANY($1) ORDER BY followed_at`,
+      [callIds],
+    );
+    return rows.map((r) => ({ callId: r.call_id, userId: r.user_id, followedAt: r.followed_at, entryPriceUsd: r.entry }));
+  }
+
+  /** Current prices for many tokens, cached for a minute. */
+  async currentPrices(addresses: string[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    const missing = [...new Set(addresses)].filter((a) => {
+      const c = this.priceCache.get(a);
+      if (c && this.now() - c.at < PRICE_TTL_MS) {
+        out.set(a, c.price);
+        return false;
+      }
+      return true;
+    });
+    if (missing.length) {
+      try {
+        const { prices, reserves } = await this.cg.tokenPrices(missing);
+        for (const a of missing) {
+          this.priceCache.set(a, { at: this.now(), price: prices[a] ?? null, reserve: reserves[a] ?? null });
+          out.set(a, prices[a] ?? null);
+        }
+      } catch (err) {
+        this.log.warn({ err: String(err) }, "current prices unavailable");
+        for (const a of missing) out.set(a, null);
+      }
+    }
+    return out;
+  }
+
+  private async byIds(ids: number[]): Promise<CallRow[]> {
+    if (!ids.length) return [];
+    const { rows } = await this.db.query(
+      `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
+              COALESCE(cm.display_name, c.caller_name) AS caller_name, ci.user_id::int AS caller_user_id,
+              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call
+       FROM calls c
+       LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
+         AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+         AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
+       WHERE c.id = ANY($1) ORDER BY c.called_at DESC, c.id DESC`,
+      [ids],
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      conversationId: r.conversation_id,
+      tokenAddress: r.token_address,
+      symbol: r.symbol,
+      name: r.name,
+      callerName: r.caller_name,
+      callerUserId: r.caller_user_id,
+      calledAt: r.called_at,
+      priceAtCallUsd: r.price,
+      riskLevelAtCall: r.risk_level_at_call,
+      riskReasonsAtCall: r.risk_reasons_at_call,
+    }));
+  }
+
+  private allowLookup(conversationId: number): boolean {
+    const hourAgo = this.now() - 60 * 60_000;
+    const recent = (this.lookups.get(conversationId) ?? []).filter((t) => t > hourAgo);
+    if (recent.length >= LOOKUPS_PER_CHAT_PER_HOUR) return false;
+    recent.push(this.now());
+    this.lookups.set(conversationId, recent);
+    return true;
+  }
+
+  /** Token info for an address, or for a pool's base token. Null when it is neither (e.g. a wallet). */
+  private async resolve(address: string): Promise<ResolvedToken | null> {
+    const cached = await this.cachedInfo(address);
+    if (cached) return { address, info: cached };
+    const info = await this.fetchInfo(address);
+    if (info) return { address, info };
+    try {
+      const base = await this.cg.poolBaseToken(address);
+      if (!base) return null;
+      const baseInfo = (await this.cachedInfo(base)) ?? (await this.fetchInfo(base));
+      return baseInfo ? { address: base, info: baseInfo } : null;
+    } catch (err) {
+      if (!(err instanceof CoinGeckoError && err.status === 404)) this.log.warn({ err: String(err), address }, "pool lookup failed");
+      return null;
+    }
+  }
+
+  private async cachedInfo(address: string): Promise<CgTokenInfo | null> {
+    const { rows } = await this.db.query<{ payload: CgTokenInfo; fetched_at: Date }>(
+      "SELECT payload, fetched_at FROM risk_snapshots WHERE network = 'solana' AND token_address = $1 ORDER BY fetched_at DESC LIMIT 1",
+      [address],
+    );
+    const r = rows[0];
+    return r && this.now() - r.fetched_at.getTime() < RISK_TTL_MS ? r.payload : null;
+  }
+
+  private async fetchInfo(address: string): Promise<CgTokenInfo | null> {
+    try {
+      const info = (await this.cg.tokenInfo(address)).data.attributes;
+      await this.db.query(
+        `INSERT INTO risk_snapshots (network, token_address, is_honeypot, mint_authority, freeze_authority, top10_holders_pct, gt_score, payload)
+         VALUES ('solana',$1,$2,$3,$4,$5,$6,$7)`,
+        [address, info.is_honeypot, info.mint_authority, info.freeze_authority,
+         info.holders?.distribution_percentage?.top_10 ?? null, info.gt_score, JSON.stringify(info)],
+      );
+      return info;
+    } catch (err) {
+      if (!(err instanceof CoinGeckoError && err.status === 404)) this.log.warn({ err: String(err), address }, "token info failed");
+      return null;
+    }
+  }
+
+  private async price(address: string, fresh = false): Promise<{ price: string | null; reserve: string | null }> {
+    if (fresh) this.priceCache.delete(address);
+    await this.currentPrices([address]);
+    const c = this.priceCache.get(address);
+    return { price: c?.price ?? null, reserve: c?.reserve ?? null };
+  }
+}

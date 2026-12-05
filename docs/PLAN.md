@@ -309,3 +309,10 @@ Telegram connector (user login via GramJS), new-token sharing delay, mentoring m
 - Sending: queue, 5 to 8 seconds apart, 20 a day cap.
 - 64 automated tests pass. **Not yet tested: a real QR scan.** This container cannot open WhatsApp's WebSocket, so the first real test happens on Railway.
 - Cut for now: one wallet per user in shared views (the first linked wallet). Combining several wallets goes to the roadmap.
+
+## 19. First live test and calls (5 Dec)
+
+- Live on Railway: wallet sign-in, WhatsApp linking, the Helius webhook and CoinGecko pricing all worked on mainnet.
+- Bug found and fixed: real USDC was graded danger because Circle keeps freeze and mint authority. The exact USDC and USDT contracts now show this as a fact; copies stay danger.
+- Finding: the demo wallet's swaps (small SOL to USDC in Phantom) do not appear in CoinGecko wallet trades or PnL, while balances are correct. The likely cause is that the swaps were filled by a market maker (RFQ) rather than a DEX pool; CoinGecko on-chain data is built from pool trades. Maces shows "entry unknown" instead of guessing. For the demo, trade tokens that route through pools (memecoins on Raydium, Orca, Meteora, pump.fun).
+- Built: calls. Tokens posted in followed chats are recorded with price and risk at the call; later buys by members are linked as "followed this call", under the same sharing rules as portfolios. Tested end to end (75 tests).

@@ -219,7 +219,7 @@ export class WhatsAppManager extends EventEmitter {
     if (!conversationId) return; // not followed: ignored and never stored
 
     const ts = Number(m.messageTimestamp ?? 0);
-    const saved = await store.saveMessage(this.db, {
+    const stored = {
       conversationId,
       waId: String(m.key.id),
       sender,
@@ -227,8 +227,10 @@ export class WhatsAppManager extends EventEmitter {
       body: text.body,
       kind: text.kind,
       sentAt: ts ? new Date(ts * 1000) : new Date(),
-    });
-    if (saved) this.emit("message", conversationId);
+    };
+    const id = await store.saveMessage(this.db, stored);
+    // Emitted once per message, even when several Maces users follow the same chat.
+    if (id != null) this.emit("message", conversationId, { id, ...stored });
   }
 
   private async pnForLid(s: Session, lid: string): Promise<string | null> {

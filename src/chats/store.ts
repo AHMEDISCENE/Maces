@@ -66,13 +66,14 @@ export async function followedConversationId(db: Db, userId: number, externalId:
 export async function saveMessage(
   db: Db,
   m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date },
-): Promise<boolean> {
-  const r = await db.query(
+): Promise<number | null> {
+  // Returns the new row id, or null when the message was already stored (e.g. two followers got it).
+  const r = await db.query<{ id: number }>(
     `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (conversation_id, wa_id) DO NOTHING`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
     [m.conversationId, m.waId, m.sender.pn, m.sender.lid, m.senderName, m.body, m.kind, m.sentAt],
   );
-  return (r.rowCount ?? 0) > 0;
+  return r.rows[0]?.id ?? null;
 }
 
 export async function saveIdentity(db: Db, userId: number, ids: PersonIds, name: string | null): Promise<void> {

@@ -2,8 +2,10 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
+import { changePct, type CallService } from "../calls/service.js";
 import * as store from "../chats/store.js";
 import type { Db } from "../db/pool.js";
+import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
 
@@ -13,6 +15,7 @@ interface Ctx {
   db: Db;
   sharing: SharingService;
   wa: WhatsAppManager | null;
+  calls: CallService | null;
   appOrigin: string;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
 }
@@ -182,6 +185,69 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- Messages: text only, since the viewer followed the chat ----
+  // Calls: tokens posted in this chat, how they did since, and who followed them.
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/calls", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    const convoId = p.data.id;
+    const convo = (await sharing.conversation(convoId))!;
+    const calls = await ctx.calls.forConversation(p.data.id);
+    const [prices, follows, members] = await Promise.all([
+      ctx.calls.currentPrices(calls.map((c) => c.tokenAddress)),
+      ctx.calls.followsFor(calls.map((c) => c.id)),
+      sharing.members(p.data.id),
+    ]);
+    const viewerIsMember = members.some((m) => m.userId === uid);
+    const nameOf = new Map(members.filter((m) => m.userId != null).map((m) => [m.userId!, m.displayName]));
+
+    // A follow is a member's trade: shown only under the same rules as their portfolio,
+    // and never for a token they hid. Hidden follows are left out entirely, not counted.
+    const canSee = new Map<number, { visible: boolean; hidden: Set<string> }>();
+    async function seeable(ownerId: number, token: string): Promise<boolean> {
+      if (ownerId === uid) return true;
+      let v = canSee.get(ownerId);
+      if (!v) {
+        const facts = await sharing.ownerFacts(ownerId, convoId, members);
+        const vis = visibility(facts, uid!, viewerIsMember, { id: convo.id, memberCount: convo.memberCount });
+        v = { visible: vis.visible, hidden: hiddenFor(await sharing.hiddenTokens(ownerId), convoId) };
+        canSee.set(ownerId, v);
+      }
+      return v.visible && !v.hidden.has(token);
+    }
+
+    const out = [];
+    for (const c of calls) {
+      const now = prices.get(c.tokenAddress) ?? null;
+      const followers = [];
+      for (const f of follows.filter((f) => f.callId === c.id)) {
+        if (!(await seeable(f.userId, c.tokenAddress))) continue;
+        followers.push({
+          name: nameOf.get(f.userId) ?? null,
+          isYou: f.userId === uid,
+          followedAt: f.followedAt,
+          entryPriceUsd: f.entryPriceUsd,
+          pnlPct: changePct(f.entryPriceUsd, now),
+        });
+      }
+      out.push({
+        id: c.id,
+        token: { address: c.tokenAddress, symbol: c.symbol, name: c.name },
+        caller: { name: c.callerName, isYou: c.callerUserId === uid },
+        calledAt: c.calledAt,
+        priceAtCallUsd: c.priceAtCallUsd,
+        priceNowUsd: now,
+        changeSinceCallPct: changePct(c.priceAtCallUsd, now),
+        riskAtCall: { level: c.riskLevelAtCall, reasons: c.riskReasonsAtCall },
+        followers,
+      });
+    }
+    return { calls: out, attribution: "Data by CoinGecko" };
+  });
+
   app.get<{ Params: { id: string }; Querystring: { before?: string } }>("/api/conversations/:id/messages", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

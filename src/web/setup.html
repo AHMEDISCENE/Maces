@@ -272,6 +272,26 @@ async function openConvo(id, body) {
     const msgs = el("div");
     if (!messages.length) msgs.append(el("p", { class: "hint", text: "Messages since you followed this chat will appear here." }));
     for (const m of messages) msgs.append(el("div", { class: "msg" }, el("b", { text: m.isYou ? "You" : (m.senderName || "Member") }), el("span", { text: m.body })));
+    // Calls: tokens posted in this chat, price at the call vs now, risk at the call, who followed.
+    const { calls } = await api("GET", `/api/conversations/${id}/calls`);
+    const ct = el("div");
+    if (!calls.length) ct.append(el("p", { class: "hint", text: "Paste a Solana token address or a DEX Screener link in this chat and it shows up here." }));
+    else {
+      const tbl = el("table", {}, el("tr", {}, ...["Call", "By", "At call", "Now", "Since", "Risk at call", "Followed by"].map((h) => el("th", { text: h }))));
+      for (const k of calls) {
+        const who = k.followers.map((f) => (f.isYou ? "You" : (f.name || "Member")) + (f.pnlPct != null ? " " + pct(f.pnlPct) : "")).join(", ");
+        tbl.append(el("tr", {},
+          el("td", {}, el("b", { text: k.token.symbol || "?" }), el("div", { class: "ca", text: k.token.address.slice(0, 5) + "…" + k.token.address.slice(-4) })),
+          el("td", { text: k.caller.isYou ? "You" : (k.caller.name || "Member") }),
+          el("td", { class: "n", text: k.priceAtCallUsd != null ? price(k.priceAtCallUsd) : "no price" }),
+          el("td", { class: "n", text: k.priceNowUsd != null ? price(k.priceNowUsd) : "no price" }),
+          el("td", { class: "n", text: k.changeSinceCallPct != null ? pct(k.changeSinceCallPct) : "unknown" }),
+          el("td", {}, badge(k.riskAtCall.level), el("div", { class: "why", text: k.riskAtCall.reasons.join(" · ") })),
+          el("td", { class: "why", text: who || "Nobody yet" })));
+      }
+      ct.append(tbl);
+    }
+    body.append(el("h2", { text: "Calls", style: "font-size:15px;margin-top:12px" }), ct);
     body.append(el("h2", { text: "Messages", style: "font-size:15px;margin-top:12px" }), msgs);
   } catch (e) { fail("convos-err", e); }
 }
