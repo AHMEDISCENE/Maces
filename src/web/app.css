@@ -1335,3 +1335,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
   .sw-go { width: 100%; margin-left: 0; }
 }
 .mk-stats > div.mk-links { grid-column: 1 / -1; background: none; padding: 0; border-radius: 0; }
+@media (max-width: 640px) {
+  .pc .pb-swap { margin-right: 0; background: #087f76; color: #fff; }
+  .pc .pc-row { gap: 8px; }
+}

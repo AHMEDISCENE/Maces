@@ -927,6 +927,7 @@ function pinCard(c, slot, total) {
         c.note ? el("span", { class: "pb-note", text: "“" + c.note + "”" }) : ""),
       total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) nextPin(); } },
         ...Array.from({ length: total }, (_, i) => el("i", { class: i === n - 1 ? "on" : null }))) : "",
+      el("button", { type: "button", class: "pb-quote pb-swap", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address, "swap"); } }, icon("swap", 17)),
       el("button", { type: "button", class: "pb-quote", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quoteCall(c); } }, icon("quote", 17))));
   return card;
 }
