@@ -1108,3 +1108,29 @@ h1, h2, h3, h4 { text-wrap: balance; }
   .note-in { background: var(--t-bg, transparent); color: var(--t-ink); border-color: var(--t-line); font-size: 16px; }
   .note-in:focus { background: var(--t-surface); }
 }
+
+/* ---- Phone pinned card: Quote in place of the arrow, tap opens Market, swipe left to Unpin ---- */
+.mpin-note { display: block; max-width: 100%; font-size: 12px; font-style: italic; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) {
+  .pin-stack, .pin-stack.multi, .pin-stack.open, .pin-stack.multi.open { height: auto; min-height: 62px; }
+  .pc[data-slot="0"] { z-index: 5; touch-action: none; }
+  .pc.gone { z-index: 6; }
+  .pc-open { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+  .pc-open .pc-t { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-open .pb-sub { margin-top: 0; max-width: 100%; }
+  .pc .pb-note { max-width: 100%; font-size: 12px; font-style: italic; color: var(--t-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc .pb-quote { flex: none; width: 40px; height: 40px; margin: -4px -4px -4px 0; display: grid; place-items: center; border: 0; border-radius: 20px; background: var(--t-tint); color: #087f76; padding: 0; cursor: pointer; }
+  .pc .pb-quote:active, .pc-open:active { opacity: .7; }
+  .pc-under { position: absolute; top: 0; right: 0; z-index: 4; width: 92px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border: 0; border-radius: 0 18px 18px 0; background: var(--danger, #ab3333); color: #fff; font: inherit; font-size: 12px; font-weight: 700; padding: 0 0 0 14px; visibility: hidden; cursor: pointer; }
+  .pin-stack.swiping .pc-under { visibility: visible; }
+  .pc-under:disabled { opacity: .6; }
+}
+@media (max-width: 640px) {
+  .pc { padding: 10px 10px 10px 14px; }
+  .pc-open .pc-t { display: flex; align-items: center; gap: 8px; }
+  .pc-open .pc-t b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pc-open .pb-sub .since { font-weight: 700; }
+}
+.pc-res.win .since > span:first-child { color: var(--mk-up); }
+.pc-res.loss .since > span:first-child { color: var(--mk-down); }

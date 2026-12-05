@@ -708,7 +708,8 @@ function renderMarketRow() {
           // Entry and expiry share one line, so every row has the same three lines.
           c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
             c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
-            c.expiresAt ? el("span", { class: "mpin-exp" }, icon("clock", 12), el("span", { text: endsIn(c).replace(" · ends", "Ends") })) : "") : ""),
+            c.expiresAt ? el("span", { class: "mpin-exp" }, icon("clock", 12), el("span", { text: endsIn(c).replace(" · ends", "Ends") })) : "") : "",
+          c.note ? el("span", { class: "mpin-note", text: "“" + c.note + "”" }) : ""),
         sparkSlot(c),
         el("span", { class: "mpin-fig" },
           el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
@@ -869,20 +870,27 @@ function pinRisk(c) {
   return b;
 }
 function pinCard(c, slot, total) {
-  const r = callResult(c);
-  const card = el("div", { class: "pc", "data-slot": String(slot) },
+  const r = callResult(c); const n = S.calls.slice(0, 5).indexOf(c) + 1;
+  const card = el("div", { class: "pc", "data-slot": String(slot), "data-call": String(c.id ?? "") },
     el("div", { class: "pc-row" },
-      el("span", { class: "pb-pin" }, icon("pin", 17)),
-      el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? since(r) : "",
-        el("div", { class: "pb-sub", text: `${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}${c.priceAtCallUsd != null ? " · " + price(c.priceAtCallUsd) + " entry" : ""}${endsIn(c)}` })),
-      pinRisk(c),
-      total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${(S.calls.slice(0, 5).indexOf(c)) + 1} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); nextPin(); } }, `${(S.calls.slice(0, 5).indexOf(c)) + 1}/${total}`) : "",
-      el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } }, icon("up", 18))),
-    el("div", { class: "pc-acts" },
-      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); openMarket(null, c.token.address); } }, icon("chart", 16), "Open in Market"),
-      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } }, icon("quote", 16), "Quote in chat"),
-      unpinBtn(c, "")));
+      // Tapping the call opens that token in Market: price, chart, risk.
+      el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
+        el("span", { class: "pc-t" }, el("b", { text: callTitle(c) }), pinRisk(c)),
+        el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "", el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}${c.priceAtCallUsd != null ? " · " + price(c.priceAtCallUsd) + " entry" : ""}${endsIn(c)}` })),
+        c.note ? el("span", { class: "pb-note", text: "“" + c.note + "”" }) : ""),
+      total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); nextPin(); } }, `${n}/${total}`) : "",
+      el("button", { type: "button", class: "pb-quote", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quoteCall(c); } }, icon("quote", 17))));
   return card;
+}
+// Swipe left on your own call to show Unpin behind it.
+const SWIPE_W = 92;
+function cardSwiped(card) {
+  if (!card.classList.contains("swiped")) return false;
+  closeSwipe(card); return true;
+}
+function closeSwipe(card) {
+  card.classList.remove("swiped"); card.style.transition = `transform .3s ${PIN_EASE}`; card.style.transform = "";
+  card.parentElement?.classList.remove("swiping");
 }
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
 function renderPinBar() {
@@ -895,8 +903,23 @@ function renderPinBar() {
   }
   const stack = el("div", { class: "pin-stack" + (order.length > 1 ? " multi" : "") });
   order.slice(0, 3).forEach((c, i) => stack.append(pinCard(c, i, order.length)));
+  const top = order[0];
+  if (top.caller.isYou && top.id) stack.append(el("button", { type: "button", class: "pc-under", "aria-label": `Unpin ${callTitle(top)}`, onclick: async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${top.id}`); toast(`${callTitle(top)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
+    catch (e) { toast(errText(e)); b.disabled = false; }
+  } }, icon("x", 18), el("span", { text: "Unpin" })));
   bar.replaceChildren(stack);
+  sizeStack(stack);
+  // Re-measure when the card's size changes (it is hidden on the Overview tab, fonts load late).
+  if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => sizeStack(stack)).observe(stack.firstElementChild);
   wireTop(stack);
+}
+// The stack is as tall as its top card (a note adds a line), plus the peek of the cards behind.
+function sizeStack(stack) {
+  const top = stack.querySelector('.pc[data-slot="0"]'); if (!top) return;
+  const h = top.offsetHeight; stack.style.height = h + (stack.classList.contains("multi") ? 16 : 0) + "px";
+  const u = stack.querySelector(".pc-under"); if (u) u.style.height = h + "px";
 }
 function toggleCard(card, open = !card.classList.contains("open")) {
   card.classList.toggle("open", open);
@@ -924,21 +947,44 @@ function nextPin() {
 }
 function wireTop(stack) {
   const top = stack.firstElementChild; if (!top) return;
-  let y0 = null, dy = 0, moved = false;
-  top.addEventListener("touchstart", (ev) => { if (pinBusy) return; y0 = ev.touches[0].clientY; dy = 0; moved = false; top.style.transition = "none"; }, { passive: true });
+  const canUnpin = !!stack.querySelector(".pc-under");
+  let x0 = null, y0 = null, dx = 0, dy = 0, axis = null, base = 0;
+  top.addEventListener("touchstart", (ev) => {
+    if (pinBusy) return;
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; dx = dy = 0; axis = null;
+    base = top.classList.contains("swiped") ? -SWIPE_W : 0; top.style.transition = "none";
+  }, { passive: true });
   top.addEventListener("touchmove", (ev) => {
     if (y0 == null) return;
-    const d = ev.touches[0].clientY - y0; if (Math.abs(d) > 6) moved = true;
-    dy = d < 0 ? d : d * 0.2;
-    top.style.transform = `translateY(${dy}px)`; top.style.opacity = String(Math.max(0.3, 1 + Math.min(0, dy) / 130));
+    const mx = ev.touches[0].clientX - x0, my = ev.touches[0].clientY - y0;
+    if (!axis && Math.hypot(mx, my) > 8) axis = Math.abs(mx) > Math.abs(my) ? "x" : "y";
+    if (axis === "x") {
+      // Your own call slides to show Unpin; anyone else's call only gives a little.
+      let x = base + mx;
+      if (!canUnpin) x = Math.max(-18, Math.min(0, x * 0.15));
+      else if (x < -SWIPE_W) x = -SWIPE_W + (x + SWIPE_W) * 0.25;
+      dx = Math.min(0, x);
+      if (canUnpin) stack.classList.add("swiping");
+      top.style.transform = `translateX(${dx}px)`;
+    } else if (axis === "y" && base === 0) {
+      dy = my < 0 ? my : my * 0.2;
+      top.style.transform = `translateY(${dy}px)`; top.style.opacity = String(Math.max(0.3, 1 + Math.min(0, dy) / 130));
+    }
   }, { passive: true });
   const end = () => {
     if (y0 == null) return; y0 = null;
-    if (dy < -28 && pinOrder().length > 1) { top.style.opacity = ""; nextPin(); return; }
-    top.style.transition = `transform .34s ${PIN_EASE}, opacity .2s ease`; top.style.transform = ""; top.style.opacity = "";
+    if (axis === "x") {
+      top.style.transition = `transform .3s ${PIN_EASE}`;
+      if (canUnpin && dx < -SWIPE_W / 2) { top.classList.add("swiped"); top.style.transform = `translateX(${-SWIPE_W}px)`; }
+      else closeSwipe(top);
+      return;
+    }
+    if (axis === "y" && dy < -28 && pinOrder().length > 1) { top.style.opacity = ""; nextPin(); return; }
+    top.style.transition = `transform .34s ${PIN_EASE}, opacity .2s ease`;
+    top.style.transform = top.classList.contains("swiped") ? `translateX(${-SWIPE_W}px)` : ""; top.style.opacity = "";
   };
   top.addEventListener("touchend", end); top.addEventListener("touchcancel", end);
-  top.addEventListener("click", () => { if (!moved) toggleCard(top); moved = false; });
+  top.addEventListener("click", () => { if (top.classList.contains("swiped")) closeSwipe(top); });
 }
 
 function renderCalls() {
