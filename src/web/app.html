@@ -80,7 +80,8 @@
 <!-- Workspace -->
 <section id="workspace" class="ws" hidden>
   <aside class="left">
-    <h1 class="logo">maces.</h1>
+    <div class="m-top"><h1 class="logo">maces.</h1><button class="m-me" id="m-me" aria-label="Settings"></button></div>
+    <div class="m-title"><h2>Chats</h2><span id="m-count"></span></div>
     <div class="label">Followed chats</div>
     <nav id="chat-list" class="chat-list"></nav>
     <button class="link add-chats no-judge" id="btn-add-chats">+ Follow more chats</button>
@@ -88,6 +89,18 @@
     <div id="sharing-card" class="sharing-card"></div>
     <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="icon-btn no-judge" id="btn-settings" aria-label="Settings" title="Settings"><img src="/assets/img/icon-settings.svg" alt="" width="18" height="18"></button></div>
   </aside>
+
+  <header class="m-bar" id="m-bar">
+    <div class="m-bar-top">
+      <button class="m-back" id="m-back" aria-label="Back to chats">‹</button>
+      <span id="m-av"></span>
+      <div class="m-names"><b id="m-name"></b><span id="m-sub"></span></div>
+    </div>
+    <div class="m-tabs" role="tablist">
+      <button role="tab" id="m-tab-chat" aria-selected="true">Conversation</button>
+      <button role="tab" id="m-tab-ov" aria-selected="false">Group overview</button>
+    </div>
+  </header>
 
   <main class="chat">
     <header class="chat-head">
@@ -114,6 +127,7 @@
   <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat" tabindex="0"></div>
 
   <section class="data">
+    <h2 class="m-ov-title">Group overview</h2>
     <div class="card market">
       <div class="market-top">
         <h3>Market</h3>

@@ -68,12 +68,10 @@ const short = (a) => (a ? a.slice(0, 4) + "…" + a.slice(-4) : "");
 const LEVEL = { ok: "OK", caution: "Caution", danger: "Danger", not_checked: "Not checked" };
 const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] || l });
 // Illustrated avatars from the design: emblems for groups, portraits for people, picked by name.
-const EMBLEMS = ["owl", "weekend", "night-owl", "unicorn", "mint-street"];
-const PORTRAITS = ["high-top", "braids", "cap", "glasses", "twists"];
 function avatar(name, size = "", group = false) {
   const n = (name || "?").trim();
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const src = group ? `/assets/img/emblem-${EMBLEMS[h % EMBLEMS.length]}.svg` : `/assets/img/portrait-${PORTRAITS[h % PORTRAITS.length]}.svg`;
+  const src = `/assets/img/av-${group ? "g" : "p"}${(h % 4) + 1}.jpg`;
   return el("span", { class: "av " + size, "aria-hidden": "true" }, el("img", { src, alt: "" }));
 }
 
@@ -233,17 +231,42 @@ async function slowPoll() {
 function renderMe() {
   const name = S.me?.displayName || "You";
   $("me-avatar").replaceChildren(avatar(name, "md"));
+  $("m-me").replaceChildren(avatar(name, "m42"));
   $("me-name").textContent = name;
 }
 function renderChatList() {
   const nav = $("chat-list"); nav.textContent = "";
   for (const c of S.convos) {
-    nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), onclick: () => openConvo(c.id) },
+    nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), onclick: () => { openConvo(c.id); setMView("chat"); } },
       avatar(c.title, "", c.kind === "group"),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }), el("div", { class: "sub", text: c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : null));
   }
+  $("m-count").textContent = `${S.convos.length} followed`;
 }
+
+// ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
+const phone = matchMedia("(max-width: 640px)");
+function setMView(v) {
+  document.body.dataset.mview = v;
+  $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
+  $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
+  if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
+}
+$("m-back").addEventListener("click", () => setMView("list"));
+$("m-tab-chat").addEventListener("click", () => setMView("chat"));
+$("m-tab-ov").addEventListener("click", () => setMView("overview"));
+$("m-me").addEventListener("click", () => openSettings());
+setMView("list");
+
+// ---- Themes from the design: Blue Hour (default), Pistachio, After Hours ----
+const THEMES = { blue: "Blue Hour", pistachio: "Pistachio", night: "After Hours" };
+function applyTheme(t) {
+  if (!THEMES[t]) t = "blue";
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("maces.theme", t);
+}
+applyTheme(localStorage.getItem("maces.theme"));
 $("btn-add-chats").addEventListener("click", () => showOnboarding(S.wa?.status === "connected" ? 3 : 2, true));
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); closeMenu(); });
 
@@ -298,6 +321,9 @@ async function openConvo(id) {
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
+  $("m-name").textContent = meta?.title || "Chat";
+  $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
+  $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group") : "");
   $("chat-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp group` : "WhatsApp chat") : "";
   $("messages").replaceChildren(el("div", { class: "empty", text: id ? "Loading…" : "Follow a chat to start." }));
   $("members").replaceChildren(el("p", { class: "muted", text: id ? "Loading portfolios…" : "" }));
@@ -801,6 +827,10 @@ $("btn-settings").addEventListener("click", openSettings);
 async function openSettings() {
   const body = openDrawer();
   body.append(el("h2", { text: "Settings" }), el("p", { class: "muted", text: "Sharing, privacy and connections" }));
+  const cur = document.documentElement.dataset.theme;
+  const themeSeg = el("div", { class: "seg theme-seg", role: "group", "aria-label": "Theme" });
+  for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { class: k === cur ? "on" : null, text: label, onclick: (ev) => { applyTheme(k); themeSeg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); } }));
+  body.append(el("h3", { text: "Theme" }), themeSeg);
   const [sh, al, us] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null)]);
   const patch = (b) => api("PATCH", "/api/sharing/settings", b).then(() => { loadSharing(); toast("Saved"); }).catch((e) => toast(errText(e)));
   if (sh) {

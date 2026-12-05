@@ -114,7 +114,10 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
   const assets = new Map<string, { body: Buffer; type: string }>();
-  for (const f of readdirSync(join(webDir, "img"))) if (f.endsWith(".svg")) assets.set("img/" + f, { body: readFileSync(join(webDir, "img", f)), type: "image/svg+xml" });
+  for (const f of readdirSync(join(webDir, "img"))) {
+    const type = f.endsWith(".svg") ? "image/svg+xml" : f.endsWith(".jpg") ? "image/jpeg" : null;
+    if (type) assets.set("img/" + f, { body: readFileSync(join(webDir, "img", f)), type });
+  }
   assets.set("fonts/inter.woff2", { body: readFileSync(join(webDir, "fonts", "inter.woff2")), type: "font/woff2" });
   app.get<{ Params: { dir: string; file: string } }>("/assets/:dir/:file", async (req, reply) => {
     const a = assets.get(`${req.params.dir}/${req.params.file}`);
