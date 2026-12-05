@@ -1,0 +1,327 @@
+import { randomBytes } from "node:crypto";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import QRCode from "qrcode";
+import { z } from "zod";
+import * as store from "../chats/store.js";
+import type { Db } from "../db/pool.js";
+import type { SharingService } from "../sharing/service.js";
+import type { WhatsAppManager } from "../whatsapp/manager.js";
+
+export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
+
+interface Ctx {
+  db: Db;
+  sharing: SharingService;
+  wa: WhatsAppManager | null;
+  appOrigin: string;
+  requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
+}
+
+const idParam = z.object({ id: z.coerce.number().int().positive() });
+
+export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, sharing, requireUser } = ctx;
+
+  function waOr503(reply: FastifyReply): WhatsAppManager | null {
+    if (!ctx.wa) void reply.code(503).send({ error: "WhatsApp is not configured on this server" });
+    return ctx.wa;
+  }
+  async function followedOr404(userId: number, conversationId: number, reply: FastifyReply): Promise<boolean> {
+    const { rows } = await db.query("SELECT 1 FROM follows WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);
+    if (!rows.length) {
+      void reply.code(404).send({ error: "Chat not found" });
+      return false;
+    }
+    return true;
+  }
+
+  // ---- WhatsApp connection ----
+  app.post("/api/whatsapp/connect", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    await wa.connect(uid);
+    return wa.status(uid);
+  });
+
+  app.get("/api/whatsapp/status", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    const s = wa.status(uid);
+    return { status: s.status, qrDataUrl: s.qr ? await QRCode.toDataURL(s.qr, { margin: 1, width: 280 }) : null };
+  });
+
+  app.post("/api/whatsapp/disconnect", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    await wa.disconnect(uid);
+    return { status: "logged_out" };
+  });
+
+  app.get("/api/whatsapp/chats", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    const chats = await wa.listChats(uid);
+    const followed = await db.query<{ external_id: string }>(
+      "SELECT c.external_id FROM conversations c JOIN follows f ON f.conversation_id = c.id WHERE f.user_id = $1",
+      [uid],
+    );
+    const set = new Set(followed.rows.map((r) => r.external_id));
+    return { chats: chats.map((c) => ({ ...c, followed: set.has(c.jid) })) };
+  });
+
+  app.post("/api/conversations/follow", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    const body = z.object({ jids: z.array(z.string()).min(1).max(50) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Choose at least one chat" });
+    return { conversationIds: await wa.followChats(uid, body.data.jids) };
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/conversations/:id/follow", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    await store.unfollow(db, uid, p.data.id);
+    return { ok: true };
+  });
+
+  // ---- Followed chats (left column) ----
+  app.get("/api/conversations", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const { rows } = await db.query(
+      `SELECT c.id::int AS id, c.kind, c.title, c.member_count,
+         (SELECT m.display_name FROM conversation_members m
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name
+       FROM conversations c JOIN follows f ON f.conversation_id = c.id
+       WHERE f.user_id = $1 ORDER BY c.title NULLS LAST`,
+      [uid],
+    );
+    const out = [];
+    for (const r of rows) {
+      out.push({
+        id: r.id,
+        kind: r.kind,
+        title: r.kind === "direct" ? (r.other_name ?? "Direct chat") : r.title,
+        memberCount: r.member_count,
+        needsSharingDecision: await sharing.needsPrompt(uid, r.id),
+      });
+    }
+    return { conversations: out };
+  });
+
+  // ---- One chat: members and what this viewer may see of each ----
+  app.get<{ Params: { id: string } }>("/api/conversations/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const convo = (await sharing.conversation(p.data.id))!;
+    const members = await sharing.members(p.data.id);
+    const rows = [];
+    for (const m of members) {
+      if (m.userId == null) {
+        rows.push({ memberKey: m.memberKey, name: m.displayName, onMaces: false, isYou: false, visible: false, why: "not_on_maces" });
+        continue;
+      }
+      const { vis, portfolio } = await sharing.portfolioFor(uid, m.userId, p.data.id);
+      rows.push({
+        memberKey: m.memberKey,
+        userId: m.userId,
+        name: m.displayName,
+        onMaces: true,
+        isYou: m.userId === uid,
+        visible: vis.visible,
+        why: vis.visible ? null : vis.why,
+        // Summary only; full holdings come from the member portfolio route.
+        summary: portfolio
+          ? {
+              totalValueUsd: portfolio.totalValueUsd,
+              unrealizedPnlPct: portfolio.unrealizedPnlPct,
+              level: portfolio.level,
+              summary: portfolio.summary,
+              fetchedAt: portfolio.fetchedAt,
+            }
+          : null,
+      });
+    }
+    return {
+      id: convo.id,
+      kind: convo.kind,
+      title: convo.title,
+      memberCount: convo.memberCount,
+      sharingCount: rows.filter((r) => r.visible && !r.isYou).length + (rows.find((r) => r.isYou) ? 1 : 0),
+      needsSharingDecision: await sharing.needsPrompt(uid, convo.id),
+      members: rows,
+      attribution: "Data by CoinGecko",
+    };
+  });
+
+  app.get<{ Params: { id: string; userId: string } }>("/api/conversations/:id/members/:userId/portfolio", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }).safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { vis, portfolio } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
+    // Same answer whether the person does not exist or does not share: no probing.
+    if (!vis.visible) return reply.code(403).send({ error: "Not shared with this chat" });
+    if (!portfolio) return reply.code(404).send({ error: "No portfolio yet" });
+    return { ...portfolio, attribution: "Data by CoinGecko" };
+  });
+
+  // ---- Messages: text only, since the viewer followed the chat ----
+  app.get<{ Params: { id: string }; Querystring: { before?: string } }>("/api/conversations/:id/messages", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const before = req.query.before ? new Date(req.query.before) : new Date(Date.now() + 60_000);
+    const { rows } = await db.query(
+      `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at, COALESCE(m.display_name, msg.sender_name) AS sender_name,
+              (ci.user_id = $2) AS is_you
+       FROM messages msg
+       JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
+         AND ((msg.sender_pn IS NOT NULL AND m.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND m.lid_jid = msg.sender_lid))
+       LEFT JOIN chat_identities ci ON ci.platform = 'whatsapp'
+         AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))
+       WHERE msg.conversation_id = $1 AND msg.sent_at >= f.created_at AND msg.sent_at < $3
+       ORDER BY msg.sent_at DESC LIMIT 100`,
+      [p.data.id, uid, before],
+    );
+    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you })) };
+  });
+
+  // ---- Sharing settings ----
+  app.get("/api/sharing", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const [settings, shares, exclusions, hidden] = await Promise.all([
+      sharing.settings(uid),
+      db.query("SELECT conversation_id::int AS conversation_id, status, decided_at FROM shares WHERE user_id = $1", [uid]),
+      db.query("SELECT conversation_id::int AS conversation_id FROM sharing_exclusions WHERE user_id = $1", [uid]),
+      sharing.hiddenTokens(uid),
+    ]);
+    return {
+      settings,
+      shares: shares.rows.map((r) => ({ conversationId: r.conversation_id, status: r.status, decidedAt: r.decided_at })),
+      excludedConversationIds: exclusions.rows.map((r) => r.conversation_id),
+      hiddenTokens: hidden,
+    };
+  });
+
+  app.patch("/api/sharing/settings", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = z
+      .object({
+        paused: z.boolean(),
+        shareWithAll: z.boolean(),
+        largeGroupLimit: z.number().int().min(2).max(1024),
+        postTrades: z.boolean(),
+        postPriceAlerts: z.boolean(),
+        postCalls: z.boolean(),
+      })
+      .partial()
+      .strict()
+      .safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid settings" });
+    return { settings: await sharing.updateSettings(uid, body.data) };
+  });
+
+  app.post("/api/sharing/decision", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = z.object({ conversationId: z.number().int().positive(), status: z.enum(["approved", "not_now", "stopped"]) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid decision" });
+    if (!(await followedOr404(uid, body.data.conversationId, reply))) return;
+    await sharing.decide(uid, body.data.conversationId, body.data.status);
+    return { ok: true };
+  });
+
+  app.post("/api/sharing/exclusions", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = z.object({ conversationId: z.number().int().positive(), excluded: z.boolean() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid request" });
+    if (!(await followedOr404(uid, body.data.conversationId, reply))) return;
+    await sharing.setExcluded(uid, body.data.conversationId, body.data.excluded);
+    return { ok: true };
+  });
+
+  const hiddenBody = z.object({ tokenAddress: z.string().min(32).max(44), conversationId: z.number().int().positive().nullable().default(null) });
+  app.post("/api/sharing/hidden", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = hiddenBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid token" });
+    await sharing.hideToken(uid, body.data.tokenAddress, body.data.conversationId);
+    return { ok: true };
+  });
+  app.delete("/api/sharing/hidden", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = hiddenBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid token" });
+    await sharing.unhideToken(uid, body.data.tokenAddress, body.data.conversationId);
+    return { ok: true };
+  });
+
+  // ---- Invites ----
+  app.post("/api/invites", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const body = z.object({ conversationId: z.number().int().positive(), sendToMemberKey: z.string().optional() }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid invite" });
+    if (!(await followedOr404(uid, body.data.conversationId, reply))) return;
+    const token = randomBytes(18).toString("base64url");
+    await db.query("INSERT INTO invites (token, inviter_id, conversation_id, expires_at) VALUES ($1,$2,$3,$4)", [
+      token, uid, body.data.conversationId, new Date(Date.now() + INVITE_TTL_MS),
+    ]);
+    const link = `${ctx.appOrigin}/invite/${token}`;
+    let sent: "queued" | "dropped" | null = null;
+    if (body.data.sendToMemberKey) {
+      // The invite goes to a private chat with that person, never into the group.
+      const member = (await sharing.members(body.data.conversationId)).find((m) => m.memberKey === body.data.sendToMemberKey);
+      if (!member) return reply.code(404).send({ error: "Member not found" });
+      if (!ctx.wa) return reply.code(503).send({ error: "WhatsApp is not configured on this server" });
+      const convo = await sharing.conversation(body.data.conversationId);
+      sent = await ctx.wa.sendText(uid, member.memberKey, `Join me on Maces to see each other's Solana trades in ${convo?.title ?? "our chat"}, with a risk check on every token: ${link}`, "invite");
+    }
+    return { token, link, sent };
+  });
+
+  /** Public: what the invite page shows before sign-in. No numbers, no member names. */
+  app.get<{ Params: { token: string } }>("/api/invites/:token", async (req, reply) => {
+    const { rows } = await db.query(
+      `SELECT i.expires_at, u.display_name AS inviter, c.kind, c.title, c.member_count
+       FROM invites i JOIN users u ON u.id = i.inviter_id JOIN conversations c ON c.id = i.conversation_id WHERE i.token = $1`,
+      [req.params.token],
+    );
+    const r = rows[0];
+    if (!r) return reply.code(404).send({ error: "Invite not found" });
+    if (new Date(r.expires_at) < new Date()) return reply.code(410).send({ error: "This invite has expired. Ask for a new one.", inviter: r.inviter });
+    return { inviter: r.inviter, chatTitle: r.kind === "group" ? r.title : null, memberCount: r.member_count, expiresAt: r.expires_at };
+  });
+
+  app.post<{ Params: { token: string } }>("/api/invites/:token/accept", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const r = await db.query(
+      "UPDATE invites SET used_by = $2, used_at = now() WHERE token = $1 AND expires_at > now() AND used_by IS NULL RETURNING conversation_id",
+      [req.params.token, uid],
+    );
+    if (!r.rowCount) return reply.code(410).send({ error: "This invite has expired or was already used" });
+    return { ok: true };
+  });
+}

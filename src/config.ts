@@ -10,6 +10,8 @@ const schema = z.object({
   APP_ORIGIN: z.string().url().default("http://localhost:3000"),
   PORT: z.coerce.number().int().positive().default(3000),
   COINGECKO_DAILY_BUDGET: z.coerce.number().int().positive().default(15000),
+  /** 64 hex characters. Encrypts stored WhatsApp logins. Without it, WhatsApp features are off. */
+  WA_SESSION_KEY: z.string().default(""),
   NODE_ENV: z.string().default("development"),
 });
 
@@ -26,6 +28,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!cfg.COINGECKO_API_KEY) throw new Error("COINGECKO_API_KEY is required in production");
     if (cfg.HELIUS_WEBHOOK_SECRET.length < 32) {
       throw new Error("HELIUS_WEBHOOK_SECRET must be at least 32 characters in production");
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(cfg.WA_SESSION_KEY)) {
+      throw new Error("WA_SESSION_KEY must be 64 hex characters in production (openssl rand -hex 32)");
     }
   }
   return cfg;

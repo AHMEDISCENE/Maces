@@ -4,7 +4,7 @@ Shared, permission-based Solana portfolio monitoring beside your WhatsApp conver
 
 Entry for the CoinGecko x Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
-Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths and risk grading.
+Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions and invites.
 
 ## Run it locally
 
@@ -69,6 +69,14 @@ These thresholds are **Maces' own rules**, not CoinGecko's verdict. CoinGecko su
 | Hidden or direction-changing characters in the name | | Yes |
 
 When CoinGecko answers "unknown", the check shows **not checked**: unknown is never treated as safe.
+
+### WhatsApp and privacy
+
+- Each user links WhatsApp as a **linked device** by scanning a QR code, like WhatsApp Web (Baileys). No bots, no business account. The login is stored **encrypted** (AES-256-GCM) in Postgres.
+- Only chats the user chooses to follow are stored, and only as **text** (media becomes "[image]", "[voice note]"). Everything else in their WhatsApp is ignored.
+- Members are matched to Maces users by phone ID or WhatsApp's private LID, so it works in groups that hide phone numbers.
+- **Nothing is shared until the owner approves a chat.** "Share with all" covers every chat except excluded ones and groups over 50 members, which still ask first. "Pause" hides you everywhere. Hidden tokens are removed before totals are calculated, so they leave no trace. Friends never see wallet addresses. The rules live in `src/sharing/permissions.ts`.
+- Maces sends WhatsApp messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.
 
 ## How CoinGecko API is used
 

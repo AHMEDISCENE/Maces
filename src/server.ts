@@ -3,8 +3,10 @@ import { CoinGecko } from "./coingecko/client.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
+import { Sealer } from "./lib/crypto.js";
 import { usageRecorder } from "./lib/usage.js";
 import { WalletSync } from "./trades/sync.js";
+import { WhatsAppManager } from "./whatsapp/manager.js";
 
 const config = loadConfig();
 const db = createPool(config.DATABASE_URL);
@@ -21,11 +23,15 @@ const logger = {
   error: (o: unknown, m?: string) => console.error(m ?? "", o),
 };
 const sync = new WalletSync(db, cg, logger);
-const app = await buildApp({ config, db, sync });
+const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
+if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
+const app = await buildApp({ config, db, sync, wa });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
+await wa?.restoreAll();
 
 const shutdown = async () => {
+  await wa?.shutdown();
   await app.close();
   await db.end();
   process.exit(0);

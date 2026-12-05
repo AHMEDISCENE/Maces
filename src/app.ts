@@ -5,16 +5,20 @@ import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } f
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
+import { registerChatRoutes } from "./routes/chats.js";
+import { SharingService } from "./sharing/service.js";
 import { parseHeliusPayload } from "./trades/helius.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
+import type { WhatsAppManager } from "./whatsapp/manager.js";
 
 export interface AppDeps {
   config: Config;
   db: Db;
   sync: WalletSync;
+  wa?: WhatsAppManager | null;
 }
 
-export async function buildApp({ config, db, sync }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -183,6 +187,8 @@ export async function buildApp({ config, db, sync }: AppDeps) {
     }
     return { ok: true };
   });
+
+  await registerChatRoutes(app, { db, sharing: new SharingService(db, sync), wa, appOrigin: origin.origin, requireUser });
 
   return app;
 }

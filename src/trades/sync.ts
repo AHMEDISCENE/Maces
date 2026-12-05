@@ -111,7 +111,11 @@ export class WalletSync extends EventEmitter {
     }
   }
 
-  async portfolio(w: WalletRef): Promise<PortfolioView | null> {
+  /**
+   * The wallet's portfolio. `exclude` removes tokens BEFORE the maths, so hidden tokens leave no
+   * trace in totals, PnL or concentration that a friend could use to work them out.
+   */
+  async portfolio(w: WalletRef, opts: { exclude?: Set<string> } = {}): Promise<PortfolioView | null> {
     const snap = await this.db.query<{ kind: string; payload: any; fetched_at: Date }>(
       `SELECT DISTINCT ON (kind) kind, payload, fetched_at FROM wallet_snapshots
        WHERE wallet_id = $1 ORDER BY kind, fetched_at DESC`,
@@ -120,8 +124,9 @@ export class WalletSync extends EventEmitter {
     const bal = snap.rows.find((r) => r.kind === "balances");
     const pnl = snap.rows.find((r) => r.kind === "pnl");
     if (!bal) return null;
-    const balances: CgBalance[] = bal.payload.data.attributes.balances;
-    const stats: CgPnlTokenStat[] = pnl?.payload.data.attributes.token_stats ?? [];
+    const ex = opts.exclude ?? new Set<string>();
+    const balances: CgBalance[] = (bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address));
+    const stats: CgPnlTokenStat[] = ((pnl?.payload.data.attributes.token_stats ?? []) as CgPnlTokenStat[]).filter((t) => !ex.has(t.address));
     const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
       `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
        WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,

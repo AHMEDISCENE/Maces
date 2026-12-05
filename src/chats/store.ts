@@ -1,0 +1,94 @@
+import type { Db } from "../db/pool.js";
+import type { PersonIds } from "../whatsapp/identity.js";
+
+export interface MemberInput {
+  ids: PersonIds;
+  key: string;
+  name: string | null;
+  isAdmin: boolean;
+}
+
+export async function upsertConversation(
+  db: Db,
+  c: { externalId: string; kind: "group" | "direct"; title: string | null; memberCount: number },
+): Promise<number> {
+  const { rows } = await db.query<{ id: number }>(
+    `INSERT INTO conversations (platform, external_id, kind, title, member_count) VALUES ('whatsapp', $1, $2, $3, $4)
+     ON CONFLICT (platform, external_id) DO UPDATE SET title = COALESCE(EXCLUDED.title, conversations.title),
+       member_count = EXCLUDED.member_count, updated_at = now()
+     RETURNING id::int AS id`,
+    [c.externalId, c.kind, c.title, c.memberCount],
+  );
+  return rows[0]!.id;
+}
+
+/** Replaces the member list with the current one from WhatsApp; people who left are removed. */
+export async function replaceMembers(db: Db, conversationId: number, members: MemberInput[]): Promise<void> {
+  const client = await db.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("DELETE FROM conversation_members WHERE conversation_id = $1", [conversationId]);
+    for (const m of members) {
+      await client.query(
+        `INSERT INTO conversation_members (conversation_id, member_key, pn_jid, lid_jid, display_name, is_admin)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (conversation_id, member_key) DO NOTHING`,
+        [conversationId, m.key, m.ids.pn, m.ids.lid, m.name, m.isAdmin],
+      );
+    }
+    await client.query("UPDATE conversations SET member_count = $2, updated_at = now() WHERE id = $1", [conversationId, members.length]);
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function follow(db: Db, userId: number, conversationId: number): Promise<void> {
+  await db.query("INSERT INTO follows (user_id, conversation_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [userId, conversationId]);
+}
+
+export async function unfollow(db: Db, userId: number, conversationId: number): Promise<void> {
+  await db.query("DELETE FROM follows WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);
+}
+
+/** The conversation id if this user follows the chat; null means "do not store anything from it". */
+export async function followedConversationId(db: Db, userId: number, externalId: string): Promise<number | null> {
+  const { rows } = await db.query<{ id: number }>(
+    `SELECT c.id::int AS id FROM conversations c JOIN follows f ON f.conversation_id = c.id
+     WHERE c.platform = 'whatsapp' AND c.external_id = $1 AND f.user_id = $2`,
+    [externalId, userId],
+  );
+  return rows[0]?.id ?? null;
+}
+
+export async function saveMessage(
+  db: Db,
+  m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date },
+): Promise<boolean> {
+  const r = await db.query(
+    `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (conversation_id, wa_id) DO NOTHING`,
+    [m.conversationId, m.waId, m.sender.pn, m.sender.lid, m.senderName, m.body, m.kind, m.sentAt],
+  );
+  return (r.rowCount ?? 0) > 0;
+}
+
+export async function saveIdentity(db: Db, userId: number, ids: PersonIds, name: string | null): Promise<void> {
+  await db.query(
+    `INSERT INTO chat_identities (user_id, platform, pn_jid, lid_jid, display_name) VALUES ($1, 'whatsapp', $2, $3, $4)
+     ON CONFLICT (user_id, platform) DO UPDATE SET pn_jid = EXCLUDED.pn_jid, lid_jid = COALESCE(EXCLUDED.lid_jid, chat_identities.lid_jid),
+       display_name = COALESCE(EXCLUDED.display_name, chat_identities.display_name), linked_at = now()`,
+    [userId, ids.pn, ids.lid, name],
+  );
+  if (name) await db.query("UPDATE users SET display_name = COALESCE(display_name, $2) WHERE id = $1", [userId, name]);
+}
+
+export async function setConnectionStatus(db: Db, userId: number, status: string): Promise<void> {
+  await db.query(
+    `INSERT INTO wa_connections (user_id, status) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now()`,
+    [userId, status],
+  );
+}

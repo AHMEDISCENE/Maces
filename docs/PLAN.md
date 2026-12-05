@@ -299,3 +299,13 @@ Telegram connector (user login via GramJS), new-token sharing delay, mentoring m
 - Trade sync: waits for the exact Helius transaction to appear in CoinGecko trades, then refreshes balances, PnL and risk.
 - Portfolio engine and risk rules, with 33 automated tests, including an end-to-end API test on Postgres.
 - New rule added: share of a portfolio in danger-rated tokens, caution over 5%, danger over 25%. SOL and stablecoins are exempt from the concentration rule.
+
+## 18. WhatsApp, chats and sharing built (5 Dec)
+
+- Baileys 7 linked-device sessions, login encrypted in Postgres (survives Railway redeploys), reconnect with backoff, logout clears the login.
+- Followed chats only; text only; messages shown only from when the viewer followed the chat.
+- Members matched by phone ID or private LID (WhatsApp hides numbers in some groups). One-on-one chats keyed by both numbers so both sides share one record.
+- Sharing rules, hidden tokens (removed before the maths), pause, share-with-all with exclusions and the 50-member limit, invites (7 days, single use, public page shows no names or numbers).
+- Sending: queue, 5 to 8 seconds apart, 20 a day cap.
+- 64 automated tests pass. **Not yet tested: a real QR scan.** This container cannot open WhatsApp's WebSocket, so the first real test happens on Railway.
+- Cut for now: one wallet per user in shared views (the first linked wallet). Combining several wallets goes to the roadmap.

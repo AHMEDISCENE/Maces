@@ -1,0 +1,340 @@
+import { EventEmitter } from "node:events";
+import makeWASocket, { Browsers, DisconnectReason, makeCacheableSignalKeyStore, type WASocket } from "baileys";
+import pino from "pino";
+import * as store from "../chats/store.js";
+import type { Db } from "../db/pool.js";
+import type { Sealer } from "../lib/crypto.js";
+import { clearAuthState, usePostgresAuthState } from "./auth-state.js";
+import { directChatKey, isGroupJid, isIgnoredJid, memberKey, normalizeJid, personIds, type PersonIds } from "./identity.js";
+import { extractText } from "./text.js";
+
+/**
+ * One WhatsApp "linked device" session per Maces user, like WhatsApp Web. The user scans a QR code
+ * in Maces; their phone stays the main device. No bots, no business API.
+ *
+ * Ban-risk rules: Maces reads far more than it writes. Sending is off by default, goes through a
+ * slow queue (one message every 5 to 8 seconds) and is capped per day.
+ */
+
+export type WaStatus = "idle" | "connecting" | "qr" | "connected" | "disconnected" | "logged_out";
+
+export interface DiscoveredChat {
+  jid: string;
+  kind: "group" | "direct";
+  title: string;
+  memberCount: number | null;
+}
+
+export const SEND_DAILY_CAP = 20;
+export const SEND_MIN_GAP_MS = 5_000;
+
+type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
+
+interface Session {
+  sock: WASocket | null;
+  status: WaStatus;
+  qr: string | null;
+  me: PersonIds;
+  /** Direct chats seen in this session, kept in memory only and never stored. */
+  directChats: Map<string, string>;
+  names: Map<string, string>;
+  attempts: number;
+  sendChain: Promise<unknown>;
+  stopping: boolean;
+}
+
+export type SocketFactory = (cfg: Parameters<typeof makeWASocket>[0]) => WASocket;
+
+export class WhatsAppManager extends EventEmitter {
+  private sessions = new Map<number, Session>();
+
+  constructor(
+    private readonly db: Db,
+    private readonly sealer: Sealer,
+    private readonly log: Logger,
+    private readonly socketFactory: SocketFactory = makeWASocket,
+  ) {
+    super();
+  }
+
+  status(userId: number): { status: WaStatus; qr: string | null; me: PersonIds | null } {
+    const s = this.sessions.get(userId);
+    if (!s) return { status: "idle", qr: null, me: null };
+    return { status: s.status, qr: s.status === "qr" ? s.qr : null, me: s.status === "connected" ? s.me : null };
+  }
+
+  /** Restart sessions that were connected before the server restarted. */
+  async restoreAll(): Promise<void> {
+    const { rows } = await this.db.query<{ user_id: number }>("SELECT user_id::int AS user_id FROM wa_connections WHERE status = 'connected'");
+    for (const r of rows) await this.connect(r.user_id).catch((e) => this.log.error({ err: String(e), userId: r.user_id }, "restore failed"));
+  }
+
+  async connect(userId: number): Promise<void> {
+    const existing = this.sessions.get(userId);
+    if (existing && ["connecting", "qr", "connected"].includes(existing.status)) return;
+    const s: Session = existing ?? {
+      sock: null, status: "connecting", qr: null, me: { pn: null, lid: null }, directChats: new Map(), names: new Map(),
+      attempts: 0, sendChain: Promise.resolve(), stopping: false,
+    };
+    s.status = "connecting";
+    s.stopping = false;
+    this.sessions.set(userId, s);
+    await store.setConnectionStatus(this.db, userId, "connecting");
+
+    const { state, saveCreds } = await usePostgresAuthState(this.db, this.sealer, userId);
+    const baileysLog = pino({ level: "error" });
+    const sock = this.socketFactory({
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLog) },
+      logger: baileysLog,
+      browser: Browsers.ubuntu("Maces"),
+      // Keep the phone getting notifications: Maces should not look "online".
+      markOnlineOnConnect: false,
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+    });
+    s.sock = sock;
+
+    sock.ev.on("creds.update", saveCreds);
+
+    sock.ev.on("connection.update", async (u) => {
+      try {
+        if (u.qr) {
+          s.qr = u.qr;
+          s.status = "qr";
+          await store.setConnectionStatus(this.db, userId, "qr");
+        }
+        if (u.connection === "open") {
+          s.status = "connected";
+          s.qr = null;
+          s.attempts = 0;
+          s.me = personIds(sock.user?.id, (sock.user as { lid?: string } | undefined)?.lid);
+          await store.saveIdentity(this.db, userId, s.me, sock.user?.name ?? null);
+          await store.setConnectionStatus(this.db, userId, "connected");
+          this.log.info({ userId }, "whatsapp connected");
+          this.emit("status", userId, "connected");
+        }
+        if (u.connection === "close") {
+          const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
+          s.sock = null;
+          if (s.stopping) return;
+          if (code === DisconnectReason.loggedOut) {
+            // The user removed Maces from Linked devices on their phone.
+            s.status = "logged_out";
+            await clearAuthState(this.db, userId);
+            await store.setConnectionStatus(this.db, userId, "logged_out");
+            this.emit("status", userId, "logged_out");
+            return;
+          }
+          const wasQr = s.status === "qr";
+          s.status = "disconnected";
+          await store.setConnectionStatus(this.db, userId, "disconnected");
+          this.emit("status", userId, "disconnected");
+          // A QR nobody scanned expires: wait for the user to try again. Otherwise reconnect with backoff.
+          if (wasQr && code !== DisconnectReason.restartRequired) return;
+          if (s.attempts >= 6) return;
+          const delay = code === DisconnectReason.restartRequired ? 0 : Math.min(60_000, 2_000 * 2 ** s.attempts);
+          s.attempts++;
+          setTimeout(() => void this.connect(userId).catch((e) => this.log.error({ err: String(e) }, "reconnect failed")), delay);
+        }
+      } catch (e) {
+        this.log.error({ err: String(e), userId }, "connection update failed");
+      }
+    });
+
+    sock.ev.on("messaging-history.set", ({ chats, contacts }) => {
+      for (const c of contacts ?? []) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
+      for (const c of chats ?? []) {
+        const jid = normalizeJid(c.id);
+        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) s.directChats.set(jid, c.name ?? s.names.get(jid) ?? jid.split("@")[0]!);
+      }
+    });
+    sock.ev.on("contacts.upsert", (contacts) => {
+      for (const c of contacts) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
+    });
+
+    sock.ev.on("messages.upsert", async ({ messages, type }) => {
+      if (type !== "notify") return; // only messages that arrive live, never old history
+      for (const m of messages) {
+        try {
+          await this.handleMessage(userId, s, m);
+        } catch (e) {
+          this.log.error({ err: String(e) }, "message handling failed");
+        }
+      }
+    });
+
+    sock.ev.on("group-participants.update", async ({ id }) => {
+      const convId = await store.followedConversationId(this.db, userId, normalizeJid(id)!);
+      if (convId) await this.refreshGroup(userId, normalizeJid(id)!).catch((e) => this.log.warn({ err: String(e) }, "member refresh failed"));
+    });
+  }
+
+  /** Exposed for tests. Stores a message only if this user follows the chat. */
+  async handleMessage(userId: number, s: Session, m: { key: any; message?: any; pushName?: string | null; messageTimestamp?: any }): Promise<void> {
+    const remote = normalizeJid(m.key?.remoteJid);
+    if (!remote || isIgnoredJid(remote) || !m.key?.id) return;
+    const text = extractText(m.message);
+    if (!text) return;
+
+    let externalId: string;
+    let sender: PersonIds;
+    if (isGroupJid(remote)) {
+      externalId = remote;
+      sender = m.key.fromMe ? s.me : personIds(m.key.participant, m.key.participantAlt);
+    } else {
+      const other = personIds(remote, m.key.remoteJidAlt);
+      const otherPn = other.pn ?? (other.lid ? await this.pnForLid(s, other.lid) : null);
+      if (!otherPn || !s.me.pn) return;
+      externalId = directChatKey(s.me.pn, otherPn);
+      sender = m.key.fromMe ? s.me : { pn: otherPn, lid: other.lid };
+    }
+
+    const conversationId = await store.followedConversationId(this.db, userId, externalId);
+    if (!conversationId) return; // not followed: ignored and never stored
+
+    const ts = Number(m.messageTimestamp ?? 0);
+    const saved = await store.saveMessage(this.db, {
+      conversationId,
+      waId: String(m.key.id),
+      sender,
+      senderName: m.key.fromMe ? null : (m.pushName ?? null),
+      body: text.body,
+      kind: text.kind,
+      sentAt: ts ? new Date(ts * 1000) : new Date(),
+    });
+    if (saved) this.emit("message", conversationId);
+  }
+
+  private async pnForLid(s: Session, lid: string): Promise<string | null> {
+    try {
+      const pn = await (s.sock as any)?.signalRepository?.lidMapping?.getPNForLID?.(lid);
+      return normalizeJid(pn);
+    } catch {
+      return null;
+    }
+  }
+
+  private requireSocket(userId: number): { s: Session; sock: WASocket } {
+    const s = this.sessions.get(userId);
+    if (!s?.sock || s.status !== "connected") throw new Error("WhatsApp is not connected");
+    return { s, sock: s.sock };
+  }
+
+  /** Chats the user can choose to follow. Group list comes from WhatsApp; nothing here is stored. */
+  async listChats(userId: number): Promise<DiscoveredChat[]> {
+    const { s, sock } = this.requireSocket(userId);
+    const groups = await sock.groupFetchAllParticipating();
+    const out: DiscoveredChat[] = Object.values(groups).map((g) => ({
+      jid: normalizeJid(g.id)!,
+      kind: "group",
+      title: g.subject,
+      memberCount: g.participants?.length ?? null,
+    }));
+    for (const [jid, title] of s.directChats) out.push({ jid, kind: "direct", title, memberCount: 2 });
+    return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  async refreshGroup(userId: number, groupJid: string): Promise<number> {
+    const { sock } = this.requireSocket(userId);
+    const meta = await sock.groupMetadata(groupJid);
+    const members = meta.participants.map((p) => {
+      const ids = personIds(p.id, p.lid, p.phoneNumber);
+      return { ids, key: memberKey(ids)!, name: p.notify ?? p.name ?? null, isAdmin: !!p.admin };
+    }).filter((m) => m.key);
+    const convId = await store.upsertConversation(this.db, { externalId: normalizeJid(meta.id)!, kind: "group", title: meta.subject, memberCount: members.length });
+    await store.replaceMembers(this.db, convId, members);
+    return convId;
+  }
+
+  /** Follow chats chosen in onboarding. Returns conversation ids. */
+  async followChats(userId: number, jids: string[]): Promise<number[]> {
+    const { s } = this.requireSocket(userId);
+    const ids: number[] = [];
+    for (const raw of jids) {
+      const jid = normalizeJid(raw);
+      if (!jid || isIgnoredJid(jid)) continue;
+      let convId: number;
+      if (isGroupJid(jid)) {
+        convId = await this.refreshGroup(userId, jid);
+      } else {
+        const other = personIds(jid);
+        const otherPn = other.pn ?? (other.lid ? await this.pnForLid(s, other.lid) : null);
+        if (!otherPn || !s.me.pn) throw new Error("Cannot follow this chat yet: WhatsApp has not shared the contact's number");
+        const otherIds = { pn: otherPn, lid: other.lid };
+        convId = await store.upsertConversation(this.db, { externalId: directChatKey(s.me.pn, otherPn), kind: "direct", title: null, memberCount: 2 });
+        await store.replaceMembers(this.db, convId, [
+          { ids: s.me, key: memberKey(s.me)!, name: null, isAdmin: false },
+          { ids: otherIds, key: otherPn, name: s.names.get(jid) ?? s.directChats.get(jid) ?? null, isAdmin: false },
+        ]);
+      }
+      await store.follow(this.db, userId, convId);
+      ids.push(convId);
+    }
+    return ids;
+  }
+
+  /**
+   * Queue a text message. Off unless the user asked for it (an invite, or a posting setting).
+   * Slow and capped to keep the number safe from WhatsApp's spam detection.
+   */
+  async sendText(userId: number, toJid: string, body: string, purpose: string): Promise<"queued" | "dropped"> {
+    const { s } = this.requireSocket(userId);
+    const { rows } = await this.db.query<{ n: string }>(
+      "SELECT count(*) AS n FROM wa_outbox WHERE user_id = $1 AND created_at > now() - interval '24 hours' AND status IN ('queued','sent')",
+      [userId],
+    );
+    const dropped = Number(rows[0]?.n ?? 0) >= SEND_DAILY_CAP;
+    const ins = await this.db.query<{ id: number }>(
+      "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,$4,$5) RETURNING id::int AS id",
+      [userId, toJid, body, purpose, dropped ? "dropped" : "queued"],
+    );
+    if (dropped) {
+      this.log.warn({ userId }, "Alert: Ban risk: daily WhatsApp send cap reached, message dropped");
+      return "dropped";
+    }
+    const id = ins.rows[0]!.id;
+    s.sendChain = s.sendChain.then(async () => {
+      try {
+        const sock = this.requireSocket(userId).sock;
+        await sock.sendMessage(toJid, { text: body });
+        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
+      } catch (e) {
+        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
+        this.log.warn({ err: String(e) }, "send failed");
+      }
+      await new Promise((r) => setTimeout(r, SEND_MIN_GAP_MS + Math.floor(Math.random() * 3_000)));
+    });
+    return "queued";
+  }
+
+  /** Unlink Maces from the user's WhatsApp and delete the stored login. */
+  async disconnect(userId: number): Promise<void> {
+    const s = this.sessions.get(userId);
+    if (s) {
+      s.stopping = true;
+      try {
+        await s.sock?.logout();
+      } catch {
+        /* already closed */
+      }
+      s.sock = null;
+      s.status = "logged_out";
+    }
+    await clearAuthState(this.db, userId);
+    await store.setConnectionStatus(this.db, userId, "logged_out");
+  }
+
+  /** For tests: install a session without a real socket. */
+  _testSession(userId: number, me: PersonIds): Session {
+    const s: Session = { sock: null, status: "connected", qr: null, me, directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
+    this.sessions.set(userId, s);
+    return s;
+  }
+
+  async shutdown(): Promise<void> {
+    for (const s of this.sessions.values()) {
+      s.stopping = true;
+      s.sock?.end(undefined);
+    }
+  }
+}
