@@ -20,6 +20,12 @@ const schema = z.object({
   JUDGE_ACCESS_CODE: z.string().default(""),
   /** The Maces user id of the team's demo account that judges see. */
   JUDGE_USER_ID: z.coerce.number().int().nonnegative().default(0),
+  /** Optional. Jupiter API key for swaps (api.jup.ag). Empty uses Jupiter's free keyless endpoint. */
+  JUPITER_API_KEY: z.string().default(""),
+  /** Optional. Overrides Jupiter's base URL if Jupiter moves its API. */
+  JUPITER_BASE_URL: z.string().default(""),
+  /** "off" turns swaps off. */
+  SWAPS: z.enum(["on", "off"]).default("on"),
   NODE_ENV: z.string().default("development"),
 });
 

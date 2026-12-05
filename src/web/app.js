@@ -889,7 +889,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  out: ["M7 17 17 7", "M7 7h10v10"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
 function icon(name, size = 18) {
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -1383,7 +1383,8 @@ async function showToken(box, address, focus) {
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
     stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
-    el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract " }), el("span", { text: tk.address }))));
+    el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract " }), el("span", { text: tk.address })),
+    tokenLinks(tk.address)));
 
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), badge(tk.risk.level)),
@@ -1441,21 +1442,181 @@ async function showToken(box, address, focus) {
     levels, el("div", { class: "row al-foot" }, moreAl, chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "", saveAl),
     el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when a level is crossed. Up to 10 alerts at a time." }));
   const level = addLevel();
+  const swap = swapForm(tk, chat);
+  const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
   const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
-  const alertBtn = el("button", { class: "mk-btn dark", text: "Set price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
+  const alertBtn = el("button", { class: "mk-btn", text: "Price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
+  const pairs = [[swap.form, swapBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
   const show = (f) => {
-    const open = f.hidden; pinForm.hidden = alertForm.hidden = true; f.hidden = !open;
-    pinBtn.setAttribute("aria-expanded", String(!pinForm.hidden)); alertBtn.setAttribute("aria-expanded", String(!alertForm.hidden));
-    pinBtn.classList.toggle("on", !pinForm.hidden); alertBtn.classList.toggle("on", !alertForm.hidden);
-    if (open) (f === alertForm ? level : note).focus({ preventScroll: true });
+    const open = f.hidden;
+    for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
+    if (open) (f === alertForm ? level : f === pinForm ? note : swap.amount).focus({ preventScroll: true });
   };
 
   // Action bar, pinned to the bottom of the drawer
-  box.append(el("footer", { class: "mk-actions" }, pinForm, alertForm,
+  box.append(el("footer", { class: "mk-actions" }, swap.form, pinForm, alertForm,
     el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
-    el("div", { class: "mk-btns" }, pinBtn, alertBtn)));
-  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm);
+    el("div", { class: "mk-btns" }, swapBtn, pinBtn, alertBtn)));
+  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form);
+}
+// ---- Outside token pages: open in a new tab, nothing is embedded ----
+function tokenLinks(address) {
+  const a = (href, text) => el("a", { class: "mk-link", href, target: "_blank", rel: "noopener noreferrer" }, text, icon("out", 12));
+  return el("div", { class: "mk-links" }, el("span", { class: "mk-lbl", text: "View on" }),
+    a(`https://www.geckoterminal.com/solana/tokens/${address}`, "GeckoTerminal"),
+    a(`https://dexscreener.com/solana/${address}`, "DexScreener"),
+    a(`https://solscan.io/token/${address}`, "Solscan"));
+}
+
+// ---- Swapping through Jupiter ----
+// Jupiter finds the route and builds the transaction; the user's own wallet signs it here.
+// Maces never holds keys or funds.
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const BASES = [{ mint: SOL_MINT, symbol: "SOL", decimals: 9 }, { mint: USDC_MINT, symbol: "USDC", decimals: 6 }];
+// "1.5" with 9 decimals -> "1500000000", exactly, no floating point.
+function toBase(str, d) {
+  const v = String(str).trim().replace(/,/g, "");
+  if (!/^\d*\.?\d*$/.test(v) || v === "" || v === ".") return null;
+  const [w, f = ""] = v.split(".");
+  const out = ((w || "0") + f.padEnd(d, "0").slice(0, d)).replace(/^0+/, "");
+  return out || null;
+}
+function fromBase(str, d) {
+  const s0 = String(str).padStart(d + 1, "0");
+  const w = s0.slice(0, s0.length - d), f = s0.slice(s0.length - d).replace(/0+$/, "");
+  return f ? `${w}.${f}` : w;
+}
+function fmtAmt(str, d) { const n = Number(fromBase(str, d)); return n >= 1 ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : n.toPrecision(4).replace(/0+$/, "").replace(/\.$/, ""); }
+const b64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+function bytesToB64(u) { let s1 = ""; for (let i = 0; i < u.length; i += 0x8000) s1 += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s1); }
+// The wallet the user signed in with signs the swap. Any Wallet Standard wallet works.
+async function signWithWallet(txB64) {
+  const want = S.me?.wallets?.[0]?.address;
+  const ws = [...WALLETS.values()].filter((w) => w.features?.["solana:signTransaction"]);
+  if (!ws.length) throw new Error("No wallet here can sign. Open Maces in your wallet app's browser, or install a Solana wallet extension.");
+  for (const w of ws) {
+    let accounts = w.accounts?.length ? w.accounts : null;
+    if (!accounts?.some((a) => a.address === want)) accounts = (await w.features["standard:connect"].connect()).accounts;
+    const account = accounts.find((a) => a.address === want);
+    if (!account) continue;
+    const [out] = await w.features["solana:signTransaction"].signTransaction({ account, transaction: b64ToBytes(txB64), chain: "solana:mainnet" });
+    return bytesToB64(out.signedTransaction);
+  }
+  throw new Error(`Switch your wallet to ${short(want || "")}, the wallet you signed in with, then try again.`);
+}
+function swapForm(tk, chat) {
+  const sym = tk.symbol || "token";
+  const bases = BASES.filter((b) => b.mint !== tk.address);
+  let mode = "buy", base = bases[0], quote = null, quotedAt = 0, qTimer2 = null, seq = 0;
+  const seg = el("div", { class: "seg", role: "group", "aria-label": "Buy or sell" });
+  const modeBtn = (m, label) => el("button", { type: "button", class: m === mode ? "on" : null, text: label, onclick: (ev) => { mode = m; seg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.currentTarget.classList.add("on"); sync(); requote(); } });
+  seg.append(modeBtn("buy", `Buy ${sym}`), modeBtn("sell", `Sell ${sym}`));
+  const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0.0", autocomplete: "off", "aria-label": "Amount" });
+  const unit = el("span", { class: "sw-unit" });
+  const baseSel = el("select", { class: "field sw-base", "aria-label": "Pay or receive in" }, ...bases.map((b) => el("option", { value: b.mint, text: b.symbol })));
+  baseSel.addEventListener("change", () => { base = bases.find((b) => b.mint === baseSel.value) || bases[0]; sync(); requote(); });
+  const lead = el("span", { class: "sw-lead" });
+  const tail = el("span", { class: "sw-lead" });
+  const out = el("div", { class: "sw-out", role: "status", "aria-live": "polite" });
+  const meta = el("div", { class: "sw-meta" });
+  // Danger: the reasons, and a deliberate tick before buying. Caution: a plain warning.
+  const lvl = tk.risk.level;
+  const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand the risk" });
+  const riskBox = lvl === "danger" ? el("label", { class: "sw-risk danger" }, riskOk, el("span", {}, el("b", { text: "Maces rates this token Danger. " }), riskWhy(lvl, tk.risk.reasons) + ". I understand and still want to buy."))
+    : lvl === "caution" ? el("p", { class: "sw-risk caution" }, icon("warn", 14), el("span", {}, el("b", { text: "Caution: " }), riskWhy(lvl, tk.risk.reasons))) : "";
+  const pinAfter = el("input", { type: "checkbox", role: "switch", "aria-label": `Pin as a Long call in ${chat?.title || "this chat"}` });
+  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, ` Pin as a Long call in ${chat.title}`) : "";
+  const go = el("button", { class: "btn primary sw-go", text: "Swap", disabled: true, onclick: () => doSwap() });
+  const done = el("div", { class: "sw-done", hidden: true });
+  const form = el("section", { class: "mk-form sw", hidden: true }, el("h3", { text: `Swap ${sym}` }), seg,
+    el("div", { class: "row sw-row" }, lead, amount, unit, baseSel, tail), out, meta, riskBox, el("div", { class: "row sw-foot" }, pinRow, go), done,
+    el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
+  riskOk.addEventListener("change", () => sync());
+  amount.addEventListener("input", () => requote());
+
+  function inDec() { return mode === "buy" ? base.decimals : tk.decimals; }
+  function b0usd(b) { return b.mint === USDC_MINT ? 1 : num(S.sol?.priceUsd) || null; }
+  function outDec() { return mode === "buy" ? tk.decimals : base.decimals; }
+  function sync() {
+    // Buy: pay [amount] [SOL v] for the token. Sell: sell [amount] TOKEN for [SOL v].
+    lead.textContent = mode === "buy" ? "Pay" : "Sell";
+    unit.textContent = mode === "buy" ? "" : sym; unit.hidden = mode === "buy";
+    tail.textContent = mode === "buy" ? "" : "for"; tail.hidden = mode === "buy";
+    baseSel.hidden = false;
+    if (mode === "buy") amount.after(baseSel); else tail.after(baseSel);
+    if (riskBox) riskBox.hidden = mode !== "buy";
+    if (pinRow) pinRow.hidden = mode !== "buy";
+    const gated = mode === "buy" && lvl === "danger" && !riskOk.checked;
+    go.disabled = !quote?.transaction || gated || go.dataset.busy === "1";
+    go.textContent = go.dataset.busy === "1" ? "Check your wallet…" : quote?.transaction ? (mode === "buy" ? `Buy ${sym}` : `Sell ${sym}`) : "Swap";
+  }
+  function requote() {
+    clearTimeout(qTimer2); quote = null; sync(); meta.textContent = ""; done.hidden = true;
+    if (tk.decimals == null) { out.textContent = "Swaps need this token's decimals, and CoinGecko has none for it."; return; }
+    const amt = toBase(amount.value, inDec());
+    if (!amt) { out.textContent = amount.value.trim() ? "Type an amount, like 0.5" : ""; return; }
+    out.textContent = "Finding the best price…";
+    const my = ++seq;
+    qTimer2 = setTimeout(async () => {
+      const [i, o] = mode === "buy" ? [base.mint, tk.address] : [tk.address, base.mint];
+      try {
+        const r = await api("GET", `/api/swap/quote?inputMint=${i}&outputMint=${o}&amount=${amt}`);
+        if (my !== seq) return;
+        quote = r.quote; quotedAt = Date.now();
+        const outSym = mode === "buy" ? sym : base.symbol;
+        out.replaceChildren(el("span", { class: "muted", text: "You get about " }), el("b", { text: `${fmtAmt(quote.outAmount, outDec())} ${outSym}` }));
+        const bits = [];
+        // Effective price per token against CoinGecko's market price, in dollars.
+        const baseUsd = b0usd(base);
+        if (baseUsd && num(tk.priceUsd)) {
+          const nBase = Number(fromBase(mode === "buy" ? quote.inAmount : quote.outAmount, base.decimals));
+          const nTok = Number(fromBase(mode === "buy" ? quote.outAmount : quote.inAmount, tk.decimals));
+          if (nBase > 0 && nTok > 0) {
+            const each = (nBase * baseUsd) / nTok, gap = (each / num(tk.priceUsd) - 1) * 100;
+            bits.push(`${price(String(each))} each · ${Math.abs(gap) < 0.05 ? "at market" : `${Math.abs(gap).toFixed(1)}% ${gap > 0 ? "above" : "below"} market`}`);
+          }
+        }
+        if (quote.slippageBps != null) bits.push(`Slippage ${(quote.slippageBps / 100).toFixed(2)}%`);
+        if (quote.feeBps != null) bits.push(`Jupiter fee ${(quote.feeBps / 100).toFixed(2)}%`);
+        bits.push("via Jupiter");
+        meta.textContent = bits.join(" · ");
+        if (!quote.transaction) out.append(el("div", { class: "err small", text: quote.errorMessage || (quote.taker ? "Jupiter could not build this swap." : "Connect a wallet to swap.") }));
+      } catch (e) { if (my === seq) out.replaceChildren(el("span", { class: "err", text: errText(e) })); }
+      sync();
+    }, 450);
+  }
+  async function doSwap() {
+    if (!quote?.transaction) return;
+    if (Date.now() - quotedAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
+    go.dataset.busy = "1"; sync();
+    const q = quote, m = mode, b = base;
+    try {
+      const signed = await signWithWallet(q.transaction);
+      go.textContent = "Sending…";
+      const { result } = await api("POST", "/api/swap/execute", { requestId: q.requestId, signedTransaction: signed });
+      go.dataset.busy = "";
+      if (result.status !== "Success") { done.hidden = false; done.replaceChildren(el("p", { class: "err", text: `Swap failed: ${result.error || "unknown reason"}. Nothing left your wallet unless the explorer shows it.` })); requote(); return; }
+      const got = result.outputAmount || q.outAmount;
+      const outSym = m === "buy" ? sym : b.symbol;
+      done.hidden = false;
+      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Swapped. Got ${fmtAmt(got, m === "buy" ? tk.decimals : b.decimals)} ${outSym}.` }), " ",
+        result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
+      toast(`Swap done: ${fmtAmt(got, m === "buy" ? tk.decimals : b.decimals)} ${outSym}`);
+      if (m === "buy" && chat && pinAfter.checked) {
+        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: "long", note: "Bought via Maces", expiresInHours: null }); toast(`Pinned as a Long call in ${chat.title}`); loadCalls(); }
+        catch (e) { toast("Swap done, but the call wasn't pinned: " + errText(e)); }
+      }
+      amount.value = ""; quote = null; sync();
+    } catch (e) {
+      go.dataset.busy = ""; sync();
+      const msg = errText(e);
+      done.hidden = false; done.replaceChildren(el("p", { class: "err", text: /reject|denied|cancel/i.test(msg) ? "You cancelled in your wallet. Nothing was sent." : msg }));
+      if (/expired/i.test(msg)) requote();
+    }
+  }
+  sync();
+  return { form, amount };
 }
 async function drawChart(box, tk, frame) {
   box.textContent = "";

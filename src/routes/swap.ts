@@ -1,0 +1,108 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { Db } from "../db/pool.js";
+import { JupiterError, type Jupiter } from "../swap/jupiter.js";
+import type { WalletRef, WalletSync } from "../trades/sync.js";
+
+/**
+ * Swaps through Jupiter. Maces asks Jupiter for an order made out to the user's own linked
+ * wallet, the browser wallet signs it, and Maces passes the signed transaction back to Jupiter.
+ * Maces never sees a private key and never moves funds by itself.
+ */
+interface Ctx {
+  db: Db;
+  sync: WalletSync;
+  jupiter: Jupiter | null;
+  requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
+  now?: () => number;
+}
+
+const MINT = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+/** Quotes per person per minute: the panel re-quotes as you type. */
+export const QUOTES_PER_MINUTE = 30;
+/** How long an order can wait for its signature before it must be fetched again. */
+const ORDER_TTL_MS = 2 * 60_000;
+
+export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, requireUser } = ctx;
+  const now = ctx.now ?? Date.now;
+  const perUser = new Map<number, number[]>();
+  // requestId -> who asked and what for. Executing needs a matching, fresh order from the same person.
+  const orders = new Map<string, { uid: number; wallet: WalletRef; inputMint: string; outputMint: string; inAmount: string; outAmount: string; at: number }>();
+
+  function jupiterOr503(reply: FastifyReply): Jupiter | null {
+    if (!ctx.jupiter) void reply.code(503).send({ error: "Swaps are not set up on this server" });
+    return ctx.jupiter;
+  }
+  async function walletOf(uid: number): Promise<WalletRef | null> {
+    const { rows } = await db.query<WalletRef>("SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 AND network = 'solana' ORDER BY id LIMIT 1", [uid]);
+    return rows[0] ?? null;
+  }
+  function limited(uid: number): boolean {
+    const minuteAgo = now() - 60_000;
+    const recent = (perUser.get(uid) ?? []).filter((t) => t > minuteAgo);
+    if (recent.length >= QUOTES_PER_MINUTE) return true;
+    recent.push(now()); perUser.set(uid, recent);
+    return false;
+  }
+  function sweep() { for (const [k, o] of orders) if (now() - o.at > ORDER_TTL_MS) orders.delete(k); }
+
+  app.get<{ Querystring: Record<string, string | undefined> }>("/api/swap/quote", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const jup = jupiterOr503(reply);
+    if (!jup) return;
+    const q = z.object({ inputMint: MINT, outputMint: MINT, amount: z.string().regex(/^[1-9]\d{0,29}$/) }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Pick two tokens and an amount above zero" });
+    if (q.data.inputMint === q.data.outputMint) return reply.code(400).send({ error: "Pick two different tokens" });
+    if (limited(uid)) return reply.code(429).send({ error: "Too many quotes, wait a few seconds" });
+    const wallet = await walletOf(uid);
+    try {
+      const order = await jup.order({ ...q.data, taker: wallet?.address ?? null });
+      sweep();
+      if (order.transaction && order.requestId && wallet) {
+        orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });
+      }
+      return { quote: { ...order, taker: wallet?.address ?? null }, via: "Jupiter" };
+    } catch (e) {
+      if (e instanceof JupiterError) return reply.code(e.status >= 500 ? 502 : 400).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  app.post("/api/swap/execute", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const jup = jupiterOr503(reply);
+    if (!jup) return;
+    const b = z.object({ requestId: z.string().min(1).max(200), signedTransaction: z.string().min(40).max(8000).regex(/^[A-Za-z0-9+/=]+$/) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Missing the signed swap" });
+    sweep();
+    const o = orders.get(b.data.requestId);
+    if (!o || o.uid !== uid) return reply.code(409).send({ error: "This quote expired. Get a fresh quote and try again." });
+    orders.delete(b.data.requestId); // one try per order
+    let result;
+    try {
+      result = await jup.execute(b.data);
+    } catch (e) {
+      if (e instanceof JupiterError) {
+        await record(uid, o, { status: "failed", signature: null, out: null, error: e.message });
+        return reply.code(502).send({ error: e.message });
+      }
+      throw e;
+    }
+    const ok = result.status === "Success";
+    await record(uid, o, { status: ok ? "success" : "failed", signature: result.signature, out: result.outputAmount, error: result.error });
+    // The swap shows up in the portfolio once CoinGecko has it; nudge a refresh shortly after.
+    if (ok) setTimeout(() => { ctx.sync.syncNow(o.wallet).catch(() => {}); }, 15_000).unref?.();
+    return { result };
+  });
+
+  async function record(uid: number, o: { wallet: WalletRef; inputMint: string; outputMint: string; inAmount: string; outAmount: string }, r: { status: "success" | "failed"; signature: string | null; out: string | null; error: string | null }) {
+    await db.query(
+      `INSERT INTO swaps (user_id, wallet_address, input_mint, output_mint, in_amount, quoted_out_amount, out_amount, status, signature, error)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [uid, o.wallet.address, o.inputMint, o.outputMint, o.inAmount, o.outAmount, r.out, r.status, r.signature, r.error],
+    );
+  }
+}

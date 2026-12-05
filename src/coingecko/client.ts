@@ -219,7 +219,7 @@ export class CoinGecko {
   async token(address: string, network = "solana") {
     const res = await this.get<{
       data: { attributes: { address: string; name: string | null; symbol: string | null; price_usd: string | null; image_url?: string | null;
-        total_reserve_in_usd: string | null; volume_usd?: { h24?: string | null }; fdv_usd?: string | null; market_cap_usd?: string | null } };
+        total_reserve_in_usd: string | null; volume_usd?: { h24?: string | null }; fdv_usd?: string | null; market_cap_usd?: string | null; decimals?: number | null } };
       included?: { type: string; attributes: { address: string; reserve_in_usd?: string | null; price_change_percentage?: { h24?: string };
         base_token_price_usd?: string; token_price_usd?: string }; relationships?: { base_token?: { data?: { id?: string } } } }[];
     }>("token", `/onchain/networks/${network}/tokens/${address}`, { include: "top_pools" });

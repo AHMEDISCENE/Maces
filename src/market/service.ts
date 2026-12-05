@@ -59,6 +59,8 @@ export interface TokenDetail {
   /** Market cap when CoinGecko reports it, else the fully diluted value (marketCapIsFdv says which). */
   marketCapUsd: string | null;
   marketCapIsFdv: boolean;
+  /** Token decimals, for turning "1.5" into base units for a swap. Null when CoinGecko has none. */
+  decimals: number | null;
   holders: number | null;
   gtScore: number | null;
   risk: RiskResult;
@@ -148,6 +150,7 @@ export class MarketService {
       volume24hUsd: t.volume_usd?.h24 != null ? new Decimal(t.volume_usd.h24).toFixed(0) : null,
       marketCapUsd: t.market_cap_usd != null ? new Decimal(t.market_cap_usd).toFixed(0) : t.fdv_usd != null ? new Decimal(t.fdv_usd).toFixed(0) : null,
       marketCapIsFdv: t.market_cap_usd == null && t.fdv_usd != null,
+      decimals: Number.isInteger(t.decimals) ? (t.decimals as number) : null,
       holders: info?.holders?.count ?? null,
       gtScore: info?.gt_score ?? null,
       risk,
