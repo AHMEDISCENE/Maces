@@ -908,6 +908,16 @@ function tokenIcon(tk) {
   const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
   return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
 }
+// The answer first: one line saying if this token looks safe, before any chart or stats.
+function riskVerdict(tk) {
+  const lvl = tk.risk?.level || "not_checked";
+  const flagged = (tk.risk?.checks || []).filter((c) => c.level !== "ok").map((c) => c.reason);
+  const passed = (tk.risk?.checks || []).filter((c) => c.level === "ok").length;
+  const text = lvl === "ok" ? `Checks clear · ${passed} of ${passed} passed` : riskWhy(lvl, flagged.slice(0, 2));
+  return el("button", { type: "button", class: "mk-verdict " + lvl, title: "See every check",
+    onclick: () => document.querySelector("#drawer .mk-risk")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+    badge(lvl), el("span", { class: "mk-verdict-t", text }), icon("up", 14));
+}
 async function showToken(box, address, focus) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
@@ -932,6 +942,7 @@ async function showToken(box, address, focus) {
       el("span", { class: "mk-big", text: price(tk.priceUsd) }),
       ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : ""), text: (ch < 0 ? "▼ " : "▲ ") + pct(Math.abs(ch)).replace("+", "") + " 24h" }) : "",
       el("span", { class: "grow" }), tf),
+    riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
 
@@ -962,13 +973,13 @@ async function showToken(box, address, focus) {
     try { await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined }); toast(`Call pinned in ${chat.title}`); closeDrawer(); loadCalls(); }
     catch (e) { toast(errText(e)); pinGo.disabled = false; }
   } });
-  const pinForm = el("section", { class: "mk-card mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
+  const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
     el("div", { class: "row" }, seg, note, pinGo),
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   const side = el("select", { class: "field" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
   const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", style: "width:130px", value: tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "" });
   const share = el("input", { type: "checkbox", checked: !!chat });
-  const alertForm = el("section", { class: "mk-card mk-form", hidden: true }, el("h3", { text: "Set a price alert" }),
+  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set a price alert" }),
     el("div", { class: "row" }, el("span", { text: `Alert me when ${tk.symbol || "it"}` }), side, level,
       chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "",
       el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
@@ -978,15 +989,20 @@ async function showToken(box, address, focus) {
         catch (e) { toast(errText(e)); }
       } })),
     el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when the level is crossed." }));
-  box.append(pinForm, alertForm);
-  const show = (f) => { const open = f.hidden; pinForm.hidden = alertForm.hidden = true; f.hidden = !open; if (open) { f.scrollIntoView({ behavior: "smooth", block: "nearest" }); (f === alertForm ? level : note).focus(); } };
+  const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
+  const alertBtn = el("button", { class: "mk-btn dark", text: "Set price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
+  // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
+  const show = (f) => {
+    const open = f.hidden; pinForm.hidden = alertForm.hidden = true; f.hidden = !open;
+    pinBtn.setAttribute("aria-expanded", String(!pinForm.hidden)); alertBtn.setAttribute("aria-expanded", String(!alertForm.hidden));
+    pinBtn.classList.toggle("on", !pinForm.hidden); alertBtn.classList.toggle("on", !alertForm.hidden);
+    if (open) (f === alertForm ? level : note).focus({ preventScroll: true });
+  };
 
   // Action bar, pinned to the bottom of the drawer
-  box.append(el("footer", { class: "mk-actions" },
+  box.append(el("footer", { class: "mk-actions" }, pinForm, alertForm,
     el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
-    el("div", { class: "mk-btns" },
-      el("button", { class: "mk-btn", text: "Pin call", onclick: () => show(pinForm) }),
-      el("button", { class: "mk-btn dark", text: "Set price alert", onclick: () => show(alertForm) }))));
+    el("div", { class: "mk-btns" }, pinBtn, alertBtn)));
   if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm);
 }
 async function drawChart(box, tk, frame) {
