@@ -113,6 +113,7 @@
         <div class="menu" id="chat-menu" role="menu" hidden>
           <a id="open-wa" role="menuitem" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer"><img class="i" src="/assets/img/icon-ext.svg" alt=""> Open in WhatsApp</a>
           <button id="btn-swap" role="menuitem"><img class="i" src="/assets/img/icon-swap.svg" alt=""> Swap view</button>
+          <button id="btn-share-toggle" role="menuitem" hidden><img class="i" src="/assets/img/icon-pause.svg" alt=""> <span>Pause sharing</span></button>
         </div>
       </div>
     </header>
@@ -149,6 +150,11 @@
 </section>
 
 <!-- Drawers and modal -->
+<nav class="m-nav" id="m-nav" aria-label="Sections">
+  <button data-v="list">Chats</button>
+  <button data-v="chat">Thread</button>
+  <button data-v="overview">Overview</button>
+</nav>
 <div id="dim" class="dim" hidden></div>
 <aside id="drawer" class="drawer" hidden><button class="x" id="drawer-x" aria-label="Close">×</button><div id="drawer-body"></div></aside>
 <div id="modal" class="modal" hidden></div>

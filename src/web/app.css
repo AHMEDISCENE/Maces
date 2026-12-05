@@ -602,3 +602,25 @@ body.judge .mk-btns { opacity: .45; pointer-events: none; }
   .pb-n { height: 28px; border-radius: 14px; padding: 0 10px; font-size: 12px; font-weight: 700; background: var(--t-tint) !important; }
   .chat { height: calc(100dvh - 137px); }
 }
+
+/* Sharing on/off moved to the ⋮ menu and Settings */
+.sharing-card { display: none !important; }
+.menu button[hidden] { display: none; }
+
+/* ---- Phone: floating bottom navigation (Figma 65:56 Blue Hour, 65:2 Pistachio, 65:29 After Hours) ---- */
+.m-nav { display: none; }
+@media (max-width: 640px) {
+  #workspace:not([hidden]) ~ .m-nav { display: grid; }
+  .m-nav { position: fixed; left: 50%; bottom: calc(15px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6;
+    width: min(344px, calc(100vw - 28px)); height: 54px; padding: 4px; grid-template-columns: repeat(3, 1fr); gap: 2px;
+    border-radius: 27px; border: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 4px 14px rgba(20,36,59,.16); }
+  .m-nav button { border: 0; border-radius: 22px; background: transparent; color: inherit; font: 500 15px Inter, system-ui, sans-serif; }
+  .m-nav button[aria-current="true"] { background: var(--nav-on); font-weight: 700; }
+  .left { padding-bottom: 100px; }
+  .data, .ws.swapped .data { padding-bottom: 100px; }
+  .chat { height: calc(100dvh - 137px - 84px); }
+}
+:root, [data-theme="blue"] { --nav-bg: rgba(255,255,255,.78); --nav-line: rgba(255,255,255,.63); --nav-on: rgba(203,229,239,.95); --nav-ink: #233a46; }
+[data-theme="pistachio"] { --nav-bg: rgba(255,255,255,.78); --nav-line: rgba(255,255,255,.63); --nav-on: rgba(217,236,186,.95); --nav-ink: #233a46; }
+[data-theme="night"] { --nav-bg: rgba(19,32,58,.78); --nav-line: rgba(187,205,243,.63); --nav-on: rgba(58,83,121,.95); --nav-ink: #f0f5ff; }

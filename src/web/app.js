@@ -288,12 +288,15 @@ function renderChatList() {
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
 const phone = matchMedia("(max-width: 640px)");
 function setMView(v) {
+  if (v !== "list" && !S.convoId) v = "list";
   document.body.dataset.mview = v;
+  for (const b of $("m-nav").querySelectorAll("button")) b.setAttribute("aria-current", String(b.dataset.v === v));
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
   if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
 }
 $("m-back").addEventListener("click", () => setMView("list"));
+$("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
 $("m-me").addEventListener("click", () => openSettings());
@@ -347,12 +350,17 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(
 async function loadSharing() {
   try { S.sharing = await api("GET", "/api/sharing"); } catch { return; }
   const paused = S.sharing.settings.paused;
-  const card = $("sharing-card"); card.className = "sharing-card" + (paused ? " paused" : ""); card.textContent = "";
-  card.append(el("div", {}, el("b", { text: paused ? "Sharing paused" : "Sharing: ON" }), el("span", { class: "small", text: paused ? "Nobody sees your portfolio" : "Portfolio visible" })),
-    el("button", { class: "btn small", onclick: async () => {
-      try { await api("PATCH", "/api/sharing/settings", { paused: !paused }); await loadSharing(); loadConvo(); } catch (e) { toast(errText(e)); }
-    } }, paused ? "▶ Resume" : el("img", { class: "i", src: "/assets/img/icon-pause.svg", alt: "" }), paused ? "" : "Pause"));
+  // Sharing on/off lives in the ⋮ menu and in Settings, not in the sidebar.
+  const b = $("btn-share-toggle"); b.hidden = !!S.me?.judge;
+  b.querySelector("span").textContent = paused ? "Resume sharing" : "Pause sharing";
+  b.querySelector("img").hidden = paused;
 }
+$("btn-share-toggle").addEventListener("click", async () => {
+  closeMenu();
+  const paused = !S.sharing?.settings.paused;
+  try { await api("PATCH", "/api/sharing/settings", { paused }); toast(paused ? "Sharing paused. Nobody sees your portfolio." : "Sharing is on again."); await loadSharing(); loadConvo(); }
+  catch (e) { toast(errText(e)); }
+});
 
 // ---- One chat ----
 async function openConvo(id) {
@@ -751,7 +759,7 @@ async function openMarket(query, address, focus) {
       results.textContent = "";
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
       for (const x of r.results) {
-        results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { [...results.querySelectorAll(".res")].forEach((b) => b.classList.remove("on")); showToken(detail, x.address, focus); results.querySelectorAll(".res")[r.results.indexOf(x)].classList.add("on"); } },
+        results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
           tokenIcon(x), el("span", { class: "grow" }, el("b", { text: `${x.symbol || "?"} · ${x.name || ""}` }), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
