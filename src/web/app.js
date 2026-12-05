@@ -278,8 +278,37 @@ function showWorkspace() {
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId);
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
   clearInterval(timers.slow); timers.slow = setInterval(slowPoll, 45_000);
+  startLive();
 }
 async function poll() { if (document.hidden || !S.convoId) return; loadMessages(); }
+
+// ---- Live updates ----
+// The server says "chat N changed" the moment a message or call is stored; we refetch right away
+// instead of waiting for the next poll. Polling stays on as a fallback if the stream drops.
+let liveSrc = null; const liveDue = {};
+function soon(key, fn, ms = 250) { clearTimeout(liveDue[key]); liveDue[key] = setTimeout(fn, ms); }
+function refreshList() { api("GET", "/api/conversations").then((r) => { S.convos = r.conversations; renderChatList(); }).catch(() => {}); }
+function startLive() {
+  if (liveSrc || typeof EventSource === "undefined") return;
+  liveSrc = new EventSource("/api/live");
+  liveSrc.onmessage = (ev) => {
+    let e; try { e = JSON.parse(ev.data); } catch { return; }
+    if (e.c === S.convoId) {
+      if (e.k === "messages") soon("m", loadMessages);
+      if (e.k === "calls") soon("c", loadCalls);
+    }
+    if (e.k === "messages") soon("l", refreshList, 1000);
+  };
+  // The browser reconnects on its own; after a gap, catch up on anything missed.
+  liveSrc.onopen = () => { if (liveSrc.wasDown) catchUp(); liveSrc.wasDown = false; };
+  liveSrc.onerror = () => { if (liveSrc) liveSrc.wasDown = true; };
+}
+function catchUp() {
+  if (!S.convoId) return;
+  loadMessages(); loadCalls(); loadPriceAlerts(); refreshList();
+}
+// Coming back to the tab: polls were paused while it was hidden, so refresh now.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("workspace").hidden) catchUp(); });
 async function slowPoll() {
   if (document.hidden) return;
   loadSol();

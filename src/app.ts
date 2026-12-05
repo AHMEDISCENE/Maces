@@ -79,6 +79,11 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       return reply.code(403).send({ error: "Read only. Judges can look but not change anything." });
     }
   });
+  // App data is always fresh: no browser or proxy may reuse an old copy of an /api answer.
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (req.url.startsWith("/api/") && !reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
+    return payload;
+  });
   function requireUser(req: FastifyRequest, reply: FastifyReply): number | null {
     const id = userId(req);
     if (id == null) void reply.code(401).send({ error: "Sign in first" });

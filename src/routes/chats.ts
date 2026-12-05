@@ -1,3 +1,4 @@
+import { onChange } from "../lib/live.js";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import QRCode from "qrcode";
@@ -24,6 +25,28 @@ const idParam = z.object({ id: z.coerce.number().int().positive() });
 
 export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, sharing, requireUser } = ctx;
+
+  // ---- Live updates: a server-sent event stream that says "chat N changed" ----
+  // Only chats this person follows; the list is re-read every minute so new follows join in.
+  app.get("/api/live", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    let follows = new Set<number>();
+    const readFollows = async () => {
+      const { rows } = await db.query<{ id: number }>("SELECT conversation_id::int AS id FROM follows WHERE user_id = $1", [uid]);
+      follows = new Set(rows.map((r) => r.id));
+    };
+    await readFollows();
+    reply.hijack();
+    const res = reply.raw;
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
+    res.write("retry: 3000\n\n");
+    const off = onChange((e) => { if (follows.has(e.c)) res.write(`data: ${JSON.stringify(e)}\n\n`); });
+    // A comment every 20s keeps proxies from closing a quiet connection.
+    const beat = setInterval(() => res.write(": ping\n\n"), 20_000);
+    const refresh = setInterval(() => { readFollows().catch(() => {}); }, 60_000);
+    req.raw.on("close", () => { off(); clearInterval(beat); clearInterval(refresh); });
+  });
 
   function waOr503(reply: FastifyReply): WhatsAppManager | null {
     if (!ctx.wa) void reply.code(503).send({ error: "WhatsApp is not configured on this server" });

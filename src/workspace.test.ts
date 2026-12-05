@@ -182,4 +182,19 @@ run("workspace", () => {
     expect((await req("Ada", "POST", `/api/conversations/${convoId}/messages`, { body: "hi" })).statusCode).toBe(409);
     expect((await req("Ada", "POST", "/api/conversations/999999/messages", { body: "hi" })).statusCode).toBe(404);
   });
+  it("tells an open tab the moment a followed chat gets a message, and stays quiet for other chats", async () => {
+    const base = await app.listen({ port: 0, host: "127.0.0.1" });
+    const ctl = new AbortController();
+    const res = await fetch(base + "/api/live", { headers: { cookie: cookies.Ada! }, signal: ctl.signal });
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const reader = res.body!.getReader();
+    const other = await store.upsertConversation(db, { externalId: "120363000000000077@g.us", kind: "group", title: "Not followed", memberCount: 2 });
+    await store.saveMessage(db, { conversationId: other, waId: "live-0", sender: TOBI, senderName: "Tobi", body: "elsewhere", kind: "text", sentAt: new Date() });
+    await store.saveMessage(db, { conversationId: convoId, waId: "live-1", sender: TOBI, senderName: "Tobi", body: "test message", kind: "text", sentAt: new Date() });
+    let text = "";
+    while (!text.includes("data:")) text += new TextDecoder().decode((await reader.read()).value);
+    ctl.abort();
+    expect(text).toContain(`{"c":${convoId},"k":"messages"}`);
+    expect(text).not.toContain(`"c":${other}`);
+  });
 });

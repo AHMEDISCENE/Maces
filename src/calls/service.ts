@@ -1,3 +1,4 @@
+import { changed } from "../lib/live.js";
 import { Decimal } from "decimal.js";
 import { EventEmitter } from "node:events";
 import { CoinGeckoError, type CoinGecko } from "../coingecko/client.js";
@@ -107,6 +108,7 @@ export class CallService extends EventEmitter {
     );
     const call = (await this.byIds([rows[0]!.id]))[0]!;
     this.emit("call", call);
+    changed(p.conversationId, "calls");
     return call;
   }
 
@@ -145,6 +147,7 @@ export class CallService extends EventEmitter {
       const call = (await this.byIds([rows[0].id]))[0]!;
       calls.push(call);
       this.emit("call", call);
+      changed(m.conversationId, "calls");
       this.log.info({ conversationId: m.conversationId, token: token.address, level: risk.level }, "call detected");
     }
     return calls;
@@ -255,6 +258,7 @@ export class CallService extends EventEmitter {
       "UPDATE calls SET unpinned_at = $2, price_at_unpin_usd = $3 WHERE id = $1 AND unpinned_at IS NULL",
       [callId, new Date(this.now()), price],
     );
+    if ((r.rowCount ?? 0) > 0) changed(conversationId, "calls");
     return (r.rowCount ?? 0) > 0;
   }
 
@@ -263,8 +267,8 @@ export class CallService extends EventEmitter {
    * Silent like a single unpin; each call keeps its price at this moment. Returns how many ended.
    */
   async unpinAll(userId: number, conversationId: number | null): Promise<number> {
-    const { rows } = await this.db.query<{ id: number; token_address: string }>(
-      `SELECT c.id::int AS id, c.token_address FROM calls c
+    const { rows } = await this.db.query<{ id: number; token_address: string; conversation_id: number }>(
+      `SELECT c.id::int AS id, c.token_address, c.conversation_id::int AS conversation_id FROM calls c
        LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
        WHERE c.unpinned_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2)
          AND (c.pinned_by = $1 OR (c.caller_pn IS NOT NULL AND c.caller_pn = me.pn_jid) OR (c.caller_lid IS NOT NULL AND c.caller_lid = me.lid_jid))`,
@@ -276,6 +280,7 @@ export class CallService extends EventEmitter {
     for (const r of rows) {
       await this.db.query("UPDATE calls SET unpinned_at = $2, price_at_unpin_usd = $3 WHERE id = $1 AND unpinned_at IS NULL", [r.id, at, prices.get(r.token_address) ?? null]);
     }
+    for (const c of new Set(rows.map((r) => r.conversation_id))) changed(c, "calls");
     return rows.length;
   }
 

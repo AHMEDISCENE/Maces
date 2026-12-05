@@ -1,3 +1,4 @@
+import { changed } from "../lib/live.js";
 import type { Db } from "../db/pool.js";
 import type { PersonIds } from "../whatsapp/identity.js";
 
@@ -73,7 +74,9 @@ export async function saveMessage(
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
     [m.conversationId, m.waId, m.sender.pn, m.sender.lid, m.senderName, m.body, m.kind, m.sentAt],
   );
-  return r.rows[0]?.id ?? null;
+  const id = r.rows[0]?.id ?? null;
+  if (id != null) changed(m.conversationId, "messages");
+  return id;
 }
 
 export async function saveIdentity(db: Db, userId: number, ids: PersonIds, name: string | null): Promise<void> {
