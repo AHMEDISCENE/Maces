@@ -517,7 +517,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 async function openConvo(id) {
   flushNote();
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
-  S.convo = null; S.activity = []; S.calls = []; S.alerts = [];
+  S.convo = null; S.activity = []; S.calls = []; S.alerts = []; S.callSel = 0; S.alertSel = 0;
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
@@ -751,6 +751,7 @@ function renderMarketRow() {
           c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
             c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
             c.expiresAt ? el("span", { class: "mpin-exp" }, icon("clock", 12), el("span", { text: endsIn(c).replace(" · ends", "Ends") })) : "") : "",
+          drawdownChip(c),
           c.note ? el("span", { class: "mpin-note", text: "“" + c.note + "”" }) : ""),
         sparkSlot(c),
         el("span", { class: "mpin-fig" },
@@ -1044,23 +1045,57 @@ function wireTop(stack) {
   top.addEventListener("click", () => { if (top.classList.contains("swiped")) closeSwipe(top); });
 }
 
+// Arrows and the list pick which call is shown large; the name opens it in Market.
+S.callSel = 0; S.alertSel = 0;
+function cardNav(i, n, label, go) {
+  if (n < 2) return "";
+  return el("span", { class: "cnav" },
+    el("button", { type: "button", class: "cnav-b", "aria-label": `Previous ${label}`, onclick: () => go((i - 1 + n) % n) }, icon("up", 15)),
+    el("span", { class: "cnav-n", text: `${i + 1} of ${n}` }),
+    el("button", { type: "button", class: "cnav-b next", "aria-label": `Next ${label}`, onclick: () => go((i + 1) % n) }, icon("up", 15)));
+}
+function cardKeys(box, n, go, cur) {
+  box.tabIndex = -1;
+  box.onkeydown = (ev) => {
+    if (ev.target.closest("input,select,textarea")) return;
+    if (ev.key === "ArrowRight" || ev.key === "ArrowDown") { ev.preventDefault(); go((cur() + 1) % n); }
+    if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") { ev.preventDefault(); go((cur() - 1 + n) % n); }
+  };
+}
+function drawdownChip(c) {
+  return c.drawdownAlertedAt ? el("span", { class: "dd-chip", title: `Down 70% or more · caller alerted ${ago(c.drawdownAlertedAt)}` }, icon("warn", 12), "Down 70%+") : "";
+}
 function renderCalls() {
   renderPinBar();
   const box = $("calls"); box.textContent = "";
-  const c = S.calls[0];
-  if (!c) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Paste a token address or DEX link in this chat, or pin a long or short from Market." })); return; }
+  const list = S.calls.slice(0, 5);
+  if (!list.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Paste a token address or DEX link in this chat, or pin a long or short from Market." })); return; }
+  if (S.callSel >= list.length) S.callSel = 0;
+  const go = (i) => { S.callSel = i; renderCalls(); $("calls").focus({ preventScroll: true }); };
+  cardKeys(box, list.length, go, () => S.callSel);
+  const c = list[S.callSel];
   const by = c.caller.isYou ? "you" : c.caller.name || "a member";
   const f = c.followers[0];
+  const r = num(callResult(c));
   box.append(
-    el("h4", {}, callTitle(c), el("small", {}, since(callResult(c)))),
+    el("div", { class: "card-top" }, el("span", { class: "card-k", text: "Pinned calls" }), cardNav(S.callSel, list.length, "call", go)),
+    el("h4", {}, el("button", { type: "button", class: "h-link", title: "Open in Market", onclick: () => openMarket(null, c.token.address) }, callTitle(c)),
+      el("small", { class: r == null || r === 0 ? "" : r > 0 ? "win" : "loss" }, since(callResult(c)))),
+    drawdownChip(c),
     el("p", { class: "small", text: `${c.direction ? "Pinned" : "Posted"} by ${by} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry" : "no price at call"} · ${ago(c.calledAt)}${endsIn(c)}` }),
     el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + riskWhy(c.riskAtCall.level, c.riskAtCall.reasons.slice(0, 1))),
-    c.note ? el("p", { class: "small muted", text: "“" + c.note + "”" }) : "",
+    c.note ? el("p", { class: "small muted", text: "\u201c" + c.note + "\u201d" }) : "",
     f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
-    el("div", { class: "row" }, el("span", { class: "row", style: "margin-left:auto;gap:14px" }, unpinBtn(c), el("button", { class: "link small quote-btn", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat"))));
-  if (S.calls.length > 1) {
-    const more = el("div", { class: "more" });
-    for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), el("span", { class: "row" }, since(callResult(k)), el("button", { class: "link small quote-sm", "aria-label": "Quote " + callTitle(k) + " in chat", onclick: () => quoteCall(k) }, icon("quote", 14), "Quote"))));
+    el("div", { class: "row card-acts" }, el("button", { class: "btn small", onclick: () => openMarket(null, c.token.address) }, icon("chart", 14), "Open in Market"),
+      el("button", { class: "btn small", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat"), unpinBtn(c, "btn small")));
+  if (list.length > 1) {
+    const more = el("div", { class: "more pick", role: "listbox", "aria-label": "Pinned calls" });
+    list.forEach((k, i) => {
+      const kr = num(callResult(k));
+      more.append(el("button", { type: "button", class: "it" + (i === S.callSel ? " on" : ""), role: "option", "aria-selected": String(i === S.callSel), onclick: () => go(i) },
+        el("span", { class: "it-l" }, el("b", { text: callTitle(k) }), el("span", { class: "muted", text: " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt) })),
+        el("span", { class: "it-r " + (kr == null || kr === 0 ? "" : kr > 0 ? "win" : "loss") }, since(callResult(k)))));
+    });
     box.append(more);
   }
 }
@@ -1113,24 +1148,33 @@ function sideOf(a) {
 function alertTitle(a) { return `${a.symbol || short(a.tokenAddress)} ${a.direction === "below" ? "<" : ">"} ${price(a.targetUsd)}`; }
 function renderPriceAlerts() {
   const box = $("price-alerts"); box.textContent = ""; box.className = "card alert-card";
-  const a = S.alerts[0];
-  if (!a) { box.append(el("h4", { text: "No price alerts" }), el("p", { class: "muted", text: "Set a level from Market. Maces messages you on WhatsApp when it's crossed." }), el("button", { class: "btn small", onclick: () => openMarket(null, SOL_MINT, "alert") }, icon("plus", 14), "Set alert")); return; }
+  const list = S.alerts;
+  if (!list.length) { box.append(el("h4", { text: "No price alerts" }), el("p", { class: "muted", text: "Set one or more levels from Market. Maces messages you on WhatsApp when one is crossed." }), el("button", { class: "btn small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "alert") }, icon("plus", 14), "Set alerts")); return; }
+  if (S.alertSel >= list.length) S.alertSel = 0;
+  const go = (i) => { S.alertSel = i; renderPriceAlerts(); $("price-alerts").focus({ preventScroll: true }); };
+  cardKeys(box, list.length, go, () => S.alertSel);
+  const a = list[S.alertSel];
   box.classList.add(a.state);
   const stateText = { watching: "Watching", close: "Getting close", crossed: "Level crossed" }[a.state];
   const bar = a.awayPct != null ? Math.max(4, Math.min(100, 100 - Number(a.awayPct) * 4)) : 0;
-  box.append(el("h4", { text: alertTitle(a) }),
+  box.append(
+    el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Price alerts · ${list.length}` }), cardNav(S.alertSel, list.length, "alert", go)),
+    el("h4", {}, el("button", { type: "button", class: "h-link", title: "Open in Market", onclick: () => openMarket(null, a.tokenAddress) }, alertTitle(a))),
     el("p", {}, el("b", { class: a.state === "close" ? "lvl-caution" : a.state === "crossed" ? "lvl-danger" : null, text: stateText }), " · " + (a.shared ? (a.isYours ? "shared with chat" : "set by " + (a.setBy || "a member")) : "only you")),
     el("div", { class: "bar" }, el("i", { style: `width:${a.state === "crossed" ? 100 : bar}%` })),
     el("p", { class: "small", text: a.crossedAt && a.crossedPriceUsd ? `Crossed at ${price(a.crossedPriceUsd)} · ${ago(a.crossedAt)} · now ${price(a.priceNowUsd)}` : `Now ${price(a.priceNowUsd)} · ${sideOf(a)}` }),
-    a.isYours ? el("button", { class: "link small", text: a.state === "crossed" ? "Clear" : "Remove", onclick: () => {
-      // Hide it now, delete it only if Undo isn't pressed within a few seconds.
-      S.alerts = S.alerts.filter((x) => x.id !== a.id); renderPriceAlerts();
-      toast(a.state === "crossed" ? "Alert cleared" : "Alert removed", { label: "Undo", onClick: () => loadPriceAlerts(),
-        onTimeout: () => api("DELETE", `/api/price-alerts/${a.id}`).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
-    } }) : "");
-  if (S.alerts.length > 1) {
-    const more = el("div", { class: "more" });
-    for (const k of S.alerts.slice(1, 5)) more.append(el("div", { class: "it" }, el("b", { text: alertTitle(k) }), el("span", { class: k.state === "close" ? "lvl-caution" : k.state === "crossed" ? "lvl-danger" : "muted", text: k.state === "crossed" ? "crossed" : k.awayPct != null ? Math.abs(Number(k.awayPct)).toFixed(1) + "% away" : "" })));
+    el("div", { class: "row card-acts" },
+      el("button", { class: "btn small", onclick: () => openMarket(null, a.tokenAddress, "alert") }, icon("plus", 14), "Add levels"),
+      a.isYours ? el("button", { class: "btn small", text: a.state === "crossed" ? "Clear" : "Remove", onclick: () => {
+        // Hide it now, delete it only if Undo isn't pressed within a few seconds.
+        S.alerts = S.alerts.filter((x) => x.id !== a.id); renderPriceAlerts();
+        toast(a.state === "crossed" ? "Alert cleared" : "Alert removed", { label: "Undo", onClick: () => loadPriceAlerts(),
+          onTimeout: () => api("DELETE", `/api/price-alerts/${a.id}`).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
+      } }) : ""));
+  if (list.length > 1) {
+    const more = el("div", { class: "more pick", role: "listbox", "aria-label": "Price alerts" });
+    list.forEach((k, i) => more.append(el("button", { type: "button", class: "it" + (i === S.alertSel ? " on" : ""), role: "option", "aria-selected": String(i === S.alertSel), onclick: () => go(i) },
+      el("b", { text: alertTitle(k) }), el("span", { class: k.state === "close" ? "lvl-caution" : k.state === "crossed" ? "lvl-danger" : "muted", text: k.state === "crossed" ? "crossed" : k.state === "close" ? "close" : sideOf(k) }))));
     box.append(more);
   }
 }
@@ -1364,19 +1408,39 @@ async function showToken(box, address, focus) {
   const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
     el("div", { class: "row" }, seg, note, expiry, pinGo),
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is sent to WhatsApp. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
-  const side = el("select", { class: "field" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
-  const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", style: "width:130px", value: tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "" });
+  // One or more levels at once, e.g. a stop below and a target above.
+  const guess = tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "";
+  const levels = el("div", { class: "al-levels" });
+  const addLevel = (dir = "below", val = guess) => {
+    const side = el("select", { class: "field", "aria-label": "Direction" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
+    side.value = dir;
+    const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", "aria-label": "Price in dollars", style: "width:130px", value: val });
+    const row = el("div", { class: "row al-level" }, el("span", { class: "al-lead", text: `When ${tk.symbol || "it"}` }), side, level,
+      el("button", { type: "button", class: "al-x", "aria-label": "Remove this level", onclick: () => { row.remove(); syncLevels(); } }, icon("x", 14)));
+    levels.append(row); syncLevels(); return level;
+  };
+  const syncLevels = () => {
+    const rows = [...levels.children];
+    rows.forEach((r, i) => { r.querySelector(".al-x").hidden = rows.length < 2; r.querySelector(".al-lead").textContent = i ? "or when it" : `When ${tk.symbol || "it"}`; });
+    saveAl.textContent = rows.length > 1 ? `Save ${rows.length} alerts` : "Save alert";
+    moreAl.hidden = rows.length >= 4;
+  };
   const share = el("input", { type: "checkbox", role: "switch", checked: !!chat });
-  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set a price alert" }),
-    el("div", { class: "row" }, el("span", { text: `Alert me when ${tk.symbol || "it"}` }), side, level,
-      chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "",
-      el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
-        const v = level.value.trim().replace(/[$,\s]/g, "");
-        if (!/^\d+(\.\d+)?$/.test(v)) return toast("Type a price, like 78 or 0.0001");
-        try { await api("POST", "/api/price-alerts", { tokenAddress: tk.address, direction: side.value, targetUsd: v, conversationId: chat && share.checked ? chat.id : null }); toast("Price alert saved. Maces messages you on WhatsApp when it's crossed."); closeDrawer(); loadPriceAlerts(); }
-        catch (e) { toast(errText(e)); }
-      } })),
-    el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when the level is crossed." }));
+  const saveAl = el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
+    const rows = [...levels.children].map((r) => ({ dir: r.querySelector("select").value, v: r.querySelector("input").value.trim().replace(/[$,\s]/g, ""), input: r.querySelector("input") }));
+    const bad = rows.find((r) => !/^\d+(\.\d+)?$/.test(r.v));
+    if (bad) { bad.input.focus(); return toast("Type a price, like 78 or 0.0001"); }
+    saveAl.disabled = true; let saved = 0;
+    try {
+      for (const r of rows) { await api("POST", "/api/price-alerts", { tokenAddress: tk.address, direction: r.dir, targetUsd: r.v, conversationId: chat && share.checked ? chat.id : null }); saved++; }
+      toast(`${saved === 1 ? "Price alert" : saved + " price alerts"} saved. Maces messages you on WhatsApp when a level is crossed.`); closeDrawer(); loadPriceAlerts();
+    } catch (e) { toast((saved ? `Saved ${saved}, then: ` : "") + errText(e)); saveAl.disabled = false; if (saved) loadPriceAlerts(); }
+  } });
+  const moreAl = el("button", { type: "button", class: "link small al-more", onclick: () => { const cur = levels.lastElementChild?.querySelector("select").value; addLevel(cur === "below" ? "above" : "below").focus(); } }, icon("plus", 13), "Add another level");
+  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set price alerts" }),
+    levels, el("div", { class: "row al-foot" }, moreAl, chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "", saveAl),
+    el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when a level is crossed. Up to 10 alerts at a time." }));
+  const level = addLevel();
   const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
   const alertBtn = el("button", { class: "mk-btn dark", text: "Set price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.

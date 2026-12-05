@@ -302,6 +302,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         direction: c.direction,
         note: c.note,
         expiresAt: c.expiresAt,
+        drawdownAlertedAt: c.drawdownAlertedAt,
         followers,
       });
     }

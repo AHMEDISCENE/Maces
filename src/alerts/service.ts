@@ -1,3 +1,4 @@
+import { changed } from "../lib/live.js";
 import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgBalance, CgTokenInfo } from "../coingecko/types.js";
@@ -33,6 +34,8 @@ interface Watched {
  */
 /** Active price alerts per person, so one account cannot make every check expensive. */
 export const MAX_ACTIVE_TARGETS = 10;
+/** A live call this far against its direction alerts its caller, once. */
+export const CALL_DRAWDOWN_PCT = 70;
 
 export class TargetLimitError extends Error {}
 
@@ -124,9 +127,10 @@ export class AlertService {
   private async check(): Promise<number> {
     const watched = await this.watchedHoldings();
     const targets = await this.activeTargets();
-    if (!watched.length && !targets.length) return 0;
+    const calls = await this.callsToWatch();
+    if (!watched.length && !targets.length && !calls.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
-    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address)])]);
+    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address)])]);
     if (keys.length) await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
     const info = await this.latestInfo(keys);
     const now = this.now();
@@ -150,6 +154,24 @@ export class AlertService {
       await this.deliver(t.user_id, t.token_address, "price_target", body);
       created++;
       perUser.set(t.user_id, (perUser.get(t.user_id) ?? 0) + 1);
+    }
+
+    // Calls down 70% or more against their direction: tell the caller once, on their own WhatsApp.
+    for (const c of calls) {
+      const price = prices[c.token_address] ?? null;
+      if (price == null) continue;
+      const move = new Decimal(price).div(c.price).minus(1).mul(100);
+      const result = c.direction === "short" ? move.neg() : move;
+      if (result.gt(-CALL_DRAWDOWN_PCT)) continue;
+      const done = await this.db.query("UPDATE calls SET drawdown_alerted_at = $2 WHERE id = $1 AND drawdown_alerted_at IS NULL RETURNING id", [c.id, now]);
+      if (!done.rowCount) continue;
+      changed(c.conversation_id, "calls");
+      if (c.user_id == null || (perUser.get(c.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
+      const dir = c.direction === "short" ? "Short" : "Long";
+      const body = `Maces alert: your ${dir} ${c.symbol || "call"} in ${c.title || "a chat"} is down ${result.abs().toFixed(0)}% since the call ($${fmtUsd(c.price)} to $${fmtUsd(price)}).` + "\n" + "Data by CoinGecko. Not financial advice.";
+      await this.deliver(c.user_id, c.token_address, "call_drawdown", body);
+      created++;
+      perUser.set(c.user_id, (perUser.get(c.user_id) ?? 0) + 1);
     }
 
     for (const w of watched) {
@@ -203,7 +225,7 @@ export class AlertService {
     return created;
   }
 
-  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target", body: string): Promise<void> {
+  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
     const me = this.wa?.status(userId).me;
     if (this.wa && me?.pn) {
@@ -262,6 +284,21 @@ export class AlertService {
       crossedAt: r.crossed_at as Date | null,
       crossedPriceUsd: r.crossed_price_usd as string | null,
     }));
+  }
+
+  /** Live calls not yet alerted for a big loss, with who made them (when they are on Maces). */
+  private async callsToWatch() {
+    const { rows } = await this.db.query<{ id: number; conversation_id: number; token_address: string; symbol: string | null; direction: string | null; price: string; user_id: number | null; title: string | null }>(
+      `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.direction, c.price_at_call_usd::text AS price,
+              COALESCE(c.pinned_by, ci.user_id)::int AS user_id, v.title
+       FROM calls c JOIN conversations v ON v.id = c.conversation_id
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+         AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
+       WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now())
+         AND c.drawdown_alerted_at IS NULL AND c.price_at_call_usd > 0
+       ORDER BY c.called_at DESC LIMIT 500`,
+    );
+    return rows;
   }
 
   private async activeTargets() {

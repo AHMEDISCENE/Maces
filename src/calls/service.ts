@@ -44,6 +44,8 @@ export interface CallRow {
   note: string | null;
   /** When the call stops showing, if the caller chose an expiry. */
   expiresAt: Date | null;
+  /** When the caller was told this call is down 70%; null until then. */
+  drawdownAlertedAt: Date | null;
 }
 
 export interface FollowRow {
@@ -289,7 +291,7 @@ export class CallService extends EventEmitter {
     const { rows } = await this.db.query(
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
               COALESCE(cm.display_name, c.caller_name) AS caller_name, COALESCE(c.pinned_by, ci.user_id)::int AS caller_user_id,
-              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.expires_at
+              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.expires_at, c.drawdown_alerted_at
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
@@ -313,6 +315,7 @@ export class CallService extends EventEmitter {
       direction: r.direction,
       note: r.note,
       expiresAt: r.expires_at ?? null,
+      drawdownAlertedAt: r.drawdown_alerted_at ?? null,
     }));
   }
 
