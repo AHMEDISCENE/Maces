@@ -1344,3 +1344,46 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .vmark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px 1px 5px; border-radius: 999px; background: rgba(8, 127, 118, .12); color: #087f76; font-size: 11px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 .vmark svg { flex: none; }
 [data-theme="night"] .vmark { background: rgba(127, 214, 160, .16); color: #7fd6a0; }
+
+/* ---- Pinned list: the graph fills the space between name and price; Swap, Quote, Unpin as icons ---- */
+.mpin, .mpins-h { grid-template-columns: minmax(120px, 200px) minmax(64px, 1fr) max-content 88px max-content; }
+.mpin-spark { width: 100%; height: 34px; min-width: 64px; }
+.mpin-spark svg { width: 100%; height: 34px; }
+.mpin-end { min-width: 0; gap: 2px; }
+.mpin-end .mpin-q, .mpin-x { width: 36px; min-width: 36px; height: 36px; padding: 0; justify-content: center; border: 0; border-radius: 10px; background: none; }
+.mpin-end .mpin-q span, .mpin-x span { display: none; }
+.mpin-end .mpin-q:hover, .mpin-x:hover { background: var(--panel); }
+.mpin-end .mpin-sw { color: #087f76; }
+.mpin-x[data-armed="1"] { width: auto; padding: 0 10px; color: #a42a24; background: var(--danger-bg, #fde8e7); }
+.mpin-x[data-armed="1"] span { display: inline; }
+@container (max-width: 520px) {
+  .mpin, .mpins-h { grid-template-columns: minmax(100px, 160px) minmax(48px, 1fr) max-content max-content; }
+}
+@container (max-width: 400px) {
+  .mpin { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) max-content; }
+  .mpin-spark, .mpin-spark svg { height: 28px; }
+}
+@media (max-width: 640px) {
+  .mpin-end .mpin-q, .mpin-x { width: 44px; min-width: 44px; height: 44px; }
+}
+
+/* ---- Top callers ---- */
+.board { list-style: none; margin: 4px 0 0; padding: 0; }
+.board-row { display: grid; grid-template-columns: 20px auto minmax(0, 1fr) max-content; align-items: center; gap: 10px; padding: 9px 6px; border-bottom: 1px solid var(--divider); border-radius: 10px; }
+.board-row:last-child { border-bottom: 0; }
+.board-row.you { background: rgba(8, 127, 118, .07); border-bottom-color: transparent; }
+.board-n { font-size: 13px; font-weight: 700; color: var(--muted); text-align: center; font-variant-numeric: tabular-nums; }
+.board-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.board-who b, .board-who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-who span { font-variant-numeric: tabular-nums; }
+.board-avg { display: flex; flex-direction: column; align-items: flex-end; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.board-avg small { font-size: 11px; font-weight: 600; color: var(--muted); }
+.board-avg.win { color: var(--mk-up, #13a36b); } .board-avg.loss { color: var(--mk-down, #d4463e); }
+.board-note { margin: 10px 0 0; }
+[data-theme="night"] .board-row.you { background: rgba(127, 214, 160, .08); }
+/* Fixed price and action widths so every row's graph starts and ends at the same place */
+.mpin, .mpins-h { grid-template-columns: minmax(120px, 200px) minmax(64px, 1fr) 124px 88px 114px; }
+.mpin-end { justify-content: flex-end; }
+@container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(100px, 160px) minmax(48px, 1fr) 112px 114px; } }
+@container (max-width: 400px) { .mpin { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) 132px; } }
+@media (max-width: 640px) { .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) 138px; } }

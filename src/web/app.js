@@ -306,7 +306,7 @@ function startLive() {
     let e; try { e = JSON.parse(ev.data); } catch { return; }
     if (e.c === S.convoId) {
       if (e.k === "messages") soon("m", loadMessages);
-      if (e.k === "calls") soon("c", loadCalls);
+      if (e.k === "calls") soon("c", () => { boardAt = 0; loadCalls(); });
     }
     if (e.k === "messages") soon("l", refreshList, 1000);
   };
@@ -759,7 +759,9 @@ function renderMarketRow() {
           // Coloured by the caller's result: a short that rises is a loss, so it shows red.
           el("span", { class: "mpin-pct" + (r == null || r === 0 ? "" : r > 0 ? " win" : " loss") }, since(callResult(c)))),
         pinRisk(c),
-        el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
+        el("span", { class: "mpin-end" },
+          el("button", { type: "button", class: "mpin-q mpin-sw", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: () => openMarket(null, c.token.address, "swap") }, icon("swap", 15), el("span", { text: "Swap" })),
+          el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
     }
     box.append(list);
   } else if (!act) {
@@ -813,7 +815,7 @@ function drawSpark(slot, closes) {
   const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
   const up = closes[closes.length - 1] >= closes[0];
   slot.classList.toggle("up", up); slot.classList.toggle("down", !up);
-  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, preserveAspectRatio: "none" });
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: "100%", preserveAspectRatio: "none" });
   svg.append(svgEl("path", { d: `${line} L${W} ${H} L0 ${H} Z`, class: "sp-area" }), svgEl("path", { d: line, class: "sp-line" }));
   slot.append(svg);
 }
@@ -836,7 +838,7 @@ function unpinBtn(c, cls = "link small") {
     b.disabled = true;
     try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${c.id}`); toast(`${callTitle(c)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
     catch (e) { toast(errText(e)); b.disabled = false; }
-  } }, icon("x", 14), el("span", { text: "Unpin" }));
+  } }, icon("pin-off", 14), el("span", { text: "Unpin" }));
   return b;
 }
 // Unpin all your own calls in one chat (id) or everywhere (null). First tap arms, second tap acts.
@@ -1068,37 +1070,37 @@ function drawdownChip(c) {
 }
 function renderCalls() {
   renderPinBar();
-  const box = $("calls"); box.textContent = "";
-  const list = S.calls.slice(0, 5);
-  if (!list.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Paste a token address or DEX link in this chat, or pin a long or short from Market." })); return; }
-  if (S.callSel >= list.length) S.callSel = 0;
-  const go = (i) => { S.callSel = i; renderCalls(); $("calls").focus({ preventScroll: true }); };
-  cardKeys(box, list.length, go, () => S.callSel);
-  const c = list[S.callSel];
-  const by = c.caller.isYou ? "you" : c.caller.name || "a member";
-  const f = c.followers[0];
-  const r = num(callResult(c));
-  box.append(
-    el("div", { class: "card-top" }, el("span", { class: "card-k", text: "Pinned calls" }), cardNav(S.callSel, list.length, "call", go)),
-    el("h4", {}, el("button", { type: "button", class: "h-link", title: "Open in Market", onclick: () => openMarket(null, c.token.address) }, callTitle(c)),
-      el("small", { class: r == null || r === 0 ? "" : r > 0 ? "win" : "loss" }, since(callResult(c)))),
-    drawdownChip(c),
-    el("p", { class: "small", text: `${c.direction ? "Pinned" : "Posted"} by ${by} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry" : "no price at call"} · ${ago(c.calledAt)}${endsIn(c)}` }),
-    el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + riskWhy(c.riskAtCall.level, c.riskAtCall.reasons.slice(0, 1))),
-    c.note ? el("p", { class: "small muted", text: "\u201c" + c.note + "\u201d" }) : "",
-    f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
-    el("div", { class: "row card-acts" }, el("button", { class: "btn small", onclick: () => openMarket(null, c.token.address) }, icon("chart", 14), "Open in Market"),
-      el("button", { class: "btn small", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat"), unpinBtn(c, "btn small")));
-  if (list.length > 1) {
-    const more = el("div", { class: "more pick", role: "listbox", "aria-label": "Pinned calls" });
-    list.forEach((k, i) => {
-      const kr = num(callResult(k));
-      more.append(el("button", { type: "button", class: "it" + (i === S.callSel ? " on" : ""), role: "option", "aria-selected": String(i === S.callSel), onclick: () => go(i) },
-        el("span", { class: "it-l" }, el("b", { text: callTitle(k) }), el("span", { class: "muted", text: " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt) })),
-        el("span", { class: "it-r " + (kr == null || kr === 0 ? "" : kr > 0 ? "win" : "loss") }, since(callResult(k)))));
-    });
-    box.append(more);
-  }
+  loadBoard();
+}
+// ---- Top callers: who calls well in this chat, from every call of the last 30 days ----
+S.board = null; let boardAt = 0, boardFor = null;
+async function loadBoard(force = false) {
+  const id = S.convoId; if (!id) return;
+  if (!force && boardFor === id && Date.now() - boardAt < 60_000) return renderBoard();
+  boardFor = id; boardAt = Date.now();
+  try { const r = await api("GET", `/api/conversations/${id}/scoreboard`); if (id !== S.convoId) return; S.board = r; }
+  catch { S.board = { callers: [], days: 30, failed: true }; }
+  renderBoard();
+}
+function renderBoard() {
+  const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
+  const b = S.board;
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Top callers · ${b?.days || 30} days` }),
+    el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
+  if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
+  if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
+  if (!b.callers.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short from Market, or paste a token link in the chat. Every call's result counts here." })); return; }
+  const list = el("ol", { class: "board", "aria-label": "Top callers" });
+  b.callers.slice(0, 6).forEach((c, i) => {
+    const avg = Number(c.avgPct);
+    list.append(el("li", { class: "board-row" + (c.isYou ? " you" : "") },
+      el("span", { class: "board-n", text: String(i + 1) }),
+      avatar(c.name || "Member", "sm"),
+      el("span", { class: "board-who" }, el("b", { text: c.isYou ? `${c.name || "You"} (you)` : c.name || "A member" }),
+        el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
+      el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
+  });
+  box.append(list, el("p", { class: "muted small board-note", text: "Live calls count at today's price, ended ones at the price when they were unpinned. A short wins when the price falls." }));
 }
 
 // ---- Price alerts ----
@@ -1308,7 +1310,7 @@ async function openMarket(query, address, focus) {
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark() : ""), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : ""), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
@@ -1365,7 +1367,7 @@ async function showToken(box, address, focus) {
   for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
   // One card like a trading app: who it is, the price and its move, then the chart.
   box.append(el("section", { class: "mk-card mk-over" },
-    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark() : "", el("span", { class: "mk-net", text: "Solana" })),
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark(tk.verifiedBy) : "", el("span", { class: "mk-net", text: "Solana" })),
     el("div", { class: "mk-price" },
       el("span", { class: "mk-big", text: price(tk.priceUsd) }),
       ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : "") }, icon(ch < 0 ? "tri-down" : "tri-up", 9), pct(Math.abs(ch)).replace("+", "") + " 24h") : "",
@@ -1462,8 +1464,9 @@ async function showToken(box, address, focus) {
   if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form);
 }
 // Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
-function verifiedMark() {
-  return el("span", { class: "vmark", title: "Verified: listed on CoinGecko. Still check the risk.", "aria-label": "Verified, listed on CoinGecko" }, icon("check", 11), "Verified");
+function verifiedMark(by = ["coingecko"]) {
+  const src = by.map((b) => (b === "jupiter" ? "verified by Jupiter" : "listed on CoinGecko")).join(" and ") || "a well-known token";
+  return el("span", { class: "vmark", title: `Verified: ${src}. Still check the risk.`, "aria-label": `Verified, ${src}` }, icon("check", 11), "Verified");
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
 function tokenLinks(address) {

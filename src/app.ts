@@ -340,8 +340,9 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   const sharing = new SharingService(db, sync);
   await registerChatRoutes(app, { db, sharing, wa, calls, appOrigin: origin.origin, requireUser });
   await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, requireUser });
-  const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
+  const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
+  if (market && jup) market.jupiter = jup;
 
   return app;
 }

@@ -217,6 +217,49 @@ export class CallService extends EventEmitter {
   }
 
   /** Current prices for many tokens, cached for a minute. */
+  /**
+   * Who calls well in this chat: every call of the last `days`, live or ended, scored by its
+   * result (a short gains when the price falls). Ended calls use the price when they were unpinned;
+   * live and expired ones use the price now. Callers are grouped by Maces account, else WhatsApp id.
+   */
+  async scoreboard(conversationId: number, viewerId: number, days = 30) {
+    const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; symbol: string | null; token_address: string;
+      direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date }>(
+      `SELECT COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
+              COALESCE(cm.display_name, c.caller_name) AS name, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
+              c.symbol, c.token_address, c.direction, c.price_at_call_usd::text AS price,
+              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned, c.called_at
+       FROM calls c
+       LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
+         AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+         AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
+       WHERE c.conversation_id = $1 AND c.called_at > $2 AND c.price_at_call_usd > 0
+       ORDER BY c.called_at DESC LIMIT 500`,
+      [conversationId, new Date(this.now() - days * 86400_000)],
+    );
+    const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
+    const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    const by = new Map<string, { name: string | null; userId: number | null; results: number[]; best: { symbol: string | null; pct: number } | null }>();
+    for (const r of rows) {
+      const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
+      const move = changePct(r.price, end);
+      if (move == null) continue;
+      const pct = r.direction === "short" ? -Number(move) : Number(move);
+      if (!Number.isFinite(pct)) continue;
+      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, results: [], best: null };
+      g.results.push(pct);
+      if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
+      by.set(r.key, g);
+    }
+    return [...by.values()].map((g) => {
+      const wins = g.results.filter((x) => x > 0).length;
+      const avg = g.results.reduce((a, b) => a + b, 0) / g.results.length;
+      return { name: g.name, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
+        avgPct: avg.toFixed(1), best: g.best ? { symbol: g.best.symbol, pct: g.best.pct.toFixed(1) } : null };
+    }).sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls);
+  }
+
   async currentPrices(addresses: string[]): Promise<Map<string, string | null>> {
     const out = new Map<string, string | null>();
     const missing = [...new Set(addresses)].filter((a) => {

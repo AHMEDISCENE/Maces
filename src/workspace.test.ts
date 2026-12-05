@@ -225,4 +225,12 @@ run("workspace", () => {
     await req("Ada", "PUT", `/api/conversations/${convoId}/note`, { body: "  " });
     expect((await req("Ada", "GET", `/api/conversations/${convoId}/note`)).json().updatedAt).toBeNull();
   });
+  it("scores callers in a chat, only for people who follow it", async () => {
+    const r = await req("Ada", "GET", `/api/conversations/${convoId}/scoreboard`);
+    expect(r.statusCode).toBe(200);
+    const { callers } = r.json();
+    expect(Array.isArray(callers)).toBe(true);
+    for (const c of callers) { expect(c.calls).toBeGreaterThan(0); expect(c.winRatePct).toBeGreaterThanOrEqual(0); expect(c.winRatePct).toBeLessThanOrEqual(100); }
+    expect((await req("Ada", "GET", "/api/conversations/999999/scoreboard")).statusCode).toBe(404);
+  });
 });

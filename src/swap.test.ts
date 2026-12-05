@@ -34,6 +34,10 @@ run("swaps", () => {
         inputMint: u.searchParams.get("inputMint"), outputMint: u.searchParams.get("outputMint"), inAmount: u.searchParams.get("amount"),
         outAmount: "1234567", priceImpactPct: "0.01", slippageBps: 50, feeBps: 10, router: "test-router" }), { status: 200 });
     }
+    if (u.pathname === "/tokens/v2/search") {
+      const asked = (u.searchParams.get("query") || "").split(",");
+      return new Response(JSON.stringify(asked.map((id) => ({ id, isVerified: id === USDC, tags: id === SOL ? ["verified"] : [] }))), { status: 200 });
+    }
     if (u.pathname === "/ultra/v1/execute") {
       const body = JSON.parse(String(init?.body));
       seen.push({ path: u.pathname, taker: null, key, body });
@@ -88,5 +92,10 @@ run("swaps", () => {
     expect((await req("Ada", "POST", "/api/swap/execute", { requestId: q.requestId, signedTransaction: signed })).statusCode).toBe(409);
     const { rows } = await db.query("SELECT status, signature, in_amount, out_amount, wallet_address FROM swaps");
     expect(rows).toEqual([{ status: "success", signature: "testsig", in_amount: "20000000", out_amount: "1230000", wallet_address: addr.Ada }]);
+  });
+  it("reads Jupiter's verified flag or tag for a batch of mints", async () => {
+    const j = new Jupiter({ fetchImpl: fakeJup });
+    const yes = await j.verified([SOL, USDC, "Other11111111111111111111111111111111111111"]);
+    expect([...yes].sort()).toEqual([USDC, SOL].sort());
   });
 });

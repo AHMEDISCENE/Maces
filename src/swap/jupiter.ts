@@ -84,6 +84,23 @@ export class Jupiter {
     }
   }
 
+  /**
+   * Which of these mints Jupiter marks as verified (Tokens API v2 search, up to 100 mints per call).
+   * Best effort: any error means "no answer", never "not verified".
+   */
+  async verified(mints: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (let i = 0; i < mints.length; i += 100) {
+      const chunk = mints.slice(i, i + 100);
+      const d = await this.call<any>("GET", "/tokens/v2/search", { query: chunk.join(",") });
+      for (const t of Array.isArray(d) ? d : []) {
+        const id = t?.id ?? t?.address ?? t?.mint;
+        if (typeof id === "string" && (t.isVerified === true || (Array.isArray(t.tags) && t.tags.includes("verified")))) out.add(id);
+      }
+    }
+    return out;
+  }
+
   /** A quote and, with a taker, the transaction for that wallet to sign. Amount is in base units. */
   async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null }): Promise<SwapOrder> {
     const q: Record<string, string> = { inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount };

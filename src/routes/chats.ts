@@ -243,6 +243,17 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ---- Messages: text only, since the viewer followed the chat ----
   // Calls: tokens posted in this chat, how they did since, and who followed them.
+  // Who calls well here: results of every call in the last 30 days, by caller.
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/scoreboard", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.calls) return { callers: [], days: 30 };
+    return { callers: await ctx.calls.scoreboard(p.data.id, uid, 30), days: 30, attribution: "Data by CoinGecko" };
+  });
+
   app.get<{ Params: { id: string } }>("/api/conversations/:id/calls", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

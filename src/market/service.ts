@@ -28,8 +28,10 @@ export interface SearchResult {
   volume24hUsd: string | null;
   /** Shares a ticker with a deeper token in the results: "possible copy, check the contract". */
   possibleCopy: boolean;
-  /** Listed on CoinGecko (has a CoinGecko coin page), or one of the well-known mints. Shown first. */
+  /** Listed on CoinGecko, verified by Jupiter, or a well-known mint. Shown first. */
   verified: boolean;
+  /** Which sources say so: "coingecko", "jupiter". */
+  verifiedBy?: string[];
   imageUrl?: string | null;
 }
 
@@ -66,8 +68,9 @@ export interface TokenDetail {
   /** Market cap when CoinGecko reports it, else the fully diluted value (marketCapIsFdv says which). */
   marketCapUsd: string | null;
   marketCapIsFdv: boolean;
-  /** Listed on CoinGecko, or a well-known mint. */
+  /** Listed on CoinGecko, verified by Jupiter, or a well-known mint. */
   verified: boolean;
+  verifiedBy: string[];
   /** Token decimals, for turning "1.5" into base units for a swap. Null when CoinGecko has none. */
   decimals: number | null;
   holders: number | null;
@@ -86,12 +89,30 @@ export class MarketService {
   private candleCache = new Map<string, { at: number; candles: { t: number; o: number; h: number; l: number; c: number }[] }>();
   private perUser = new Map<number, number[]>();
 
+  private jupVerified = new Map<string, { at: number; ok: boolean }>();
+  /** Optional second "verified" source; set by the app when swaps are on. */
+  jupiter: { verified(mints: string[]): Promise<Set<string>> } | null = null;
+
   constructor(
     private readonly db: Db,
     private readonly cg: CoinGecko,
     private readonly sync: WalletSync,
     private readonly now: () => number = Date.now,
   ) {}
+
+  /** Jupiter's verified flag for these mints, cached for an hour. Missing answers are left out. */
+  private async jupiterVerified(mints: string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    if (!this.jupiter || !mints.length) return out;
+    const ask = mints.filter((m) => { const h = this.jupVerified.get(m); if (h && this.now() - h.at < 3600_000) { if (h.ok) out.add(m); return false; } return true; });
+    if (ask.length) {
+      try {
+        const yes = await this.jupiter.verified(ask);
+        for (const m of ask) { this.jupVerified.set(m, { at: this.now(), ok: yes.has(m) }); if (yes.has(m)) out.add(m); }
+      } catch { /* Jupiter unreachable: CoinGecko's listing still counts */ }
+    }
+    return out;
+  }
 
   async search(userId: number, raw: string): Promise<SearchResult[]> {
     const q = raw.trim().slice(0, 64);
@@ -123,6 +144,11 @@ export class MarketService {
     }
     // Verified tokens first (deepest first among them), then the rest by liquidity. A ticker that
     // already appeared above is flagged as a possible copy, so the verified one always wins the name.
+    const jup = await this.jupiterVerified([...byToken.keys()]);
+    for (const r of byToken.values()) {
+      const by = [...(r.verified ? ["coingecko"] : []), ...(jup.has(r.address) ? ["jupiter"] : [])];
+      r.verified = by.length > 0; (r as { verifiedBy?: string[] }).verifiedBy = by;
+    }
     const sorted = [...byToken.values()].sort((a, b) => Number(b.verified) - Number(a.verified) || b.liq.cmp(a.liq));
     const seen = new Set<string>();
     const results = sorted.slice(0, 10).map((r) => {
@@ -130,7 +156,7 @@ export class MarketService {
       const known = KNOWN_TOKENS[ticker];
       const possibleCopy = !r.verified && ((known != null && known !== r.address) || (ticker !== "" && seen.has(ticker)));
       seen.add(ticker);
-      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, verified: r.verified, imageUrl: r.imageUrl };
+      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, verified: r.verified, verifiedBy: (r as { verifiedBy?: string[] }).verifiedBy, imageUrl: r.imageUrl };
     });
     this.searches.set(key, { at: this.now(), results });
     return results;
@@ -162,7 +188,8 @@ export class MarketService {
       volume24hUsd: t.volume_usd?.h24 != null ? new Decimal(t.volume_usd.h24).toFixed(0) : null,
       marketCapUsd: t.market_cap_usd != null ? new Decimal(t.market_cap_usd).toFixed(0) : t.fdv_usd != null ? new Decimal(t.fdv_usd).toFixed(0) : null,
       marketCapIsFdv: t.market_cap_usd == null && t.fdv_usd != null,
-      verified: isVerified(address, t.coingecko_coin_id),
+      verified: false,
+      verifiedBy: [],
       decimals: Number.isInteger(t.decimals) ? (t.decimals as number) : null,
       holders: info?.holders?.count ?? null,
       gtScore: info?.gt_score ?? null,
@@ -171,6 +198,9 @@ export class MarketService {
       chartPool: top?.address ?? null,
       fetchedAt: fetchedAt.toISOString(),
     };
+    const jupOk = (await this.jupiterVerified([address])).has(address);
+    detail.verifiedBy = [...(isVerified(address, t.coingecko_coin_id) ? ["coingecko"] : []), ...(jupOk ? ["jupiter"] : [])];
+    detail.verified = detail.verifiedBy.length > 0;
     this.tokens.set(address, { at: this.now(), detail });
     return detail;
   }
