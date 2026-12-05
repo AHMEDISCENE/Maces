@@ -13,7 +13,7 @@
   --navy-sub: #c3c9be;
   --theirs: #e6edf6;
   --mine: #c6e5ea;
-  --composer: #f2f3ef;
+  --composer: #edf2f6;
   --share: #d8ebef;
   --link: #537343;
   --danger: #ab3333;
@@ -56,11 +56,11 @@ img.i { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; 
 .link { background: none; border: 0; padding: 0; color: var(--link); font-weight: 700; text-decoration: none; display: inline-flex; gap: 6px; align-items: center; font-size: 14px; }
 .link:hover { text-decoration: underline; }
 .btn { border: 1px solid var(--border); background: #fff; color: var(--ink2); border-radius: 7px; padding: 7px 12px; font-weight: 700; font-size: 13px; display: inline-flex; gap: 6px; align-items: center; }
-.btn.primary { background: var(--ink2); border-color: var(--ink2); color: #fff; }
+.btn.primary { background: var(--navy); border-color: var(--navy); color: #fff; }
 .btn.small { padding: 6px 10px; font-size: 12px; border-radius: 6px; }
 .icon-btn { border: 0; background: none; padding: 6px; border-radius: 6px; display: inline-grid; place-items: center; color: var(--muted); }
 .icon-btn:hover { background: rgba(23, 59, 86, .07); }
-.neg { text-decoration: underline; text-underline-offset: 2px; }
+.neg { display: inline-flex; align-items: center; gap: 3px; }
 .ca { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
 
 /* Risk */
@@ -937,3 +937,47 @@ h1, h2, h3, h4 { text-wrap: balance; }
   /* F45: smaller avatar so the chat title has room */
   .m-bar .av.m42 { width: 32px; height: 32px; }
 }
+
+/* ---- Second round of fixes from the critique ---- */
+/* F11 / F51: one palette. Links are navy in Blue Hour (themes keep their own link colour) */
+:root, [data-theme="blue"] { --link: #173b56; }
+.btn.primary:hover { filter: brightness(1.15); }
+.btn, .link { display: inline-flex; align-items: center; gap: 6px; }
+/* F13: drawn icons */
+.ldot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: middle; flex: none; }
+.ldot.live { background: #087f76; animation: ldot 1.4s var(--ease-out) infinite; }
+@keyframes ldot { 50% { opacity: .35; } }
+.ic-row { display: inline-flex; align-items: center; gap: 6px; }
+.menu-btn svg, .drawer .x svg { display: block; }
+.connected { display: inline-flex; align-items: center; gap: 6px; }
+.mk-chg { gap: 4px; }
+/* F9: one focal point. Card titles 18, big numbers 28 */
+.call-card h4, .alert-card h4 { font-size: 18px; }
+.call-card h4 small { font-size: 15px; }
+.market-row .big { font-size: 28px; }
+.section-head h3 { font-size: 20px; }
+/* F18: price age, greyed when old */
+.market-row .asof { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.market-row .big.stale { color: var(--muted); }
+/* F43: empty strip is neutral, not OK-green */
+.strip.empty { background: var(--panel); }
+/* F25 / F26: counter advances the stack; quote buttons carry a label */
+.pc .pb-n { border: 0; font: inherit; font-size: 12px; font-weight: 700; color: inherit; cursor: pointer; }
+.quote-sm { min-height: 32px; padding: 0 8px; border-radius: 8px; }
+.quote-sm:hover { background: var(--panel); text-decoration: none; }
+@media (max-width: 640px) {
+  .pc .pb-n { min-width: 44px; height: 32px; justify-content: center; }
+  .strip.empty { background: var(--t-surface); }
+  .market-row .asof { color: var(--t-muted); }
+  /* F20 / F21: portfolio rows on two lines, PnL kept, chevron shown */
+  .members, .members tbody { display: block; }
+  .members tr.click, .members tr:not(:first-child) { display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; grid-template-areas: "nm v chev" "rk p chev"; align-items: center; column-gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--t-line); }
+  .members tr:last-child { border-bottom: 0; }
+  .members td { height: auto; display: block; }
+  .members td:nth-child(1) { grid-area: nm; } .members td:nth-child(2) { grid-area: v; text-align: right; }
+  .members td:nth-child(3) { grid-area: p; display: block !important; text-align: right; font-size: 13px; }
+  .members td:nth-child(4) { grid-area: rk; padding-left: 38px; font-size: 12px; }
+  .members td:nth-child(5) { grid-area: chev; display: block !important; }
+  .members .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+.strip.empty { display: block; }
