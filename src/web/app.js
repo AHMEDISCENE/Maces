@@ -67,6 +67,9 @@ const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute
 const short = (a) => (a ? a.slice(0, 4) + "…" + a.slice(-4) : "");
 const LEVEL = { ok: "OK", caution: "Caution", danger: "Danger", not_checked: "Not checked" };
 const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] || l });
+// Unknown is never safe: "Checks clear" is only ever said about an OK result.
+const NO_DATA = "Not enough data to check this token";
+const riskWhy = (level, reasons, sep = " · ") => level === "ok" ? "Checks clear" : (Array.isArray(reasons) ? reasons.filter(Boolean).join(sep) : reasons) || NO_DATA;
 // Illustrated avatars from the design: emblems for groups, portraits for people, picked by name.
 function avatar(name, size = "", group = false) {
   const n = (name || "?").trim();
@@ -433,7 +436,7 @@ function renderMembers() {
     const name = (m.name || "Member") + (m.isYou ? " (you)" : "");
     if (m.summary) {
       const s = m.summary; fetched = fetched && fetched < s.fetchedAt ? fetched : s.fetchedAt;
-      const lvlText = s.level === "ok" ? "OK · Checks clear" : `${LEVEL[s.level]} · ${s.summary}`;
+      const lvlText = `${LEVEL[s.level] || s.level} · ${riskWhy(s.level, s.summary)}`;
       t.append(el("tr", { class: "click", onclick: () => openHoldings(m) },
         el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md"), name)),
         el("td", { class: "v", text: usd(s.totalValueUsd, { whole: true }) }),
@@ -556,7 +559,7 @@ function renderStrip() {
   const a = S.activity[0];
   if (!a) { box.append(el("div", { class: "strip ok" }, el("div", { class: "muted", text: "No trades from members in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
   const lvl = a.risk.level;
-  const why = lvl === "ok" ? "Checks clear" : a.risk.reasons.join(" · ") || "Not enough data to check this token";
+  const why = riskWhy(lvl, a.risk.reasons);
   box.append(el("div", { class: "strip " + lvl },
     el("div", { class: "tag lvl-" + lvl, text: "● " + LEVEL[lvl] }), el("div", { class: "muted small", style: "text-align:right", text: ago(a.at) }),
     el("h4", { text: `${a.isYou ? "You" : a.who || "Someone"} ${a.side} ${compact(a.amount)} ${a.token.symbol}` }), el("div", { class: "val", text: usd(a.valueUsd, { whole: num(a.valueUsd) >= 100 }) }),
@@ -568,15 +571,29 @@ function renderStrip() {
 async function loadSol() {
   try { const r = await api("GET", `/api/market/tokens/${SOL_MINT}`); S.sol = r.token; S.lastFetch = S.lastFetch || r.token.fetchedAt; renderMarketRow(); renderFetched(); } catch { /* shown as — */ }
 }
+S.riskNow = {}; const riskLoading = new Set();
+async function loadRiskNow(address) {
+  if (riskLoading.has(address)) return; riskLoading.add(address);
+  try {
+    const r = await api("GET", `/api/market/tokens/${address}`);
+    if (r.token?.risk?.level) { S.riskNow[address] = { level: r.token.risk.level, at: r.token.fetchedAt || new Date().toISOString() }; renderMarketRow(); }
+  } catch { /* keep the labelled at-call badge */ }
+  setTimeout(() => { riskLoading.delete(address); delete S.riskNow[address]; }, 5 * 60_000);
+}
 function renderMarketRow() {
   const box = $("market-row"); box.textContent = "";
   box.append(el("div", {}, el("div", { class: "lbl", text: "SOL · token price" }), el("div", { class: "big", text: S.sol ? price(S.sol.priceUsd) : "—" })));
   // The token most talked about here: the latest call, else the latest trade.
   const call = S.calls.find((c) => c.token.address !== SOL_MINT); const act = S.activity.find((a) => a.token.address !== SOL_MINT);
-  const tok = call ? { address: call.token.address, symbol: call.token.symbol, price: call.priceNowUsd, level: call.riskAtCall.level } : act ? { address: act.token.address, symbol: act.token.symbol, price: null, level: act.risk.level } : null;
+  const tok = call ? { address: call.token.address, symbol: call.token.symbol, price: call.priceNowUsd, level: call.riskAtCall.level, at: call.calledAt, when: "at call" } : act ? { address: act.token.address, symbol: act.token.symbol, price: null, level: act.risk.level, at: act.at, when: "at trade" } : null;
   if (tok) {
+    // Prefer a fresh check of the token; until it arrives (or if it fails), say plainly the badge is the old one.
+    const now = S.riskNow[tok.address];
+    if (!now) loadRiskNow(tok.address);
+    const level = now ? now.level : tok.level;
+    const note = now ? `${LEVEL[level] || level} now · checked ${Date.now() - new Date(now.at) < 60_000 ? "just now" : ago(now.at)}` : `${LEVEL[tok.level] || tok.level} ${tok.when} · ${ago(tok.at)}`;
     box.append(el("div", {}, el("div", { class: "lbl", text: `${tok.symbol || short(tok.address)} · in this chat` }),
-      el("div", { class: "row" }, el("span", { class: "big", text: tok.price ? price(tok.price) : "" }), badge(tok.level))));
+      el("div", { class: "row" }, el("span", { class: "big", text: tok.price ? price(tok.price) : "" }), badge(level, note))));
   }
   box.append(el("div", { class: "acts" },
     el("button", { class: "btn primary small", text: "+ Pin call", onclick: () => openMarket(null, tok?.address || SOL_MINT, "pin") }),
@@ -717,7 +734,7 @@ function renderCalls() {
   box.append(
     el("h4", {}, callTitle(c), el("small", {}, pctEl(callResult(c), ""))),
     el("p", { class: "small", text: `${c.direction ? "Pinned" : "Posted"} by ${by} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry" : "no price at call"} · ${ago(c.calledAt)}` }),
-    el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + (c.riskAtCall.reasons[0] || "Checks clear")),
+    el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + riskWhy(c.riskAtCall.level, c.riskAtCall.reasons.slice(0, 1))),
     c.note ? el("p", { class: "small muted", text: "“" + c.note + "”" }) : "",
     f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
     el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("button", { class: "link small quote-btn", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat")));
@@ -798,7 +815,7 @@ async function openHoldings(m) {
     el("div", {}, el("div", { class: "lbl", text: "Value" }), el("div", { class: "v", text: usd(p.totalValueUsd, { whole: true }) })),
     el("div", {}, el("div", { class: "lbl", text: "PnL" }), el("div", { class: "v" }, pctEl(p.unrealizedPnlPct, "unknown"))),
     el("div", {}, el("div", { class: "lbl", text: "Holdings" }), el("div", { class: "v", text: p.holdings.length + (p.holdings.length === 1 ? " token" : " tokens") })),
-    el("div", {}, el("div", { class: "lbl", text: "Risk" }), badge(p.level, p.level === "ok" ? "Checks clear" : p.summary))));
+    el("div", {}, el("div", { class: "lbl", text: "Risk" }), badge(p.level, riskWhy(p.level, p.summary)))));
   const t = el("table", {}, el("tr", {}, ...["Token", "Amount", "Value", "Entry", "PnL", "Risk", "Exit risk"].map((h) => el("th", { text: h }))));
   const notes = [];
   for (const h of p.holdings) {
@@ -810,9 +827,9 @@ async function openHoldings(m) {
       el("td", {}, el("b", { text: usd(h.valueUsd, { whole: num(h.valueUsd) >= 100 }) })),
       el("td", {}, h.avgBuyUsd ? price(h.avgBuyUsd) : el("span", { class: "muted small", text: "entry unknown" }), h.entrySource === "maces" ? el("div", { class: "muted small", text: "from transactions" }) : null),
       el("td", {}, el("b", {}, pctEl(h.unrealizedPnlPct, "—"))),
-      el("td", { title: h.risk.reasons.join(" · ") || "Checks clear" }, badge(h.risk.level)),
+      el("td", { title: riskWhy(h.risk.level, h.risk.reasons) }, badge(h.risk.level)),
       el("td", {}, exit && exit.level !== "ok" ? el("span", { class: "pill " + exit.level, text: exitPct + " of pool" }) : el("span", { class: "muted small", text: exitPct || "—" }))));
-    if (h.risk.level === "danger" || h.risk.level === "caution") notes.push({ l: h.risk.level, t: `${h.symbol}: ${h.risk.reasons.join(" · ")}` });
+    if (h.risk.level === "danger" || h.risk.level === "caution") notes.push({ l: h.risk.level, t: `${h.symbol}: ${riskWhy(h.risk.level, h.risk.reasons)}` });
   }
   body.append(t);
   for (const n of notes) body.append(el("p", { class: "small lvl-" + n.l, text: n.t }));
