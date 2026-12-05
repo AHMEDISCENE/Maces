@@ -345,7 +345,7 @@ function renderChatList() {
       el("span", { class: "ci-meta" },
         c.lastMessage ? el("time", { text: listTime(c.lastMessage.sentAt) }) : "",
         el("span", { class: "ci-flags" },
-          c.risk ? el("i", { class: "ci-risk " + c.risk, title: `${LEVEL[c.risk]} call in the last 24h`, "aria-label": `${LEVEL[c.risk]} call in the last 24 hours` }) : "",
+          c.risk ? el("span", { class: "ci-risk " + c.risk, title: `${LEVEL[c.risk]} call in the last 24h`, role: "img", "aria-label": `${LEVEL[c.risk]} call in the last 24 hours` }, icon("warn", 13)) : "",
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
           c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : ""))));
   }
@@ -368,6 +368,7 @@ function setMView(v) {
 }
 $("m-back").addEventListener("click", () => setMView("list"));
 $("m-market").addEventListener("click", () => openMarket());
+$("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
@@ -846,7 +847,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  out: ["M7 17 17 7", "M7 7h10v10"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
 function icon(name, size = 18) {
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -913,7 +914,7 @@ function renderPinBar() {
     const b = ev.currentTarget; b.disabled = true;
     try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${top.id}`); toast(`${callTitle(top)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
     catch (e) { toast(errText(e)); b.disabled = false; }
-  } }, icon("x", 18), el("span", { text: "Unpin" })));
+  } }, icon("pin-off", 18), el("span", { text: "Unpin" })));
   bar.replaceChildren(stack);
   sizeStack(stack);
   // Re-measure when the card's size changes (it is hidden on the Overview tab, fonts load late).

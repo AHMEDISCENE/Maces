@@ -1171,3 +1171,41 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 [data-theme="night"] input[type="checkbox"]:checked { background: #3ec58a; }
 @media (prefers-reduced-motion: reduce) { input[type="checkbox"], input[type="checkbox"]::after { transition: none; } }
 .nowrap { white-space: nowrap; flex-wrap: nowrap; }
+
+/* ---- Unpin behind the card is a card of its own: same corners, pin-off icon ---- */
+@media (max-width: 640px) {
+  .pc-under { width: 84px; border-radius: 18px; padding: 0; gap: 4px; box-shadow: 0 6px 18px rgba(171, 51, 51, .25); }
+}
+
+/* ---- Phone nav: shown on the chat list and Overview, with search as its own round button ---- */
+.m-search { display: none; }
+@media (max-width: 640px) {
+  body[data-mview="overview"] .m-nav { transform: translateX(calc(-50% - 31px)); opacity: 1; pointer-events: auto; }
+  #workspace:not([hidden]) ~ .m-nav { transform: translateX(calc(-50% - 31px)); }
+  body[data-mview="chat"] #workspace:not([hidden]) ~ .m-nav { transform: translate(calc(-50% - 31px), 140%); }
+  #workspace:not([hidden]) ~ .m-search { display: grid; place-items: center; position: fixed; z-index: 6; bottom: calc(15px + env(safe-area-inset-bottom));
+    left: calc(50% + 114px); width: 54px; height: 54px; padding: 0; border-radius: 50%; border: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink, var(--t-ink));
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 4px 14px rgba(20,36,59,.16), inset 0 1px 0 rgba(255,255,255,.18); cursor: pointer;
+    transition: transform .35s cubic-bezier(.22,.9,.3,1), opacity .25s ease; }
+  .m-search:active { transform: scale(.94); }
+  body[data-mview="chat"] .m-search { transform: translateY(140%); opacity: 0; pointer-events: none; }
+  /* Search lives in the nav now: no field inside the Overview card, no second button up top */
+  .data .card.market .market-top .search { display: none; }
+  body[data-mview="overview"] .m-bar-top .m-market { display: none; }
+  /* Room for the floating nav under the last card */
+  .data { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+}
+
+/* ---- One corner size for phone cards (18px), concentric insides ---- */
+@media (max-width: 640px) {
+  .chat-item, .sharing-card, .m-tabs, .warn, .data .card.market, .strip, .portfolios, .call-card, .alert-card, .note-card, .data .card, .pin-pill { border-radius: 18px; }
+  .m-tabs button { border-radius: 14px; }
+  .pin-pill { border-radius: 999px; }
+}
+/* Chat list: a warning sign, not a dot, so it can't be mistaken for unread */
+.ci-risk { width: auto; height: auto; border-radius: 0; background: none !important; display: inline-grid; place-items: center; }
+.ci-risk.caution { color: var(--caution-dot, #c18c27); }
+.ci-risk.danger { color: var(--danger, #ab3333); }
+/* Narrow Overview list: the header has no graph column, so no empty row */
+@container (max-width: 400px) { .mpins-h::before { display: none; } }
