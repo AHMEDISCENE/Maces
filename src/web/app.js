@@ -625,12 +625,16 @@ async function showToken(box, address, focus) {
   box.textContent = "";
   const chart = el("div", { class: "chart" });
   const tf = el("div", { class: "tf" });
-  for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === "1d" ? "on" : null, text: f.toUpperCase(), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); drawChart(chart, tk, f); } }));
+  // Open on a time range that shows the latest call pinned on this token, if there is one.
+  const lastPin = Math.max(0, ...S.calls.filter((c) => c.token.address === address).map((c) => new Date(c.calledAt).getTime()));
+  const age = lastPin ? (Date.now() - lastPin) / 3600_000 : 0;
+  const start = !lastPin ? "1d" : age < 0.9 ? "1h" : age < 3.8 ? "4h" : age < 23 ? "1d" : "1w";
+  for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); drawChart(chart, tk, f); } }));
   box.append(el("h3", { text: `${tk.name || "Token"} (${tk.symbol || "?"})`, style: "margin-top:22px" }),
     el("div", { class: "row", style: "justify-content:space-between" }, el("div", { class: "row" }, el("span", { class: "bigprice", text: price(tk.priceUsd) }), el("b", {}, pctEl(tk.change24hPct, ""), tk.change24hPct != null ? " 24h" : "")), tf),
     el("div", { class: "muted small" }, "Token price · Data by CoinGecko · fetched " + ago(tk.fetchedAt), " · ", el("span", { class: "ca", text: tk.address })),
     chart);
-  drawChart(chart, tk, "1d");
+  drawChart(chart, tk, start);
   const liqLvl = (tk.risk.checks.find((c) => c.id === "liquidity") || {}).level;
   const score = tk.gtScore;
   box.append(el("div", { class: "stats" },
@@ -675,9 +679,21 @@ async function drawChart(box, tk, frame) {
   let candles;
   try { candles = (await api("GET", `/api/market/tokens/${tk.address}/candles?pool=${tk.chartPool}&frame=${frame}`)).candles; } catch (e) { box.append(el("p", { class: "err", style: "padding:14px", text: errText(e) })); return; }
   if (!candles.length) { box.append(el("p", { class: "muted small", style: "padding:14px", text: "No trades in this period." })); return; }
+  candles = [...candles].sort((p, q) => p.t - q.t);
   const W = 600, H = 150, P = 8;
-  const hi = Math.max(...candles.map((c) => c.h)), lo = Math.min(...candles.map((c) => c.l));
+  const t0 = candles[0].t, span = candles.length > 1 ? candles[1].t - candles[0].t : 60, t1 = candles[candles.length - 1].t + span;
+
+  // Calls pinned in this chat on this token, and price alerts on it, inside the time shown.
+  const pins = S.calls.filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
+    .map((c) => ({ c, t: new Date(c.calledAt).getTime() / 1000, p: Number(c.priceAtCallUsd) }));
+  const inRange = pins.filter((x) => x.t >= t0 && x.t <= t1);
+  const lines = S.alerts.filter((a) => a.tokenAddress === tk.address && !a.crossedAt).map((a) => ({ a, p: Number(a.targetUsd) }));
+
+  let hi = Math.max(...candles.map((c) => c.h)), lo = Math.min(...candles.map((c) => c.l));
+  for (const x of inRange) { hi = Math.max(hi, x.p); lo = Math.min(lo, x.p); }
+  const pad = (hi - lo) * 0.08 || hi * 0.02; hi += pad; lo = Math.max(0, lo - pad);
   const y = (v) => P + (hi === lo ? H / 2 : (hi - v) / (hi - lo) * (H - 2 * P));
+  const xt = (t) => P + (t - t0) / (t1 - t0) * (W - 2 * P);
   const step = (W - 2 * P) / candles.length;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": "Price chart" });
   candles.forEach((c, i) => {
@@ -688,7 +704,23 @@ async function drawChart(box, tk, frame) {
     const top = y(Math.max(c.o, c.c)), bot = y(Math.min(c.o, c.c));
     svg.append(svgEl("rect", { x: x - Math.max(1, step * 0.3), y: top, width: Math.max(2, step * 0.6), height: Math.max(1, bot - top), fill: col }));
   });
-  box.append(svg);
+  const overlay = el("div", { class: "chart-pins" });
+  for (const { a, p } of lines) {
+    if (p > hi || p < lo) continue;
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(p), y2: y(p), stroke: "#ad832d", "stroke-width": 1, "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke" }));
+    overlay.append(el("span", { class: "chart-level", style: `top:${(y(p) / H * 100).toFixed(2)}%`, text: `Alert ${a.direction === "below" ? "<" : ">"} ${price(a.targetUsd)}` }));
+  }
+  for (const { c, t, p } of inRange) {
+    const left = (xt(t) / W * 100).toFixed(2), top = (y(p) / H * 100).toFixed(2);
+    svg.append(svgEl("line", { x1: xt(t), x2: xt(t), y1: 0, y2: H, stroke: c.direction === "short" ? "#a33c31" : "#173b56", "stroke-width": 1, "stroke-dasharray": "2 3", "vector-effect": "non-scaling-stroke" }));
+    const who = c.caller.isYou ? "You" : (c.caller.name || "Member");
+    const tip = `${c.direction === "short" ? "Short" : "Long"} by ${who} · ${price(c.priceAtCallUsd)} entry · ${ago(c.calledAt)}` + (c.note ? ` · “${c.note}”` : "");
+    overlay.append(el("span", { class: "chart-pin " + (c.direction === "short" ? "short" : "long") + (Number(left) > 70 ? " flip" : ""), style: `left:${left}%;top:${top}%`, title: tip, tabindex: "0", "aria-label": tip },
+      el("i"), el("b", { text: `${c.direction === "short" ? "▼" : "▲"} ${who}` })));
+  }
+  box.append(svg, overlay);
+  const older = pins.length - inRange.length;
+  if (pins.length) box.append(el("div", { class: "chart-note", text: `${pins.length} call${pins.length > 1 ? "s" : ""} pinned in this chat` + (older ? ` · ${older} outside this time range, try a longer one` : "") }));
 }
 
 // ---- Sharing prompt ----
