@@ -204,7 +204,8 @@ export class WhatsAppManager extends EventEmitter {
         if (type !== "notify" && !ownRecent) continue;
         const remote = normalizeJid(m.key?.remoteJid);
         if (remote && !isGroupJid(remote) && !isIgnoredJid(remote)) {
-          const alt = normalizeJid(m.key?.remoteJidAlt);
+          // On your own messages the "alt" id is yours, not the other person's: only learn from theirs.
+          const alt = m.key?.fromMe ? null : normalizeJid(m.key?.remoteJidAlt);
           if (remote.endsWith("@lid")) this.learnLid(s, remote, alt);
           this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
         }
@@ -235,9 +236,13 @@ export class WhatsAppManager extends EventEmitter {
       externalId = remote;
       sender = m.key.fromMe ? s.me : personIds(m.key.participant, m.key.participantAlt);
     } else {
-      const other = personIds(remote, m.key.remoteJidAlt);
+      // The alt id on a message you sent is your own; never mistake it for the other person.
+      const alt = normalizeJid(m.key.remoteJidAlt);
+      const isMine = (j: string | null) => !!j && (j === s.me.pn || j === s.me.lid);
+      const other = personIds(remote, m.key.fromMe || isMine(alt) ? undefined : alt);
       const otherPn = other.pn ?? (other.lid ? await this.pnForLid(s, other.lid) : null);
-      if (!otherPn || !s.me.pn) return;
+      if (!otherPn || !s.me.pn || isMine(otherPn)) return;
+      if (!m.key.fromMe && other.lid) this.learnLid(s, other.lid, otherPn);
       externalId = directChatKey(s.me.pn, otherPn);
       sender = m.key.fromMe ? s.me : { pn: otherPn, lid: other.lid };
     }
@@ -296,7 +301,7 @@ export class WhatsAppManager extends EventEmitter {
     };
     for (const r of saved.rows) add(r.jid, r.title);
     for (const [jid, title] of s.directChats) add(jid, title);
-    for (const [jid, title] of direct) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2 });
+    for (const [jid, title] of direct) if (jid !== s.me.pn && jid !== s.me.lid) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2 });
     return out.sort((a, b) => a.title.localeCompare(b.title));
   }
 
@@ -315,6 +320,7 @@ export class WhatsAppManager extends EventEmitter {
   private learnLid(s: Session, lid: string | null | undefined, pn: string | null | undefined): void {
     const l = normalizeJid(lid), p = normalizeJid(pn);
     if (!l || !p || !l.endsWith("@lid") || p.endsWith("@lid")) return;
+    if (p === s.me.pn || l === s.me.lid) return; // never map someone else's id to your own number
     s.lidPn.set(l, p);
     // A chat first seen under the private id moves to the phone-number id.
     const t = s.directChats.get(l);

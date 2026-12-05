@@ -169,6 +169,24 @@ run("chats and sharing end to end", () => {
     expect((await db.query("SELECT count(*)::int AS n FROM messages")).rows[0].n).toBe(2);
   });
 
+  it("keeps both sides of a one-on-one chat when WhatsApp uses private ids", async () => {
+    const s = wa._testSession(uids.Kunle!, KUNLE);
+    const direct = await store.upsertConversation(db, { externalId: [KUNLE.pn, ADA.pn].sort().join("|"), kind: "direct", title: null, memberCount: 2 });
+    await store.replaceMembers(db, direct, [
+      { ids: KUNLE, key: KUNLE.pn, name: null, isAdmin: false },
+      { ids: ADA, key: ADA.pn, name: "Ada", isAdmin: false },
+    ]);
+    await store.follow(db, uids.Kunle!, direct);
+    const now = Math.floor(Date.now() / 1000) + 10;
+    // Ada writes from her private id; WhatsApp adds her number as the alt id.
+    await wa.handleMessage(uids.Kunle!, s, { key: { remoteJid: ADA.lid, remoteJidAlt: ADA.pn, id: "d1", fromMe: false }, message: { conversation: "Oh nice" }, pushName: "Ada", messageTimestamp: now });
+    // Kunle replies from his phone: the alt id on his own message is HIS number, not Ada's.
+    await wa.handleMessage(uids.Kunle!, s, { key: { remoteJid: ADA.lid, remoteJidAlt: KUNLE.pn, id: "d2", fromMe: true }, message: { conversation: "Thank you Chief" }, messageTimestamp: now + 1 });
+    const msgs = (await get("Kunle", `/api/conversations/${direct}/messages`)).json().messages;
+    expect(msgs.map((m: { body: string; isYou: boolean }) => [m.body, m.isYou])).toEqual([["Oh nice", false], ["Thank you Chief", true]]);
+    await db.query("DELETE FROM messages WHERE wa_id IN ('d1','d2')");
+  });
+
   it("invites show no member names or numbers, expire, and are single use", async () => {
     const inv = (await post("Kunle", "/api/invites", { conversationId: convoId })).json();
     expect(inv.link).toBe(`https://maces.test/invite/${inv.token}`);
