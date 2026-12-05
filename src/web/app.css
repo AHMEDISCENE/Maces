@@ -903,3 +903,6 @@ textarea, input { caret-color: #087f76; }
   .pc-acts .unpin[data-armed="1"] { background: var(--t-surface); }
 }
 @media (max-width: 640px) { .pc-acts button { white-space: nowrap; } .pc-acts:has(.unpin) { gap: 6px; } .pc-acts:has(.unpin) button { font-size: 12px; gap: 4px; padding: 0 8px; } }
+
+/* Headings focused when a dialog opens: no ring for that programmatic focus */
+.drawer h2:focus, .drawer h3:focus, .modal h2:focus, .drawer:focus, .modal:focus { outline: none; }

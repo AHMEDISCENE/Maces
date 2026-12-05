@@ -885,11 +885,45 @@ function openAddChats() {
   $("ob-find").value = ""; loadObChats();
 }
 function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("ob-2-err").textContent = ""; renderObWa(); }
-function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; return $("drawer-body"); }
-function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; $("drawer").hidden = true; drawerToken = null; }
+// ---- Dialogs: the drawer and the modal ----
+// While one is open, everything else is inert (unreachable by Tab, hidden from screen readers),
+// focus moves inside, and it returns to whatever opened it on close.
+const dialogOpener = new Map();
+function setInert() {
+  const open = [$("modal"), $("drawer")].find((d) => !d.hidden);
+  for (const n of document.body.children) {
+    if (n.id === "drawer" || n.id === "modal" || n.id === "toast" || n.id === "dim" || n.tagName === "SCRIPT") continue;
+    n.inert = !!open;
+  }
+  if (open === $("modal")) $("drawer").inert = true; else $("drawer").inert = false;
+}
+function showDialog(d) {
+  if (d.hidden && !dialogOpener.has(d)) dialogOpener.set(d, document.activeElement);
+  d.hidden = false; setInert();
+  // Content often renders a moment later: name the dialog by its heading, then focus inside it.
+  setTimeout(() => {
+    if (d.hidden) return;
+    const h = d.querySelector("h2, h3");
+    if (h) { h.id = h.id || d.id + "-title"; d.setAttribute("aria-labelledby", h.id); d.removeAttribute("aria-label"); }
+    // Land on the heading (read out first), never on an action like "Allow" that Enter would trigger.
+    if (!d.contains(document.activeElement)) {
+      if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); } else d.focus({ preventScroll: true });
+    }
+  }, 0);
+}
+function hideDialog(d) {
+  if (d.hidden) return;
+  d.hidden = true; d.removeAttribute("aria-labelledby"); setInert();
+  const back = dialogOpener.get(d); dialogOpener.delete(d);
+  if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
+}
+function closeModal() { hideDialog($("modal")); }
+function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
-document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closeDrawer(); $("modal").hidden = true; } });
+// Escape closes the top dialog only: the modal first, then the drawer.
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (!$("modal").hidden) closeModal(); else closeDrawer(); } });
 
 // ---- Member holdings ----
 async function openHoldings(m) {
@@ -1184,8 +1218,8 @@ async function drawChart(box, tk, frame) {
 
 // ---- Sharing prompt ----
 function askToShare(c) {
-  const m = $("modal"); m.textContent = ""; m.hidden = false;
-  const decide = (status) => async () => { try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status }); m.hidden = true; S.convos = (await api("GET", "/api/conversations")).conversations; renderChatList(); loadConvo(); } catch (e) { toast(errText(e)); } };
+  const m = $("modal"); m.textContent = ""; showDialog(m);
+  const decide = (status) => async () => { try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status }); closeModal(); S.convos = (await api("GET", "/api/conversations")).conversations; renderChatList(); loadConvo(); } catch (e) { toast(errText(e)); } };
   m.append(el("div", { class: "card" },
     el("h2", { text: `Share your portfolio with ${c.title}?` }),
     el("p", { class: "muted", text: c.kind === "group" ? `${c.memberCount} members` : "Direct chat" }),
