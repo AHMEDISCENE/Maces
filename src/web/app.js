@@ -235,7 +235,7 @@ async function loadObChats() {
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
 }
 function obChatRow(c, checked = false) {
-  const cb = el("input", { type: "checkbox", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
+  const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
   return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase() }, cb, avatar(c.title, "", c.kind === "group"), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
 }
 // Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
@@ -876,9 +876,14 @@ function pinCard(c, slot, total) {
       // Tapping the call opens that token in Market: price, chart, risk.
       el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
         el("span", { class: "pc-t" }, el("b", { text: callTitle(c) }), pinRisk(c)),
-        el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "", el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}${c.priceAtCallUsd != null ? " · " + price(c.priceAtCallUsd) + " entry" : ""}${endsIn(c)}` })),
+        el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "",
+          el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}` })),
+        c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "pb-sub pb-meta" },
+          c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
+          c.expiresAt ? el("span", { class: "pb-exp" }, icon("clock", 11), endsIn(c).replace(" · ends", "Ends")) : "") : "",
         c.note ? el("span", { class: "pb-note", text: "“" + c.note + "”" }) : ""),
-      total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); nextPin(); } }, `${n}/${total}`) : "",
+      total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) nextPin(); } },
+        ...Array.from({ length: total }, (_, i) => el("i", { class: i === n - 1 ? "on" : null }))) : "",
       el("button", { type: "button", class: "pb-quote", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quoteCall(c); } }, icon("quote", 17))));
   return card;
 }
@@ -918,7 +923,9 @@ function renderPinBar() {
 // The stack is as tall as its top card (a note adds a line), plus the peek of the cards behind.
 function sizeStack(stack) {
   const top = stack.querySelector('.pc[data-slot="0"]'); if (!top) return;
-  const h = top.offsetHeight; stack.style.height = h + (stack.classList.contains("multi") ? 16 : 0) + "px";
+  top.style.height = ""; const h = top.offsetHeight;
+  for (const c of stack.querySelectorAll(".pc")) if (c !== top) c.style.height = h + "px";
+  stack.style.height = h + (stack.classList.contains("multi") ? 12 : 0) + "px";
   const u = stack.querySelector(".pc-under"); if (u) u.style.height = h + "px";
 }
 function toggleCard(card, open = !card.classList.contains("open")) {
@@ -936,7 +943,8 @@ function nextPin() {
   cards.slice(1).forEach((c, i) => { c.style.transitionDelay = `${40 + i * 45}ms`; c.dataset.slot = String(i); });
   // A card joins at the back so the stack keeps its depth.
   const n = order.length, entering = n <= 3 ? order[0] : order[3];
-  const back = pinCard(entering, 3, n); back.style.transitionDelay = "120ms"; stack.append(back);
+  const back = pinCard(entering, 3, n); back.style.transitionDelay = "120ms"; back.style.height = top.offsetHeight + "px"; stack.append(back);
+  if (cards[1]) cards[1].style.height = "";
   void back.offsetHeight; back.dataset.slot = String(Math.min(n, 3) - 1);
   setTimeout(() => {
     top.remove(); pinIdx++;
@@ -1309,7 +1317,7 @@ async function showToken(box, address, focus) {
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is sent to WhatsApp. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   const side = el("select", { class: "field" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
   const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", style: "width:130px", value: tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "" });
-  const share = el("input", { type: "checkbox", checked: !!chat });
+  const share = el("input", { type: "checkbox", role: "switch", checked: !!chat });
   const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set a price alert" }),
     el("div", { class: "row" }, el("span", { text: `Alert me when ${tk.symbol || "it"}` }), side, level,
       chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "",
@@ -1479,7 +1487,7 @@ async function openSettings() {
   if (sh) {
     const s = sh.settings;
     const toggle = (key, label, desc, warn) => el("div", { class: "setting" }, el("div", {}, el("b", { text: label }), el("div", { class: "d", text: desc })),
-      el("input", { type: "checkbox", checked: s[key], onchange: async (ev) => { const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; } patch({ [key]: box.checked }); } }));
+      el("input", { type: "checkbox", role: "switch", "aria-label": label, checked: s[key], onchange: async (ev) => { const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; } patch({ [key]: box.checked }); } }));
     body.append(el("h3", { text: "Sharing" }),
       toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused."),
       toggle("shareWithAll", "Share with all followed chats", "Skip the question for each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
@@ -1495,10 +1503,11 @@ async function openSettings() {
   body.append(el("div", { class: "row" }, hideIn, el("button", { class: "btn", text: "Hide", onclick: async () => { try { await api("POST", "/api/sharing/hidden", { tokenAddress: hideIn.value.trim() }); openSettings(); } catch (e) { toast(errText(e)); } } })));
   if (al) {
     const pctIn = el("input", { class: "field", type: "number", min: "5", max: "90", value: String(al.settings.movePct), style: "width:70px" });
-    const on = el("input", { type: "checkbox", checked: al.settings.enabled });
+    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Price move alerts", checked: al.settings.enabled });
     const save = () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: Number(pctIn.value) }).then(() => toast("Saved")).catch((e) => toast(errText(e)));
     on.addEventListener("change", save); pctIn.addEventListener("change", save);
-    body.append(el("h3", { text: "WhatsApp alerts to yourself" }), el("div", { class: "setting" }, el("div", {}, el("b", { text: "Big moves and risk changes" }), el("div", { class: "d", text: "Messages your own chat when a token you hold moves this much within a day, or its risk gets worse." })), el("div", { class: "row" }, pctIn, "%", on)));
+    body.append(el("h3", { text: "WhatsApp alerts to yourself" }), el("div", { class: "setting" }, el("div", {}, el("b", { text: "Big moves and risk changes" }), el("div", { class: "d", text: "Messages your own chat when a token you hold moves a lot within a day, or its risk gets worse." })), on),
+      el("div", { class: "setting" }, el("div", {}, el("b", { text: "What counts as a big move" }), el("div", { class: "d", text: "Price change within a day." })), el("span", { class: "row nowrap", style: "gap:6px" }, pctIn, "%")));
   }
   const wa = await api("GET", "/api/whatsapp/status").catch(() => null);
   body.append(el("h3", { text: "Connections" }),
