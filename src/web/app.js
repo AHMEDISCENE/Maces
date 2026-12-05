@@ -583,21 +583,37 @@ async function loadRiskNow(address) {
 function renderMarketRow() {
   const box = $("market-row"); box.textContent = "";
   box.append(el("div", {}, el("div", { class: "lbl", text: "SOL · token price" }), el("div", { class: "big", text: S.sol ? price(S.sol.priceUsd) : "—" })));
-  // The token most talked about here: the latest call, else the latest trade.
-  const call = S.calls.find((c) => c.token.address !== SOL_MINT); const act = S.activity.find((a) => a.token.address !== SOL_MINT);
-  const tok = call ? { address: call.token.address, symbol: call.token.symbol, price: call.priceNowUsd, level: call.riskAtCall.level, at: call.calledAt, when: "at call" } : act ? { address: act.token.address, symbol: act.token.symbol, price: null, level: act.risk.level, at: act.at, when: "at trade" } : null;
-  if (tok) {
-    // Prefer a fresh check of the token; until it arrives (or if it fails), say plainly the badge is the old one.
-    const now = S.riskNow[tok.address];
-    if (!now) loadRiskNow(tok.address);
-    const level = now ? now.level : tok.level;
-    const note = now ? `${LEVEL[level] || level} now · checked ${Date.now() - new Date(now.at) < 60_000 ? "just now" : ago(now.at)}` : `${LEVEL[tok.level] || tok.level} ${tok.when} · ${ago(tok.at)}`;
-    box.append(el("div", {}, el("div", { class: "lbl", text: `${tok.symbol || short(tok.address)} · in this chat` }),
-      el("div", { class: "row" }, el("span", { class: "big", text: tok.price ? price(tok.price) : "" }), badge(level, note))));
-  }
+  // Every pinned call in this chat, newest first, each with its result, risk and a Quote button.
+  const pinned = S.calls.slice(0, 5);
+  const call = pinned[0]; const act = S.activity.find((a) => a.token.address !== SOL_MINT);
+  const target = call?.token.address || act?.token.address || SOL_MINT;
   box.append(el("div", { class: "acts" },
-    el("button", { class: "btn primary small", text: "+ Pin call", onclick: () => openMarket(null, tok?.address || SOL_MINT, "pin") }),
-    el("button", { class: "btn small", text: "+ Set alert", onclick: () => openMarket(null, tok?.address || SOL_MINT, "alert") })));
+    el("button", { class: "btn primary small", text: "+ Pin call", onclick: () => openMarket(null, target, "pin") }),
+    el("button", { class: "btn small", text: "+ Set alert", onclick: () => openMarket(null, target, "alert") })));
+  if (pinned.length) {
+    const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
+      el("div", { class: "mpins-h" }, el("span", { text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-now", text: "Now" }), el("span", { class: "c-pct", text: "Since call" }), el("span", { class: "c-risk", text: "Risk" }), el("span", {})));
+    for (const c of pinned) {
+      if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
+      list.append(el("div", { class: "mpin", role: "listitem" },
+        el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
+          el("b", { text: callTitle(c) }),
+          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
+        el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
+        el("span", { class: "mpin-pct" }, pctEl(callResult(c), "—")),
+        pinRisk(c),
+        el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" }))));
+    }
+    box.append(list);
+  } else if (act) {
+    // No calls yet: the token most recently traded here, with its risk said as of the trade.
+    const now = S.riskNow[act.token.address];
+    if (!now) loadRiskNow(act.token.address);
+    const level = now ? now.level : act.risk.level;
+    const note = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at trade · ${ago(act.at)}`;
+    box.append(el("div", {}, el("div", { class: "lbl", text: `${act.token.symbol || short(act.token.address)} · traded here` }),
+      el("div", { class: "row" }, badge(level, note))));
+  }
 }
 let qTimer = null;
 $("market-q").addEventListener("input", (ev) => { clearTimeout(qTimer); const q = ev.target.value.trim(); if (q.length >= 2) qTimer = setTimeout(() => openMarket(q), 400); });
