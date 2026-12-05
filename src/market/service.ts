@@ -169,6 +169,22 @@ export class MarketService {
     return candles;
   }
 
+  /**
+   * A small price line for a pinned call: closes from the call time to now, on the shortest
+   * timeframe that covers it. Reuses the cached token detail and candles, so a card of five
+   * calls costs at most one candle request per token every five minutes.
+   */
+  async spark(address: string, sinceMs: number): Promise<number[]> {
+    const tk = await this.token(address);
+    if (!tk.chartPool) return [];
+    const age = this.now() - sinceMs;
+    const frame: Timeframe = age <= 3600_000 ? "1h" : age <= 4 * 3600_000 ? "4h" : age <= 86400_000 ? "1d" : "1w";
+    const candles = await this.candles(address, tk.chartPool, frame);
+    const after = candles.filter((c) => c.t * 1000 >= sinceMs);
+    const use = after.length >= 2 ? after : candles.slice(-Math.min(candles.length, 12));
+    return [...use].sort((a, b) => a.t - b.t).map((c) => c.c).filter((n) => Number.isFinite(n) && n > 0);
+  }
+
   private limit(userId: number) {
     const minuteAgo = this.now() - 60_000;
     const recent = (this.perUser.get(userId) ?? []).filter((t) => t > minuteAgo);

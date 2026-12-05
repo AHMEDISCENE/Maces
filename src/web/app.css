@@ -1052,3 +1052,40 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .rh-item { padding: 12px 0; border-top: 1px solid var(--divider); }
 .rh-item h3 { font-size: 15px; margin: 0 0 4px; }
 .rh-item p { margin: 0; font-size: 14px; color: var(--muted); }
+
+/* ---- Pinned calls: result colour, sparkline, expiry line ---- */
+.mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) 64px max-content 88px 136px; grid-template-areas: "main spark fig risk act"; }
+.mpins-h::before { content: ""; grid-area: spark; }
+.mpin-main { gap: 3px; }
+.mpin-exp { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mpin-exp svg { flex: none; opacity: .8; }
+.mpin-spark { grid-area: spark; width: 64px; height: 24px; display: block; align-self: center; }
+.mpin-spark svg { display: block; overflow: visible; }
+.mpin-spark .sp-line { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.mpin-spark .sp-area { stroke: none; opacity: .16; }
+.mpin-spark.up .sp-line { stroke: var(--mk-up); } .mpin-spark.up .sp-area { fill: var(--mk-up); }
+.mpin-spark.down .sp-line { stroke: var(--mk-down); } .mpin-spark.down .sp-area { fill: var(--mk-down); }
+.mpin-fig .mpin-pct.win { color: var(--mk-up); }
+.mpin-fig .mpin-pct.loss { color: var(--mk-down); }
+.mpin-pct.win .since-l, .mpin-pct.loss .since-l { color: var(--muted); }
+@container (max-width: 520px) {
+  .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) 64px max-content 80px; grid-template-areas: "main spark fig act" "risk spark fig act"; }
+  .mpins-h { grid-template-areas: "main spark fig act"; }
+}
+@container (max-width: 400px) {
+  .mpin { grid-template-columns: minmax(0, 1fr) 56px max-content; grid-template-areas: "main main act" "risk spark fig"; row-gap: 8px; }
+  .mpins-h { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main"; }
+  .mpin-spark { width: 56px; } .mpin-spark svg { width: 56px; }
+}
+@media (max-width: 640px) {
+  .mpin-exp { color: var(--t-muted); }
+  .mpin-pct.win .since-l, .mpin-pct.loss .since-l { color: var(--t-muted); }
+}
+.mpin-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mpin-meta > span:first-child:not(.mpin-exp) { white-space: nowrap; }
+@container (max-width: 400px) {
+  .mpin { grid-template-columns: minmax(0, 1fr) max-content max-content; grid-template-areas: "main fig fig" "risk spark act"; align-items: center; }
+  .mpin-fig { align-self: start; }
+  .mpin .pc-risk { align-self: center; }
+}
+@media (max-width: 640px) { .mpin-meta { color: var(--t-muted); } }

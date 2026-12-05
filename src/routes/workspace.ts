@@ -86,6 +86,23 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { candles: await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: "Data by CoinGecko" };
   });
 
+  // A small price line for a pinned call, from `since` (ISO time) to now.
+  app.get<{ Params: { address: string }; Querystring: { since?: string } }>("/api/market/tokens/:address/spark", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const a = SOLANA_KEY.safeParse(req.params.address);
+    const since = Date.parse(String(req.query.since ?? ""));
+    if (!a.success || !Number.isFinite(since)) return reply.code(400).send({ error: "Bad request" });
+    try {
+      return { closes: await m.spark(a.data, since), attribution: "Data by CoinGecko" };
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return { closes: [] };
+      throw e;
+    }
+  });
+
   // ---- Chat activity: members' recent buys and sells, with the token's risk ----
   app.get<{ Params: { id: string } }>("/api/conversations/:id/activity", async (req, reply) => {
     const uid = requireUser(req, reply);

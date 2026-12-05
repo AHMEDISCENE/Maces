@@ -670,13 +670,20 @@ function renderMarketRow() {
       el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
     for (const c of pinned) {
       if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
+      const r = num(callResult(c));
       list.append(el("div", { class: "mpin", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
           el("b", { text: callTitle(c) }),
-          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}${endsIn(c)}` })),
+          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
+          // Entry and expiry share one line, so every row has the same three lines.
+          c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
+            c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
+            c.expiresAt ? el("span", { class: "mpin-exp" }, icon("clock", 12), el("span", { text: endsIn(c).replace(" · ends", "Ends") })) : "") : ""),
+        sparkSlot(c),
         el("span", { class: "mpin-fig" },
           el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
-          el("span", { class: "mpin-pct" }, since(callResult(c)))),
+          // Coloured by the caller's result: a short that rises is a loss, so it shows red.
+          el("span", { class: "mpin-pct" + (r == null || r === 0 ? "" : r > 0 ? " win" : " loss") }, since(callResult(c)))),
         pinRisk(c),
         el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
     }
@@ -702,6 +709,39 @@ async function loadCalls() {
   const id = S.convoId;
   try { const r = await api("GET", `/api/conversations/${id}/calls`); if (id !== S.convoId) return; S.calls = r.calls; } catch { S.calls = []; }
   renderCalls(); renderMarketRow();
+}
+// ---- Sparklines on pinned calls: the price from the call to now, plain up or down ----
+// The line follows the price alone; the result colour (win or loss) lives on the percentage.
+S.spark = {};
+function sparkKey(c) { return c.token.address + "|" + c.calledAt; }
+function sparkSlot(c) {
+  const k = sparkKey(c); const slot = el("span", { class: "mpin-spark", "data-k": k, "aria-hidden": "true" });
+  const hit = S.spark[k];
+  if (hit?.closes) drawSpark(slot, hit.closes);
+  if (!hit || Date.now() - hit.at > 5 * 60_000) loadSpark(c);
+  return slot;
+}
+async function loadSpark(c) {
+  const k = sparkKey(c); const hit = S.spark[k];
+  if (hit?.loading) return;
+  S.spark[k] = { ...(hit || {}), loading: true, at: hit?.at || 0 };
+  let closes = hit?.closes || [];
+  try { closes = (await api("GET", `/api/market/tokens/${c.token.address}/spark?since=${encodeURIComponent(c.calledAt)}`)).closes; } catch { /* keep the old line, or none */ }
+  S.spark[k] = { closes, at: Date.now() };
+  document.querySelectorAll(".mpin-spark").forEach((s) => { if (s.dataset.k === k) drawSpark(s, closes); });
+}
+function drawSpark(slot, closes) {
+  slot.textContent = "";
+  if (!closes || closes.length < 2) return;
+  const W = 64, H = 24, P = 2;
+  const hi = Math.max(...closes), lo = Math.min(...closes), span = hi - lo || hi || 1;
+  const pts = closes.map((v, i) => [(i / (closes.length - 1)) * W, P + (H - 2 * P) * (1 - (v - lo) / span)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const up = closes[closes.length - 1] >= closes[0];
+  slot.classList.toggle("up", up); slot.classList.toggle("down", !up);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, preserveAspectRatio: "none" });
+  svg.append(svgEl("path", { d: `${line} L${W} ${H} L0 ${H} Z`, class: "sp-area" }), svgEl("path", { d: line, class: "sp-line" }));
+  slot.append(svg);
 }
 // "ends in 2d" for a call with an expiry the caller chose.
 function endsIn(c) {
@@ -775,7 +815,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  out: ["M7 17 17 7", "M7 7h10v10"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
 function icon(name, size = 18) {
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
