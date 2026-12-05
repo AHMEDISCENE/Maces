@@ -474,6 +474,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 
 // ---- One chat ----
 async function openConvo(id) {
+  flushNote();
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.alerts = [];
   renderChatList();
@@ -489,7 +490,7 @@ async function openConvo(id) {
   $("members").replaceChildren(el("p", { class: "muted", text: id ? "Loading portfolios…" : "" }));
   renderWaWarn();
   if (!id) return;
-  await Promise.all([loadConvo(), loadMessages(), loadActivity(), loadCalls(), loadPriceAlerts()]);
+  await Promise.all([loadConvo(), loadMessages(), loadActivity(), loadCalls(), loadPriceAlerts(), loadNote()]);
   if (meta?.needsSharingDecision) askToShare(meta);
 }
 // ---- Judge sign-in ----
@@ -844,7 +845,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  out: ["M7 17 17 7", "M7 7h10v10"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
 function icon(name, size = 18) {
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -967,6 +968,39 @@ async function loadPriceAlerts() {
   try { const r = await api("GET", `/api/price-alerts?conversationId=${id}`); if (id !== S.convoId) return; S.alerts = r.alerts; } catch { S.alerts = []; }
   renderPriceAlerts();
 }
+// ---- Private note for this chat: autosaves as you type, only you can see it ----
+const NOTE_MAX = 4000;
+let noteTimer = null, notePending = null;
+async function loadNote() {
+  const id = S.convoId; const box = $("note");
+  if (!id) { box.hidden = true; return; }
+  box.hidden = false;
+  let n = { body: "", updatedAt: null };
+  try { n = await api("GET", `/api/conversations/${id}/note`); } catch { /* show it empty */ }
+  if (id !== S.convoId) return;
+  renderNote(n);
+}
+function renderNote(n) {
+  const box = $("note"); const id = S.convoId;
+  const status = el("span", { class: "note-st", role: "status", "aria-live": "polite", text: n.updatedAt ? "Saved " + ago(n.updatedAt) : "" });
+  const ta = el("textarea", { class: "note-in", id: "note-in", rows: "4", maxlength: String(NOTE_MAX), "aria-labelledby": "note-h",
+    placeholder: "Anything you want to remember about this chat. Who calls well, your rules, what to watch." });
+  ta.value = n.body;
+  const save = async () => {
+    clearTimeout(noteTimer); const body = ta.value; notePending = null;
+    status.textContent = "Saving…";
+    try { await api("PUT", `/api/conversations/${id}/note`, { body }); if (ta.isConnected) status.textContent = body.trim() ? "Saved" : ""; }
+    catch (e) { if (ta.isConnected) status.textContent = "Not saved: " + errText(e); }
+  };
+  ta.addEventListener("input", () => { status.textContent = "Editing…"; notePending = save; clearTimeout(noteTimer); noteTimer = setTimeout(save, 800); });
+  ta.addEventListener("blur", () => { if (notePending) notePending(); });
+  box.replaceChildren(
+    el("div", { class: "note-head" }, el("h3", { id: "note-h" }, icon("note", 16), "Notes"), el("span", { class: "note-priv" }, icon("lock", 12), "Only you can see this")),
+    ta, el("div", { class: "note-foot" }, status));
+}
+// Leaving a chat with unsaved typing saves it first, against the chat it was written in.
+function flushNote() { if (notePending) notePending(); }
+window.addEventListener("pagehide", flushNote);
 function sideOf(a) {
   if (a.priceNowUsd == null || a.awayPct == null) return "no price yet";
   const p = Number(a.priceNowUsd), t = Number(a.targetUsd);

@@ -197,4 +197,12 @@ run("workspace", () => {
     expect(text).toContain(`{"c":${convoId},"k":"messages"}`);
     expect(text).not.toContain(`"c":${other}`);
   });
+  it("keeps each person's chat note private to them", async () => {
+    expect((await req("Ada", "PUT", `/api/conversations/${convoId}/note`, { body: "test note" })).statusCode).toBe(200);
+    expect((await req("Ada", "GET", `/api/conversations/${convoId}/note`)).json().body).toBe("test note");
+    expect((await req("Tobi", "GET", `/api/conversations/${convoId}/note`)).json().body).toBe("");
+    expect((await req("Ada", "PUT", "/api/conversations/999999/note", { body: "x" })).statusCode).toBe(404);
+    await req("Ada", "PUT", `/api/conversations/${convoId}/note`, { body: "  " });
+    expect((await req("Ada", "GET", `/api/conversations/${convoId}/note`)).json().updatedAt).toBeNull();
+  });
 });

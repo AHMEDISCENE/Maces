@@ -104,6 +104,35 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- Chat activity: members' recent buys and sells, with the token's risk ----
+  // ---- Private notes: one per person per chat, read and written only by that person ----
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/note", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { rows } = await db.query<{ body: string; updated_at: Date }>(
+      "SELECT body, updated_at FROM chat_notes WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
+    return { body: rows[0]?.body ?? "", updatedAt: rows[0]?.updated_at ?? null };
+  });
+  app.put<{ Params: { id: string } }>("/api/conversations/:id/note", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const b = z.object({ body: z.string().max(4000) }).safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Notes can be up to 4000 characters" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!b.data.body.trim()) {
+      await db.query("DELETE FROM chat_notes WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
+      return { body: "", updatedAt: null };
+    }
+    const { rows } = await db.query<{ updated_at: Date }>(
+      `INSERT INTO chat_notes (user_id, conversation_id, body) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, conversation_id) DO UPDATE SET body = EXCLUDED.body, updated_at = now() RETURNING updated_at`,
+      [uid, p.data.id, b.data.body]);
+    return { body: b.data.body, updatedAt: rows[0]!.updated_at };
+  });
+
   app.get<{ Params: { id: string } }>("/api/conversations/:id/activity", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
