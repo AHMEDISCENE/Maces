@@ -1308,7 +1308,7 @@ async function openMarket(query, address, focus) {
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { text: `${x.symbol || "?"} · ${x.name || ""}` }), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark() : ""), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
@@ -1365,7 +1365,7 @@ async function showToken(box, address, focus) {
   for (const f of ["1h", "4h", "1d", "1w"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
   // One card like a trading app: who it is, the price and its move, then the chart.
   box.append(el("section", { class: "mk-card mk-over" },
-    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), el("span", { class: "mk-net", text: "Solana" })),
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark() : "", el("span", { class: "mk-net", text: "Solana" })),
     el("div", { class: "mk-price" },
       el("span", { class: "mk-big", text: price(tk.priceUsd) }),
       ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : "") }, icon(ch < 0 ? "tri-down" : "tri-up", 9), pct(Math.abs(ch)).replace("+", "") + " 24h") : "",
@@ -1460,6 +1460,10 @@ async function showToken(box, address, focus) {
     el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
     el("div", { class: "mk-btns" }, swapBtn, pinBtn, alertBtn)));
   if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form);
+}
+// Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
+function verifiedMark() {
+  return el("span", { class: "vmark", title: "Verified: listed on CoinGecko. Still check the risk.", "aria-label": "Verified, listed on CoinGecko" }, icon("check", 11), "Verified");
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
 function tokenLinks(address) {

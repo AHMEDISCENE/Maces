@@ -21,6 +21,8 @@ const quiet = { info: () => {}, warn: () => {}, error: () => {} };
 const SOL = "So11111111111111111111111111111111111111112";
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const FAKE_BONK = "FakeBonk1111111111111111111111111111111111";
+const REAL_WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+const COPY_WIF = "CopyWif111111111111111111111111111111111111";
 const POOL = "5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9";
 const GROUP = "120363000000000009@g.us";
 const ADA = { pn: "2340002@s.whatsapp.net", lid: "9002@lid" };
@@ -42,6 +44,19 @@ run("workspace", () => {
     hits.push(u.pathname);
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     const p = u.pathname;
+    if (p.endsWith("/search/pools") && String(input).includes("query=wif")) {
+      // A deep copy with no CoinGecko listing, and the real (listed) token with less liquidity.
+      const pool = (addr: string, base: string, reserve: string) =>
+        ({ attributes: { address: addr, name: "x", reserve_in_usd: reserve, volume_usd: { h24: "1" } }, relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${SOL}` } } } });
+      return json({
+        data: [pool("W1", COPY_WIF, "5000000"), pool("W2", REAL_WIF, "20000")],
+        included: [
+          { id: `solana_${COPY_WIF}`, type: "token", attributes: { address: COPY_WIF, name: "dogwifhat", symbol: "WIF", coingecko_coin_id: null } },
+          { id: `solana_${REAL_WIF}`, type: "token", attributes: { address: REAL_WIF, name: "dogwifhat", symbol: "WIF", coingecko_coin_id: "dogwifcoin" } },
+          { id: `solana_${SOL}`, type: "token", attributes: { address: SOL, name: "Wrapped SOL", symbol: "SOL" } },
+        ],
+      });
+    }
     if (p.endsWith("/search/pools")) {
       const pool = (addr: string, base: string, quote: string, reserve: string) =>
         ({ attributes: { address: addr, name: "x", reserve_in_usd: reserve, volume_usd: { h24: "100" } }, relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } } });
@@ -115,6 +130,11 @@ run("workspace", () => {
     expect(String(r.headers["content-security-policy"])).toContain("script-src 'self';");
     expect((await app.inject({ method: "GET", url: "/assets/app.js" })).headers["content-type"]).toContain("javascript");
     expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(200);
+  });
+
+  it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {
+    const r = (await req("Ada", "GET", "/api/market/search?q=wif")).json();
+    expect(r.results.map((x: any) => [x.address, x.verified, x.possibleCopy])).toEqual([[REAL_WIF, true, false], [COPY_WIF, false, true]]);
   });
 
   it("search groups pools by token, ranks by liquidity and flags a copied ticker", async () => {

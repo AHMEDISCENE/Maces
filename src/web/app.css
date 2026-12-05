@@ -1339,3 +1339,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
   .pc .pb-swap { margin-right: 0; background: #087f76; color: #fff; }
   .pc .pc-row { gap: 8px; }
 }
+
+/* ---- Verified tokens (listed on CoinGecko) ---- */
+.vmark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 7px 1px 5px; border-radius: 999px; background: rgba(8, 127, 118, .12); color: #087f76; font-size: 11px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
+.vmark svg { flex: none; }
+[data-theme="night"] .vmark { background: rgba(127, 214, 160, .16); color: #7fd6a0; }

@@ -28,6 +28,8 @@ export interface SearchResult {
   volume24hUsd: string | null;
   /** Shares a ticker with a deeper token in the results: "possible copy, check the contract". */
   possibleCopy: boolean;
+  /** Listed on CoinGecko (has a CoinGecko coin page), or one of the well-known mints. Shown first. */
+  verified: boolean;
   imageUrl?: string | null;
 }
 
@@ -38,6 +40,11 @@ export function safeImage(u: string | null | undefined): string | null {
     const url = new URL(u);
     return url.protocol === "https:" && (url.hostname === "coin-images.coingecko.com" || url.hostname === "assets.coingecko.com") && !url.pathname.includes("missing") ? url.href : null;
   } catch { return null; }
+}
+
+/** Verified = CoinGecko lists it as a coin, or it is one of the well-known mints (SOL, USDC, ...). */
+export function isVerified(address: string, coingeckoCoinId: string | null | undefined): boolean {
+  return !!coingeckoCoinId || Object.values(KNOWN_TOKENS).includes(address);
 }
 
 export type Timeframe = "1h" | "4h" | "1d" | "1w";
@@ -59,6 +66,8 @@ export interface TokenDetail {
   /** Market cap when CoinGecko reports it, else the fully diluted value (marketCapIsFdv says which). */
   marketCapUsd: string | null;
   marketCapIsFdv: boolean;
+  /** Listed on CoinGecko, or a well-known mint. */
+  verified: boolean;
   /** Token decimals, for turning "1.5" into base units for a swap. Null when CoinGecko has none. */
   decimals: number | null;
   holders: number | null;
@@ -94,7 +103,7 @@ export class MarketService {
 
     if (SOLANA_KEY.test(q)) {
       const d = await this.token(q).catch(() => null);
-      const results = d ? [{ address: d.address, symbol: d.symbol, name: d.name, liquidityUsd: d.liquidityUsd, volume24hUsd: d.volume24hUsd, possibleCopy: false }] : [];
+      const results = d ? [{ address: d.address, symbol: d.symbol, name: d.name, liquidityUsd: d.liquidityUsd, volume24hUsd: d.volume24hUsd, possibleCopy: false, verified: d.verified }] : [];
       this.searches.set(key, { at: this.now(), results });
       return results;
     }
@@ -106,19 +115,22 @@ export class MarketService {
       const cur = byToken.get(t.address) ?? {
         address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48),
         liquidityUsd: null, volume24hUsd: null, possibleCopy: false, imageUrl: safeImage((t as { image_url?: string | null }).image_url), liq: new Decimal(0), vol: new Decimal(0),
+        verified: isVerified(t.address, (t as { coingecko_coin_id?: string | null }).coingecko_coin_id),
       };
       cur.liq = cur.liq.plus(p.reserveUsd ?? 0);
       cur.vol = cur.vol.plus(p.volume24hUsd ?? 0);
       byToken.set(t.address, cur);
     }
-    const sorted = [...byToken.values()].sort((a, b) => b.liq.cmp(a.liq));
+    // Verified tokens first (deepest first among them), then the rest by liquidity. A ticker that
+    // already appeared above is flagged as a possible copy, so the verified one always wins the name.
+    const sorted = [...byToken.values()].sort((a, b) => Number(b.verified) - Number(a.verified) || b.liq.cmp(a.liq));
     const seen = new Set<string>();
     const results = sorted.slice(0, 10).map((r) => {
       const ticker = (r.symbol ?? "").toUpperCase();
       const known = KNOWN_TOKENS[ticker];
-      const possibleCopy = (known != null && known !== r.address) || (ticker !== "" && seen.has(ticker));
+      const possibleCopy = !r.verified && ((known != null && known !== r.address) || (ticker !== "" && seen.has(ticker)));
       seen.add(ticker);
-      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, imageUrl: r.imageUrl };
+      return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, verified: r.verified, imageUrl: r.imageUrl };
     });
     this.searches.set(key, { at: this.now(), results });
     return results;
@@ -150,6 +162,7 @@ export class MarketService {
       volume24hUsd: t.volume_usd?.h24 != null ? new Decimal(t.volume_usd.h24).toFixed(0) : null,
       marketCapUsd: t.market_cap_usd != null ? new Decimal(t.market_cap_usd).toFixed(0) : t.fdv_usd != null ? new Decimal(t.fdv_usd).toFixed(0) : null,
       marketCapIsFdv: t.market_cap_usd == null && t.fdv_usd != null,
+      verified: isVerified(address, t.coingecko_coin_id),
       decimals: Number.isInteger(t.decimals) ? (t.decimals as number) : null,
       holders: info?.holders?.count ?? null,
       gtScore: info?.gt_score ?? null,
