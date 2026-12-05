@@ -323,3 +323,8 @@ Telegram connector (user login via GramJS), new-token sharing delay, mentoring m
 - CoinGecko wins: a later CoinGecko record replaces Maces' copy; CoinGecko PnL is used for any token it has buys for. Maces' own average buy price fills in only the rest.
 - History backfill: optional HELIUS_API_KEY; reads the last 1,000 transactions once per wallet on link and at server start; "Read past swaps" button re-runs it (once an hour).
 - Not testable from the build container (Helius is blocked there): the real webhook payload and history API are covered by format-faithful fixtures; confirm on Railway with a real swap.
+
+## 21. Personal alerts (5 Dec)
+
+- Built: opt-in alerts to the user's own WhatsApp chat for a move of at least 15% (5 to 90%, user's choice) within 24 hours, and for a token's risk grade getting worse. One CoinGecko price call per 5-minute check for all users; token info cached 30 minutes. 3 alerts per person per check at most; send cap of 20 a day still applies. 95 tests.
+- Confirmed live: the USDC entry is now $1.01 "from your transactions" on the demo wallet (CoinGecko still lists none of its swaps), and the USDC danger rating is gone.

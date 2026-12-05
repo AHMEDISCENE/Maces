@@ -4,7 +4,7 @@ Shared, permission-based Solana portfolio monitoring beside your WhatsApp conver
 
 Entry for the CoinGecko x Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
-Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions, invites and calls detected from chats.
+Status: in development. The full plan is in [docs/PLAN.md](docs/PLAN.md). Built so far: the back end for wallet sign-in, trade detection, pricing, portfolio maths, risk grading, the WhatsApp connection, followed chats, sharing permissions, invites, calls detected from chats, swaps read from transactions, and personal alerts.
 
 ## Run it locally
 
@@ -87,6 +87,15 @@ When CoinGecko answers "unknown", the check shows **not checked**: unknown is ne
 When someone posts a Solana token in a followed chat (an address, a DEX Screener, Birdeye, pump.fun or GeckoTerminal link, or a well-known ticker like `$BONK`), Maces records a **call**: the token, who posted it, and its price and risk grade at that moment. Wallet addresses are not calls: Maces checks each address with CoinGecko and ignores anything that is not a token or a pool. At most 3 tokens per message and 20 lookups per chat per hour, so a busy group cannot burn the API budget.
 
 When a member buys that token within 7 days, the trade is linked to the first call of it in that chat ("followed this call"). The chat then shows how the token moved since the call and how each follower is doing. A follow is a member's trade, so it follows the same sharing rules as their portfolio: shown only if they share with that chat, and never for a token they hid. Hidden follows are left out, not counted. The code is in `src/calls/`.
+
+### Alerts
+
+Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, using **one** CoinGecko price call for all tokens together, and token risk refreshed at most every 30 minutes. It sends a WhatsApp message to your own "Message yourself" chat when:
+
+- a token you hold (worth $1 or more) moves at least 15% (you choose 5 to 90%) within 24 hours. The move is then measured again from the new price, so one drop is one alert;
+- a token's risk grade gets worse (OK to Caution, or to Danger), with the reasons.
+
+At most 3 alerts per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
 
 ## How CoinGecko API is used
 

@@ -6,6 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } from "./auth/session.js";
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
+import type { AlertService } from "./alerts/service.js";
 import type { CallService } from "./calls/service.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
@@ -23,9 +24,10 @@ export interface AppDeps {
   wa?: WhatsAppManager | null;
   calls?: CallService | null;
   helius?: HeliusApi | null;
+  alerts?: AlertService | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -199,6 +201,23 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       [w.id],
     );
     return { trades: rows, attribution: "Data by CoinGecko" };
+  });
+
+  // ---- Personal alerts (WhatsApp to yourself) ----
+  app.get("/api/alerts", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    return { settings: await alerts.settings(uid), recent: await alerts.recent(uid), attribution: "Data by CoinGecko" };
+  });
+
+  app.patch("/api/alerts/settings", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const body = z.object({ enabled: z.boolean().optional(), movePct: z.number().min(5).max(90).optional() }).strict().safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "enabled must be true or false; movePct between 5 and 90" });
+    return { settings: await alerts.updateSettings(uid, body.data) };
   });
 
   // ---- Helius webhook: "one of your wallets just did something on-chain" ----

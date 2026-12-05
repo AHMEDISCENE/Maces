@@ -93,6 +93,14 @@ footer{color:var(--grey);font-size:12px;margin-top:20px}
     <div class="err" id="convos-err"></div>
   </section>
 
+  <section id="s-alerts">
+    <h2>6. Alerts</h2>
+    <p class="hint">Maces sends a WhatsApp message to your own chat ("Message yourself") when a token you hold moves sharply within a day, or its risk gets worse. Off until you turn it on.</p>
+    <label><input type="checkbox" id="al-on"> Send me alerts when a token moves at least <input type="number" id="al-pct" min="5" max="90" step="1" value="15" style="width:4em">%</label>
+    <div id="alerts"></div>
+    <div class="err" id="al-err"></div>
+  </section>
+
   <footer>Data by CoinGecko. Risk thresholds are Maces' own rules. Not financial advice.</footer>
 </main>
 <script>
@@ -310,7 +318,27 @@ async function openConvo(id, body) {
 }
 $("btn-convos").addEventListener("click", loadConvos);
 
-loadMe().then(() => { pollWa(); loadConvos(); });
+// ---- 6. Alerts ----
+async function loadAlerts() {
+  clear("al-err");
+  if (!me) return;
+  try {
+    const a = await api("GET", "/api/alerts");
+    $("al-on").checked = a.settings.enabled; $("al-pct").value = a.settings.movePct;
+    const box = $("alerts"); box.textContent = "";
+    if (!a.recent.length) box.append(el("p", { class: "hint", text: a.settings.enabled ? "No alerts yet. Holdings are checked every 5 minutes." : "" }));
+    const sentAs = { queued: "sent to your WhatsApp", dropped: "not sent: daily message limit reached", not_linked: "not sent: link WhatsApp first" };
+    for (const r of a.recent) box.append(el("div", { class: "msg" }, el("b", { text: new Date(r.createdAt).toLocaleString() + " · " + (sentAs[r.delivery] || r.delivery) }), el("div", { text: r.body, style: "white-space:pre-line" })));
+  } catch (e) { fail("al-err", e); }
+}
+async function saveAlerts() {
+  clear("al-err");
+  try { await api("PATCH", "/api/alerts/settings", { enabled: $("al-on").checked, movePct: Number($("al-pct").value) }); await loadAlerts(); } catch (e) { fail("al-err", e); }
+}
+$("al-on").addEventListener("change", saveAlerts);
+$("al-pct").addEventListener("change", saveAlerts);
+
+loadMe().then(() => { pollWa(); loadConvos(); loadAlerts(); });
 </script>
 </body>
 </html>

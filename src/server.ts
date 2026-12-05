@@ -1,3 +1,4 @@
+import { AlertService } from "./alerts/service.js";
 import { buildApp } from "./app.js";
 import { CallService } from "./calls/service.js";
 import { CoinGecko } from "./coingecko/client.js";
@@ -37,10 +38,12 @@ sync.on("trade", (e: NewTradeEvent) => {
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
-const app = await buildApp({ config, db, sync, wa, calls, helius });
+const alerts = new AlertService(db, cg, sync, wa, logger);
+const app = await buildApp({ config, db, sync, wa, calls, helius, alerts });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
+alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 
 // Wallets linked before the history backfill existed (or before the key was added) are filled in once.
 if (helius) {
@@ -53,6 +56,7 @@ if (helius) {
 }
 
 const shutdown = async () => {
+  alerts.stop();
   await wa?.shutdown();
   await app.close();
   await db.end();
