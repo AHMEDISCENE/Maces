@@ -56,6 +56,9 @@ export interface TokenDetail {
   change24hPct: string | null;
   liquidityUsd: string | null;
   volume24hUsd: string | null;
+  /** Market cap when CoinGecko reports it, else the fully diluted value (marketCapIsFdv says which). */
+  marketCapUsd: string | null;
+  marketCapIsFdv: boolean;
   holders: number | null;
   gtScore: number | null;
   risk: RiskResult;
@@ -143,6 +146,8 @@ export class MarketService {
       change24hPct: top?.tokenIsBase ? top.change24hPct : null,
       liquidityUsd: t.total_reserve_in_usd != null ? new Decimal(t.total_reserve_in_usd).toFixed(0) : null,
       volume24hUsd: t.volume_usd?.h24 != null ? new Decimal(t.volume_usd.h24).toFixed(0) : null,
+      marketCapUsd: t.market_cap_usd != null ? new Decimal(t.market_cap_usd).toFixed(0) : t.fdv_usd != null ? new Decimal(t.fdv_usd).toFixed(0) : null,
+      marketCapIsFdv: t.market_cap_usd == null && t.fdv_usd != null,
       holders: info?.holders?.count ?? null,
       gtScore: info?.gt_score ?? null,
       risk,

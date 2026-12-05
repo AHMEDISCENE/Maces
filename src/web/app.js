@@ -951,6 +951,7 @@ async function showToken(box, address, focus) {
   const score = tk.gtScore;
   const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
   box.append(el("section", { class: "mk-card mk-stats" },
+    stat(tk.marketCapIsFdv ? "Market cap (FDV)" : "Market cap", money(tk.marketCapUsd)),
     stat("Liquidity", money(tk.liquidityUsd), liqLvl === "danger" || liqLvl === "caution" ? "lvl-" + liqLvl : ""),
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
