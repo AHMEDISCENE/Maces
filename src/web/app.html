@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maces</title>
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<div id="banner" class="banner" hidden></div>
+
+<!-- Onboarding: wallet, WhatsApp, chats -->
+<section id="onboarding" class="onb" hidden>
+  <h1 class="logo">maces.</h1>
+  <p class="sub">Set up in three steps. Your chats stay in WhatsApp.</p>
+  <ol class="steps">
+    <li id="st-1"><span class="dot">1</span> Connect wallet</li>
+    <li id="st-2"><span class="dot">2</span> Link WhatsApp</li>
+    <li id="st-3"><span class="dot">3</span> Choose chats</li>
+  </ol>
+  <div class="onb-cards">
+    <div class="card onb-card" id="ob-1">
+      <h2>Connect your Solana wallet</h2>
+      <p class="muted">Sign a message to prove the wallet is yours. No transaction, no fees, and nothing leaves your wallet.</p>
+      <div id="ob-wallet"></div>
+      <p class="muted small">Your wallet address is never shown to friends. They see tokens, values and PnL only.</p>
+      <div class="err" id="ob-1-err"></div>
+    </div>
+    <div class="card onb-card" id="ob-2">
+      <h2>Link your WhatsApp</h2>
+      <p class="muted">On your phone, open WhatsApp, go to Settings, then Linked devices, and tap Link a device. Then scan this code.</p>
+      <div id="ob-wa"></div>
+      <div class="note">Maces only reads the chats you choose in the next step. Everything else is ignored and never stored. Disconnect any time.</div>
+      <div class="err" id="ob-2-err"></div>
+    </div>
+    <div class="card onb-card" id="ob-3">
+      <h2>Choose chats to follow</h2>
+      <p class="muted">Only these chats appear in your workspace.</p>
+      <div id="ob-chats" class="ob-chats"></div>
+      <p class="muted small">Groups over 50 members always ask before sharing.</p>
+      <div class="row"><button class="btn primary" id="ob-continue" disabled>Continue</button> <button class="btn ghost" id="ob-skip" hidden>Back to workspace</button></div>
+      <div class="err" id="ob-3-err"></div>
+    </div>
+  </div>
+  <p class="foot muted small">Maces never posts into your chats unless you turn it on. Data by CoinGecko.</p>
+</section>
+
+<!-- Workspace -->
+<section id="workspace" class="ws" hidden>
+  <aside class="left">
+    <h1 class="logo">maces.</h1>
+    <div class="label">Followed chats</div>
+    <nav id="chat-list" class="chat-list"></nav>
+    <button class="link small" id="btn-add-chats">+ Follow more chats</button>
+    <div class="grow"></div>
+    <div id="sharing-card" class="sharing-card"></div>
+    <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="link" id="btn-settings">Settings ⚙</button></div>
+  </aside>
+
+  <main class="chat">
+    <header class="chat-head">
+      <div>
+        <h2 id="chat-title">Pick a chat</h2>
+        <div class="muted" id="chat-sub"></div>
+      </div>
+      <div class="chat-links">
+        <a class="link" id="open-wa" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open in WhatsApp ↗</a>
+        <button class="link" id="btn-swap">⇆ Swap view</button>
+      </div>
+    </header>
+    <div id="wa-warn"></div>
+    <div id="messages" class="messages"></div>
+    <form id="composer" class="composer">
+      <textarea id="msg-input" rows="1" maxlength="2000" placeholder="Write a message..."></textarea>
+      <button class="send" type="submit" aria-label="Send">↑</button>
+    </form>
+  </main>
+
+  <section class="data">
+    <div class="card market">
+      <div class="market-top">
+        <h3>Market</h3>
+        <label class="search"><span>⌕</span><input id="market-q" type="search" placeholder="Search token, ticker or contract address" autocomplete="off"></label>
+      </div>
+      <div class="market-row" id="market-row"></div>
+    </div>
+    <div id="risk-strip"></div>
+    <div class="section-head"><h3>Shared portfolios</h3><span class="muted small" id="sharing-count"></span></div>
+    <div class="card" id="members"></div>
+    <div class="pair">
+      <div class="card call-card" id="calls"></div>
+      <div class="card alert-card" id="price-alerts"></div>
+    </div>
+    <div class="data-foot"><span id="fetched" class="muted small">Data by CoinGecko</span><span class="muted small caps">Not financial advice</span></div>
+  </section>
+</section>
+
+<!-- Drawers and modal -->
+<div id="dim" class="dim" hidden></div>
+<aside id="drawer" class="drawer" hidden><button class="x" id="drawer-x" aria-label="Close">×</button><div id="drawer-body"></div></aside>
+<div id="modal" class="modal" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>

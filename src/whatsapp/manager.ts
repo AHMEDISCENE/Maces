@@ -308,10 +308,11 @@ export class WhatsAppManager extends EventEmitter {
   async sendText(userId: number, toJid: string, body: string, purpose: string): Promise<"queued" | "dropped"> {
     const { s } = this.requireSocket(userId);
     const { rows } = await this.db.query<{ n: string }>(
-      "SELECT count(*) AS n FROM wa_outbox WHERE user_id = $1 AND created_at > now() - interval '24 hours' AND status IN ('queued','sent')",
+      "SELECT count(*) AS n FROM wa_outbox WHERE user_id = $1 AND created_at > now() - interval '24 hours' AND status IN ('queued','sent') AND purpose <> 'chat'",
       [userId],
     );
-    const dropped = Number(rows[0]?.n ?? 0) >= SEND_DAILY_CAP;
+    // A message the person typed themselves is like typing it on their phone: not capped. Automated ones are.
+    const dropped = purpose !== "chat" && Number(rows[0]?.n ?? 0) >= SEND_DAILY_CAP;
     const ins = await this.db.query<{ id: number }>(
       "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,$4,$5) RETURNING id::int AS id",
       [userId, toJid, body, purpose, dropped ? "dropped" : "queued"],
@@ -330,7 +331,7 @@ export class WhatsAppManager extends EventEmitter {
         await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
         this.log.warn({ err: String(e) }, "send failed");
       }
-      await new Promise((r) => setTimeout(r, SEND_MIN_GAP_MS + Math.floor(Math.random() * 3_000)));
+      if (purpose !== "chat") await new Promise((r) => setTimeout(r, SEND_MIN_GAP_MS + Math.floor(Math.random() * 3_000)));
     });
     return "queued";
   }

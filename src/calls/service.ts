@@ -35,6 +35,9 @@ export interface CallRow {
   priceAtCallUsd: string | null;
   riskLevelAtCall: Level;
   riskReasonsAtCall: string[];
+  /** Set for calls pinned from the market drawer; null for tokens posted in the chat. */
+  direction: "long" | "short" | null;
+  note: string | null;
 }
 
 export interface FollowRow {
@@ -70,6 +73,35 @@ export class CallService extends EventEmitter {
     private readonly now: () => number = Date.now,
   ) {
     super();
+  }
+
+  /**
+   * A call pinned on purpose from the market drawer: "Long SOL". Price and risk are saved at this
+   * moment and can't be edited later.
+   */
+  async pin(p: { conversationId: number; userId: number; tokenAddress: string; direction: "long" | "short"; note: string | null }): Promise<CallRow | null> {
+    const token = await this.resolve(p.tokenAddress);
+    if (!token) return null;
+    const { price, reserve } = await this.price(token.address, true);
+    const now = new Date(this.now());
+    const risk = tokenRisk({ address: token.address, symbol: token.info.symbol, name: token.info.name, info: token.info,
+      totalReserveUsd: reserve, priceUsd: price, priceFetchedAt: now, now });
+    const ident = await this.db.query<{ pn_jid: string | null; lid_jid: string | null }>(
+      "SELECT pn_jid, lid_jid FROM chat_identities WHERE user_id = $1 AND platform = 'whatsapp' LIMIT 1",
+      [p.userId],
+    );
+    const me = await this.db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [p.userId]);
+    const { rows } = await this.db.query<{ id: number }>(
+      `INSERT INTO calls (conversation_id, message_id, caller_pn, caller_lid, caller_name, token_address, symbol, name,
+         called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call, direction, note, pinned_by)
+       VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id::int AS id`,
+      [p.conversationId, ident.rows[0]?.pn_jid ?? null, ident.rows[0]?.lid_jid ?? null, me.rows[0]?.display_name ?? null,
+       token.address, cleanTokenText(token.info.symbol, 16), cleanTokenText(token.info.name, 48), now, price, reserve,
+       risk.level, JSON.stringify(risk.reasons), p.direction, p.note, p.userId],
+    );
+    const call = (await this.byIds([rows[0]!.id]))[0]!;
+    this.emit("call", call);
+    return call;
   }
 
   /** Called for every new stored chat message. Records a call for each real token it mentions. */
@@ -198,12 +230,18 @@ export class CallService extends EventEmitter {
     return out;
   }
 
+  /** Liquidity per token, from the same one-minute price cache. */
+  async currentReserves(addresses: string[]): Promise<Map<string, string | null>> {
+    await this.currentPrices(addresses);
+    return new Map(addresses.map((a) => [a, this.priceCache.get(a)?.reserve ?? null]));
+  }
+
   private async byIds(ids: number[]): Promise<CallRow[]> {
     if (!ids.length) return [];
     const { rows } = await this.db.query(
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
-              COALESCE(cm.display_name, c.caller_name) AS caller_name, ci.user_id::int AS caller_user_id,
-              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call
+              COALESCE(cm.display_name, c.caller_name) AS caller_name, COALESCE(c.pinned_by, ci.user_id)::int AS caller_user_id,
+              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
@@ -224,6 +262,8 @@ export class CallService extends EventEmitter {
       priceAtCallUsd: r.price,
       riskLevelAtCall: r.risk_level_at_call,
       riskReasonsAtCall: r.risk_reasons_at_call,
+      direction: r.direction,
+      note: r.note,
     }));
   }
 

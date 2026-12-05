@@ -1,0 +1,279 @@
+import { Decimal } from "decimal.js";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { distancePct, TargetLimitError, type AlertService } from "../alerts/service.js";
+import type { CallService } from "../calls/service.js";
+import type { CgTokenInfo } from "../coingecko/types.js";
+import type { Db } from "../db/pool.js";
+import { MarketService, RateLimited, type Timeframe } from "../market/service.js";
+import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, type RiskResult } from "../risk/rules.js";
+import { hiddenFor, visibility } from "../sharing/permissions.js";
+import type { SharingService } from "../sharing/service.js";
+import type { WhatsAppManager } from "../whatsapp/manager.js";
+
+/** Routes behind the main workspace screen: market drawer, chat activity, pinned calls, price alerts, sending. */
+
+interface Ctx {
+  db: Db;
+  sharing: SharingService;
+  wa: WhatsAppManager | null;
+  calls: CallService | null;
+  alerts: AlertService | null;
+  market: MarketService | null;
+  requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
+}
+
+const SOLANA_KEY = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+const idParam = z.object({ id: z.coerce.number().int().positive() });
+/** How far back the chat's trade feed goes. */
+const ACTIVITY_DAYS = 14;
+/** Amber "getting close" when the price is within this % of a level. */
+const CLOSE_PCT = 5;
+
+export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
+  const { db, sharing, requireUser } = ctx;
+
+  async function followedOr404(userId: number, conversationId: number, reply: FastifyReply): Promise<boolean> {
+    const { rows } = await db.query("SELECT 1 FROM follows WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);
+    if (!rows.length) {
+      void reply.code(404).send({ error: "Chat not found" });
+      return false;
+    }
+    return true;
+  }
+  function marketOr503(reply: FastifyReply): MarketService | null {
+    if (!ctx.market) void reply.code(503).send({ error: "Market data is not available on this server" });
+    return ctx.market;
+  }
+
+  // ---- Market drawer ----
+  app.get<{ Querystring: { q?: string } }>("/api/market/search", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    try {
+      return { results: await m.search(uid, String(req.query.q ?? "")), attribution: "Data by CoinGecko" };
+    } catch (e) {
+      if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  app.get<{ Params: { address: string } }>("/api/market/tokens/:address", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const a = SOLANA_KEY.safeParse(req.params.address);
+    if (!a.success) return reply.code(400).send({ error: "Not a Solana token address" });
+    try {
+      return { token: await m.token(a.data), attribution: "Data by CoinGecko" };
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
+      throw e;
+    }
+  });
+
+  app.get<{ Params: { address: string }; Querystring: { pool?: string; frame?: string } }>("/api/market/tokens/:address/candles", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const q = z.object({ address: SOLANA_KEY, pool: SOLANA_KEY, frame: z.enum(["1h", "4h", "1d", "1w"]).default("1d") })
+      .safeParse({ address: req.params.address, pool: req.query.pool, frame: req.query.frame });
+    if (!q.success) return reply.code(400).send({ error: "Bad request" });
+    return { candles: await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: "Data by CoinGecko" };
+  });
+
+  // ---- Chat activity: members' recent buys and sells, with the token's risk ----
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/activity", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const convo = (await sharing.conversation(p.data.id))!;
+    const members = await sharing.members(p.data.id);
+    const viewerIsMember = members.some((m) => m.userId === uid);
+
+    // Only people whose portfolio this viewer may see here; their hidden tokens are left out.
+    const visible = new Map<number, { name: string | null; hidden: Set<string> }>();
+    for (const m of members) {
+      if (m.userId == null || visible.has(m.userId)) continue;
+      if (m.userId !== uid) {
+        const facts = await sharing.ownerFacts(m.userId, convo.id, members);
+        if (!visibility(facts, uid, viewerIsMember, { id: convo.id, memberCount: convo.memberCount }).visible) continue;
+      }
+      visible.set(m.userId, { name: m.displayName, hidden: hiddenFor(await sharing.hiddenTokens(m.userId), convo.id) });
+    }
+    if (!visible.size) return { activity: [], attribution: "Data by CoinGecko" };
+
+    const { rows } = await db.query(
+      `SELECT t.id, w.user_id::int AS user_id, t.block_time, t.kind, t.from_token, t.to_token, t.from_amount::text AS from_amount,
+              t.to_amount::text AS to_amount, t.volume_usd::text AS volume_usd
+       FROM trades t JOIN wallets w ON w.id = t.wallet_id
+       WHERE w.user_id = ANY($1) AND t.block_time > now() - ($2 || ' days')::interval
+       ORDER BY t.block_time DESC LIMIT 40`,
+      [[...visible.keys()], String(ACTIVITY_DAYS)],
+    );
+    const items = rows
+      .map((r) => {
+        const sell = r.kind === "sell";
+        let token = sell ? r.from_token : r.to_token;
+        // A swap between SOL and a stablecoin: the token that matters is the non-SOL one.
+        if (CONCENTRATION_EXEMPT.has(token) && !CONCENTRATION_EXEMPT.has(sell ? r.to_token : r.from_token)) token = sell ? r.to_token : r.from_token;
+        return { r, token, amount: token === r.to_token ? r.to_amount : r.from_amount, side: token === r.to_token ? "bought" : "sold" };
+      })
+      .filter((x) => !visible.get(x.r.user_id)!.hidden.has(x.token))
+      .slice(0, 20);
+
+    const tokens = [...new Set(items.map((i) => i.token))];
+    const info = await latestInfo(tokens);
+    const reserves = await reservesFor(tokens);
+    const now = new Date();
+    const risks = new Map<string, RiskResult>();
+    for (const t of tokens) {
+      const i = info.get(t) ?? null;
+      // Price age is about live prices, not about a past trade, so it is left out here.
+      const checks = tokenChecks({ address: t, symbol: i?.symbol ?? null, name: i?.name ?? null, info: i, totalReserveUsd: reserves.get(t) ?? null,
+        priceUsd: null, priceFetchedAt: null, now }).filter((c) => c.id !== "price_age");
+      risks.set(t, combine(checks));
+    }
+    return {
+      activity: items.map((x) => {
+        const risk = risks.get(x.token)!;
+        return {
+          id: x.r.id,
+          who: x.r.user_id === uid ? null : visible.get(x.r.user_id)!.name,
+          isYou: x.r.user_id === uid,
+          side: x.side,
+          token: { address: x.token, symbol: symbolOf(x.token, info.get(x.token)) },
+          amount: x.amount,
+          valueUsd: x.r.volume_usd,
+          at: x.r.block_time,
+          risk: { level: risk.level, reasons: risk.reasons, liquidityUsd: reserves.get(x.token) ?? null },
+        };
+      }),
+      attribution: "Data by CoinGecko",
+    };
+  });
+
+  async function latestInfo(addresses: string[]): Promise<Map<string, CgTokenInfo>> {
+    if (!addresses.length) return new Map();
+    const { rows } = await db.query<{ token_address: string; payload: CgTokenInfo }>(
+      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
+       WHERE network = 'solana' AND token_address = ANY($1) ORDER BY token_address, fetched_at DESC`,
+      [addresses],
+    );
+    return new Map(rows.map((r) => [r.token_address, r.payload]));
+  }
+  /** Liquidity from stored balance snapshots first (free), then one cached price call for the rest. */
+  async function reservesFor(addresses: string[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (!addresses.length) return out;
+    const { rows } = await db.query<{ address: string; reserve: string }>(
+      `SELECT DISTINCT ON (b->>'address') b->>'address' AS address, b->>'total_reserve_in_usd' AS reserve
+       FROM wallet_snapshots ws, jsonb_array_elements(ws.payload->'data'->'attributes'->'balances') b
+       WHERE ws.kind = 'balances' AND ws.fetched_at > now() - interval '1 day' AND b->>'address' = ANY($1)
+       ORDER BY b->>'address', ws.fetched_at DESC`,
+      [addresses],
+    );
+    for (const r of rows) if (r.reserve != null) out.set(r.address, r.reserve);
+    const missing = addresses.filter((a) => !out.has(a) && a !== NATIVE_SOL);
+    if (missing.length && ctx.calls) {
+      const res = await ctx.calls.currentReserves(missing).catch(() => new Map<string, string | null>());
+      for (const [a, v] of res) if (v != null) out.set(a, v);
+    }
+    return out;
+  }
+  function symbolOf(address: string, i: CgTokenInfo | undefined): string {
+    const known = Object.entries(KNOWN_TOKENS).find(([, a]) => a === address)?.[0];
+    if (address === NATIVE_SOL) return "SOL";
+    return cleanTokenText(i?.symbol ?? null, 16) || known || address.slice(0, 4) + "…" + address.slice(-4);
+  }
+
+  // ---- Pin a call from the market drawer ----
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/calls", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(["long", "short"]), note: z.string().trim().max(140).optional() }).strict().safeParse(req.body);
+    if (!p.success || !body.success) return reply.code(400).send({ error: "Invalid call" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
+    const recent = await db.query("SELECT count(*)::int AS n FROM calls WHERE pinned_by = $1 AND called_at > now() - interval '1 hour'", [uid]);
+    if (recent.rows[0].n >= 10) return reply.code(429).send({ error: "You pinned 10 calls in the last hour. Wait a bit." });
+    const call = await ctx.calls.pin({ conversationId: p.data.id, userId: uid, tokenAddress: body.data.tokenAddress, direction: body.data.direction, note: body.data.note || null });
+    if (!call) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
+    return { call: { id: call.id } };
+  });
+
+  // ---- Price alerts on a level ----
+  app.get<{ Querystring: { conversationId?: string } }>("/api/price-alerts", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const c = req.query.conversationId ? Number(req.query.conversationId) : null;
+    if (c != null && !(Number.isInteger(c) && c > 0)) return reply.code(400).send({ error: "Bad id" });
+    if (c != null && !(await followedOr404(uid, c, reply))) return;
+    const list = (await ctx.alerts.targetsFor(uid, c)).filter((t) => c == null || !t.shared || t.conversationId === c);
+    const prices = ctx.calls ? await ctx.calls.currentPrices([...new Set(list.map((t) => t.tokenAddress))]) : new Map<string, string | null>();
+    return {
+      alerts: list.map((t) => {
+        const now = prices.get(t.tokenAddress) ?? null;
+        const away = now != null ? distancePct(t.direction, t.targetUsd, now) : null;
+        const state = t.crossedAt ? "crossed" : away == null ? "watching" : Number(away) <= 0 ? "crossed" : Number(away) <= CLOSE_PCT ? "close" : "watching";
+        return { ...t, priceNowUsd: now, awayPct: away, state };
+      }),
+      attribution: "Data by CoinGecko",
+    };
+  });
+
+  app.post("/api/price-alerts", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const body = z.object({
+      tokenAddress: SOLANA_KEY,
+      direction: z.enum(["below", "above"]),
+      targetUsd: z.string().regex(/^\d+(\.\d+)?$/).refine((v) => new Decimal(v).gt(0), "must be above 0"),
+      conversationId: z.number().int().positive().nullable().default(null),
+    }).strict().safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Invalid price alert" });
+    if (body.data.conversationId != null && !(await followedOr404(uid, body.data.conversationId, reply))) return;
+    const m = ctx.market;
+    const t = m ? await m.token(body.data.tokenAddress).catch(() => null) : null;
+    try {
+      const id = await ctx.alerts.addTarget(uid, { ...body.data, symbol: t?.symbol ?? null, priceNowUsd: t?.priceUsd ?? null });
+      return { id };
+    } catch (e) {
+      if (e instanceof TargetLimitError) return reply.code(409).send({ error: e.message });
+      throw e;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/price-alerts/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!ctx.alerts || !(await ctx.alerts.clearTarget(uid, p.data.id))) return reply.code(404).send({ error: "Alert not found" });
+    return { ok: true };
+  });
+
+  // ---- Send a message you typed into a followed chat ----
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/messages", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const body = z.object({ body: z.string().trim().min(1).max(2000) }).strict().safeParse(req.body);
+    if (!p.success || !body.success) return reply.code(400).send({ error: "Type a message first" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const convo = await sharing.conversation(p.data.id);
+    if (!convo?.externalId) return reply.code(404).send({ error: "Chat not found" });
+    const sent = await ctx.wa.sendText(uid, convo.externalId, body.data.body, "chat");
+    return { sent };
+  });
+}

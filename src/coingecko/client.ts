@@ -196,4 +196,49 @@ export class CoinGecko {
     }
     return { prices, reserves };
   }
+
+  /** Pool search by name, ticker or address, with base and quote token details. */
+  async searchPools(query: string, network = "solana") {
+    const res = await this.get<{
+      data?: { attributes: { address: string; name: string; reserve_in_usd: string | null; volume_usd?: { h24?: string } };
+        relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[];
+      included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null } }[];
+    }>("search_pools", "/onchain/search/pools", { query, network, include: "base_token,quote_token", page: 1 });
+    const strip = (id: string) => (id.startsWith(network + "_") ? id.slice(network.length + 1) : id);
+    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.attributes.address, t.attributes]));
+    return (res.data ?? []).map((p) => ({
+      pool: p.attributes.address,
+      reserveUsd: p.attributes.reserve_in_usd,
+      volume24hUsd: p.attributes.volume_usd?.h24 ?? null,
+      base: tokens.get(strip(p.relationships.base_token.data.id)) ?? { address: strip(p.relationships.base_token.data.id), name: null, symbol: null },
+      quote: tokens.get(strip(p.relationships.quote_token.data.id)) ?? { address: strip(p.relationships.quote_token.data.id), name: null, symbol: null },
+    }));
+  }
+
+  /** One token's market data, with its top pools (for 24h change and the chart). */
+  async token(address: string, network = "solana") {
+    const res = await this.get<{
+      data: { attributes: { address: string; name: string | null; symbol: string | null; price_usd: string | null;
+        total_reserve_in_usd: string | null; volume_usd?: { h24?: string | null }; fdv_usd?: string | null; market_cap_usd?: string | null } };
+      included?: { type: string; attributes: { address: string; reserve_in_usd?: string | null; price_change_percentage?: { h24?: string };
+        base_token_price_usd?: string; token_price_usd?: string }; relationships?: { base_token?: { data?: { id?: string } } } }[];
+    }>("token", `/onchain/networks/${network}/tokens/${address}`, { include: "top_pools" });
+    const pools = (res.included ?? []).filter((x) => x.type === "pool").map((p) => ({
+      address: p.attributes.address,
+      reserveUsd: p.attributes.reserve_in_usd ?? null,
+      change24hPct: p.attributes.price_change_percentage?.h24 ?? null,
+      tokenIsBase: p.relationships?.base_token?.data?.id === `${network}_${address}`,
+    }));
+    return { ...res.data.attributes, pools };
+  }
+
+  /** Candles for a pool, priced in USD for `token` (an address in the pool). Oldest first. */
+  async poolCandles(pool: string, timeframe: "minute" | "hour" | "day", aggregate: number, limit: number, token: string, network = "solana") {
+    const res = await this.get<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
+      "pool_ohlcv",
+      `/onchain/networks/${network}/pools/${pool}/ohlcv/${timeframe}`,
+      { aggregate, limit, currency: "usd", token },
+    );
+    return (res.data?.attributes?.ohlcv_list ?? []).map((c) => ({ t: Number(c[0]), o: Number(c[1]), h: Number(c[2]), l: Number(c[3]), c: Number(c[4]), v: Number(c[5]) })).reverse();
+  }
 }

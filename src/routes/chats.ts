@@ -242,6 +242,8 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         priceNowUsd: now,
         changeSinceCallPct: changePct(c.priceAtCallUsd, now),
         riskAtCall: { level: c.riskLevelAtCall, reasons: c.riskReasonsAtCall },
+        direction: c.direction,
+        note: c.note,
         followers,
       });
     }

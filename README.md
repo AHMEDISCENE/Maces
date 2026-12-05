@@ -36,6 +36,17 @@ Tests (the end-to-end test needs a throwaway Postgres database):
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
 ```
 
+## The workspace
+
+Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, choose chats. Then:
+
+- **Left:** the chats you follow, and whether your portfolio is shared (one click to pause).
+- **Middle:** the conversation, text only, and a box to reply. Maces adds private notices when someone in the chat buys a token rated Danger or Caution.
+- **Right:** the newest member trade with its risk and plain reasons, everyone's shared portfolio (click for holdings, entry, PnL, risk and exit risk), the latest call and your price alerts.
+- **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp when the level is crossed.
+
+The plain setup page is still at `/setup`.
+
 ## How it works
 
 1. **Sign in with your wallet.** You sign a plain-text message in Phantom. It is not a transaction and costs nothing. The server checks the signature against the wallet's public key (`src/auth/siws.ts`).
@@ -109,6 +120,9 @@ At most 3 alerts per check, through the same slow, capped send queue as everythi
 | `/onchain/networks/solana/pools/{address}` | Turns a pool link posted in a chat into its token |
 | `/onchain/networks/solana/pools/{address}/ohlcv/minute` | Price at the exact minute of a swap CoinGecko's trade list does not include |
 | `/onchain/networks/solana/tokens/{address}/pools` | Finds a deep pool to price a token-for-token swap |
+| `/onchain/search/pools` | Market search by name, ticker or address, ranked by liquidity |
+| `/onchain/networks/solana/tokens/{address}` | Market drawer: price, liquidity, 24h volume and the top pool for the chart |
+| `/onchain/networks/solana/pools/{address}/ohlcv/{minute,hour}` | Market drawer candle chart (1H, 4H, 1D, 1W) |
 
 ### Staying within the CoinGecko allowance
 

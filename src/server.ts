@@ -7,6 +7,7 @@ import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
 import { Sealer } from "./lib/crypto.js";
 import { UsageMeter } from "./lib/usage.js";
+import { MarketService } from "./market/service.js";
 import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
@@ -41,7 +42,7 @@ sync.on("trade", (e: NewTradeEvent) => {
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
 const alerts = new AlertService(db, cg.background(), sync, wa, logger);
-const app = await buildApp({ config, db, sync, wa, calls, helius, alerts, usage });
+const app = await buildApp({ config, db, sync, wa, calls, helius, alerts, usage, market: new MarketService(db, cg, sync) });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();

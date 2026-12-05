@@ -11,6 +11,8 @@ import type { CallService } from "./calls/service.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
+import { registerWorkspaceRoutes } from "./routes/workspace.js";
+import type { MarketService } from "./market/service.js";
 import { SharingService } from "./sharing/service.js";
 import { parseHeliusPayload } from "./trades/helius.js";
 import type { HeliusApi } from "./trades/helius-api.js";
@@ -27,9 +29,10 @@ export interface AppDeps {
   helius?: HeliusApi | null;
   alerts?: AlertService | null;
   usage?: UsageMeter | null;
+  market?: MarketService | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -71,17 +74,26 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     return rows[0] ?? null;
   }
 
-  // Setup and test page (the full workspace UI comes later). Served from src/ so it ships as-is.
-  const setupHtml = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web", "setup.html"), "utf8");
-  const sendSetup = (_req: FastifyRequest, reply: FastifyReply) =>
-    reply
-      .header("content-type", "text/html; charset=utf-8")
-      .header("x-frame-options", "DENY")
-      .header("referrer-policy", "no-referrer")
-      .header("content-security-policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
-      .send(setupHtml);
-  app.get("/", sendSetup);
-  app.get("/setup", sendSetup);
+  // Web pages, served from src/web so they ship as-is: the workspace at "/", the plain setup page at "/setup".
+  const webDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web");
+  const page = (file: string, type: string, csp: string) => {
+    const body = readFileSync(join(webDir, file), "utf8");
+    return (_req: FastifyRequest, reply: FastifyReply) =>
+      reply
+        .header("content-type", type)
+        .header("x-frame-options", "DENY")
+        .header("referrer-policy", "no-referrer")
+        .header("x-content-type-options", "nosniff")
+        .header("cache-control", "no-cache")
+        .header("content-security-policy", csp)
+        .send(body);
+  };
+  const html = "text/html; charset=utf-8";
+  // The workspace has no inline script at all.
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
+  app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
+  app.get("/setup", page("setup.html", html, "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
 
   app.get("/healthz", async () => {
     await db.query("SELECT 1");
@@ -162,7 +174,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       "SELECT id::int AS id, network, address, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
       [uid],
     );
-    return { userId: uid, wallets: wallets.rows };
+    const u = await db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [uid]);
+    return { userId: uid, displayName: u.rows[0]?.display_name ?? null, wallets: wallets.rows };
   });
 
   // ---- Own wallets (sharing with others comes with the chat features) ----
@@ -263,7 +276,9 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     return { ok: true };
   });
 
-  await registerChatRoutes(app, { db, sharing: new SharingService(db, sync), wa, calls, appOrigin: origin.origin, requireUser });
+  const sharing = new SharingService(db, sync);
+  await registerChatRoutes(app, { db, sharing, wa, calls, appOrigin: origin.origin, requireUser });
+  await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, requireUser });
 
   return app;
 }

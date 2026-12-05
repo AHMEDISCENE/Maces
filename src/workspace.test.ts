@@ -1,0 +1,185 @@
+import bs58 from "bs58";
+import nacl from "tweetnacl";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AlertService } from "./alerts/service.js";
+import { buildApp } from "./app.js";
+import { CallService } from "./calls/service.js";
+import * as store from "./chats/store.js";
+import { CoinGecko } from "./coingecko/client.js";
+import { loadConfig } from "./config.js";
+import { migrate } from "./db/migrate.js";
+import { createPool, type Db } from "./db/pool.js";
+import { MarketService } from "./market/service.js";
+import { WalletSync } from "./trades/sync.js";
+
+// Workspace routes end to end: market drawer, price levels, pinned calls, chat activity.
+// Real Postgres, fake CoinGecko, no WhatsApp. All names, prices and amounts are test values.
+const url = process.env.TEST_DATABASE_URL;
+const run = url ? describe : describe.skip;
+const quiet = { info: () => {}, warn: () => {}, error: () => {} };
+
+const SOL = "So11111111111111111111111111111111111111112";
+const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const FAKE_BONK = "FakeBonk1111111111111111111111111111111111";
+const POOL = "5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9";
+const GROUP = "120363000000000009@g.us";
+const ADA = { pn: "2340002@s.whatsapp.net", lid: "9002@lid" };
+const TOBI = { pn: "2340003@s.whatsapp.net", lid: "9003@lid" };
+
+run("workspace", () => {
+  let db: Db;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let alerts: AlertService;
+  let bonkPrice = "0.00002";
+  const hits: string[] = [];
+  const cookies: Record<string, string> = {};
+  const uids: Record<string, number> = {};
+  const wallets: Record<string, number> = {};
+  let convoId = 0;
+
+  const fakeCg = (async (input: URL | string) => {
+    const u = new URL(String(input));
+    hits.push(u.pathname);
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    const p = u.pathname;
+    if (p.endsWith("/search/pools")) {
+      const pool = (addr: string, base: string, quote: string, reserve: string) =>
+        ({ attributes: { address: addr, name: "x", reserve_in_usd: reserve, volume_usd: { h24: "100" } }, relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } } });
+      return json({
+        data: [pool(POOL, BONK, SOL, "1000000"), pool("P2", FAKE_BONK, SOL, "900"), pool("P3", BONK, SOL, "50000")],
+        included: [
+          { id: `solana_${BONK}`, type: "token", attributes: { address: BONK, name: "Bonk", symbol: "Bonk" } },
+          { id: `solana_${FAKE_BONK}`, type: "token", attributes: { address: FAKE_BONK, name: "Bonk Inu", symbol: "BONK" } },
+          { id: `solana_${SOL}`, type: "token", attributes: { address: SOL, name: "Wrapped SOL", symbol: "SOL" } },
+        ],
+      });
+    }
+    if (p.endsWith(`/tokens/${BONK}/info`)) {
+      return json({ data: { attributes: { address: BONK, name: "Bonk", symbol: "Bonk", gt_score: 88, holders: { count: 900000, distribution_percentage: { top_10: "30" } }, mint_authority: "no", freeze_authority: "no", is_honeypot: "no" } } });
+    }
+    if (p.endsWith(`/tokens/${BONK}`)) {
+      return json({
+        data: { attributes: { address: BONK, name: "Bonk", symbol: "Bonk", price_usd: bonkPrice, total_reserve_in_usd: "1225640.4", volume_usd: { h24: "1319512.7" } } },
+        included: [{ type: "pool", attributes: { address: POOL, reserve_in_usd: "1000000", price_change_percentage: { h24: "-16.87" } }, relationships: { base_token: { data: { id: `solana_${BONK}` } } } }],
+      });
+    }
+    if (p.includes("/token_price/")) return json({ data: { attributes: { token_prices: { [BONK]: bonkPrice }, total_reserve_in_usd: { [BONK]: "1225640" } } } });
+    if (p.includes(`/pools/${POOL}/ohlcv/minute`)) return json({ data: { attributes: { ohlcv_list: [[1800000060, 2, 3, 1, 2.5, 10], [1800000000, 1, 2, 1, 2, 10]] } } });
+    return new Response("{}", { status: 404 });
+  }) as typeof fetch;
+
+  async function signIn(name: string) {
+    const kp = nacl.sign.keyPair();
+    const address = bs58.encode(kp.publicKey);
+    const n = (await app.inject({ method: "POST", url: "/api/auth/nonce", payload: { address } })).json();
+    const signature = bs58.encode(nacl.sign.detached(new TextEncoder().encode(n.message), kp.secretKey));
+    const v = await app.inject({ method: "POST", url: "/api/auth/verify", payload: { address, nonce: n.nonce, signature } });
+    cookies[name] = String(v.headers["set-cookie"]).split(";")[0]!;
+    uids[name] = v.json().userId;
+    wallets[name] = (await db.query("SELECT id::int AS id FROM wallets WHERE address = $1", [address])).rows[0].id;
+  }
+  const req = (who: string, method: "GET" | "POST" | "DELETE", u: string, payload?: object) =>
+    app.inject({ method, url: u, headers: { cookie: cookies[who]! }, payload });
+
+  beforeAll(async () => {
+    db = createPool(url!);
+    await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(db, () => {});
+    const config = loadConfig({ DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), APP_ORIGIN: "https://maces.test", NODE_ENV: "test" });
+    const cg = new CoinGecko({ apiKey: "test", fetchImpl: fakeCg, sleep: async () => {} });
+    const sync = new WalletSync(db, cg, quiet, async () => {});
+    const calls = new CallService(db, cg, quiet);
+    alerts = new AlertService(db, cg, sync, null, quiet);
+    app = await buildApp({ config, db, sync, calls, alerts, market: new MarketService(db, cg, sync) });
+    await signIn("Ada");
+    await signIn("Tobi");
+    await store.saveIdentity(db, uids.Ada!, ADA, "Ada");
+    await store.saveIdentity(db, uids.Tobi!, TOBI, "Tobi");
+    convoId = await store.upsertConversation(db, { externalId: GROUP, kind: "group", title: "Workspace test", memberCount: 2 });
+    await store.replaceMembers(db, convoId, [
+      { ids: ADA, key: ADA.pn, name: "Ada", isAdmin: true },
+      { ids: TOBI, key: TOBI.pn, name: "Tobi", isAdmin: false },
+    ]);
+    await store.follow(db, uids.Ada!, convoId);
+    await store.follow(db, uids.Tobi!, convoId);
+  });
+  afterAll(async () => {
+    await app?.close();
+    await db?.end();
+  });
+
+  it("serves the workspace page with a strict script policy", async () => {
+    const r = await app.inject({ method: "GET", url: "/" });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toContain('src="/assets/app.js"');
+    expect(String(r.headers["content-security-policy"])).toContain("script-src 'self';");
+    expect((await app.inject({ method: "GET", url: "/assets/app.js" })).headers["content-type"]).toContain("javascript");
+    expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(200);
+  });
+
+  it("search groups pools by token, ranks by liquidity and flags a copied ticker", async () => {
+    const r = (await req("Ada", "GET", "/api/market/search?q=bonk")).json();
+    expect(r.results.map((x: any) => x.address)).toEqual([BONK, FAKE_BONK]);
+    expect(r.results[0]).toMatchObject({ liquidityUsd: "1050000", possibleCopy: false });
+    expect(r.results[1].possibleCopy).toBe(true);
+    const before = hits.length;
+    await req("Tobi", "GET", "/api/market/search?q=BONK"); // same query from someone else: cached
+    expect(hits.length).toBe(before);
+  });
+
+  it("token detail has price, 24h change, liquidity and every risk check", async () => {
+    const t = (await req("Ada", "GET", `/api/market/tokens/${BONK}`)).json().token;
+    expect(t).toMatchObject({ symbol: "Bonk", priceUsd: "0.00002", change24hPct: "-16.87", liquidityUsd: "1225640", holders: 900000, gtScore: 88, chartPool: POOL });
+    expect(t.risk.checks.length).toBeGreaterThan(3);
+    const c = (await req("Ada", "GET", `/api/market/tokens/${BONK}/candles?pool=${POOL}&frame=1h`)).json().candles;
+    expect(c.map((x: any) => x.t)).toEqual([1800000000, 1800000060]); // oldest first
+    expect((await req("Ada", "GET", "/api/market/tokens/not-an-address")).statusCode).toBe(400);
+  });
+
+  it("a price level shows as getting close, then fires once when crossed", async () => {
+    const add = await req("Ada", "POST", "/api/price-alerts", { tokenAddress: BONK, direction: "below", targetUsd: "0.000019", conversationId: convoId });
+    expect(add.statusCode).toBe(200);
+    let list = (await req("Tobi", "GET", `/api/price-alerts?conversationId=${convoId}`)).json().alerts;
+    expect(list[0]).toMatchObject({ isYours: false, setBy: "Ada", shared: true, state: "close", awayPct: "5" });
+
+    bonkPrice = "0.000018";
+    expect(await alerts.runOnce()).toBe(1);
+    expect(await alerts.runOnce()).toBe(0); // only once
+    const sent = (await db.query("SELECT kind, delivery, body FROM alerts WHERE user_id = $1", [uids.Ada])).rows;
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ kind: "price_target", delivery: "not_linked" });
+    expect(sent[0].body).toContain("below your level of $0.000019");
+    list = (await req("Ada", "GET", `/api/price-alerts?conversationId=${convoId}`)).json().alerts;
+    expect(list[0].state).toBe("crossed");
+    // Only the person who set it can remove it.
+    expect((await req("Tobi", "DELETE", `/api/price-alerts/${list[0].id}`)).statusCode).toBe(404);
+    expect((await req("Ada", "DELETE", `/api/price-alerts/${list[0].id}`)).statusCode).toBe(200);
+  });
+
+  it("a pinned call keeps its direction, note, price and risk", async () => {
+    const r = await req("Tobi", "POST", `/api/conversations/${convoId}/calls`, { tokenAddress: BONK, direction: "short", note: "test note" });
+    expect(r.statusCode).toBe(200);
+    const calls = (await req("Ada", "GET", `/api/conversations/${convoId}/calls`)).json().calls;
+    expect(calls[0]).toMatchObject({ direction: "short", note: "test note", caller: { name: "Tobi", isYou: false }, priceAtCallUsd: "0.000018", riskAtCall: { level: "ok" } });
+  });
+
+  it("chat activity shows a member's trade only once they share with the chat", async () => {
+    await db.query(
+      `INSERT INTO trades (id, wallet_id, network, tx_hash, block_number, block_time, pool_address, pool_dex, kind, from_token, to_token,
+         from_amount, to_amount, price_from_usd, price_to_usd, volume_usd, is_anomalous)
+       VALUES ('w1', $1, 'solana', 'tx-w1', 1, now() - interval '1 hour', $2, 'raydium', 'buy', $3, $4, '1', '5000000', '90', '0.000018', '90', false)`,
+      [wallets.Tobi, POOL, SOL, BONK],
+    );
+    expect((await req("Ada", "GET", `/api/conversations/${convoId}/activity`)).json().activity).toEqual([]);
+    const own = (await req("Tobi", "GET", `/api/conversations/${convoId}/activity`)).json().activity;
+    expect(own[0]).toMatchObject({ isYou: true, side: "bought", token: { address: BONK, symbol: "Bonk" }, amount: "5000000", risk: { level: "ok" } });
+    await req("Tobi", "POST", "/api/sharing/decision", { conversationId: convoId, status: "approved" });
+    const seen = (await req("Ada", "GET", `/api/conversations/${convoId}/activity`)).json().activity;
+    expect(seen[0]).toMatchObject({ who: "Tobi", isYou: false, side: "bought" });
+  });
+
+  it("sending a message needs a linked WhatsApp, and only in followed chats", async () => {
+    expect((await req("Ada", "POST", `/api/conversations/${convoId}/messages`, { body: "hi" })).statusCode).toBe(409);
+    expect((await req("Ada", "POST", "/api/conversations/999999/messages", { body: "hi" })).statusCode).toBe(404);
+  });
+});

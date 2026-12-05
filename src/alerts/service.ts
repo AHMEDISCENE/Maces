@@ -31,6 +31,28 @@ interface Watched {
  * per check, token risk refreshed at most every 30 minutes. Alerts go to the person's own
  * WhatsApp ("Message yourself"), through the same slow, capped send queue as everything else.
  */
+/** Active price alerts per person, so one account cannot make every check expensive. */
+export const MAX_ACTIVE_TARGETS = 10;
+
+export class TargetLimitError extends Error {}
+
+export function targetCrossed(direction: "below" | "above", target: string, price: string): boolean {
+  return direction === "below" ? new Decimal(price).lt(target) : new Decimal(price).gt(target);
+}
+
+/** How far the price is from the level, as a % of the price (positive = not yet crossed). */
+export function distancePct(direction: "below" | "above", target: string, price: string): string {
+  const p = new Decimal(price);
+  if (p.lte(0)) return "0";
+  const d = direction === "below" ? p.minus(target) : new Decimal(target).minus(p);
+  return d.div(p).mul(100).toDecimalPlaces(2).toString();
+}
+
+function fmtUsd(v: string): string {
+  const d = new Decimal(v);
+  return d.gte(1) ? d.toFixed(2) : d.toSignificantDigits(3).toString();
+}
+
 export class AlertService {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
@@ -101,15 +123,35 @@ export class AlertService {
 
   private async check(): Promise<number> {
     const watched = await this.watchedHoldings();
-    if (!watched.length) return 0;
+    const targets = await this.activeTargets();
+    if (!watched.length && !targets.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
-    const { prices, reserves } = await this.cg.tokenPrices(keys);
-    await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
+    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address)])]);
+    if (keys.length) await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
     const info = await this.latestInfo(keys);
     const now = this.now();
 
     let created = 0;
     const perUser = new Map<number, number>();
+
+    // Price levels people set ("SOL < $78"): fire once when crossed, to the person who set it.
+    for (const t of targets) {
+      const price = prices[t.token_address] ?? null;
+      if (price == null || !targetCrossed(t.direction, t.target_usd, price)) continue;
+      const done = await this.db.query(
+        "UPDATE price_targets SET crossed_at = $2, crossed_price_usd = $3 WHERE id = $1 AND crossed_at IS NULL RETURNING id",
+        [t.id, now, price],
+      );
+      if (!done.rowCount) continue;
+      if ((perUser.get(t.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
+      const sym = t.symbol || "token";
+      const side = t.direction === "below" ? "below" : "above";
+      const body = `Maces alert: ${sym} is ${side} your level of $${fmtUsd(t.target_usd)}. Now $${fmtUsd(price)}.` + "\n" + "Data by CoinGecko. Not financial advice.";
+      await this.deliver(t.user_id, t.token_address, "price_target", body);
+      created++;
+      perUser.set(t.user_id, (perUser.get(t.user_id) ?? 0) + 1);
+    }
+
     for (const w of watched) {
       if ((perUser.get(w.userId) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
       const price = prices[w.priceKey] ?? null;
@@ -161,7 +203,7 @@ export class AlertService {
     return created;
   }
 
-  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse", body: string): Promise<void> {
+  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
     const me = this.wa?.status(userId).me;
     if (this.wa && me?.pn) {
@@ -172,6 +214,62 @@ export class AlertService {
       }
     }
     await this.db.query("INSERT INTO alerts (user_id, token_address, kind, body, delivery) VALUES ($1,$2,$3,$4,$5)", [userId, token, kind, body, delivery]);
+  }
+
+  // ---- Price levels ----
+
+  async addTarget(userId: number, t: { tokenAddress: string; symbol: string | null; direction: "below" | "above"; targetUsd: string; conversationId: number | null; priceNowUsd: string | null }) {
+    const { rows: n } = await this.db.query<{ n: string }>(
+      "SELECT count(*) AS n FROM price_targets WHERE user_id = $1 AND crossed_at IS NULL AND cleared_at IS NULL",
+      [userId],
+    );
+    if (Number(n[0]?.n ?? 0) >= MAX_ACTIVE_TARGETS) throw new TargetLimitError(`You can have ${MAX_ACTIVE_TARGETS} price alerts at a time. Clear one first.`);
+    const { rows } = await this.db.query<{ id: number }>(
+      `INSERT INTO price_targets (user_id, conversation_id, token_address, symbol, direction, target_usd, price_at_set_usd)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id::int AS id`,
+      [userId, t.conversationId, t.tokenAddress, t.symbol, t.direction, t.targetUsd, t.priceNowUsd],
+    );
+    return rows[0]!.id;
+  }
+
+  async clearTarget(userId: number, id: number): Promise<boolean> {
+    const r = await this.db.query("UPDATE price_targets SET cleared_at = now() WHERE id = $1 AND user_id = $2 AND cleared_at IS NULL", [id, userId]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /** The viewer's own levels, plus levels others shared with this chat. Cleared ones are left out. */
+  async targetsFor(userId: number, conversationId: number | null) {
+    const { rows } = await this.db.query(
+      `SELECT t.id::int AS id, t.user_id::int AS user_id, t.conversation_id::int AS conversation_id, t.token_address, t.symbol,
+              t.direction, t.target_usd::text AS target_usd, t.created_at, t.crossed_at, t.crossed_price_usd::text AS crossed_price_usd,
+              u.display_name
+       FROM price_targets t JOIN users u ON u.id = t.user_id
+       WHERE t.cleared_at IS NULL AND (t.user_id = $1 OR ($2::bigint IS NOT NULL AND t.conversation_id = $2))
+       ORDER BY t.crossed_at DESC NULLS FIRST, t.created_at DESC LIMIT 20`,
+      [userId, conversationId],
+    );
+    return rows.map((r) => ({
+      id: r.id as number,
+      isYours: r.user_id === userId,
+      setBy: r.user_id === userId ? null : (r.display_name as string | null),
+      shared: r.conversation_id != null,
+      conversationId: r.conversation_id as number | null,
+      tokenAddress: r.token_address as string,
+      symbol: r.symbol as string | null,
+      direction: r.direction as "below" | "above",
+      targetUsd: r.target_usd as string,
+      createdAt: r.created_at as Date,
+      crossedAt: r.crossed_at as Date | null,
+      crossedPriceUsd: r.crossed_price_usd as string | null,
+    }));
+  }
+
+  private async activeTargets() {
+    const { rows } = await this.db.query<{ id: number; user_id: number; token_address: string; symbol: string | null; direction: "below" | "above"; target_usd: string }>(
+      `SELECT id::int AS id, user_id::int AS user_id, token_address, symbol, direction, target_usd::text AS target_usd
+       FROM price_targets WHERE crossed_at IS NULL AND cleared_at IS NULL ORDER BY id LIMIT 500`,
+    );
+    return rows;
   }
 
   /** Holdings from each opted-in person's latest balance snapshot (no extra CoinGecko calls). */
