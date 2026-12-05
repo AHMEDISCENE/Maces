@@ -31,6 +31,15 @@ describe("token risk", () => {
     expect(r.reasons).toEqual([]);
   });
 
+  it("real USDC and USDT keep issuer authorities without being graded as danger", () => {
+    const usdc = tokenRisk({ ...base, address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", info: info({ freeze_authority: "yes", mint_authority: "yes" }) });
+    expect(usdc.level).toBe("ok");
+    expect(usdc.checks.find((c) => c.id === "freeze_authority")?.reason).toContain("Circle");
+    // A different contract with the same authorities is still danger.
+    const other = tokenRisk({ ...base, info: info({ freeze_authority: "yes", mint_authority: "yes" }) });
+    expect(other.level).toBe("danger");
+  });
+
   it("freeze authority is danger, mint authority is caution", () => {
     expect(tokenRisk({ ...base, info: info({ freeze_authority: "yes" }) }).level).toBe("danger");
     const m = tokenRisk({ ...base, info: info({ mint_authority: "yes" }) });

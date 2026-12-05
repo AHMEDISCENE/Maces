@@ -92,6 +92,16 @@ export const KNOWN_TOKENS: Record<string, string> = {
 };
 
 /**
+ * Regulated stablecoins whose issuer keeps freeze and mint authority by design (to meet legal
+ * orders and to issue new coins against deposits). For these exact contracts the authorities are
+ * expected, so they are shown as a fact, not graded as danger. Copies at other contracts still are.
+ */
+export const ISSUER_CONTROLLED: Record<string, string> = {
+  [KNOWN_TOKENS.USDC!]: "Circle",
+  [KNOWN_TOKENS.USDT!]: "Tether",
+};
+
+/**
  * Invisible and direction-changing characters. Scam tokens use them so a name like "CDSU" with a
  * right-to-left override displays as "USDC" (seen on a real mainnet wallet on 5 Dec).
  */
@@ -155,7 +165,15 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
           ? { id: "honeypot", level: "ok", reason: "Not a honeypot" }
           : { id: "honeypot", level: "not_checked", reason: "Honeypot not checked" },
     );
+    const issuer = ISSUER_CONTROLLED[input.address];
     const fz = tri(input.info.freeze_authority);
+    const mt = tri(input.info.mint_authority);
+    if (issuer) {
+      checks.push(
+        { id: "freeze_authority", level: "ok", reason: fz === "yes" ? `${issuer} can freeze, normal for a regulated stablecoin` : "Freeze authority revoked" },
+        { id: "mint_authority", level: "ok", reason: mt === "yes" ? `${issuer} issues new coins against deposits` : "Mint authority revoked" },
+      );
+    } else {
     checks.push(
       fz === "yes"
         ? { id: "freeze_authority", level: "danger", reason: "Creator can freeze tokens" }
@@ -163,7 +181,6 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
           ? { id: "freeze_authority", level: "ok", reason: "Freeze authority revoked" }
           : { id: "freeze_authority", level: "not_checked", reason: "Freeze authority not checked" },
     );
-    const mt = tri(input.info.mint_authority);
     checks.push(
       mt === "yes"
         ? { id: "mint_authority", level: "caution", reason: "Creator can create more tokens" }
@@ -171,6 +188,7 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
           ? { id: "mint_authority", level: "ok", reason: "Mint authority revoked" }
           : { id: "mint_authority", level: "not_checked", reason: "Mint authority not checked" },
     );
+    }
     const top10Raw = input.info.holders?.distribution_percentage?.top_10;
     if (top10Raw != null && top10Raw !== "") {
       const top10 = new Decimal(top10Raw);

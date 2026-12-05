@@ -68,6 +68,8 @@ These thresholds are **Maces' own rules**, not CoinGecko's verdict. CoinGecko su
 | Copies a well-known name (e.g. "USDC") at another contract | | Yes |
 | Hidden or direction-changing characters in the name | | Yes |
 
+Real USDC and USDT are the exception to the two authority checks: Circle and Tether keep freeze and mint authority by design, so on those exact contracts it is shown as a fact, not graded as danger. A token copying their name at another contract is still danger.
+
 When CoinGecko answers "unknown", the check shows **not checked**: unknown is never treated as safe.
 
 ### WhatsApp and privacy
