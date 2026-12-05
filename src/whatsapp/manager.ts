@@ -76,7 +76,7 @@ export class WhatsAppManager extends EventEmitter {
 
   /** Restart sessions that were connected before the server restarted. */
   async restoreAll(): Promise<void> {
-    const { rows } = await this.db.query<{ user_id: number }>("SELECT user_id::int AS user_id FROM wa_connections WHERE status = 'connected'");
+    const { rows } = await this.db.query<{ user_id: number }>("SELECT user_id::int AS user_id FROM wa_connections WHERE status IN ('connected', 'disconnected')");
     for (const r of rows) await this.connect(r.user_id).catch((e) => this.log.error({ err: String(e), userId: r.user_id }, "restore failed"));
   }
 
@@ -153,14 +153,22 @@ export class WhatsAppManager extends EventEmitter {
             this.emit("status", userId, "logged_out");
             return;
           }
+          if (code === DisconnectReason.connectionReplaced) {
+            // Another copy of Maces took over this link (a new deploy starting while the old one
+            // still runs). Step aside instead of fighting it, and leave the saved status alone.
+            s.status = "disconnected";
+            s.stopping = true;
+            this.log.info({ userId }, "whatsapp link taken over by another instance");
+            return;
+          }
           const wasQr = s.status === "qr";
           s.status = "disconnected";
           await store.setConnectionStatus(this.db, userId, "disconnected");
           this.emit("status", userId, "disconnected");
           // A QR nobody scanned expires: wait for the user to try again. Otherwise reconnect with backoff.
           if (wasQr && code !== DisconnectReason.restartRequired) return;
-          if (s.attempts >= 6) return;
-          const delay = code === DisconnectReason.restartRequired ? 0 : Math.min(60_000, 2_000 * 2 ** s.attempts);
+          // Keep trying for as long as the link is saved: a short WhatsApp outage should not need the user.
+          const delay = code === DisconnectReason.restartRequired ? 0 : Math.min(5 * 60_000, 2_000 * 2 ** s.attempts);
           s.attempts++;
           setTimeout(() => void this.connect(userId).catch((e) => this.log.error({ err: String(e) }, "reconnect failed")), delay);
         }

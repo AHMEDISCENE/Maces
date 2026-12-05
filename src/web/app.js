@@ -120,18 +120,51 @@ function renderObWallet() {
       el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } }));
     return;
   }
-  box.append(el("button", { class: "btn primary", text: "Connect Phantom", onclick: signIn }),
-    el("p", { class: "muted small", id: "no-phantom", hidden: true }, "Phantom was not found. Install it from phantom.com, or open this page inside the Phantom app's browser on your phone."));
+  const list = [...WALLETS.values()];
+  const legacy = !list.length && (window.phantom?.solana || window.solana);
+  if (legacy) list.push({ name: "Solana wallet", legacy });
+  for (const w of list) box.append(el("button", { class: "btn primary wallet-btn", onclick: () => signIn(w) },
+    w.icon ? el("img", { src: w.icon, alt: "" }) : null, "Connect " + w.name));
+  if (!list.length) {
+    // Phones have no browser extensions: open Maces inside a wallet app's own browser instead.
+    const url = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
+    box.append(el("p", { class: "muted small", text: "No Solana wallet found in this browser. On a phone, open Maces inside your wallet app:" }),
+      el("div", { class: "row wallet-links" },
+        el("a", { class: "btn", href: `https://phantom.app/ul/browse/${url}?ref=${ref}`, text: "Phantom" }),
+        el("a", { class: "btn", href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}`, text: "Solflare" }),
+        el("a", { class: "btn", href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}`, text: "Backpack" })),
+      el("p", { class: "muted small", text: "Using another wallet, like Jupiter? Open this page in its built-in browser. On a computer, any Solana wallet extension works." }));
+  }
 }
-async function signIn() {
+// Every Solana wallet that follows the Wallet Standard (Phantom, Solflare, Backpack, Jupiter and
+// others) announces itself here, so Maces is not tied to one wallet.
+const WALLETS = new Map();
+function addWallets(...ws) {
+  for (const w of ws) {
+    if (w?.chains?.some((c) => c.startsWith("solana:")) && w.features?.["standard:connect"] && w.features?.["solana:signMessage"]) WALLETS.set(w.name, w);
+  }
+  if (!S.me && !$("onboarding").hidden) renderObWallet();
+  return () => {};
+}
+window.addEventListener("wallet-standard:register-wallet", (ev) => { try { ev.detail({ register: addWallets }); } catch {} });
+window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: { register: addWallets } }));
+async function signIn(w) {
   $("ob-1-err").textContent = "";
-  const provider = window.phantom?.solana ?? (window.solana?.isPhantom ? window.solana : null);
-  if (!provider) { const n = $("no-phantom"); if (n) n.hidden = false; return; }
   try {
-    const { publicKey } = await provider.connect();
-    const address = publicKey.toString();
+    let address, sign;
+    if (w.legacy) {
+      const { publicKey } = await w.legacy.connect();
+      address = publicKey.toString();
+      sign = async (bytes) => (await w.legacy.signMessage(bytes, "utf8")).signature;
+    } else {
+      const { accounts } = await w.features["standard:connect"].connect();
+      const account = accounts.find((a) => a.chains?.some((c) => c.startsWith("solana:"))) ?? accounts[0];
+      if (!account) throw new Error("The wallet did not share an account");
+      address = account.address;
+      sign = async (bytes) => (await w.features["solana:signMessage"].signMessage({ account, message: bytes }))[0].signature;
+    }
     const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
-    const { signature } = await provider.signMessage(new TextEncoder().encode(message), "utf8");
+    const signature = await sign(new TextEncoder().encode(message));
     await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) });
     await boot();
   } catch (e) { $("ob-1-err").textContent = errText(e); }
@@ -144,6 +177,7 @@ async function renderObWa() {
   if (s.status === "connected") {
     box.append(el("span", { class: "connected", text: "✓ WhatsApp linked" }));
     if (obStep === 2) showOnboarding(3);
+    if (borrowed.length) { renderWaWarn(); box.append(el("div", { class: "row" }, el("button", { class: "btn primary", text: "Done", onclick: closeDrawer }))); }
     return;
   }
   if (s.qrDataUrl) box.append(el("div", { class: "qr" }, el("img", { src: s.qrDataUrl, alt: "WhatsApp link code" })));
@@ -205,7 +239,7 @@ $("ob-continue").addEventListener("click", async () => {
   try {
     if (jids.length) { const r = await api("POST", "/api/conversations/follow", { jids }); if (r.conversationIds?.[0]) S.convoId = r.conversationIds[0]; }
     S.convos = (await api("GET", "/api/conversations")).conversations;
-    showWorkspace();
+    closeDrawer(); showWorkspace();
   } catch (e) { $("ob-3-err").textContent = errText(e); }
 });
 $("ob-skip").addEventListener("click", showWorkspace);
@@ -267,7 +301,7 @@ function applyTheme(t) {
   localStorage.setItem("maces.theme", t);
 }
 applyTheme(localStorage.getItem("maces.theme"));
-$("btn-add-chats").addEventListener("click", () => showOnboarding(S.wa?.status === "connected" ? 3 : 2, true));
+$("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); closeMenu(); });
 
 // ---- The ⋮ menu ----
@@ -343,9 +377,13 @@ $("judge-out").addEventListener("click", async () => { await api("POST", "/api/a
 function renderWaWarn() {
   const box = $("wa-warn"); box.textContent = "";
   const s = S.wa?.status;
-  if (s && s !== "connected" && s !== "connecting") {
-    box.append(el("div", { class: "warn" }, el("span", { text: "WhatsApp is disconnected. New messages and calls won't arrive." }),
-      el("button", { class: "btn small", text: "Reconnect", onclick: () => showOnboarding(2, true) })));
+  // A dropped link retries by itself; only warn once it has stayed down for a while.
+  if (s === "disconnected") S.waDownSince ??= Date.now(); else S.waDownSince = null;
+  const down = s === "logged_out" || s === "idle" || (s === "disconnected" && Date.now() - S.waDownSince > 60_000);
+  if (s === "disconnected" && !down) box.append(el("div", { class: "warn soft" }, el("span", { text: "Reconnecting to WhatsApp…" })));
+  if (down) {
+    box.append(el("div", { class: "warn" }, el("span", { text: s === "logged_out" ? "Maces was removed from your phone's Linked devices. Link it again to keep messages coming." : "WhatsApp is disconnected. New messages and calls won't arrive." }),
+      el("button", { class: "btn small", text: "Reconnect", onclick: openLinkWa })));
   }
   if (S.me?.judge) { box.textContent = ""; $("msg-input").disabled = true; $("msg-input").placeholder = "Read only. Judges can't send messages."; return; }
   $("msg-input").disabled = s !== "connected";
@@ -556,8 +594,24 @@ function renderPriceAlerts() {
 }
 
 // ================= Drawers =================
-function openDrawer() { $("dim").hidden = false; $("drawer").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; return $("drawer-body"); }
-function closeDrawer() { $("dim").hidden = true; $("drawer").hidden = true; drawerToken = null; }
+// Linking WhatsApp and adding chats open in the drawer, so you never leave the workspace.
+// The onboarding cards' own contents are borrowed and put back when the drawer closes.
+let borrowed = [];
+function borrow(cardId, title) {
+  const body = openDrawer(); const card = $(cardId);
+  borrowed = [...card.children].map((n) => [n, card]);
+  body.append(el("h2", { text: title }), ...[...card.children].filter((n) => n.tagName !== "H2"));
+  obStep = 0; return body;
+}
+function giveBack() { for (const [n, card] of borrowed) card.append(n); borrowed = []; }
+function openAddChats() {
+  borrow("ob-3", "Add chats");
+  $("ob-continue").textContent = "Follow selected"; $("ob-skip").hidden = true; $("ob-3-err").textContent = "";
+  $("ob-find").value = ""; loadObChats();
+}
+function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("ob-2-err").textContent = ""; renderObWa(); }
+function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; return $("drawer-body"); }
+function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; $("drawer").hidden = true; drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { closeDrawer(); $("modal").hidden = true; } });
@@ -864,7 +918,7 @@ async function openSettings() {
     el("div", { class: "setting" }, el("div", {}, el("b", { text: "WhatsApp" }), el("div", { class: "d", text: wa?.status === "connected" ? "Linked" : "Not linked" })),
       wa?.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!confirm("Unlink Maces from WhatsApp?")) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings(); } })
-        : el("button", { class: "btn small", text: "Link", onclick: () => showOnboarding(2, true) })));
+        : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })));
   if (us) body.append(el("h3", { text: "CoinGecko credits" }), el("p", { class: "small", text: `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : "") }));
   if (S.convoId) {
     const c = S.convos.find((x) => x.id === S.convoId);
