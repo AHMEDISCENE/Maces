@@ -36,9 +36,11 @@
     <div class="card onb-card" id="ob-3">
       <h2>Choose chats to follow</h2>
       <p class="muted">Only these chats appear in your workspace.</p>
+      <label class="search"><img class="i" src="/assets/img/icon-search.svg" alt=""><input id="ob-find" type="search" placeholder="Search a name or phone number" autocomplete="off"></label>
+      <div id="ob-lookup"></div>
       <div id="ob-chats" class="ob-chats"></div>
       <p class="muted small">Groups over 50 members always ask before sharing.</p>
-      <div class="row"><button class="btn primary" id="ob-continue" disabled>Continue</button> <button class="btn ghost" id="ob-skip" hidden>Back to workspace</button></div>
+      <div class="row"><button class="btn primary" id="ob-continue" disabled>Continue</button> <button class="btn" id="ob-skip" hidden>Back to workspace</button></div>
       <div class="err" id="ob-3-err"></div>
     </div>
   </div>
@@ -51,10 +53,10 @@
     <h1 class="logo">maces.</h1>
     <div class="label">Followed chats</div>
     <nav id="chat-list" class="chat-list"></nav>
-    <button class="link small" id="btn-add-chats">+ Follow more chats</button>
+    <button class="link add-chats" id="btn-add-chats">+ Follow more chats</button>
     <div class="grow"></div>
     <div id="sharing-card" class="sharing-card"></div>
-    <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="link" id="btn-settings">Settings ⚙</button></div>
+    <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="icon-btn" id="btn-settings" aria-label="Settings" title="Settings"><img src="/assets/img/icon-settings.svg" alt="" width="18" height="18"></button></div>
   </aside>
 
   <main class="chat">
@@ -63,9 +65,12 @@
         <h2 id="chat-title">Pick a chat</h2>
         <div class="muted" id="chat-sub"></div>
       </div>
-      <div class="chat-links">
-        <a class="link" id="open-wa" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer">Open in WhatsApp ↗</a>
-        <button class="link" id="btn-swap">⇆ Swap view</button>
+      <div class="menu-wrap">
+        <button class="icon-btn menu-btn" id="btn-menu" aria-label="More" aria-haspopup="true" aria-expanded="false">⋮</button>
+        <div class="menu" id="chat-menu" role="menu" hidden>
+          <a id="open-wa" role="menuitem" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer"><img class="i" src="/assets/img/icon-ext.svg" alt=""> Open in WhatsApp</a>
+          <button id="btn-swap" role="menuitem"><img class="i" src="/assets/img/icon-swap.svg" alt=""> Swap view</button>
+        </div>
       </div>
     </header>
     <div id="wa-warn"></div>
@@ -76,17 +81,19 @@
     </form>
   </main>
 
+  <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat" tabindex="0"></div>
+
   <section class="data">
     <div class="card market">
       <div class="market-top">
         <h3>Market</h3>
-        <label class="search"><span>⌕</span><input id="market-q" type="search" placeholder="Search token, ticker or contract address" autocomplete="off"></label>
+        <label class="search"><img class="i" src="/assets/img/icon-search.svg" alt=""><input id="market-q" type="search" placeholder="Search token, ticker or contract address" autocomplete="off"></label>
       </div>
       <div class="market-row" id="market-row"></div>
     </div>
     <div id="risk-strip"></div>
     <div class="section-head"><h3>Shared portfolios</h3><span class="muted small" id="sharing-count"></span></div>
-    <div class="card" id="members"></div>
+    <div class="portfolios" id="members"></div>
     <div class="pair">
       <div class="card call-card" id="calls"></div>
       <div class="card alert-card" id="price-alerts"></div>

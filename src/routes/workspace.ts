@@ -273,7 +273,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
     const convo = await sharing.conversation(p.data.id);
     if (!convo?.externalId) return reply.code(404).send({ error: "Chat not found" });
-    const sent = await ctx.wa.sendText(uid, convo.externalId, body.data.body, "chat");
+    let to = convo.externalId;
+    if (convo.kind === "direct") {
+      // A direct chat is stored under both people's numbers; send to the other person.
+      const me = ctx.wa.status(uid).me;
+      const other = convo.externalId.split("|").find((pn) => pn !== me?.pn);
+      if (!other) return reply.code(404).send({ error: "Chat not found" });
+      to = other;
+    }
+    const sent = await ctx.wa.sendText(uid, to, body.data.body, "chat");
     return { sent };
   });
 }

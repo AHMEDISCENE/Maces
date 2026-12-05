@@ -171,7 +171,13 @@ export class WhatsAppManager extends EventEmitter {
       for (const c of contacts ?? []) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
       for (const c of chats ?? []) {
         const jid = normalizeJid(c.id);
-        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) s.directChats.set(jid, c.name ?? s.names.get(jid) ?? jid.split("@")[0]!);
+        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) this.rememberDirect(userId, s, jid, c.name ?? s.names.get(jid) ?? null);
+      }
+    });
+    sock.ev.on("chats.upsert", (chats) => {
+      for (const c of chats) {
+        const jid = normalizeJid(c.id);
+        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) this.rememberDirect(userId, s, jid, c.name ?? s.names.get(jid) ?? null);
       }
     });
     sock.ev.on("contacts.upsert", (contacts) => {
@@ -179,8 +185,14 @@ export class WhatsAppManager extends EventEmitter {
     });
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
-      if (type !== "notify") return; // only messages that arrive live, never old history
       for (const m of messages) {
+        // Live messages only, never old history. Messages you send yourself (from this app or another
+        // linked device) arrive as "append": accepted when they are from you and recent.
+        const ts = Number(m.messageTimestamp ?? 0) * 1000;
+        const ownRecent = type === "append" && m.key?.fromMe && ts > Date.now() - 5 * 60_000;
+        if (type !== "notify" && !ownRecent) continue;
+        const remote = normalizeJid(m.key?.remoteJid);
+        if (remote && !isGroupJid(remote) && !isIgnoredJid(remote)) this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
         try {
           await this.handleMessage(userId, s, m);
         } catch (e) {
@@ -258,8 +270,34 @@ export class WhatsAppManager extends EventEmitter {
       title: g.subject,
       memberCount: g.participants?.length ?? null,
     }));
-    for (const [jid, title] of s.directChats) out.push({ jid, kind: "direct", title, memberCount: 2 });
+    // Direct chats: the ones saved earlier (they survive restarts) plus any seen since.
+    const saved = await this.db.query<{ jid: string; title: string | null }>("SELECT jid, title FROM wa_known_chats WHERE user_id = $1", [userId]);
+    const direct = new Map(saved.rows.map((r) => [r.jid, r.title]));
+    for (const [jid, title] of s.directChats) if (!direct.get(jid)) direct.set(jid, title);
+    for (const [jid, title] of direct) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2 });
     return out.sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  /** A phone number to a WhatsApp chat id, if that number is on WhatsApp. */
+  async lookupNumber(userId: number, phone: string): Promise<DiscoveredChat | null> {
+    const { s, sock } = this.requireSocket(userId);
+    const digits = phone.replace(/\D/g, "");
+    const [hit] = (await sock.onWhatsApp(digits)) ?? [];
+    if (!hit?.exists) return null;
+    const jid = normalizeJid(hit.jid)!;
+    const title = s.names.get(jid) ?? null;
+    this.rememberDirect(userId, s, jid, title);
+    return { jid, kind: "direct", title: title || "+" + digits, memberCount: 2 };
+  }
+
+  private rememberDirect(userId: number, s: Session, jid: string, title: string | null): void {
+    const name = title || s.names.get(jid) || null;
+    if (!s.directChats.has(jid) || name) s.directChats.set(jid, name ?? s.directChats.get(jid) ?? jid.split("@")[0]!);
+    void this.db.query(
+      `INSERT INTO wa_known_chats (user_id, jid, title) VALUES ($1,$2,$3)
+       ON CONFLICT (user_id, jid) DO UPDATE SET title = COALESCE(EXCLUDED.title, wa_known_chats.title), updated_at = now()`,
+      [userId, jid, name],
+    ).catch((e) => this.log.warn({ err: String(e) }, "could not save chat"));
   }
 
   async refreshGroup(userId: number, groupJid: string): Promise<number> {

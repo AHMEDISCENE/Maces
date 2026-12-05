@@ -67,12 +67,14 @@ const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute
 const short = (a) => (a ? a.slice(0, 4) + "…" + a.slice(-4) : "");
 const LEVEL = { ok: "OK", caution: "Caution", danger: "Danger", not_checked: "Not checked" };
 const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] || l });
-const COLORS = ["#d9452b", "#2b59c3", "#1f8a5b", "#c98a00", "#7b3fb0", "#0f7c8c", "#b8336a", "#5a6b1f"];
-function avatar(name, size = "") {
+// Illustrated avatars from the design: emblems for groups, portraits for people, picked by name.
+const EMBLEMS = ["owl", "weekend", "night-owl", "unicorn", "mint-street"];
+const PORTRAITS = ["high-top", "braids", "cap", "glasses", "twists"];
+function avatar(name, size = "", group = false) {
   const n = (name || "?").trim();
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const initials = n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase() || "?";
-  return el("span", { class: "av " + size, style: `background:${COLORS[h % COLORS.length]}`, text: initials, "aria-hidden": "true" });
+  const src = group ? `/assets/img/emblem-${EMBLEMS[h % EMBLEMS.length]}.svg` : `/assets/img/portrait-${PORTRAITS[h % PORTRAITS.length]}.svg`;
+  return el("span", { class: "av " + size, "aria-hidden": "true" }, el("img", { src, alt: "" }));
 }
 
 // ---- State ----
@@ -164,13 +166,35 @@ async function loadObChats() {
     const { chats } = await api("GET", "/api/whatsapp/chats");
     box.textContent = "";
     if (!chats.length) { box.append(el("p", { class: "muted small", text: "No chats found yet. WhatsApp can take a minute to send them after linking." }), el("button", { class: "btn small", text: "Try again", onclick: loadObChats })); return; }
-    for (const c of chats) {
-      const cb = el("input", { type: "checkbox", "data-jid": c.jid, checked: c.followed, disabled: c.followed, onchange: updateContinue });
-      box.append(el("label", {}, cb, avatar(c.title), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") }))));
-    }
+    for (const c of chats) box.append(obChatRow(c));
+    filterObChats();
     updateContinue();
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
 }
+function obChatRow(c, checked = false) {
+  const cb = el("input", { type: "checkbox", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
+  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase() }, cb, avatar(c.title, "", c.kind === "group"), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
+}
+// Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
+function filterObChats() {
+  const q = $("ob-find").value.trim().toLowerCase(), digits = q.replace(/\D/g, "");
+  const isNum = /^\+?[0-9 ()-]{7,}$/.test(q) && digits.length >= 7;
+  let shown = 0;
+  for (const l of document.querySelectorAll("#ob-chats label")) {
+    const hit = !q || l.dataset.find.includes(q) || (isNum && l.dataset.find.replace(/\D/g, "").includes(digits));
+    l.hidden = !hit; if (hit) shown++;
+  }
+  const box = $("ob-lookup"); box.textContent = "";
+  if (isNum && !shown) box.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
+    ev.target.disabled = true; $("ob-3-err").textContent = "";
+    try {
+      const { chat } = await api("POST", "/api/whatsapp/lookup", { phone: digits });
+      if (!document.querySelector(`#ob-chats input[data-jid="${CSS.escape(chat.jid)}"]`)) $("ob-chats").prepend(obChatRow(chat, true));
+      $("ob-find").value = ""; filterObChats(); updateContinue();
+    } catch (e) { $("ob-3-err").textContent = errText(e); ev.target.disabled = false; }
+  } }));
+}
+$("ob-find").addEventListener("input", filterObChats);
 function updateContinue() { $("ob-continue").disabled = !document.querySelector("#ob-chats input:checked:not(:disabled)") && !S.convos.length; }
 $("ob-continue").addEventListener("click", async () => {
   $("ob-3-err").textContent = "";
@@ -203,20 +227,53 @@ async function slowPoll() {
 
 function renderMe() {
   const name = S.me?.displayName || "You";
-  $("me-avatar").replaceChildren(avatar(name, "sm"));
+  $("me-avatar").replaceChildren(avatar(name, "md"));
   $("me-name").textContent = name;
 }
 function renderChatList() {
   const nav = $("chat-list"); nav.textContent = "";
   for (const c of S.convos) {
     nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), onclick: () => openConvo(c.id) },
-      avatar(c.title),
-      el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
-      c.needsSharingDecision ? el("span", { class: "alert-dot", title: "Asks if you want to share" }) : null));
+      avatar(c.title, "", c.kind === "group"),
+      el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }), el("div", { class: "sub", text: c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
+      c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : null));
   }
 }
 $("btn-add-chats").addEventListener("click", () => showOnboarding(S.wa?.status === "connected" ? 3 : 2, true));
-$("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); });
+$("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); closeMenu(); });
+
+// ---- The ⋮ menu ----
+function closeMenu() { $("chat-menu").hidden = true; $("btn-menu").setAttribute("aria-expanded", "false"); }
+$("btn-menu").addEventListener("click", (e) => { e.stopPropagation(); const m = $("chat-menu"); m.hidden = !m.hidden; $("btn-menu").setAttribute("aria-expanded", String(!m.hidden)); });
+$("open-wa").addEventListener("click", closeMenu);
+document.addEventListener("click", (e) => { if (!e.target.closest?.(".menu-wrap")) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+// ---- Drag the divider to resize the chat against the numbers ----
+(function splitter() {
+  const ws = $("workspace"), bar = $("split");
+  const clamp = (w) => Math.max(360, Math.min(w, window.innerWidth - 248 - 18 - 420));
+  const set = (w) => { const v = clamp(w); ws.style.setProperty("--chat-w", v + "px"); return v; };
+  const saved = Number(localStorage.getItem("maces.chatW")); if (saved) set(saved);
+  bar.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.classList.add("drag"); document.body.classList.add("resizing");
+    const startX = e.clientX, startW = parseFloat(getComputedStyle(ws).getPropertyValue("--chat-w")) || 520;
+    const dir = ws.classList.contains("swapped") ? -1 : 1;
+    const move = (ev) => set(startW + dir * (ev.clientX - startX));
+    const up = (ev) => {
+      bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", up); bar.classList.remove("drag"); document.body.classList.remove("resizing");
+      localStorage.setItem("maces.chatW", String(set(startW + dir * (ev.clientX - startX))));
+    };
+    bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", up);
+  });
+  bar.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const cur = parseFloat(getComputedStyle(ws).getPropertyValue("--chat-w")) || 520;
+    const dir = (e.key === "ArrowRight" ? 1 : -1) * (ws.classList.contains("swapped") ? -1 : 1);
+    localStorage.setItem("maces.chatW", String(set(cur + dir * 24)));
+  });
+  bar.addEventListener("dblclick", () => { localStorage.removeItem("maces.chatW"); ws.style.removeProperty("--chat-w"); });
+})();
 
 // ---- Sharing on/off ----
 async function loadSharing() {
@@ -224,9 +281,9 @@ async function loadSharing() {
   const paused = S.sharing.settings.paused;
   const card = $("sharing-card"); card.className = "sharing-card" + (paused ? " paused" : ""); card.textContent = "";
   card.append(el("div", {}, el("b", { text: paused ? "Sharing paused" : "Sharing: ON" }), el("span", { class: "small", text: paused ? "Nobody sees your portfolio" : "Portfolio visible" })),
-    el("button", { class: "btn small", text: paused ? "▶ Resume" : "❚❚ Pause", onclick: async () => {
+    el("button", { class: "btn small", onclick: async () => {
       try { await api("PATCH", "/api/sharing/settings", { paused: !paused }); await loadSharing(); loadConvo(); } catch (e) { toast(errText(e)); }
-    } }));
+    } }, paused ? "▶ Resume" : el("img", { class: "i", src: "/assets/img/icon-pause.svg", alt: "" }), paused ? "" : "Pause"));
 }
 
 // ---- One chat ----
@@ -279,18 +336,18 @@ function renderMembers() {
       const s = m.summary; fetched = fetched && fetched < s.fetchedAt ? fetched : s.fetchedAt;
       const lvlText = s.level === "ok" ? "OK · Checks clear" : `${LEVEL[s.level]} · ${s.summary}`;
       t.append(el("tr", { class: "click", onclick: () => openHoldings(m) },
-        el("td", {}, el("span", { class: "nm" }, avatar(m.name), name)),
-        el("td", { text: usd(s.totalValueUsd, { whole: true }) }),
-        el("td", {}, pctEl(s.unrealizedPnlPct)),
+        el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md"), name)),
+        el("td", { class: "v", text: usd(s.totalValueUsd, { whole: true }) }),
+        el("td", { class: "p" }, pctEl(s.unrealizedPnlPct)),
         el("td", { class: "rk lvl-" + s.level, text: lvlText }),
-        el("td", { class: "chev", text: "›" })));
+        el("td", { class: "chev" }, el("img", { class: "i", src: "/assets/img/icon-chev.svg", alt: "" }))));
     } else {
       const action = !m.onMaces
         ? el("button", { class: "link small", text: "Invite to share ↗", onclick: () => invite(m) })
         : m.isYou
           ? el("button", { class: "link small", text: S.sharing?.settings.paused ? "Paused · resume" : "Share here", onclick: () => (S.sharing?.settings.paused ? api("PATCH", "/api/sharing/settings", { paused: false }).then(() => { loadSharing(); loadConvo(); }) : askToShare(c)) })
           : el("span", { class: "muted small", text: WHY[m.why] || "Not shared" });
-      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
+      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md"), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
     }
   }
   box.append(t);

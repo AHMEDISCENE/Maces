@@ -79,6 +79,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { chats: chats.map((c) => ({ ...c, followed: set.has(c.jid) })) };
   });
 
+  // Find a WhatsApp chat by phone number (for direct chats WhatsApp has not listed yet).
+  app.post("/api/whatsapp/lookup", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const wa = uid != null && waOr503(reply);
+    if (uid == null || !wa) return;
+    const body = z.object({ phone: z.string().regex(/^\+?[0-9 ()-]{7,24}$/) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Type the number with country code, e.g. 2348012345678" });
+    const chat = await wa.lookupNumber(uid, body.data.phone);
+    if (!chat) return reply.code(404).send({ error: "That number is not on WhatsApp" });
+    return { chat };
+  });
+
   app.post("/api/conversations/follow", async (req, reply) => {
     const uid = requireUser(req, reply);
     const wa = uid != null && waOr503(reply);

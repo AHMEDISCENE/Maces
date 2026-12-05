@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
@@ -93,6 +93,16 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
+  // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
+  const assets = new Map<string, { body: Buffer; type: string }>();
+  for (const f of readdirSync(join(webDir, "img"))) if (f.endsWith(".svg")) assets.set("img/" + f, { body: readFileSync(join(webDir, "img", f)), type: "image/svg+xml" });
+  assets.set("fonts/inter.woff2", { body: readFileSync(join(webDir, "fonts", "inter.woff2")), type: "font/woff2" });
+  app.get<{ Params: { dir: string; file: string } }>("/assets/:dir/:file", async (req, reply) => {
+    const a = assets.get(`${req.params.dir}/${req.params.file}`);
+    if (!a) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", a.type).header("x-content-type-options", "nosniff").header("cache-control", "public, max-age=86400")
+      .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'").send(a.body);
+  });
   app.get("/setup", page("setup.html", html, "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
 
   app.get("/healthz", async () => {
