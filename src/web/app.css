@@ -880,3 +880,25 @@ textarea, input { caret-color: #087f76; }
 }
 .share-chip .sc-short { display: none; }
 @media (max-width: 640px) { .m-names .share-chip .sc-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .m-names .share-chip .sc-short { display: inline; } }
+
+/* Unpin your own call, and the call's end time */
+.unpin { display: inline-flex; align-items: center; gap: 4px; }
+.unpin[data-armed="1"] { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.mpin-end { display: inline-flex; align-items: center; gap: 6px; }
+.mpin-x { height: 32px; min-width: 32px; padding: 0 8px; border-radius: 16px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.mpin-x span { display: none; }
+.mpin-x[data-armed="1"] { color: var(--ink); font-weight: 700; background: var(--panel); }
+.mpin-x:hover { color: var(--ink); background: var(--panel); }
+.mpins-h > span:last-child { width: 124px; }
+@media (max-width: 640px) { .mpin-end { grid-area: q; } .mpin-x { min-width: 44px; height: 44px; } }
+/* Fixed columns so rows line up whether or not a row has an Unpin button */
+.mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) 96px 76px 80px 128px; }
+.mpin-now, .mpins-h .c-now { text-align: right; }
+.mpins-h .c-risk { width: auto; }
+.mpins-h > span:last-child { width: auto; }
+@media (max-width: 640px) {
+  .mpin { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .pc-acts:has(.unpin) { grid-template-columns: 1fr 1fr auto; }
+  .pc-acts .unpin { padding: 0 12px; }
+  .pc-acts .unpin[data-armed="1"] { background: var(--t-surface); }
+}

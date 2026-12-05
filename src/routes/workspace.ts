@@ -198,15 +198,27 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
-    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(["long", "short"]), note: z.string().trim().max(140).optional() }).strict().safeParse(req.body);
+    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(["long", "short"]), note: z.string().trim().max(140).optional(), expiresInHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).nullable().optional() }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Invalid call" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
     const recent = await db.query("SELECT count(*)::int AS n FROM calls WHERE pinned_by = $1 AND called_at > now() - interval '1 hour'", [uid]);
     if (recent.rows[0].n >= 10) return reply.code(429).send({ error: "You pinned 10 calls in the last hour. Wait a bit." });
-    const call = await ctx.calls.pin({ conversationId: p.data.id, userId: uid, tokenAddress: body.data.tokenAddress, direction: body.data.direction, note: body.data.note || null });
+    const call = await ctx.calls.pin({ conversationId: p.data.id, userId: uid, tokenAddress: body.data.tokenAddress, direction: body.data.direction, note: body.data.note || null, expiresInHours: body.data.expiresInHours ?? null });
     if (!call) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
     return { call: { id: call.id } };
+  });
+
+  // ---- Unpin your own call (silent: nothing is sent to WhatsApp) ----
+  app.delete<{ Params: { id: string; callId: string } }>("/api/conversations/:id/calls/:callId", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive(), callId: z.coerce.number().int().positive() }).safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
+    if (!(await ctx.calls.unpin(p.data.id, p.data.callId, uid))) return reply.code(404).send({ error: "You can only unpin your own calls" });
+    return { ok: true };
   });
 
   // ---- Price alerts on a level ----

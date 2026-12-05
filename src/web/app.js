@@ -372,21 +372,21 @@ function renderShareChip() {
   const paused = !!S.sharing?.settings.paused;
   const state = paused ? "paused" : me.summary ? "on" : "off";
   const text = { on: "Sharing your portfolio here", paused: "Sharing paused in every chat", off: "Not sharing your portfolio here" }[state];
-  const act = { on: "Pause", paused: "Resume", off: "Share" }[state];
+  const act = { on: "Stop", paused: "Resume", off: "Share" }[state];
   const go = async (ev) => {
     const btn = ev.currentTarget;
     if (state === "off") return askToShare(S.convos.find((x) => x.id === c.id) || c);
     btn.disabled = true;
     try {
-      await api("PATCH", "/api/sharing/settings", { paused: state === "on" });
-      toast(state === "on" ? "Sharing paused. Nobody sees your portfolio." : "Sharing is on again.");
+      if (state === "on") { await api("POST", "/api/sharing/decision", { conversationId: c.id, status: "stopped" }); toast(`Stopped sharing with ${c.title || "this chat"}. Other chats are unchanged.`); }
+      else { await api("PATCH", "/api/sharing/settings", { paused: false }); toast("Sharing is on again."); }
       await loadSharing(); loadConvo();
     } catch (e) { toast(errText(e)); btn.disabled = false; }
   };
   for (const b of boxes) {
     b.hidden = false; b.className = "share-chip " + state;
     const short = { on: "Sharing here", paused: "Paused everywhere", off: "Not sharing here" }[state];
-    b.replaceChildren(el("i", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sc-long", text }), el("span", { class: "sc-short", text: short, "aria-hidden": "true" }), el("button", { type: "button", text: act, "aria-label": `${act} sharing`, onclick: go }));
+    b.replaceChildren(el("i", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sc-long", text }), el("span", { class: "sc-short", text: short, "aria-hidden": "true" }), el("button", { type: "button", text: act, "aria-label": state === "on" ? "Stop sharing in this chat" : `${act} sharing`, onclick: go }));
   }
 }
 $("btn-share-toggle").addEventListener("click", async () => {
@@ -624,11 +624,11 @@ function renderMarketRow() {
       list.append(el("div", { class: "mpin", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
           el("b", { text: callTitle(c) }),
-          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
+          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}${endsIn(c)}` })),
         el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
         el("span", { class: "mpin-pct" }, pctEl(callResult(c), "—")),
         pinRisk(c),
-        el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" }))));
+        el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
     }
     box.append(list);
   } else if (act) {
@@ -650,6 +650,28 @@ async function loadCalls() {
   const id = S.convoId;
   try { const r = await api("GET", `/api/conversations/${id}/calls`); if (id !== S.convoId) return; S.calls = r.calls; } catch { S.calls = []; }
   renderCalls(); renderMarketRow();
+}
+// "ends in 2d" for a call with an expiry the caller chose.
+function endsIn(c) {
+  if (!c.expiresAt) return "";
+  const s = Math.max(0, (new Date(c.expiresAt) - Date.now()) / 1000);
+  return " · ends in " + (s < 3600 ? Math.max(1, Math.round(s / 60)) + " min" : s < 86400 ? Math.round(s / 3600) + "h" : Math.round(s / 86400) + "d");
+}
+// Your own call only. First tap arms, second tap unpins; nothing is sent to WhatsApp.
+function unpinBtn(c, cls = "link small") {
+  if (!c.caller.isYou || !c.id) return "";
+  const b = el("button", { type: "button", class: cls + " unpin", "aria-label": `Unpin ${callTitle(c)}`, onclick: async (ev) => {
+    ev.stopPropagation();
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1"; const old = b.innerHTML; b.textContent = "Tap again to unpin";
+      setTimeout(() => { if (b.isConnected && b.dataset.armed === "1") { b.dataset.armed = ""; b.innerHTML = old; } }, 3000);
+      return;
+    }
+    b.disabled = true;
+    try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${c.id}`); toast(`${callTitle(c)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
+    catch (e) { toast(errText(e)); b.disabled = false; }
+  } }, icon("x", 14), el("span", { text: "Unpin" }));
+  return b;
 }
 function callTitle(c) { return (c.direction ? (c.direction === "long" ? "Long " : "Short ") : "") + (c.token.symbol || short(c.token.address)); }
 function callResult(c) {
@@ -709,13 +731,14 @@ function pinCard(c, slot, total) {
     el("div", { class: "pc-row" },
       el("span", { class: "pb-pin" }, icon("pin", 17)),
       el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? pctEl(r, "") : "",
-        el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
+        el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}${endsIn(c)}` })),
       pinRisk(c),
       total > 1 ? el("span", { class: "pb-n", text: `${(S.calls.slice(0, 5).indexOf(c)) + 1}/${total}` }) : "",
       el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } }, icon("up", 18))),
     el("div", { class: "pc-acts" },
       el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); openMarket(null, c.token.address); } }, icon("chart", 16), "Open in Market"),
-      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } }, icon("quote", 16), "Quote in chat")));
+      el("button", { type: "button", onclick: (ev) => { ev.stopPropagation(); quoteCall(c); toggleCard(card, false); } }, icon("quote", 16), "Quote in chat"),
+      unpinBtn(c, "")));
   return card;
 }
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
@@ -784,11 +807,11 @@ function renderCalls() {
   const f = c.followers[0];
   box.append(
     el("h4", {}, callTitle(c), el("small", {}, pctEl(callResult(c), ""))),
-    el("p", { class: "small", text: `${c.direction ? "Pinned" : "Posted"} by ${by} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry" : "no price at call"} · ${ago(c.calledAt)}` }),
+    el("p", { class: "small", text: `${c.direction ? "Pinned" : "Posted"} by ${by} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry" : "no price at call"} · ${ago(c.calledAt)}${endsIn(c)}` }),
     el("p", { class: "small" }, el("span", { class: "lvl-" + c.riskAtCall.level, text: LEVEL[c.riskAtCall.level] + " at entry" }), " · " + riskWhy(c.riskAtCall.level, c.riskAtCall.reasons.slice(0, 1))),
     c.note ? el("p", { class: "small muted", text: "“" + c.note + "”" }) : "",
     f ? el("p", { class: "small" }, el("b", { text: `${f.isYou ? "You" : f.name || "A member"} followed · ${ago(f.followedAt).replace(" ago", "")} after` }), c.followers.length > 1 ? ` and ${c.followers.length - 1} more` : "") : el("p", { class: "small muted", text: "Nobody followed yet" }),
-    el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("button", { class: "link small quote-btn", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat")));
+    el("div", { class: "row" }, el("span", { class: "small muted", text: "Not financial advice" }), el("span", { class: "row", style: "margin-left:auto;gap:14px" }, unpinBtn(c), el("button", { class: "link small quote-btn", onclick: () => quoteCall(c) }, icon("quote", 14), "Quote in chat"))));
   if (S.calls.length > 1) {
     const more = el("div", { class: "more" });
     for (const k of S.calls.slice(1, 5)) more.append(el("div", { class: "it" }, el("span", {}, el("b", { text: callTitle(k) }), " · " + (k.caller.isYou ? "you" : k.caller.name || "member") + " · " + ago(k.calledAt)), el("span", { class: "row" }, pctEl(callResult(k), ""), el("button", { class: "link small", "aria-label": "Quote " + callTitle(k) + " in chat", title: "Quote in chat", onclick: () => quoteCall(k) }, icon("quote", 14)))));
@@ -1011,14 +1034,17 @@ async function showToken(box, address, focus) {
   const seg = el("div", { class: "seg" });
   for (const d of ["long", "short"]) seg.append(el("button", { class: d === dir ? "on" : null, text: d === "long" ? "Long" : "Short", onclick: (ev) => { dir = d; seg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); } }));
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
+  const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
+    el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
+    el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
   const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
     pinGo.disabled = true;
-    try { await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined }); toast(`Call pinned in ${chat.title}`); closeDrawer(); loadCalls(); }
+    try { await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null }); toast(`Call pinned in ${chat.title}`); closeDrawer(); loadCalls(); }
     catch (e) { toast(errText(e)); pinGo.disabled = false; }
   } });
   const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    el("div", { class: "row" }, seg, note, pinGo),
-    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
+    el("div", { class: "row" }, seg, note, expiry, pinGo),
+    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is sent to WhatsApp. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   const side = el("select", { class: "field" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
   const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", style: "width:130px", value: tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "" });
   const share = el("input", { type: "checkbox", checked: !!chat });
