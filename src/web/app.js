@@ -229,24 +229,35 @@ async function loadObChats() {
     const { chats } = await api("GET", "/api/whatsapp/chats");
     box.textContent = "";
     if (!chats.length) { box.append(el("p", { class: "muted small", text: "No chats found yet. WhatsApp can take a minute to send them after linking." }), el("button", { class: "btn small", text: "Try again", onclick: loadObChats })); return; }
-    for (const c of chats) box.append(obChatRow(c));
+    const followed = chats.filter((c) => c.followed), rest = chats.filter((c) => !c.followed);
+    if (followed.length) {
+      const sw = el("input", { type: "checkbox", role: "switch", id: "ob-show-followed", checked: localStorage.getItem("maces.hideFollowed") !== "1",
+        onchange: (ev) => { localStorage.setItem("maces.hideFollowed", ev.target.checked ? "0" : "1"); filterObChats(); } });
+      box.append(el("div", { class: "ob-group-h" }, el("span", { text: `Already following · ${followed.length}` }), el("label", { class: "ob-sw", for: "ob-show-followed" }, el("span", { text: "Show" }), sw)));
+      for (const c of followed) box.append(obChatRow(c));
+      if (rest.length) box.append(el("div", { class: "ob-group-h ob-rest", text: "Other chats" }));
+    }
+    for (const c of rest) box.append(obChatRow(c));
     filterObChats();
     updateContinue();
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
 }
 function obChatRow(c, checked = false) {
   const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
-  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase() }, cb, avatar(c.title, "", c.kind === "group"), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
+  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group"), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
 }
 // Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
 function filterObChats() {
   const q = $("ob-find").value.trim().toLowerCase(), digits = q.replace(/\D/g, "");
   const isNum = /^\+?[0-9 ()-]{7,}$/.test(q) && digits.length >= 7;
   let shown = 0;
-  for (const l of document.querySelectorAll("#ob-chats label")) {
+  // Typing a name or number shows just the matches; otherwise the followed chats can be folded away.
+  const hideFollowed = !q && $("ob-show-followed") && !$("ob-show-followed").checked;
+  for (const l of document.querySelectorAll("#ob-chats label[data-find]")) {
     const hit = !q || l.dataset.find.includes(q) || (isNum && l.dataset.find.replace(/\D/g, "").includes(digits));
-    l.hidden = !hit; if (hit) shown++;
+    l.hidden = !hit || (hideFollowed && l.dataset.followed === "1"); if (hit) shown++;
   }
+  for (const h of document.querySelectorAll("#ob-chats .ob-group-h")) h.hidden = !!q;
   const box = $("ob-lookup"); box.textContent = "";
   if (isNum && !shown) box.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
     ev.target.disabled = true; $("ob-3-err").textContent = "";
@@ -258,10 +269,10 @@ function filterObChats() {
   } }));
 }
 $("ob-find").addEventListener("input", filterObChats);
-function updateContinue() { $("ob-continue").disabled = !document.querySelector("#ob-chats input:checked:not(:disabled)") && !S.convos.length; }
+function updateContinue() { $("ob-continue").disabled = !document.querySelector("#ob-chats input[data-jid]:checked:not(:disabled)") && !S.convos.length; }
 $("ob-continue").addEventListener("click", async () => {
   $("ob-3-err").textContent = "";
-  const jids = [...document.querySelectorAll("#ob-chats input:checked:not(:disabled)")].map((i) => i.dataset.jid);
+  const jids = [...document.querySelectorAll("#ob-chats input[data-jid]:checked:not(:disabled)")].map((i) => i.dataset.jid);
   try {
     if (jids.length) { const r = await api("POST", "/api/conversations/follow", { jids }); if (r.conversationIds?.[0]) S.convoId = r.conversationIds[0]; }
     S.convos = (await api("GET", "/api/conversations")).conversations;
@@ -339,17 +350,46 @@ function renderChatList() {
   const nav = $("chat-list"); nav.textContent = "";
   for (const c of S.convos) {
     nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null, onclick: () => { openConvo(c.id); setMView("chat"); } },
+      chatStrip(c.id),
       avatar(c.title, "", c.kind === "group"),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       el("span", { class: "ci-meta" },
         c.lastMessage ? el("time", { text: listTime(c.lastMessage.sentAt) }) : "",
         el("span", { class: "ci-flags" },
-          c.risk ? el("span", { class: "ci-risk " + c.risk, title: `${LEVEL[c.risk]} call in the last 24h`, role: "img", "aria-label": `${LEVEL[c.risk]} call in the last 24 hours` }, icon("warn", 13)) : "",
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
           c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : ""))));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
+  fillChatStates();
+}
+// ---- Portfolio state per chat: a thin strip on the chat's edge ----
+// Green, orange or red is the worst risk among the portfolios shared in that chat (yours included).
+// Learned when a chat is opened, and filled in quietly for the rest, one chat at a time.
+S.chatState = (() => { try { return JSON.parse(localStorage.getItem("maces.chatState") || "{}"); } catch { return {}; } })();
+const STATE_TTL = 10 * 60_000; let stateBusy = false;
+function chatLevelOf(convo) {
+  const lv = (convo.members || []).filter((m) => m.visible && m.summary?.level).map((m) => m.summary.level);
+  return lv.includes("danger") ? "danger" : lv.includes("caution") ? "caution" : lv.length ? "ok" : null;
+}
+function rememberChatState(id, convo) {
+  S.chatState[id] = { level: chatLevelOf(convo), at: Date.now() };
+  try { localStorage.setItem("maces.chatState", JSON.stringify(S.chatState)); } catch { /* storage full or off */ }
+}
+function chatStrip(id) {
+  const lvl = S.chatState[id]?.level;
+  if (!lvl) return "";
+  const say = { ok: "Shared portfolios look OK", caution: "A shared portfolio needs caution", danger: "A shared portfolio is in danger" }[lvl];
+  return el("i", { class: "ci-strip " + lvl, role: "img", title: say, "aria-label": say });
+}
+async function fillChatStates() {
+  if (stateBusy || document.hidden) return;
+  const next = S.convos.find((c) => !S.chatState[c.id] || Date.now() - S.chatState[c.id].at > STATE_TTL);
+  if (!next) return;
+  stateBusy = true;
+  try { rememberChatState(next.id, await api("GET", `/api/conversations/${next.id}`)); } catch { S.chatState[next.id] = { level: null, at: Date.now() }; }
+  stateBusy = false;
+  setTimeout(() => { renderChatList(); }, 1500);
 }
 
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
@@ -524,6 +564,7 @@ async function loadConvo() {
     const c = await api("GET", `/api/conversations/${id}`);
     if (id !== S.convoId) return;
     S.convo = c; renderMembers(); renderMarketRow(); renderShareChip();
+    const before = S.chatState[id]?.level; rememberChatState(id, c); if (before !== S.chatState[id].level) renderChatList();
   } catch (e) { $("members").replaceChildren(el("p", { class: "err", text: errText(e) })); }
 }
 

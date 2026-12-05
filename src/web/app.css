@@ -1209,3 +1209,29 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .ci-risk.danger { color: var(--danger, #ab3333); }
 /* Narrow Overview list: the header has no graph column, so no empty row */
 @container (max-width: 400px) { .mpins-h::before { display: none; } }
+
+/* ---- Chat list: portfolio state strip on the right edge ---- */
+.chat-item { position: relative; }
+.ci-strip { position: absolute; right: 0; top: 14px; bottom: 14px; width: 4px; border-radius: 2px 0 0 2px; }
+.ci-strip.ok { background: #13a36b; }
+.ci-strip.caution { background: #e08a1e; }
+.ci-strip.danger { background: #d23a32; }
+@media (max-width: 640px) { .ci-strip { right: -4px; top: 16px; bottom: 16px; } }
+
+/* ---- Unpin: the red sits behind the card and runs under its rounded edge, so the two join ---- */
+@media (max-width: 640px) {
+  .pc-under { width: 120px; padding: 0 0 0 28px; border-radius: 18px; box-shadow: none; }
+}
+
+/* ---- Search keeps a clear gap from the nav (group stays centred) ---- */
+@media (max-width: 640px) {
+  #workspace:not([hidden]) ~ .m-nav, body[data-mview="overview"] .m-nav { transform: translateX(calc(-50% - 33px)); }
+  body[data-mview="chat"] #workspace:not([hidden]) ~ .m-nav { transform: translate(calc(-50% - 33px), 140%); }
+  #workspace:not([hidden]) ~ .m-search { left: calc(50% + 125px); }
+}
+
+/* ---- Chat picker: followed chats first, with a switch to fold them ---- */
+.ob-group-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 2px 6px; font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ob-group-h.ob-rest { border-top: 1px solid var(--divider); margin-top: 6px; padding-top: 14px; }
+.ob-group-h[hidden] { display: none; }
+.ob-sw { display: inline-flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-weight: 600; cursor: pointer; }
