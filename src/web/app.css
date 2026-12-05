@@ -906,3 +906,34 @@ textarea, input { caret-color: #087f76; }
 
 /* Headings focused when a dialog opens: no ring for that programmatic focus */
 .drawer h2:focus, .drawer h3:focus, .modal h2:focus, .drawer:focus, .modal:focus { outline: none; }
+
+/* ---- Minor fixes from the critique ---- */
+/* F52: no lone words at the end of paragraphs; balanced headings */
+p, .muted, .small { text-wrap: pretty; }
+h1, h2, h3, h4 { text-wrap: balance; }
+/* F38: risk badges in normal case everywhere */
+.b { text-transform: none; font-size: 12px; letter-spacing: 0; }
+.pc-risk { font-size: 11.5px; }
+/* F23: "since call" beside every call result */
+.since-l { font-size: .8em; font-weight: 500; color: var(--muted); }
+/* F39: the Maces mark on private risk notices */
+.msg .who .mark { flex: none; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; background: var(--navy); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: -.02em; }
+[data-theme="night"] .msg .who .mark { color: #192f39; }
+/* F50: quoted call text inside bubbles reads at full strength */
+.msg .quote { color: var(--ink); }
+/* F48: the column swap only exists on wide screens */
+@media (max-width: 1100px) { #btn-swap { display: none; } }
+@media (max-width: 640px) {
+  /* F47: your own bubbles stand apart from the page */
+  .msg.me { background: var(--mine); }
+  .msg .quote { color: var(--t-ink); }
+  .since-l { color: var(--t-muted); }
+  /* F15: no bottom nav on the overview either; the tabs and back button do that job */
+  body[data-mview="overview"] .m-nav { transform: translate(-50%, 140%); opacity: 0; pointer-events: none; }
+  /* F16: the tab already says Overview */
+  .m-ov-title { display: none !important; }
+  /* F44: footer lines stack instead of wrapping raggedly */
+  .data-foot { flex-direction: column; gap: 4px; }
+  /* F45: smaller avatar so the chat title has room */
+  .m-bar .av.m42 { width: 32px; height: 32px; }
+}
