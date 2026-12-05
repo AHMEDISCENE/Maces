@@ -855,3 +855,28 @@ textarea, input { caret-color: #087f76; }
 .mpins-h > span { white-space: nowrap; }
 .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) auto 76px auto auto; }
 @media (max-width: 640px) { .mpin { grid-template-columns: minmax(0, 1fr) auto auto; } }
+
+/* Sharing status under the chat title (F6): always visible, one action */
+.share-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 10px; height: 30px; padding: 0 4px 0 12px; border-radius: 15px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; color: var(--ink); max-width: 100%; }
+.share-chip[hidden] { display: none; }
+.share-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.share-chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.share-chip.on { background: #e3f3f1; border-color: #bfe2dd; color: #0b4f4a; }
+.share-chip.on .dot { background: #087f76; box-shadow: 0 0 0 3px rgba(8,127,118,.18); }
+.share-chip.paused .dot { background: transparent; border: 2px solid var(--muted); width: 9px; height: 9px; }
+.share-chip button { flex: none; height: 24px; padding: 0 10px; border-radius: 12px; border: 0; background: var(--card, #fff); color: inherit; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color .18s var(--ease-out); }
+.share-chip button:hover { background: var(--bg); }
+.share-chip button:disabled { opacity: .5; cursor: default; }
+[data-theme="night"] .share-chip.on { background: #12342f; border-color: #1d4a44; color: #bfeee7; }
+[data-theme="night"] .share-chip.on .dot { background: #5fd1c4; }
+[data-theme="night"] .share-chip button { background: #243653; }
+@media (max-width: 640px) {
+  .m-names .share-chip { display: inline-flex; margin-top: 6px; height: 26px; font-size: 12px; background: var(--t-surface); border-color: var(--t-line); color: var(--t-ink); }
+  .m-names .share-chip[hidden] { display: none; }
+  .m-names .share-chip span { display: inline; margin: 0; font-size: 12px; color: inherit; }
+  .m-names .share-chip button { height: 20px; background: var(--t-tint); }
+  .m-names .share-chip.on { background: #e3f3f1; border-color: #bfe2dd; color: #0b4f4a; }
+  [data-theme="night"] .m-names .share-chip.on { background: #12342f; border-color: #1d4a44; color: #bfeee7; }
+}
+.share-chip .sc-short { display: none; }
+@media (max-width: 640px) { .m-names .share-chip .sc-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .m-names .share-chip .sc-short { display: inline; } }

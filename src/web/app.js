@@ -362,6 +362,32 @@ async function loadSharing() {
   const b = $("btn-share-toggle"); b.hidden = !!S.me?.judge;
   b.querySelector("span").textContent = paused ? "Resume sharing" : "Pause sharing";
   b.querySelector("img").hidden = paused;
+  renderShareChip();
+}
+// Always say, under the chat title, whether this chat can see your portfolio, with the one action that changes it.
+function renderShareChip() {
+  const boxes = [$("share-chip"), $("m-share")];
+  const c = S.convo; const me = c?.members?.find((m) => m.isYou);
+  if (!c || !me || S.me?.judge) { boxes.forEach((b) => { b.hidden = true; }); return; }
+  const paused = !!S.sharing?.settings.paused;
+  const state = paused ? "paused" : me.summary ? "on" : "off";
+  const text = { on: "Sharing your portfolio here", paused: "Sharing paused in every chat", off: "Not sharing your portfolio here" }[state];
+  const act = { on: "Pause", paused: "Resume", off: "Share" }[state];
+  const go = async (ev) => {
+    const btn = ev.currentTarget;
+    if (state === "off") return askToShare(S.convos.find((x) => x.id === c.id) || c);
+    btn.disabled = true;
+    try {
+      await api("PATCH", "/api/sharing/settings", { paused: state === "on" });
+      toast(state === "on" ? "Sharing paused. Nobody sees your portfolio." : "Sharing is on again.");
+      await loadSharing(); loadConvo();
+    } catch (e) { toast(errText(e)); btn.disabled = false; }
+  };
+  for (const b of boxes) {
+    b.hidden = false; b.className = "share-chip " + state;
+    const short = { on: "Sharing here", paused: "Paused everywhere", off: "Not sharing here" }[state];
+    b.replaceChildren(el("i", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sc-long", text }), el("span", { class: "sc-short", text: short, "aria-hidden": "true" }), el("button", { type: "button", text: act, "aria-label": `${act} sharing`, onclick: go }));
+  }
 }
 $("btn-share-toggle").addEventListener("click", async () => {
   closeMenu();
@@ -377,7 +403,7 @@ async function openConvo(id) {
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
-  clearQuote(); pinIdx = 0;
+  clearQuote(); pinIdx = 0; renderShareChip();
   $("m-name").textContent = meta?.title || "Chat";
   $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
   $("m-tab-ov").textContent = meta?.kind === "group" ? "Group overview" : "Overview";
@@ -419,7 +445,7 @@ async function loadConvo() {
   try {
     const c = await api("GET", `/api/conversations/${id}`);
     if (id !== S.convoId) return;
-    S.convo = c; renderMembers(); renderMarketRow();
+    S.convo = c; renderMembers(); renderMarketRow(); renderShareChip();
   } catch (e) { $("members").replaceChildren(el("p", { class: "err", text: errText(e) })); }
 }
 
