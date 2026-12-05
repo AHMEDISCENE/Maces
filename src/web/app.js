@@ -653,6 +653,14 @@ function icon(name, size = 18) {
 // folded into a small "pinned" pill.
 const PIN_EASE = "cubic-bezier(.22,.9,.3,1)";
 function pinOrder() { const calls = S.calls.slice(0, 5); const n = calls.length; return calls.map((_, i) => calls[(pinIdx + i) % n]); }
+// Current risk when we have a fresh check, else the risk frozen at the call, said as such.
+function pinRisk(c) {
+  const now = S.riskNow?.[c.token.address];
+  const level = now ? now.level : c.riskAtCall.level;
+  const why = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at call · ${riskWhy(level, c.riskAtCall.reasons)}`;
+  const b = badge(level); b.classList.add("pc-risk"); b.title = why; b.setAttribute("aria-label", "Risk: " + why);
+  return b;
+}
 function pinCard(c, slot, total) {
   const r = callResult(c);
   const card = el("div", { class: "pc", "data-slot": String(slot) },
@@ -660,6 +668,7 @@ function pinCard(c, slot, total) {
       el("span", { class: "pb-pin" }, icon("pin", 17)),
       el("span", { class: "grow" }, el("b", { text: callTitle(c) }), " ", r != null ? pctEl(r, "") : "",
         el("div", { class: "pb-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}` })),
+      pinRisk(c),
       total > 1 ? el("span", { class: "pb-n", text: `${(S.calls.slice(0, 5).indexOf(c)) + 1}/${total}` }) : "",
       el("button", { type: "button", class: "pb-hide", "aria-label": "Hide pinned calls", onclick: (ev) => { ev.stopPropagation(); setPinsHidden(true); } }, icon("up", 18))),
     el("div", { class: "pc-acts" },

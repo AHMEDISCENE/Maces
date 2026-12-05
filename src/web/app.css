@@ -133,7 +133,7 @@ img.i { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; 
 .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; margin: 6px 0 0 4px; }
 .msg .placeholder { color: var(--muted); font-style: italic; }
 .msg.notice { background: var(--notice-bg); border: 1px dashed var(--danger); }
-.msg.notice.caution { background: #fffaf0; border-color: var(--caution-bar); }
+.msg.notice.caution { background: var(--caution-bg); border-color: var(--caution-bar); }
 .msg.pending { opacity: .6; }
 .empty { color: var(--muted); text-align: center; margin: auto; max-width: 300px; }
 .composer { display: flex; gap: 10px; align-items: center; margin: 12px 24px 23px; background: var(--composer); border-radius: var(--r); min-height: 56px; padding: 9px 9px 9px 16px; }
@@ -307,10 +307,12 @@ tr:last-child td { border-bottom: 0; }
 :root, [data-theme="blue"] {
   --t-bg: #e8eff5; --t-bg-img: none; --t-surface: #fff; --t-tint: #deeaf2; --t-accent: #bfe4ea; --t-accent-ink: #192f39;
   --t-ink: #173b56; --t-muted: #536a7b; --t-line: #deeaf2; --t-danger-bg: #fbe6e2; --t-danger-ink: #a33432;
+  --t-caution-bg: #fbf0d7; --t-caution-ink: #7a5714;
 }
 [data-theme="pistachio"] {
   --t-bg: #f1f4eb; --t-surface: #fff; --t-tint: #e6eddc; --t-accent: #cde7a2; --t-accent-ink: #192f39;
   --t-ink: #232b21; --t-muted: #596654; --t-line: #e6eddc; --t-danger-bg: #fbe6e2; --t-danger-ink: #a33432;
+  --t-caution-bg: #f9eccb; --t-caution-ink: #735111;
   /* desktop */
   --bg: #f1f4eb; --panel: #fafbf6; --ink: #232b21; --ink2: #232b21; --muted: #596654; --border: #dfe5d4; --divider: #e6eddc;
   --navy: #2f4a1f; --navy-sub: #cde7a2; --theirs: #eef2e6; --mine: #cde7a2; --composer: #eef2e6; --share: #e6eddc; --link: #4c6b2a;
@@ -319,7 +321,10 @@ tr:last-child td { border-bottom: 0; }
   --t-bg: #0a1024; --t-bg-img: linear-gradient(180deg, #04060f 0%, #0a1024 33%, #14213f 67%, #22355e 100%);
   --t-surface: #14213a; --t-tint: #243653; --t-accent: #a9c4ed; --t-accent-ink: #192f39;
   --t-ink: #eff4fb; --t-muted: #bbccdd; --t-line: #243653; --t-danger-bg: #38202c; --t-danger-ink: #ffb2af;
+  --t-caution-bg: #33291a; --t-caution-ink: #f3cf85;
   color-scheme: dark;
+  /* risk on desktop: amber stays amber, just set for the dark ground */
+  --caution-bg: #33291a; --caution: #f3cf85; --caution-text: #f3cf85; --caution-bar: #c99a3c;
   /* desktop */
   --bg: #0a1024; --panel: #101a30; --card: #14213a; --ink: #eff4fb; --ink2: #eff4fb; --muted: #bbccdd; --border: #243653; --divider: #243653;
   --navy: #a9c4ed; --navy-sub: #192f39; --theirs: #14213a; --mine: #243653; --composer: #14213a; --share: #243653; --link: #a9c4ed;
@@ -391,7 +396,8 @@ tr:last-child td { border-bottom: 0; }
   .msg .who .av.sm { width: 25px; height: 25px; }
   .msg .who time { font-size: 12px; color: var(--t-muted); }
   .msg .body { font-size: 15px; margin: 14px 0 0 2px; }
-  .msg.notice, .msg.notice.caution { background: var(--t-danger-bg); border: 0; }
+  .msg.notice { background: var(--t-danger-bg); border: 0; }
+  .msg.notice.caution { background: var(--t-caution-bg); }
   .composer { margin: 8px 14px 20px; min-height: 56px; border-radius: 21px; background: var(--t-surface); padding: 7px 10px 7px 17px; }
   .composer textarea { color: var(--t-ink); }
   .composer textarea::placeholder { color: var(--t-muted); }
@@ -413,6 +419,9 @@ tr:last-child td { border-bottom: 0; }
   .strip { border-radius: 18px; padding: 12px 15px 14px; }
   .strip.danger { background: var(--t-danger-bg); }
   .strip .tag.danger { color: var(--t-danger-ink); }
+  .strip.caution { background: var(--t-caution-bg); }
+  .strip .tag.caution { color: var(--t-caution-ink); }
+  .b.caution { background: var(--t-caution-bg); color: var(--t-caution-ink); }
   .strip h4, .strip .val { font-size: 20px; }
   .section-head { padding: 0 4px; }
   .section-head h3 { font-size: 18px; }
@@ -721,3 +730,6 @@ textarea, input { caret-color: #087f76; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }
+
+/* Pinned-call risk badge: the risk travels with the call (F5) */
+.pc-risk { flex: none; padding: 4px 7px; font-size: 10.5px; letter-spacing: .02em; }
