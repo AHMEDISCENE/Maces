@@ -58,9 +58,27 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   const origin = new URL(config.APP_ORIGIN);
   const secureCookie = origin.protocol === "https:";
 
-  function userId(req: FastifyRequest): number | null {
-    return readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]);
+  // Judges get their own cookie, signed with a separate key, that opens the demo account read-only.
+  const JUDGE_COOKIE = "maces_judge";
+  const judgeSecret = config.SESSION_SECRET + ":judge";
+  const judgeOn = config.JUDGE_ACCESS_CODE.length >= 12 && config.JUDGE_USER_ID > 0;
+  function judgeId(req: FastifyRequest): number | null {
+    if (!judgeOn || readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]) != null) return null;
+    const id = readSession(judgeSecret, req.cookies[JUDGE_COOKIE]);
+    return id === config.JUDGE_USER_ID ? id : null;
   }
+  function userId(req: FastifyRequest): number | null {
+    return readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]) ?? judgeId(req);
+  }
+  // Read only: a judge can look, never change, send or link anything, and never see the demo phone's chat list.
+  app.addHook("preHandler", async (req, reply) => {
+    if (judgeId(req) == null) return;
+    const path = req.url.split("?")[0]!;
+    const write = req.method !== "GET" && req.method !== "HEAD" && path !== "/api/auth/logout";
+    if (write || path === "/api/whatsapp/chats" || path.startsWith("/api/invites")) {
+      return reply.code(403).send({ error: "Read only. Judges can look but not change anything." });
+    }
+  });
   function requireUser(req: FastifyRequest, reply: FastifyReply): number | null {
     const id = userId(req);
     if (id == null) void reply.code(401).send({ error: "Sign in first" });
@@ -91,6 +109,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
   app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
@@ -174,6 +193,26 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
 
   app.post("/api/auth/logout", async (_req, reply) => {
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    reply.clearCookie(JUDGE_COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
+  // Judge sign-in with the access code from the submission README. Few tries, to stop guessing.
+  const judgeTries = new Map<string, number[]>();
+  app.post("/api/auth/judge", async (req, reply) => {
+    if (!judgeOn) return reply.code(404).send({ error: "Judge access is not set up" });
+    const now = Date.now();
+    const tries = (judgeTries.get(req.ip) ?? []).filter((t) => t > now - 10 * 60_000);
+    if (tries.length >= 10) return reply.code(429).send({ error: "Too many tries. Wait 10 minutes." });
+    tries.push(now); judgeTries.set(req.ip, tries);
+    const body = z.object({ code: z.string().max(200) }).safeParse(req.body);
+    if (!body.success || !safeEqual(body.data.code.trim(), config.JUDGE_ACCESS_CODE)) {
+      return reply.code(401).send({ error: "That code is not right. It is in the submission README." });
+    }
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    reply.setCookie(JUDGE_COOKIE, signSession(judgeSecret, config.JUDGE_USER_ID), {
+      path: "/", httpOnly: true, secure: secureCookie, sameSite: "lax", maxAge: Math.floor(SESSION_TTL_MS / 1000),
+    });
     return { ok: true };
   });
 
@@ -185,7 +224,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       [uid],
     );
     const u = await db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [uid]);
-    return { userId: uid, displayName: u.rows[0]?.display_name ?? null, wallets: wallets.rows };
+    return { userId: uid, displayName: u.rows[0]?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null };
   });
 
   // ---- Own wallets (sharing with others comes with the chat features) ----

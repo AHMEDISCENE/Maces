@@ -9,6 +9,36 @@
 <body>
 <div id="banner" class="banner" hidden></div>
 
+<!-- Judge bar: shown only in the read-only judge view -->
+<div id="judge-bar" class="judge-bar" hidden>
+  <span><b>👁 Judge view · read only</b></span>
+  <span class="jb-text">Team-owned demo wallets on Solana mainnet. Prices and risk from CoinGecko.</span>
+  <span class="grow"></span>
+  <a id="judge-solscan" class="jb-btn" target="_blank" rel="noopener noreferrer" hidden>Demo wallets on Solscan <img class="i" src="/assets/img/icon-ext.svg" alt=""></a>
+  <button id="judge-out" class="jb-out">Sign out</button>
+</div>
+
+<!-- Judge sign-in -->
+<section id="judge-signin" class="judge-signin" hidden>
+  <h1 class="logo">maces.</h1>
+  <form class="judge-card" id="judge-form">
+    <div class="key">⚷</div>
+    <h2>Judge access</h2>
+    <p class="muted">A read-only workspace with the team's demo wallets, trading live on Solana mainnet.</p>
+    <label class="jl" for="judge-code">Access code</label>
+    <input id="judge-code" class="judge-input" autocomplete="off" spellcheck="false" placeholder="LONGTAIL-">
+    <p class="muted small">Found in the submission README.</p>
+    <button class="judge-go" type="submit">Enter workspace →</button>
+    <div class="err" id="judge-err"></div>
+    <ul class="judge-ticks">
+      <li>No wallet or WhatsApp account needed</li>
+      <li>Nothing you do here posts anywhere</li>
+      <li>Every trade links to Solscan so you can check the numbers</li>
+    </ul>
+  </form>
+  <p class="foot muted small">Data by CoinGecko</p>
+</section>
+
 <!-- Onboarding: wallet, WhatsApp, chats -->
 <section id="onboarding" class="onb" hidden>
   <h1 class="logo">maces.</h1>
@@ -53,10 +83,10 @@
     <h1 class="logo">maces.</h1>
     <div class="label">Followed chats</div>
     <nav id="chat-list" class="chat-list"></nav>
-    <button class="link add-chats" id="btn-add-chats">+ Follow more chats</button>
+    <button class="link add-chats no-judge" id="btn-add-chats">+ Follow more chats</button>
     <div class="grow"></div>
     <div id="sharing-card" class="sharing-card"></div>
-    <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="icon-btn" id="btn-settings" aria-label="Settings" title="Settings"><img src="/assets/img/icon-settings.svg" alt="" width="18" height="18"></button></div>
+    <div class="me-row"><span id="me-avatar"></span><b id="me-name">You</b><button class="icon-btn no-judge" id="btn-settings" aria-label="Settings" title="Settings"><img src="/assets/img/icon-settings.svg" alt="" width="18" height="18"></button></div>
   </aside>
 
   <main class="chat">

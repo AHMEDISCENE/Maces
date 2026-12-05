@@ -72,6 +72,7 @@ run("API end to end", () => {
     const config = loadConfig({
       DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), HELIUS_WEBHOOK_SECRET: HELIUS_SECRET,
       APP_ORIGIN: "https://maces.test", NODE_ENV: "test",
+      JUDGE_ACCESS_CODE: "LONGTAIL-test-code", JUDGE_USER_ID: "1",
     });
     const cg = new CoinGecko({ apiKey: "test", fetchImpl: fakeFetch(calls) });
     const quiet = { info: () => {}, warn: () => {}, error: () => {} };
@@ -146,5 +147,20 @@ run("API end to end", () => {
   it("keeps other people out of your wallet", async () => {
     const r = await app.inject({ method: "GET", url: `/api/wallets/${walletId}/portfolio` });
     expect(r.statusCode).toBe(401);
+  });
+
+  it("lets a judge look at the demo account but change nothing", async () => {
+    expect((await app.inject({ method: "POST", url: "/api/auth/judge", payload: { code: "LONGTAIL-wrong" } })).statusCode).toBe(401);
+    const ok = await app.inject({ method: "POST", url: "/api/auth/judge", payload: { code: "LONGTAIL-test-code" } });
+    expect(ok.statusCode).toBe(200);
+    const judge = String(ok.headers["set-cookie"]).match(/maces_judge=[^;]+/)![0];
+    const me = await app.inject({ method: "GET", url: "/api/me", headers: { cookie: judge } });
+    expect(me.json()).toMatchObject({ userId: 1, judge: true });
+    expect((await app.inject({ method: "POST", url: `/api/wallets/${walletId}/sync`, headers: { cookie: judge } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PATCH", url: "/api/sharing/settings", headers: { cookie: judge }, payload: { paused: true } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/whatsapp/chats", headers: { cookie: judge } })).statusCode).toBe(403);
+    // A forged judge cookie signed with the normal key does not work.
+    const owner = await app.inject({ method: "GET", url: "/api/me", headers: { cookie: cookie.replace(/^[^=]+=/, "maces_judge=") } });
+    expect(owner.statusCode).toBe(401);
   });
 });

@@ -85,7 +85,12 @@ const timers = {};
 // ================= Boot =================
 async function boot() {
   try { S.me = await api("GET", "/api/me"); } catch { S.me = null; }
+  if (!S.me && location.pathname === "/judge") { $("judge-signin").hidden = false; $("judge-code").focus(); return; }
   if (!S.me) return showOnboarding(1);
+  if (S.me.judge) {
+    document.body.classList.add("judge"); $("judge-bar").hidden = false;
+    const w = S.me.wallets?.[0]; if (w) { $("judge-solscan").href = "https://solscan.io/account/" + encodeURIComponent(w.address); $("judge-solscan").hidden = false; }
+  }
   S.wa = await api("GET", "/api/whatsapp/status").catch(() => null);
   S.convos = (await api("GET", "/api/conversations").catch(() => ({ conversations: [] }))).conversations;
   if (!S.convos.length) return showOnboarding(S.wa?.status === "connected" ? 3 : 2);
@@ -301,6 +306,14 @@ async function openConvo(id) {
   await Promise.all([loadConvo(), loadMessages(), loadActivity(), loadCalls(), loadPriceAlerts()]);
   if (meta?.needsSharingDecision) askToShare(meta);
 }
+// ---- Judge sign-in ----
+$("judge-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); $("judge-err").textContent = "";
+  try { await api("POST", "/api/auth/judge", { code: $("judge-code").value }); location.href = "/"; }
+  catch (e) { $("judge-err").textContent = errText(e); }
+});
+$("judge-out").addEventListener("click", async () => { await api("POST", "/api/auth/logout").catch(() => {}); location.href = "/judge"; });
+
 function renderWaWarn() {
   const box = $("wa-warn"); box.textContent = "";
   const s = S.wa?.status;
@@ -308,6 +321,7 @@ function renderWaWarn() {
     box.append(el("div", { class: "warn" }, el("span", { text: "WhatsApp is disconnected. New messages and calls won't arrive." }),
       el("button", { class: "btn small", text: "Reconnect", onclick: () => showOnboarding(2, true) })));
   }
+  if (S.me?.judge) { box.textContent = ""; $("msg-input").disabled = true; $("msg-input").placeholder = "Read only. Judges can't send messages."; return; }
   $("msg-input").disabled = s !== "connected";
   $("msg-input").placeholder = s === "connected" ? "Write a message..." : "Link WhatsApp to send messages";
 }

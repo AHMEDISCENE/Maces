@@ -36,6 +36,10 @@ Tests (the end-to-end test needs a throwaway Postgres database):
 TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
 ```
 
+## Judge view
+
+Judges open `/judge`, type the access code, and see the team's demo account read-only: chats, shared portfolios, calls, price alerts and the market drawer. They cannot send messages, pin calls, set alerts, change sharing, or see the demo phone's full chat list; the server refuses every change. Set `JUDGE_ACCESS_CODE` (12+ characters) and `JUDGE_USER_ID` (the demo account's `userId` from `/api/me`) to turn it on.
+
 ## The workspace
 
 Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, choose chats. Then:

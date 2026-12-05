@@ -180,9 +180,17 @@ export class WhatsAppManager extends EventEmitter {
         if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) this.rememberDirect(userId, s, jid, c.name ?? s.names.get(jid) ?? null);
       }
     });
-    sock.ev.on("contacts.upsert", (contacts) => {
-      for (const c of contacts) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
-    });
+    // Saved contacts arrive on every reconnect: keep them so personal chats show up, not only groups.
+    const learnContacts = (contacts: { id?: string | null; name?: string | null; notify?: string | null }[]) => {
+      for (const c of contacts) {
+        const jid = normalizeJid(c.id);
+        if (!jid || isGroupJid(jid) || isIgnoredJid(jid)) continue;
+        if (c.name || c.notify) s.names.set(jid, (c.name || c.notify)!);
+        if (c.name && !jid.endsWith("@lid")) this.rememberDirect(userId, s, jid, c.name);
+      }
+    };
+    sock.ev.on("contacts.upsert", learnContacts);
+    sock.ev.on("contacts.update", (u) => learnContacts(u as { id?: string; name?: string; notify?: string }[]));
 
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
       for (const m of messages) {

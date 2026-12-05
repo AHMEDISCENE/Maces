@@ -16,6 +16,10 @@ const schema = z.object({
   COINGECKO_TOTAL_BUDGET: z.coerce.number().int().positive().default(480000),
   /** 64 hex characters. Encrypts stored WhatsApp logins. Without it, WhatsApp features are off. */
   WA_SESSION_KEY: z.string().default(""),
+  /** Judge view: an access code (at least 12 characters) that opens the demo account read-only. Empty turns it off. */
+  JUDGE_ACCESS_CODE: z.string().default(""),
+  /** The Maces user id of the team's demo account that judges see. */
+  JUDGE_USER_ID: z.coerce.number().int().nonnegative().default(0),
   NODE_ENV: z.string().default("development"),
 });
 
