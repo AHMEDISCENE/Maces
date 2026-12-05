@@ -632,15 +632,16 @@ function renderMarketRow() {
     el("button", { class: "btn small", onclick: () => openMarket(null, target, "alert") }, icon("plus", 14), "Set alert")));
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
-      el("div", { class: "mpins-h" }, el("span", { text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-now", text: "Now" }), el("span", { class: "c-pct", text: "Since call" }), el("span", { class: "c-risk", text: "Risk" }), el("span", {})));
+      el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
     for (const c of pinned) {
       if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
       list.append(el("div", { class: "mpin", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
           el("b", { text: callTitle(c) }),
           el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${c.priceAtCallUsd != null ? price(c.priceAtCallUsd) + " entry · " : ""}${ago(c.calledAt)}${endsIn(c)}` })),
-        el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
-        el("span", { class: "mpin-pct" }, pctEl(callResult(c), "—")),
+        el("span", { class: "mpin-fig" },
+          el("span", { class: "mpin-now", text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" }),
+          el("span", { class: "mpin-pct" }, since(callResult(c)))),
         pinRisk(c),
         el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
     }

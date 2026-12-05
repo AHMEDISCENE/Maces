@@ -981,3 +981,47 @@ h1, h2, h3, h4 { text-wrap: balance; }
   .members .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .strip.empty { display: block; }
+
+/* ---- Pinned list, rebuilt to hold its shape at any width ----
+   Four parts: who/what | price now over result | risk | actions. The card decides the layout
+   by its own width, so it holds together in a narrow data column, a wide one, or on a phone. */
+.mpins { container-type: inline-size; }
+.mpin, .mpins-h { display: grid; grid-template-columns: minmax(0, 1fr) max-content 88px max-content; grid-template-areas: "main fig risk act"; align-items: center; column-gap: 16px; }
+.mpins-h { padding: 0 2px 8px; }
+.mpins-h .c-main { grid-area: main; } .mpins-h .c-fig { grid-area: fig; text-align: right; } .mpins-h .c-risk { grid-area: risk; }
+.mpins-h .c-now, .mpins-h .c-pct { display: none; }
+.mpin { padding: 10px 2px; row-gap: 6px; }
+.mpin-main { grid-area: main; min-width: 0; width: 100%; }
+.mpin-main b { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 1.25; }
+.mpin-sub { display: block; max-width: 100%; }
+.mpin-fig { grid-area: fig; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 96px; }
+.mpin-fig .mpin-now { display: block; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mpin-fig .mpin-pct { font-size: 13px; font-weight: 700; white-space: nowrap; text-align: right; }
+.mpin .pc-risk { grid-area: risk; justify-self: start; }
+.mpin-end { grid-area: act; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 120px; }
+.mpin-end .mpin-q { width: auto; height: 34px; padding: 0 12px; }
+.mpin-end .mpin-q span { display: inline; }
+/* Narrow card: risk tucks under the name, Quote becomes an icon button */
+@container (max-width: 520px) {
+  .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) max-content max-content; grid-template-areas: "main fig act" "risk fig act"; column-gap: 12px; }
+  .mpins-h { grid-template-areas: "main fig act"; }
+  .mpins-h .c-risk { display: none; }
+  .mpin .pc-risk { align-self: start; }
+  .mpin-end { min-width: 0; }
+  .mpin-end .mpin-q { width: 40px; height: 40px; padding: 0; justify-content: center; }
+  .mpin-end .mpin-q span { display: none; }
+  .mpin-fig { min-width: 0; }
+}
+@media (max-width: 640px) {
+  .mpin-end .mpin-q { width: 44px; height: 44px; border: 0; background: var(--t-surface); color: var(--t-ink); }
+  .mpins-h .c-fig { color: var(--t-muted); }
+}
+/* Same action width on every row, so prices line up whether or not the row has Unpin */
+.mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) max-content 88px 136px; }
+@container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) max-content 80px; } }
+@container (max-width: 400px) {
+  .mpin { grid-template-columns: minmax(0, 1fr) max-content 88px; grid-template-areas: "main main act" "risk fig act"; }
+  .mpins-h .c-fig { display: none; }
+  .mpin-end .mpin-q { width: 44px; height: 44px; }
+}
+.mpin-end { justify-content: flex-start; }
