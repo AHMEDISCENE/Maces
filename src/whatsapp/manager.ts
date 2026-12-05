@@ -41,6 +41,8 @@ interface Session {
   /** Direct chats seen in this session, kept in memory only and never stored. */
   directChats: Map<string, string>;
   names: Map<string, string>;
+  /** WhatsApp's private ids (@lid) to phone-number ids, learned from contacts, chats and messages. */
+  lidPn: Map<string, string>;
   attempts: number;
   sendChain: Promise<unknown>;
   stopping: boolean;
@@ -89,7 +91,7 @@ export class WhatsAppManager extends EventEmitter {
     }
     if (existing && ["connecting", "qr", "connected"].includes(existing.status)) return;
     const s: Session = existing ?? {
-      sock: null, status: "connecting", qr: null, pairingPhone: null, pairingCode: null, me: { pn: null, lid: null },
+      sock: null, status: "connecting", qr: null, pairingPhone: null, pairingCode: null, me: { pn: null, lid: null }, lidPn: new Map(),
       directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false,
     };
     if (opts.pairingPhone !== undefined) {
@@ -169,24 +171,25 @@ export class WhatsAppManager extends EventEmitter {
 
     sock.ev.on("messaging-history.set", ({ chats, contacts }) => {
       for (const c of contacts ?? []) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
-      for (const c of chats ?? []) {
-        const jid = normalizeJid(c.id);
-        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) this.rememberDirect(userId, s, jid, c.name ?? s.names.get(jid) ?? null);
-      }
+      for (const c of chats ?? []) this.learnChat(userId, s, c);
     });
     sock.ev.on("chats.upsert", (chats) => {
-      for (const c of chats) {
-        const jid = normalizeJid(c.id);
-        if (jid && !isGroupJid(jid) && !isIgnoredJid(jid)) this.rememberDirect(userId, s, jid, c.name ?? s.names.get(jid) ?? null);
-      }
+      for (const c of chats) this.learnChat(userId, s, c);
+    });
+    sock.ev.on("lid-mapping.update", (u: unknown) => {
+      for (const m of (Array.isArray(u) ? u : [u]) as { pn?: string; lid?: string }[]) this.learnLid(s, m.lid, m.pn);
     });
     // Saved contacts arrive on every reconnect: keep them so personal chats show up, not only groups.
-    const learnContacts = (contacts: { id?: string | null; name?: string | null; notify?: string | null }[]) => {
+    const learnContacts = (contacts: { id?: string | null; lid?: string | null; phoneNumber?: string | null; name?: string | null; notify?: string | null }[]) => {
       for (const c of contacts) {
-        const jid = normalizeJid(c.id);
-        if (!jid || isGroupJid(jid) || isIgnoredJid(jid)) continue;
-        if (c.name || c.notify) s.names.set(jid, (c.name || c.notify)!);
-        if (c.name && !jid.endsWith("@lid")) this.rememberDirect(userId, s, jid, c.name);
+        const id = normalizeJid(c.id);
+        if (!id || isGroupJid(id) || isIgnoredJid(id)) continue;
+        const lid = id.endsWith("@lid") ? id : normalizeJid(c.lid);
+        const pn = !id.endsWith("@lid") ? id : normalizeJid(c.phoneNumber);
+        this.learnLid(s, lid, pn);
+        const name = c.name || c.notify;
+        if (name) { for (const j of [pn, lid]) if (j) s.names.set(j, name); }
+        if (c.name && pn) this.rememberDirect(userId, s, pn, c.name);
       }
     };
     sock.ev.on("contacts.upsert", learnContacts);
@@ -200,7 +203,11 @@ export class WhatsAppManager extends EventEmitter {
         const ownRecent = type === "append" && m.key?.fromMe && ts > Date.now() - 5 * 60_000;
         if (type !== "notify" && !ownRecent) continue;
         const remote = normalizeJid(m.key?.remoteJid);
-        if (remote && !isGroupJid(remote) && !isIgnoredJid(remote)) this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
+        if (remote && !isGroupJid(remote) && !isIgnoredJid(remote)) {
+          const alt = normalizeJid(m.key?.remoteJidAlt);
+          if (remote.endsWith("@lid")) this.learnLid(s, remote, alt);
+          this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
+        }
         try {
           await this.handleMessage(userId, s, m);
         } catch (e) {
@@ -254,6 +261,8 @@ export class WhatsAppManager extends EventEmitter {
   }
 
   private async pnForLid(s: Session, lid: string): Promise<string | null> {
+    const known = s.lidPn.get(lid);
+    if (known) return known;
     try {
       const pn = await (s.sock as any)?.signalRepository?.lidMapping?.getPNForLID?.(lid);
       return normalizeJid(pn);
@@ -280,8 +289,13 @@ export class WhatsAppManager extends EventEmitter {
     }));
     // Direct chats: the ones saved earlier (they survive restarts) plus any seen since.
     const saved = await this.db.query<{ jid: string; title: string | null }>("SELECT jid, title FROM wa_known_chats WHERE user_id = $1", [userId]);
-    const direct = new Map(saved.rows.map((r) => [r.jid, r.title]));
-    for (const [jid, title] of s.directChats) if (!direct.get(jid)) direct.set(jid, title);
+    const direct = new Map<string, string | null>();
+    const add = (raw: string, title: string | null) => {
+      const jid = (raw.endsWith("@lid") && s.lidPn.get(raw)) || raw;
+      if (!direct.get(jid)) direct.set(jid, title);
+    };
+    for (const r of saved.rows) add(r.jid, r.title);
+    for (const [jid, title] of s.directChats) add(jid, title);
     for (const [jid, title] of direct) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2 });
     return out.sort((a, b) => a.title.localeCompare(b.title));
   }
@@ -298,8 +312,27 @@ export class WhatsAppManager extends EventEmitter {
     return { jid, kind: "direct", title: title || "+" + digits, memberCount: 2 };
   }
 
-  private rememberDirect(userId: number, s: Session, jid: string, title: string | null): void {
-    const name = title || s.names.get(jid) || null;
+  private learnLid(s: Session, lid: string | null | undefined, pn: string | null | undefined): void {
+    const l = normalizeJid(lid), p = normalizeJid(pn);
+    if (!l || !p || !l.endsWith("@lid") || p.endsWith("@lid")) return;
+    s.lidPn.set(l, p);
+    // A chat first seen under the private id moves to the phone-number id.
+    const t = s.directChats.get(l);
+    if (t != null) { s.directChats.delete(l); if (!s.directChats.has(p)) s.directChats.set(p, t); }
+  }
+
+  private learnChat(userId: number, s: Session, c: { id?: string | null; name?: string | null; pnJid?: string | null; lidJid?: string | null }): void {
+    const id = normalizeJid(c.id);
+    if (!id || isGroupJid(id) || isIgnoredJid(id)) return;
+    if (id.endsWith("@lid")) this.learnLid(s, id, c.pnJid);
+    else this.learnLid(s, c.lidJid, id);
+    this.rememberDirect(userId, s, id, c.name ?? s.names.get(id) ?? null);
+  }
+
+  private rememberDirect(userId: number, s: Session, rawJid: string, title: string | null): void {
+    // Keep people under their phone-number id whenever it is known, so one person is one chat.
+    const jid = (rawJid.endsWith("@lid") && s.lidPn.get(rawJid)) || rawJid;
+    const name = title || s.names.get(jid) || s.names.get(rawJid) || null;
     if (!s.directChats.has(jid) || name) s.directChats.set(jid, name ?? s.directChats.get(jid) ?? jid.split("@")[0]!);
     void this.db.query(
       `INSERT INTO wa_known_chats (user_id, jid, title) VALUES ($1,$2,$3)
@@ -401,7 +434,7 @@ export class WhatsAppManager extends EventEmitter {
 
   /** For tests: install a session without a real socket. */
   _testSession(userId: number, me: PersonIds): Session {
-    const s: Session = { sock: null, status: "connected", qr: null, pairingPhone: null, pairingCode: null, me, directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
+    const s: Session = { sock: null, status: "connected", qr: null, pairingPhone: null, pairingCode: null, me, directChats: new Map(), names: new Map(), lidPn: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
     this.sessions.set(userId, s);
     return s;
   }
