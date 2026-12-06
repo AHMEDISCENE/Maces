@@ -2653,3 +2653,7 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   .ci-wrap .chat-item:active { background: var(--t-tint); }
   .ci-wrap::after, .ci-wrap:not(:last-child)::after { content: none; }
 }
+
+/* Chart price column sized to its labels (set in drawChart) */
+.mk-chart { padding-left: var(--yw, 56px); }
+.mk-y { width: calc(var(--yw, 56px) - 6px); }

@@ -3611,6 +3611,9 @@ async function drawChart(box, tk, frame) {
   };
   plot.addEventListener("pointermove", move); plot.addEventListener("touchmove", move, { passive: true });
   plot.addEventListener("pointerleave", () => { hover.hidden = tip.hidden = true; });
+  // The price column is as wide as its longest label, so tiny prices (0.00000192) stay inside the card.
+  const longest = Math.max(4, ...[...axis.children].map((x) => x.textContent.length));
+  box.style.setProperty("--yw", Math.ceil(longest * 6.6 + 12) + "px");
   box.append(plot, axis,
     el("div", { class: "mk-x" }, el("span", { text: fmt(t0) }), el("span", { text: fmt((t0 + t1) / 2) }), el("span", { text: fmt(t1) })));
   const older = pins.length - inRange.length;

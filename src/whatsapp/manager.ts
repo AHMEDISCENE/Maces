@@ -68,6 +68,8 @@ interface Session {
   /** WhatsApp online status per person, when their privacy settings share it. */
   presence?: Map<string, { online: boolean; at: number }>;
   presenceAsked?: Map<string, number>;
+  /** While Maces is open and in view, it shows as online (like WhatsApp Web); this sets it back to offline. */
+  awayTimer?: NodeJS.Timeout;
   /** Names saved in this person's phone, waiting to be written (batched). */
   savedNames?: Map<string, string>;
   savedNamesTimer?: NodeJS.Timeout | null;
@@ -547,11 +549,20 @@ export class WhatsAppManager extends EventEmitter {
     const s = this.sessions.get(userId);
     if (!s?.sock || s.status !== "connected") return out;
     s.presenceAsked ??= new Map();
+    // WhatsApp only tells a device who is online while that device is online itself. The chat list
+    // is asked for every 45 seconds while Maces is open and in view, so Maces shows as online only
+    // then (as WhatsApp Web does) and goes back to offline 90 seconds after the last ask.
+    if (!s.awayTimer) void s.sock.sendPresenceUpdate?.("available")?.catch(() => {});
+    clearTimeout(s.awayTimer);
+    s.awayTimer = setTimeout(() => { s.awayTimer = undefined; void s.sock?.sendPresenceUpdate?.("unavailable")?.catch(() => {}); }, 90_000);
+    s.awayTimer.unref?.();
     let asks = 0;
     for (const raw of jids) {
       const jid = normalizeJid(raw);
       if (!jid || isGroupJid(jid)) continue;
-      const p = s.presence?.get(jid);
+      // The online report can come under the person's private id (LID) instead of their number.
+      let p = s.presence?.get(jid);
+      if (!p) for (const [lid, pn] of s.lidPn) if (pn === jid && s.presence?.get(lid)) { p = s.presence.get(lid); break; }
       if (p?.online && Date.now() - p.at < 5 * 60_000) out.add(jid);
       const asked = s.presenceAsked.get(jid) ?? 0;
       if (Date.now() - asked > 10 * 60_000 && asks < 30) {
