@@ -517,6 +517,54 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { sent };
   });
 
+  /** Where to send in a followed chat: the group, or the other person in a direct chat. */
+  async function sendTarget(uid: number, conversationId: number): Promise<string | null> {
+    const convo = await sharing.conversation(conversationId);
+    if (!convo?.externalId || !ctx.wa) return null;
+    if (convo.kind !== "direct") return convo.externalId;
+    const me = ctx.wa.status(uid).me;
+    return convo.externalId.split("|").find((pn) => pn !== me?.pn) ?? null;
+  }
+
+  // ---- Stickers: the ones sent in your chats in the last few days, to send again ----
+  app.get("/api/stickers/recent", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    // Newest first; the same sticker sent many times shows once.
+    const { rows } = await db.query<{ id: number }>(
+      `SELECT id FROM (
+         SELECT DISTINCT ON (md5(wm.data)) wm.message_id::int AS id, msg.sent_at
+         FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+         JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $1
+         WHERE wm.data IS NOT NULL AND wm.mime = 'image/webp' AND wm.expires_at > now() AND msg.body LIKE '[sticker]%'
+         ORDER BY md5(wm.data), msg.sent_at DESC
+       ) t ORDER BY sent_at DESC LIMIT 48`, [uid]);
+    return { stickers: rows.map((r) => ({ id: r.id, url: `/api/media/${r.id}` })) };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/sticker", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const body = z.object({ messageId: z.number().int().positive() }).strict().safeParse(req.body);
+    if (!p.success || !body.success) return reply.code(400).send({ error: "Pick a sticker" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    // The sticker must come from a chat this person follows.
+    const { rows } = await db.query<{ data: Buffer }>(
+      `SELECT wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+       JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.mime = 'image/webp' AND wm.expires_at > now()`, [body.data.messageId, uid]);
+    if (!rows[0]) return reply.code(404).send({ error: "That sticker is no longer available" });
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return reply.code(404).send({ error: "Chat not found" });
+    try {
+      return { sent: await ctx.wa.sendSticker(uid, to, rows[0].data, body.data.messageId) };
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message || "Could not send that sticker" });
+    }
+  });
+
   // ---- GIFs: search Giphy (the key stays here), then send one into a followed chat ----
   const gifTimes = new Map<number, number[]>();
   const gifLimit = (uid: number, max: number) => {

@@ -187,7 +187,8 @@ A cool, low-saturation base with one confident navy, one action teal and a stric
 **Character:** One sturdy, neutral family that reads like a messaging app at small sizes and like a trading terminal in numbers. Tabular figures are always on.
 
 ### Hierarchy
-- **Display** (logo "maces.", phone "Chats" heading): bold, the brand's voice.
+- **Display** (phone "Chats" heading): bold, the brand's voice.
+- **Logo:** the MACES. wordmark is a traced vector (`#maces-logo` in app.html), never typed text. Brand blue #10499c on light themes, #9cb8f2 at night; 34px tall on desktop, 26px on phones.
 - **Headline** (desktop chat title, "Group overview"): bold, single line, truncates.
 - **Title** (phone chat title, card headings, big prices): bold.
 - **Body** (messages, chat field): regular, comfortable reading in bubbles.

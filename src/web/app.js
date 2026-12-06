@@ -595,9 +595,10 @@ function renderChatList() {
     let press = null;
     const row = el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null,
       onclick: (ev) => { if (row.dataset.longpress) { delete row.dataset.longpress; ev.preventDefault(); return; } openConvo(c.id); setMView("chat"); },
-      oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more, row); },
-      onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more, row); }, 480); },
-      onpointerup: () => clearTimeout(press), onpointercancel: () => clearTimeout(press), onpointerleave: () => clearTimeout(press) },
+      // A long press also fires contextmenu on phones: let the timer own it, so the menu opens once.
+      oncontextmenu: (ev) => { ev.preventDefault(); if (row.dataset.longpress || press) return; chatMenu(c, more, row); },
+      onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { press = null; row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more, row); }, 480); },
+      onpointerup: () => { clearTimeout(press); press = null; }, onpointercancel: () => { clearTimeout(press); press = null; }, onpointerleave: () => { clearTimeout(press); press = null; } },
       el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group", c.pic), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
@@ -1126,6 +1127,24 @@ async function drawGifs(pop, host) {
   load();
   if (!phone.matches) find.focus({ preventScroll: true });
 }
+// Stickers sent in your chats in the last 3 days. Tap one to send it as a WhatsApp sticker.
+async function drawStickers(pop, host) {
+  const grid = el("div", { class: "stk-grid", "aria-live": "polite" }, el("p", { class: "muted small em-load", text: "Loading stickers…" }));
+  host.append(grid);
+  try {
+    const { stickers } = await api("GET", "/api/stickers/recent");
+    if (pop.hidden) return;
+    grid.replaceChildren(...(stickers.length ? stickers.map((k) => el("button", { type: "button", class: "stk", "aria-label": "Send this sticker", onclick: (ev) => { ev.stopPropagation(); sendSticker(k); } },
+      el("img", { src: k.url, alt: "", loading: "lazy", decoding: "async" })))
+      : [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days, ready to send again." })]));
+  } catch (e) { grid.replaceChildren(el("p", { class: "muted small em-none", text: errText(e) })); }
+}
+async function sendSticker(k) {
+  if (!S.convoId) return toast("Open a chat first");
+  $("cpop").hidden = true;
+  try { await api("POST", `/api/conversations/${S.convoId}/sticker`, { messageId: k.id }); toast("Sticker sent"); setTimeout(loadMessages, 2500); }
+  catch (e) { toast(errText(e)); }
+}
 async function sendGif(g) {
   if (!S.convoId) return toast("Open a chat first");
   $("cpop").hidden = true;
@@ -1194,19 +1213,21 @@ function openCpop(kind) {
   pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false;
   if (kind === "emoji") {
     pop.className = "cpop emoji";
-    // Emoji, and GIFs when this server has a Giphy key.
+    // Emoji, stickers from your chats, and GIFs when this server has a Giphy key.
     const host = el("div", { class: "cp-host" });
-    if (S.me?.gifs) {
-      const mode = localStorage.getItem("maces.cpMode") === "gif" ? "gif" : "emoji";
+    {
+      const modes = [["emoji", "Emoji"], ["sticker", "Stickers"], ...(S.me?.gifs ? [["gif", "GIF"]] : [])];
+      const saved = localStorage.getItem("maces.cpMode");
+      const mode = modes.some(([m]) => m === saved) ? saved : "emoji";
       const seg = el("div", { class: "cp-seg", role: "tablist", "aria-label": "Emoji or GIF" });
       const show = (m) => {
         localStorage.setItem("maces.cpMode", m); host.replaceChildren();
         for (const b of seg.children) { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
-        if (m === "gif") drawGifs(pop, host); else drawEmoji(pop, host);
+        if (m === "gif") drawGifs(pop, host); else if (m === "sticker") drawStickers(pop, host); else drawEmoji(pop, host);
       };
-      for (const [m, label] of [["emoji", "Emoji"], ["gif", "GIF"]]) seg.append(el("button", { type: "button", role: "tab", "data-m": m, text: label, onclick: (ev) => { ev.stopPropagation(); show(m); } }));
+      for (const [m, label] of modes) seg.append(el("button", { type: "button", role: "tab", "data-m": m, text: label, onclick: (ev) => { ev.stopPropagation(); show(m); } }));
       pop.append(seg, host); show(mode);
-    } else { pop.append(host); drawEmoji(pop, host); }
+    }
   } else {
     pop.className = "cpop attach";
     drawAttach(pop);

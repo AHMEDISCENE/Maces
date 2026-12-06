@@ -387,6 +387,27 @@ export class WhatsAppManager extends EventEmitter {
     return "queued";
   }
 
+  /** Send a sticker (a WebP Maces kept from one of your chats) as a real WhatsApp sticker. */
+  async sendSticker(userId: number, toJid: string, sticker: Buffer, sourceMessageId: number): Promise<"queued"> {
+    const { s } = this.requireSocket(userId);
+    if (!sticker.length || sticker.length > MEDIA_MAX.sticker) throw new Error("That sticker is too big to send");
+    const ins = await this.db.query<{ id: number }>(
+      "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,'chat','queued') RETURNING id::int AS id",
+      [userId, toJid, `[sticker] from message ${sourceMessageId}`],
+    );
+    const id = ins.rows[0]!.id;
+    s.sendChain = s.sendChain.then(async () => {
+      try {
+        await this.requireSocket(userId).sock.sendMessage(toJid, { sticker });
+        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
+      } catch (e) {
+        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
+        this.log.warn({ err: String(e) }, "sticker send failed");
+      }
+    });
+    return "queued";
+  }
+
   private async pnForLid(s: Session, lid: string): Promise<string | null> {
     const known = s.lidPn.get(lid);
     if (known) return known;

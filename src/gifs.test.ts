@@ -94,4 +94,19 @@ run("gifs", () => {
     await db.query("UPDATE wa_media SET expires_at = now() - interval '1 minute' WHERE message_id = $1", [msg]);
     expect((await get("Ada", `/api/media/${msg}`)).statusCode).toBe(404);
   });
+
+  it("lists recent stickers from followed chats once each, and checks before resending", async () => {
+    const conv = (await db.query("SELECT id::int AS id FROM conversations WHERE external_id = '1203630009@g.us'")).rows[0].id;
+    const add = async (wa: string) => {
+      const id = (await db.query("INSERT INTO messages (conversation_id, wa_id, body, kind, sent_at) VALUES ($1,$2,'[sticker]','placeholder', now()) RETURNING id::int AS id", [conv, wa])).rows[0].id;
+      await db.query("INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1,'image/webp',$2, now() + interval '1 day')", [id, Buffer.from("RIFFsame")]);
+      return id;
+    };
+    await add("SAMPLE2"); const newest = await add("SAMPLE3");
+    expect((await get("Ada", "/api/stickers/recent")).json().stickers).toEqual([{ id: newest, url: `/api/media/${newest}` }]);
+    expect((await get("Tobi", "/api/stickers/recent")).json().stickers).toEqual([]);
+    const send = (who: string, messageId: number) => app.inject({ method: "POST", url: `/api/conversations/${conv}/sticker`, headers: { cookie: cookies[who]! }, payload: { messageId } });
+    expect((await send("Tobi", newest)).statusCode).toBe(404); // Tobi does not follow this chat
+    expect((await send("Ada", newest)).statusCode).toBe(409); // WhatsApp not linked in tests
+  });
 });
