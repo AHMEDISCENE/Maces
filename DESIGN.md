@@ -67,11 +67,8 @@ typography:
     fontWeight: 700
     fontFeature: "\"tnum\" 1, \"cv11\" 1"
 rounded:
-  xs: "6px"
-  sm: "9px"
-  md: "12px"
-  lg: "18px"
-  xl: "22px"
+  sm: "8px"
+  md: "14px"
   field: "26px"
   full: "999px"
 spacing:
@@ -85,12 +82,12 @@ components:
   button-primary:
     backgroundColor: "{colors.harbour-navy}"
     textColor: "{colors.surface-white}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.sm}"
     padding: "7px 12px"
   button-secondary:
     backgroundColor: "{colors.surface-white}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.sm}"
     padding: "7px 12px"
   button-send:
     backgroundColor: "{colors.send-teal}"
@@ -110,27 +107,27 @@ components:
   message-theirs:
     backgroundColor: "{colors.surface-white}"
     textColor: "{colors.ink-navy}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.md}"
     padding: "10px 14px 16px 12px"
   message-mine:
     backgroundColor: "{colors.tide-tint}"
     textColor: "{colors.ink-navy}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.md}"
     padding: "10px 14px 16px 12px"
   risk-badge-danger:
     backgroundColor: "{colors.risk-danger-bg}"
     textColor: "{colors.risk-danger}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.sm}"
     padding: "5px 10px"
   risk-badge-caution:
     backgroundColor: "{colors.risk-caution-bg}"
     textColor: "{colors.risk-caution}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.sm}"
     padding: "5px 10px"
   risk-badge-ok:
     backgroundColor: "{colors.risk-ok-bg}"
     textColor: "{colors.risk-ok}"
-    rounded: "{rounded.xs}"
+    rounded: "{rounded.sm}"
     padding: "5px 10px"
 ---
 

@@ -487,6 +487,9 @@ $("m-back").addEventListener("click", () => setMView("list"));
 $("m-market").addEventListener("click", () => openMarket());
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
+// Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
+$("m-nav-swap").addEventListener("click", () => openMarket(null, null, "swap"));
+queueMicrotask(() => $("m-nav-swap").prepend(icon("swap", 24)));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
 $("m-me").addEventListener("click", () => openSettings("profile"));
@@ -521,13 +524,29 @@ $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
 $("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
-function swapLabel() { $("btn-swap").querySelector("span").textContent = $("workspace").classList.contains("swapped") ? "Put the chat in the middle" : "Put group data in the middle"; }
+function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Put the chat in the middle" : "Put group data in the middle"; }
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); });
 setTimeout(swapLabel, 0);
 
 // ---- The ⋮ menu ----
-function closeMenu() { $("chat-menu").hidden = true; $("btn-menu").setAttribute("aria-expanded", "false"); }
-$("btn-menu").addEventListener("click", (e) => { e.stopPropagation(); const m = $("chat-menu"); m.hidden = !m.hidden; $("btn-menu").setAttribute("aria-expanded", String(!m.hidden)); if (!m.hidden && e.detail === 0) menuItems()[0]?.focus(); });
+function closeMenu() { $("chat-menu").hidden = true; $("menu-dim").hidden = true; for (const b of [$("btn-menu"), $("m-more")]) b.setAttribute("aria-expanded", "false"); }
+// One menu for both: a popover under ⋮ on wider screens, a sheet from the bottom on phones.
+function toggleMenu(e) {
+  e.stopPropagation();
+  const m = $("chat-menu"), btn = e.currentTarget, open = m.hidden;
+  if (!open) return closeMenu();
+  m.querySelector(".menu-h").textContent = S.convos.find((c) => c.id === S.convoId)?.title || "This chat";
+  m.hidden = false; btn.setAttribute("aria-expanded", "true");
+  $("menu-dim").hidden = !phone.matches;
+  if (!phone.matches) { const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = Math.max(8, innerWidth - r.right) + "px"; }
+  else { m.style.top = ""; m.style.right = ""; }
+  if (e.detail === 0 || phone.matches) menuItems()[0]?.focus();
+}
+$("btn-menu").addEventListener("click", toggleMenu);
+$("m-more").addEventListener("click", toggleMenu);
+queueMicrotask(() => $("m-more").append(icon("dots", 22)));
+// Menu icons are drawn once the icon set below has loaded.
+queueMicrotask(() => { for (const i of document.querySelectorAll("#chat-menu .mi-ic[data-icon]")) i.replaceChildren(icon(i.dataset.icon, 18)); });
 // Menu keys: arrows move between items, Escape closes and returns to the ⋮ button.
 const menuItems = () => [...$("chat-menu").querySelectorAll("[role=menuitem]")].filter((x) => !x.hidden && x.offsetParent);
 $("chat-menu").addEventListener("keydown", (e) => {
@@ -536,10 +555,11 @@ $("chat-menu").addEventListener("keydown", (e) => {
   else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
   else if (e.key === "Home") { e.preventDefault(); items[0]?.focus(); }
   else if (e.key === "End") { e.preventDefault(); items[items.length - 1]?.focus(); }
-  else if (e.key === "Escape") { closeMenu(); $("btn-menu").focus(); }
+  else if (e.key === "Escape") { closeMenu(); (phone.matches ? $("m-more") : $("btn-menu")).focus(); }
 });
 $("open-wa").addEventListener("click", closeMenu);
-document.addEventListener("click", (e) => { if (!e.target.closest?.(".menu-wrap")) closeMenu(); });
+document.addEventListener("click", (e) => { if (!e.target.closest?.("#chat-menu")) closeMenu(); });
+addEventListener("resize", closeMenu);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
 
 // ---- Drag the divider to resize the chat against the numbers ----
@@ -574,8 +594,9 @@ async function loadSharing() {
   const paused = S.sharing.settings.paused;
   // Sharing on/off lives in the ⋮ menu and in Settings, not in the sidebar.
   const b = $("btn-share-toggle"); b.hidden = !!S.me?.judge;
-  b.querySelector("span").textContent = paused ? "Resume sharing" : "Pause sharing";
-  b.querySelector("img").hidden = paused;
+  b.querySelector("b span").textContent = paused ? "Resume sharing" : "Pause sharing";
+  b.querySelector("small").textContent = paused ? "Chats you share with see your portfolio again" : "Nobody sees your portfolio while paused";
+  b.querySelector(".mi-ic").replaceChildren(icon(paused ? "play" : "pause", 18));
   renderShareChip();
 }
 // Always say, under the chat title, whether this chat can see your portfolio, with the one action that changes it.
@@ -985,6 +1006,9 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
+  pause: ["M9 5v14", "M15 5v14"], play: ["M7 4.5v15l12-7.5z"],
+  whatsapp: ["M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3z", "M9 8.8c0 3.3 2.9 6.2 6.2 6.2l1.1-1.6-2-1-1 .8a4.6 4.6 0 0 1-2.4-2.4l.8-1-1-2z"],
   // Theme icons: beach for Blue Hour, cocktail for Pistachio, night for After Hours.
   beach: ["M3.5 12a8.5 8.5 0 0 1 17 0z", "M12 12v6", "M12 3.5V2", "M3 21c1.5 0 1.5-1.2 3-1.2s1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2"],
   cocktail: ["M4 4h16l-8 9z", "M12 13v7", "M8 20h8", "M15 2l-2.5 5", "M7 7.5h10"],
@@ -998,7 +1022,20 @@ const ICONS = {
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
+// Swap: two green arrows chasing each other, the same mark everywhere a token swap starts.
+const SWAP_ARROW = "M5.2 14.7C3.4 11.3 3.9 7.6 7.4 5.6 8.8 4.6 10.4 4 12.1 3.7V2.9c0-.7.4-.9 1-.6l5.8 2.6c.8.4.8 1 0 1.4l-5.8 2.7c-.6.3-1 .1-1-.6v-1.1C9.6 7.5 7.5 8.4 6.2 10 5.3 11.2 5 12.9 5.2 14.7z";
+const SWAP_SHADE = "M5.2 14.7C5 12.9 5.3 11.2 6.2 10l1.1-1.1C5.7 10 4.6 11.4 4.2 12.5c.2.8.5 1.5 1 2.2z";
+function swapIcon(size) {
+  const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, class: "swap-ic", "aria-hidden": "true" });
+  for (const r of [0, 180]) {
+    const g = svgEl("g", r ? { transform: "rotate(180 12 12)" } : {});
+    g.append(svgEl("path", { class: "swap-a", d: SWAP_ARROW }), svgEl("path", { class: "swap-s", d: SWAP_SHADE }));
+    s.append(g);
+  }
+  return s;
+}
 function icon(name, size = 18) {
+  if (name === "swap") return swapIcon(size);
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
   if (name.startsWith("tri-")) { s.setAttribute("fill", "currentColor"); s.setAttribute("stroke-width", "1"); }
   for (const d of ICONS[name]) s.append(svgEl("path", { d }));
@@ -1580,7 +1617,7 @@ async function openMarket(query, address, focus) {
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("div", { class: "mk-title" }, el("h2", { text: focus === "swap" && !address ? "Swap" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); } }, icon("x", 16)))), results, detail);
   let t = null;
@@ -1593,7 +1630,7 @@ async function openMarket(query, address, focus) {
       el("div", { class: "mk-chips" }, ...MAJOR_PICKS.map(([l, a]) => pick(l, a))),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
-      el("p", { class: "muted small", text: "Search by name, ticker or paste a contract address. Verified tokens show first." })));
+      el("p", { class: "muted small", text: (focus === "swap" ? "Pick the coin you want to swap, or search" : "Search") + " by name, ticker or contract address. Verified tokens show first." })));
   };
   const run = async (q) => {
     results.textContent = "";
@@ -1760,11 +1797,12 @@ async function showToken(box, address, focus) {
   if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form);
 }
 // Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
+// Verified: a blue 20-point starburst with a square-ended white tick.
+const STARBURST = Array.from({ length: 40 }, (_, i) => { const a = (i * Math.PI) / 20 - Math.PI / 2, r = i % 2 ? 9.2 : 11.2; return `${(12 + r * Math.cos(a)).toFixed(2)},${(12 + r * Math.sin(a)).toFixed(2)}`; }).join(" ");
 function verifiedMark(by = ["coingecko"]) {
   const src = by.map((b) => (b === "jupiter" ? "verified by Jupiter" : "listed on CoinGecko")).join(" and ") || "a well-known token";
   const seal = svgEl("svg", { viewBox: "0 0 24 24", width: 17, height: 17, "aria-hidden": "true" });
-  seal.append(svgEl("path", { class: "vm-seal", d: "M12 1.6l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.4l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z" }),
-    svgEl("path", { class: "vm-tick", d: "M7.6 12.3l3 3 5.8-6.2" }));
+  seal.append(svgEl("polygon", { class: "vm-seal", points: STARBURST }), svgEl("path", { class: "vm-tick", d: "M7.3 12.2l3.4 3.4 6.2-6.4" }));
   return el("span", { class: "vmark", role: "img", title: `Verified: ${src}. Still check the risk.`, "aria-label": `Verified, ${src}` }, seal);
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
