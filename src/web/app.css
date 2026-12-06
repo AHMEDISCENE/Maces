@@ -1359,10 +1359,6 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 @container (max-width: 520px) {
   .mpin, .mpins-h { grid-template-columns: minmax(100px, 160px) minmax(48px, 1fr) max-content max-content; }
 }
-@container (max-width: 400px) {
-  .mpin { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) max-content; }
-  .mpin-spark, .mpin-spark svg { height: 28px; }
-}
 @media (max-width: 640px) {
   .mpin-end .mpin-q, .mpin-x { width: 44px; min-width: 44px; height: 44px; }
 }
@@ -1385,5 +1381,32 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .mpin, .mpins-h { grid-template-columns: minmax(120px, 200px) minmax(64px, 1fr) 124px 88px 114px; }
 .mpin-end { justify-content: flex-end; }
 @container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(100px, 160px) minmax(48px, 1fr) 112px 114px; } }
-@container (max-width: 400px) { .mpin { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) 132px; } }
-@media (max-width: 640px) { .mpin, .mpins-h { grid-template-columns: minmax(0, 1fr) minmax(56px, 1fr) 138px; } }
+
+/* ---- Top callers on phone: its own card, right under Market ---- */
+@media (max-width: 640px) {
+  .data .pair { display: contents; }
+  .data > .card.market { order: 1; }
+  .data #calls { order: 2; }
+  .data > :not(.market):not(#calls):not(.m-ov-title) { order: 3; }
+  .data #price-alerts { order: 3; }
+  .board-card.call-card { background: var(--card, #fff); color: var(--t-ink); padding: 14px 12px 12px 14px; }
+  .board-card .card-top .card-k { color: var(--t-muted); }
+  .board-row { gap: 9px; padding: 8px 6px; min-height: 56px; border-bottom-color: var(--t-line); }
+  .board-row.you { background: rgba(8, 127, 118, .09); }
+  .board-who b { font-size: 14px; }
+  .board-who span { color: var(--t-muted); }
+  .board-avg { font-size: 15px; }
+  .board-note { color: var(--t-muted); font-size: 12px; line-height: 1.45; }
+  .board-card .card-top .link { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; }
+}
+[data-theme="night"] .board-card.call-card { background: var(--card); }
+
+/* Phone and narrow cards: name and price on top, risk, graph and actions below */
+@container (max-width: 400px) {
+  .mpin { grid-template-columns: max-content minmax(56px, 1fr) max-content; grid-template-areas: "main main fig" "risk spark act"; row-gap: 10px; column-gap: 12px; }
+  .mpin-spark, .mpin-spark svg { height: 28px; }
+  .mpin-main b { white-space: normal; }
+  .dd-chip { white-space: nowrap; }
+}
+[data-theme="night"] .board-card .card-top .link { color: var(--t-ink, #e8eef5); }
+@container (max-width: 400px) { .mpin { grid-template-columns: max-content minmax(56px, 1fr) 136px; } .mpin-end { justify-content: flex-end; } }
