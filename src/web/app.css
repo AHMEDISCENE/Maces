@@ -2390,3 +2390,13 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 @media (max-width: 640px) { .left .logo, .m-top .logo { color: var(--t-ink, var(--ink)); } }
 .logo-mark { height: 34px; }
 @media (max-width: 640px) { .left .logo-mark, .m-top .logo-mark { height: 26px; } }
+
+/* ---- Add chats: the Follow button stays on screen while you scroll a long list ---- */
+.ob-act { position: sticky; bottom: 0; z-index: 3; margin: 0 -4px; padding: 12px 4px calc(12px + env(safe-area-inset-bottom));
+  background: var(--t-surface, var(--card)); box-shadow: 0 -10px 16px -12px rgba(20, 36, 59, .25); }
+.ob-act .err:empty { display: none; }
+.ob-act .err { margin-bottom: 8px; }
+/* Sit on the drawer's bottom edge, over its own padding (24px desktop, 20px phone). */
+#drawer .ob-act { bottom: -24px; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+@media (max-width: 640px) { #drawer .ob-act { bottom: -20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); } }
+@media (max-width: 640px) { .ob-act .row { display: flex; } .ob-act #ob-continue { flex: 1; min-height: 46px; } }

@@ -115,9 +115,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const all = [...chats, ...extra];
     // Direct chats show the name you saved them as (or the name they set), not just their number.
     const bare = (t: string | null | undefined) => !t || /^\+?[0-9 ]+$/.test(t);
-    const need = all.filter((c) => c.kind === "direct" && bare(c.title)).map((c) => c.jid);
-    const saved = need.length ? await contactNames(uid, need) : new Map<string, string>();
-    for (const c of all) if (c.kind === "direct" && bare(c.title)) c.title = saved.get(c.jid) ?? wa.nameOf(uid, c.jid) ?? c.title;
+    // A private id (@lid) is not a phone number: find the number behind it, then the saved name.
+    const needy = all.filter((c) => c.kind === "direct" && (bare(c.title) || c.jid.endsWith("@lid")));
+    const pnOf = new Map<string, string | null>();
+    for (const c of needy) pnOf.set(c.jid, c.jid.endsWith("@lid") ? await wa.phoneIdFor(uid, c.jid).catch(() => null) : c.jid);
+    const saved = needy.length ? await contactNames(uid, needy.flatMap((c) => [c.jid, pnOf.get(c.jid)])) : new Map<string, string>();
+    for (const c of needy) {
+      const pn = pnOf.get(c.jid) ?? null;
+      const name = saved.get(c.jid) ?? (pn ? saved.get(pn) : undefined) ?? wa.nameOf(uid, c.jid) ?? (pn ? wa.nameOf(uid, pn) : null);
+      if (name) c.title = name;
+      else if (bare(c.title) || c.title === "+" + c.jid.split("@")[0]) c.title = pn && !pn.endsWith("@lid") ? "+" + pn.split("@")[0] : "Hidden number";
+      if (pn && pn !== c.jid) (c as { phone?: string }).phone = pn.split("@")[0];
+    }
     return { chats: all.map((c) => ({ ...c, followed: set.has(c.jid), conversationId: set.get(c.jid) ?? null })) };
   });
 

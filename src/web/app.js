@@ -339,7 +339,7 @@ function renderObList() {
   const { q, digits, isNum } = obQuery();
   const hit = (c) => {
     if (!q) return true;
-    const find = c._find ??= ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase();
+    const find = c._find ??= ((c.title || "") + " " + (c.phone || (c.jid.endsWith("@lid") ? "" : c.jid.split("@")[0]))).toLowerCase();
     return find.includes(q) || (isNum && find.replace(/\D/g, "").includes(digits));
   };
   const followedAll = obAll.filter((c) => c.followed);
@@ -404,7 +404,11 @@ function obChatRow(c) {
 }
 let obFindT = null;
 $("ob-find").addEventListener("input", () => { clearTimeout(obFindT); obFindT = setTimeout(renderObList, 120); });
-function updateContinue() { $("ob-continue").disabled = !obPicked.size && !S.convos.length; }
+function updateContinue() {
+  const b = $("ob-continue"); b.disabled = !obPicked.size && !S.convos.length;
+  // In the drawer (Add chats) the button says how many you picked.
+  if (!$("drawer").hidden) b.textContent = obPicked.size ? `Follow ${obPicked.size} selected` : "Follow selected";
+}
 $("ob-continue").addEventListener("click", async () => {
   $("ob-3-err").textContent = "";
   const jids = [...obPicked];
@@ -561,7 +565,7 @@ function chatMenu(c, anchor, row = null) {
   const menu = el("div", { class: "ci-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": `${c.title} options` },
     sheet ? el("div", { class: "ci-sh" }, avatar(c.title, "md", c.kind === "group", c.pic), el("b", { text: c.title || "Chat" })) : "",
     item(c.pinned ? "pin-off" : "pin", c.pinned ? "Unpin" : "Pin to top", () => setPinned(c, !c.pinned)),
-    el("div", { class: "ci-mh", text: "Folders" }),
+    el("div", { class: "ci-sep" }),
     ...S.folders.map((f) => {
       const inF = f.chatIds.includes(c.id);
       return item(inF ? "check" : null, f.name, async () => {
@@ -1343,6 +1347,21 @@ function openForward(m) {
 function insertText(t) {
   const i = $("msg-input"); const a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
   i.value = i.value.slice(0, a) + t + i.value.slice(b); i.focus(); i.selectionStart = i.selectionEnd = a + t.length;
+}
+// Phones scroll the whole page up while the keyboard is open. When it closes, put the chat view
+// back so the pinned call card is not left tucked under the Chat / Overview bar.
+function settleAfterKeyboard() {
+  if (!phone.matches || document.body.dataset.mview !== "chat") return;
+  setTimeout(() => { if (document.activeElement !== $("msg-input") && scrollY !== 0) window.scrollTo({ top: 0, behavior: "smooth" }); }, 120);
+}
+$("msg-input").addEventListener("blur", settleAfterKeyboard);
+if (window.visualViewport) {
+  let tallest = visualViewport.height;
+  visualViewport.addEventListener("resize", () => {
+    const h = visualViewport.height;
+    if (h >= tallest - 40) settleAfterKeyboard(); // back to full height: the keyboard went away
+    tallest = Math.max(tallest, h);
+  });
 }
 $("btn-emoji").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("emoji"); });
 $("btn-attach").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("attach"); });

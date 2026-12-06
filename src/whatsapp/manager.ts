@@ -506,6 +506,13 @@ export class WhatsAppManager extends EventEmitter {
     return null;
   }
 
+  /** The phone-number id behind a private (@lid) id, when WhatsApp has told us. */
+  async phoneIdFor(userId: number, jid: string): Promise<string | null> {
+    if (!jid.endsWith("@lid")) return jid;
+    const s = this.sessions.get(userId);
+    return s ? this.pnForLid(s, jid) : null;
+  }
+
   /** Whether this chat is in the person's own WhatsApp chat list (so they may see its picture). */
   inChatList(userId: number, jid: string): boolean {
     const s = this.sessions.get(userId);
