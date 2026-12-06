@@ -2206,3 +2206,17 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { .th-spin { animation: none; } }
 .mk-form-x + h3, .mk-form-x + .sw-top { margin-top: 0; min-height: 22px; }
 .mk-form-x + .sw-top h3 { margin-top: 0; }
+
+/* ---- Token page action bar: a raised sheet, not a flat strip ----
+   Rounded top, a soft two-layer shadow, a faint top highlight, and a short fade so the
+   content clearly slides under it. */
+.mk-actions { border-radius: 22px 22px 0 0; box-shadow: 0 -1px 0 rgba(20,36,59,.05), 0 -10px 28px -6px rgba(20,36,59,.14), 0 -2px 8px rgba(20,36,59,.05); }
+.mk-actions::before { content: ""; position: absolute; left: 0; right: 0; top: -22px; height: 22px; pointer-events: none;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--mk-bg, #edf2f5) 85%, transparent)); }
+.mk-actions { padding-top: 14px; }
+.mk-actions .mk-form { border-bottom: 0; margin: 0 0 10px; padding: 16px; border-radius: 18px; background: var(--mk-soft, #f2f5f7); box-shadow: inset 0 0 0 1px var(--mk-line, #e5edf1); animation: mk-form-in .32s cubic-bezier(.32,.72,0,1); }
+.mk-actions .mk-form-x { top: 10px; right: 10px; background: var(--mk-surface, #fff); box-shadow: 0 1px 3px rgba(20,36,59,.12); }
+.mk-actions .mk-form .pf-qgrid, .mk-actions .mk-form .seg { background: var(--mk-surface, #fff); }
+@keyframes mk-form-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .mk-actions .mk-form { animation: none; } }
+[data-theme="night"] .mk-actions { box-shadow: 0 -1px 0 rgba(255,255,255,.06), 0 -12px 30px -6px rgba(0,0,0,.55); }
