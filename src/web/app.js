@@ -3959,3 +3959,14 @@ boot();
 
 // Keep "how old is this price" honest while the page sits open.
 setInterval(() => { if (S.convo && !document.hidden) renderMarketRow(); }, 60_000);
+
+// The message box grows with what you type or paste, up to about six lines, then scrolls.
+(function growInput() {
+  const t = $("msg-input");
+  const grow = () => { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 140) + "px"; t.style.overflowY = t.scrollHeight > 140 ? "auto" : "hidden"; };
+  t.addEventListener("input", grow);
+  $("composer").addEventListener("submit", () => setTimeout(grow, 0));
+  // Sends and quotes clear the box from code, which fires no input event: catch those too.
+  const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
+  Object.defineProperty(t, "value", { get() { return d.get.call(this); }, set(v) { d.set.call(this, v); requestAnimationFrame(grow); } });
+})();

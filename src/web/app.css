@@ -2665,3 +2665,6 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .photo-view img { max-width: 100%; max-height: 82vh; border-radius: 12px; object-fit: contain; background: #000; }
 .photo-view p { margin: 0; color: #fff; text-align: center; }
 .photo-view .pv-x { position: absolute; top: 8px; right: 8px; z-index: 1; }
+
+/* Taller message box: icons stay at the bottom line */
+.composer textarea { line-height: 1.4; }
