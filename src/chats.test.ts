@@ -148,6 +148,28 @@ run("chats and sharing end to end", () => {
     expect((await get("Tobi", `/api/conversations/${convoId}/members/${uids.Ada}/portfolio`)).statusCode).toBe(404);
   });
 
+  it("pins up to 3 chats at the top, and folders hold only chats you follow", async () => {
+    const extra: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const id = await store.upsertConversation(db, { externalId: `12036300000000${i}77@g.us`, kind: "group", title: `Sample ${i}`, memberCount: 3 });
+      await store.follow(db, uids.Kunle!, id); extra.push(id);
+    }
+    for (const id of [extra[0]!, extra[1]!, convoId]) expect((await post("Kunle", `/api/conversations/${id}/pin`, { pinned: true })).statusCode).toBe(200);
+    expect((await post("Kunle", `/api/conversations/${extra[2]}/pin`, { pinned: true })).statusCode).toBe(409);
+    const list = (await get("Kunle", "/api/conversations")).json().conversations;
+    expect(list.slice(0, 3).map((c: any) => c.id)).toEqual([extra[0], extra[1], convoId]);
+    expect(list.slice(0, 3).every((c: any) => c.pinned)).toBe(true);
+    expect((await post("Kunle", `/api/conversations/${extra[0]}/pin`, { pinned: false })).statusCode).toBe(200);
+    expect((await post("Kunle", `/api/conversations/${extra[2]}/pin`, { pinned: true })).statusCode).toBe(200);
+
+    // Ada does not follow extra[0]: it is dropped from her folder.
+    const f = (await post("Ada", "/api/folders", { name: "Degens", chatIds: [convoId, extra[0]] })).json();
+    expect(f.folders).toEqual([{ id: f.id, name: "Degens", chatIds: [convoId] }]);
+    expect((await get("Kunle", "/api/folders")).json().folders).toEqual([]);
+    expect((await app.inject({ method: "DELETE", url: `/api/folders/${f.id}`, headers: { cookie: cookies.Kunle! } })).json().folders).toEqual([]);
+    expect((await get("Ada", "/api/folders")).json().folders).toHaveLength(1);
+  });
+
   it("rejects unknown settings", async () => {
     expect((await patch("Ada", "/api/sharing/settings", { isAdmin: true })).statusCode).toBe(400);
   });

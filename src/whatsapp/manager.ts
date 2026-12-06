@@ -23,6 +23,8 @@ export interface DiscoveredChat {
   kind: "group" | "direct";
   title: string;
   memberCount: number | null;
+  /** Last message seen in this chat (ms), when known. Used to list recent chats first. */
+  lastActiveAt?: number | null;
 }
 
 export const SEND_DAILY_CAP = 20;
@@ -46,6 +48,14 @@ interface Session {
   attempts: number;
   sendChain: Promise<unknown>;
   stopping: boolean;
+  /** Group list from WhatsApp, kept 5 minutes so the chat picker opens at once. */
+  groups?: { at: number; list: DiscoveredChat[] } | null;
+  groupsLoading?: Promise<DiscoveredChat[]> | null;
+  /** Last activity per chat id (ms), from history and live messages. */
+  active?: Map<string, number>;
+  /** WhatsApp online status per person, when their privacy settings share it. */
+  presence?: Map<string, { online: boolean; at: number }>;
+  presenceAsked?: Map<string, number>;
 }
 
 export type SocketFactory = (cfg: Parameters<typeof makeWASocket>[0]) => WASocket;
@@ -139,6 +149,8 @@ export class WhatsAppManager extends EventEmitter {
           await store.saveIdentity(this.db, userId, s.me, sock.user?.name ?? null);
           await store.setConnectionStatus(this.db, userId, "connected");
           this.log.info({ userId }, "whatsapp connected");
+          s.groups = null;
+          void this.loadGroups(s).catch(() => {});
           this.emit("status", userId, "connected");
         }
         if (u.connection === "close") {
@@ -177,12 +189,32 @@ export class WhatsAppManager extends EventEmitter {
       }
     });
 
-    sock.ev.on("messaging-history.set", ({ chats, contacts }) => {
+    sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
       for (const c of contacts ?? []) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
       for (const c of chats ?? []) this.learnChat(userId, s, c);
+      // Chats with recent messages, even ones WhatsApp did not list as chats.
+      for (const m of (messages ?? []) as { key?: any; messageTimestamp?: any; pushName?: string | null }[]) this.learnFromMessage(userId, s, m);
     });
     sock.ev.on("chats.upsert", (chats) => {
       for (const c of chats) this.learnChat(userId, s, c);
+    });
+    sock.ev.on("chats.update", (chats) => {
+      for (const c of chats as { id?: string | null; name?: string | null; conversationTimestamp?: unknown }[]) this.learnChat(userId, s, c);
+    });
+    // Joined, left or renamed a group: the cached list is out of date.
+    sock.ev.on("groups.upsert", () => { s.groups = null; });
+    sock.ev.on("groups.update", () => { if (s.groups) s.groups.at = 0; });
+    // Online status of people we asked about. Maces never marks you as online itself:
+    // a linked device that says "available" can stop your phone's notifications.
+    sock.ev.on("presence.update", ({ id, presences }: { id: string; presences: Record<string, { lastKnownPresence?: string }> }) => {
+      s.presence ??= new Map();
+      for (const [who, p] of Object.entries(presences ?? {})) {
+        const raw = normalizeJid(isGroupJid(id) ? who : id);
+        if (!raw) continue;
+        const jid = (raw.endsWith("@lid") && s.lidPn.get(raw)) || raw;
+        const online = p?.lastKnownPresence === "available" || p?.lastKnownPresence === "composing" || p?.lastKnownPresence === "recording";
+        s.presence.set(jid, { online, at: Date.now() });
+      }
     });
     sock.ev.on("lid-mapping.update", (u: unknown) => {
       for (const m of (Array.isArray(u) ? u : [u]) as { pn?: string; lid?: string }[]) this.learnLid(s, m.lid, m.pn);
@@ -197,7 +229,7 @@ export class WhatsAppManager extends EventEmitter {
         this.learnLid(s, lid, pn);
         const name = c.name || c.notify;
         if (name) { for (const j of [pn, lid]) if (j) s.names.set(j, name); }
-        if (c.name && pn) this.rememberDirect(userId, s, pn, c.name);
+        if (c.name && (pn || lid)) this.rememberDirect(userId, s, (pn || lid)!, c.name);
       }
     };
     sock.ev.on("contacts.upsert", learnContacts);
@@ -209,14 +241,8 @@ export class WhatsAppManager extends EventEmitter {
         // linked device) arrive as "append": accepted when they are from you and recent.
         const ts = Number(m.messageTimestamp ?? 0) * 1000;
         const ownRecent = type === "append" && m.key?.fromMe && ts > Date.now() - 5 * 60_000;
+        this.learnFromMessage(userId, s, m);
         if (type !== "notify" && !ownRecent) continue;
-        const remote = normalizeJid(m.key?.remoteJid);
-        if (remote && !isGroupJid(remote) && !isIgnoredJid(remote)) {
-          // On your own messages the "alt" id is yours, not the other person's: only learn from theirs.
-          const alt = m.key?.fromMe ? null : normalizeJid(m.key?.remoteJidAlt);
-          if (remote.endsWith("@lid")) this.learnLid(s, remote, alt);
-          this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
-        }
         try {
           await this.handleMessage(userId, s, m);
         } catch (e) {
@@ -292,16 +318,16 @@ export class WhatsAppManager extends EventEmitter {
 
   /** Chats the user can choose to follow. Group list comes from WhatsApp; nothing here is stored. */
   async listChats(userId: number): Promise<DiscoveredChat[]> {
-    const { s, sock } = this.requireSocket(userId);
-    const groups = await sock.groupFetchAllParticipating();
-    const out: DiscoveredChat[] = Object.values(groups).map((g) => ({
-      jid: normalizeJid(g.id)!,
-      kind: "group",
-      title: g.subject,
-      memberCount: g.participants?.length ?? null,
-    }));
+    const { s } = this.requireSocket(userId);
+    // Fresh cache: use it. Old cache: use it now and refresh behind. None: wait for WhatsApp.
+    let groups: DiscoveredChat[];
+    if (s.groups && Date.now() - s.groups.at < 5 * 60_000) groups = s.groups.list;
+    else if (s.groups) { groups = s.groups.list; void this.loadGroups(s).catch(() => {}); }
+    else groups = await this.loadGroups(s);
+    const out: DiscoveredChat[] = groups.map((g) => ({ ...g, lastActiveAt: s.active?.get(g.jid) ?? null }));
     // Direct chats: the ones saved earlier (they survive restarts) plus any seen since.
-    const saved = await this.db.query<{ jid: string; title: string | null }>("SELECT jid, title FROM wa_known_chats WHERE user_id = $1", [userId]);
+    const saved = await this.db.query<{ jid: string; title: string | null; updated_at: Date }>("SELECT jid, title, updated_at FROM wa_known_chats WHERE user_id = $1", [userId]);
+    for (const r of saved.rows) if (!s.active?.has(r.jid)) this.touch(s, r.jid, r.updated_at.getTime());
     const direct = new Map<string, string | null>();
     const add = (raw: string, title: string | null) => {
       const jid = (raw.endsWith("@lid") && s.lidPn.get(raw)) || raw;
@@ -309,8 +335,33 @@ export class WhatsAppManager extends EventEmitter {
     };
     for (const r of saved.rows) add(r.jid, r.title);
     for (const [jid, title] of s.directChats) add(jid, title);
-    for (const [jid, title] of direct) if (jid !== s.me.pn && jid !== s.me.lid) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2 });
-    return out.sort((a, b) => a.title.localeCompare(b.title));
+    for (const [jid, title] of direct) if (jid !== s.me.pn && jid !== s.me.lid) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2, lastActiveAt: s.active?.get(jid) ?? null });
+    // Most recent first; chats with no known activity after, by name.
+    return out.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0) || a.title.localeCompare(b.title));
+  }
+
+  /**
+   * Which of these direct chats WhatsApp says are online now. Asks WhatsApp to report each one
+   * (at most every 10 minutes per person); people who hide their status never show as online.
+   */
+  onlineNow(userId: number, jids: string[]): Set<string> {
+    const out = new Set<string>();
+    const s = this.sessions.get(userId);
+    if (!s?.sock || s.status !== "connected") return out;
+    s.presenceAsked ??= new Map();
+    let asks = 0;
+    for (const raw of jids) {
+      const jid = normalizeJid(raw);
+      if (!jid || isGroupJid(jid)) continue;
+      const p = s.presence?.get(jid);
+      if (p?.online && Date.now() - p.at < 5 * 60_000) out.add(jid);
+      const asked = s.presenceAsked.get(jid) ?? 0;
+      if (Date.now() - asked > 10 * 60_000 && asks < 30) {
+        asks++; s.presenceAsked.set(jid, Date.now());
+        void s.sock.presenceSubscribe(jid).catch(() => {});
+      }
+    }
+    return out;
   }
 
   /** A phone number to a WhatsApp chat id, if that number is on WhatsApp. */
@@ -335,9 +386,44 @@ export class WhatsAppManager extends EventEmitter {
     if (t != null) { s.directChats.delete(l); if (!s.directChats.has(p)) s.directChats.set(p, t); }
   }
 
-  private learnChat(userId: number, s: Session, c: { id?: string | null; name?: string | null; pnJid?: string | null; lidJid?: string | null }): void {
+  /** A message's chat goes on the chat list, with its time. Groups only record the time. */
+  private learnFromMessage(userId: number, s: Session, m: { key?: any; messageTimestamp?: any; pushName?: string | null }): void {
+    const remote = normalizeJid(m.key?.remoteJid);
+    if (!remote || isIgnoredJid(remote)) return;
+    const ts = Number(m.messageTimestamp ?? 0) * 1000;
+    if (isGroupJid(remote)) { this.touch(s, remote, ts); return; }
+    // On your own messages the "alt" id is yours, not the other person's: only learn from theirs.
+    const alt = m.key?.fromMe ? null : normalizeJid(m.key?.remoteJidAlt);
+    if (remote.endsWith("@lid")) this.learnLid(s, remote, alt);
+    this.rememberDirect(userId, s, remote, m.key?.fromMe ? null : (m.pushName ?? null));
+    this.touch(s, (remote.endsWith("@lid") && s.lidPn.get(remote)) || remote, ts);
+  }
+
+  private touch(s: Session, jid: string, ts: number): void {
+    if (!Number.isFinite(ts) || ts <= 0) return;
+    s.active ??= new Map();
+    if ((s.active.get(jid) ?? 0) < ts) s.active.set(jid, ts);
+  }
+
+  /** Groups from WhatsApp; one request at a time, kept 5 minutes. */
+  private loadGroups(s: Session): Promise<DiscoveredChat[]> {
+    if (s.groupsLoading) return s.groupsLoading;
+    const sock = s.sock;
+    if (!sock) return Promise.resolve(s.groups?.list ?? []);
+    s.groupsLoading = sock.groupFetchAllParticipating().then((groups) => {
+      const list: DiscoveredChat[] = Object.values(groups).map((g) => ({ jid: normalizeJid(g.id)!, kind: "group" as const, title: g.subject, memberCount: g.participants?.length ?? null }));
+      s.groups = { at: Date.now(), list };
+      return list;
+    }).finally(() => { s.groupsLoading = null; });
+    return s.groupsLoading;
+  }
+
+  private learnChat(userId: number, s: Session, c: { id?: string | null; name?: string | null; pnJid?: string | null; lidJid?: string | null; conversationTimestamp?: unknown }): void {
     const id = normalizeJid(c.id);
-    if (!id || isGroupJid(id) || isIgnoredJid(id)) return;
+    if (!id || isIgnoredJid(id)) return;
+    const t = Number((c.conversationTimestamp as { low?: number } | null)?.low ?? c.conversationTimestamp ?? 0) * 1000;
+    if (isGroupJid(id)) { this.touch(s, id, t); return; }
+    this.touch(s, id, t);
     if (id.endsWith("@lid")) this.learnLid(s, id, c.pnJid);
     else this.learnLid(s, c.lidJid, id);
     this.rememberDirect(userId, s, id, c.name ?? s.names.get(id) ?? null);
@@ -347,7 +433,9 @@ export class WhatsAppManager extends EventEmitter {
     // Keep people under their phone-number id whenever it is known, so one person is one chat.
     const jid = (rawJid.endsWith("@lid") && s.lidPn.get(rawJid)) || rawJid;
     const name = title || s.names.get(jid) || s.names.get(rawJid) || null;
-    if (!s.directChats.has(jid) || name) s.directChats.set(jid, name ?? s.directChats.get(jid) ?? jid.split("@")[0]!);
+    const had = s.directChats.get(jid);
+    if (had !== undefined && (!name || had === name)) return;
+    s.directChats.set(jid, name ?? had ?? jid.split("@")[0]!);
     void this.db.query(
       `INSERT INTO wa_known_chats (user_id, jid, title) VALUES ($1,$2,$3)
        ON CONFLICT (user_id, jid) DO UPDATE SET title = COALESCE(EXCLUDED.title, wa_known_chats.title), updated_at = now()`,

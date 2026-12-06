@@ -113,6 +113,7 @@ async function boot() {
   S.convos = (await api("GET", "/api/conversations").catch(() => ({ conversations: [] }))).conversations;
   if (!S.convos.length) return showOnboarding(S.wa?.status === "connected" ? 3 : 2);
   showWorkspace();
+  loadFolders();
 }
 
 // ================= Onboarding =================
@@ -346,19 +347,108 @@ setInterval(async () => {
   if (document.hidden || !S.convos.length) return;
   try { S.convos = (await api("GET", "/api/conversations")).conversations; renderChatList(); } catch { /* keep the list as is */ }
 }, 30_000);
+// ---- Chat list: folders, pins (up to 3), online dot, row menu ----
+S.folders = [];
+S.folder = Number(localStorage.getItem("maces.folder")) || 0; // 0 = All
+async function loadFolders() {
+  try { S.folders = (await api("GET", "/api/folders")).folders; } catch { S.folders = []; }
+  if (S.folder && !S.folders.some((f) => f.id === S.folder)) S.folder = 0;
+  renderChatList();
+}
+function setFolder(id) { S.folder = id; localStorage.setItem("maces.folder", String(id)); renderChatList(); }
+function folderTabs() {
+  let bar = $("chat-folders");
+  if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-list").before(bar); }
+  bar.textContent = "";
+  const tab = (id, label, count) => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
+    label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
+  const unread = (ids) => S.convos.filter((c) => (!ids || ids.includes(c.id)) && c.unread && c.id !== S.convoId).length;
+  bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(null)), ...S.folders.map((f) => tab(f.id, f.name, unread(f.chatIds)))));
+  bar.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
+  if (S.folder) bar.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
+}
+function editFolder(f, preselect = null) {
+  const m = $("modal"); m.textContent = "";
+  const name = el("input", { class: "field", value: f?.name || "", maxlength: 24, placeholder: "e.g. Degens", "aria-label": "Folder name" });
+  const chosen = new Set(f?.chatIds || (preselect ? [preselect] : []));
+  const list = el("div", { class: "cf-pick" }, ...S.convos.map((c) => {
+    const sw = el("input", { type: "checkbox", role: "switch", checked: chosen.has(c.id), onchange: (ev) => { ev.target.checked ? chosen.add(c.id) : chosen.delete(c.id); } });
+    return el("label", { class: "cf-pick-row" }, avatar(c.title, "sm", c.kind === "group"), el("span", { class: "grow", text: c.title || "Chat" }), sw);
+  }));
+  const err = el("p", { class: "err small", role: "alert" });
+  const save = el("button", { class: "btn primary", text: f ? "Save" : "Create folder", onclick: async () => {
+    if (!name.value.trim()) { name.focus(); err.textContent = "Give the folder a name."; return; }
+    save.disabled = true;
+    try {
+      const body = { name: name.value.trim(), chatIds: [...chosen] };
+      const r = f ? await api("PUT", `/api/folders/${f.id}`, body) : await api("POST", "/api/folders", body);
+      S.folders = r.folders; closeModal(); setFolder(f ? f.id : r.id);
+    } catch (e) { err.textContent = errText(e); save.disabled = false; }
+  } });
+  const del = f ? el("button", { class: "btn", text: "Delete folder", onclick: async () => {
+    if (!(await confirmBox({ title: `Delete “${f.name}”?`, body: "The chats stay in All. Only the folder goes.", ok: "Delete folder" }))) return editFolder(f);
+    try { S.folders = (await api("DELETE", `/api/folders/${f.id}`)).folders; setFolder(0); } catch (e) { toast(errText(e)); }
+  } }) : "";
+  m.append(el("div", { class: "card cf-card" }, el("h2", { text: f ? "Edit folder" : "New folder" }),
+    el("label", { class: "cf-name" }, el("span", { class: "small muted", text: "Name" }), name),
+    el("p", { class: "small muted cf-hint", text: "Chats in this folder" }), list, err,
+    el("div", { class: "row cf-acts" }, del, el("span", { class: "grow" }), el("button", { class: "btn", text: "Cancel", onclick: closeModal }), save)));
+  showDialog(m); name.focus();
+}
+async function setPinned(c, pinned) {
+  try { await api("POST", `/api/conversations/${c.id}/pin`, { pinned }); refreshList(); toast(pinned ? "Pinned to the top" : "Unpinned"); }
+  catch (e) { toast(errText(e)); }
+}
+// Row menu: the ⋯ button, a long press on touch, or right-click.
+function chatMenu(c, anchor) {
+  document.querySelector(".ci-menu")?.remove();
+  const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
+  const item = (ic, label, fn, extra = "") => el("button", { type: "button", role: "menuitem", class: "ci-mi " + extra, onclick: () => { close(); fn(); } }, ic ? icon(ic, 16) : el("i", { class: "ci-mi-sp" }), el("span", { text: label }));
+  const menu = el("div", { class: "ci-menu", role: "menu", "aria-label": `${c.title} options` },
+    item(c.pinned ? "pin-off" : "pin", c.pinned ? "Unpin" : "Pin to top", () => setPinned(c, !c.pinned)),
+    el("div", { class: "ci-mh", text: "Folders" }),
+    ...S.folders.map((f) => {
+      const inF = f.chatIds.includes(c.id);
+      return item(inF ? "check" : null, f.name, async () => {
+        const ids = inF ? f.chatIds.filter((x) => x !== c.id) : [...f.chatIds, c.id];
+        try { S.folders = (await api("PUT", `/api/folders/${f.id}`, { name: f.name, chatIds: ids })).folders; renderChatList(); toast(inF ? `Removed from ${f.name}` : `Added to ${f.name}`); } catch (e) { toast(errText(e)); }
+      }, inF ? "on" : "");
+    }),
+    item("plus", "New folder…", () => editFolder(null, c.id)));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+  menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  menu.querySelector("button")?.focus();
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+}
 function renderChatList() {
+  folderTabs();
   const nav = $("chat-list"); nav.textContent = "";
-  for (const c of S.convos) {
-    nav.append(el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null, onclick: () => { openConvo(c.id); setMView("chat"); } },
+  const f = S.folders.find((x) => x.id === S.folder);
+  const shown = f ? S.convos.filter((c) => f.chatIds.includes(c.id)) : S.convos;
+  if (f && !shown.length) nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: `No chats in ${f.name} yet.` }), el("button", { class: "link small", text: "Add chats", onclick: () => editFolder(f) })));
+  for (const c of shown) {
+    let press = null;
+    const row = el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null,
+      onclick: (ev) => { if (row.dataset.longpress) { delete row.dataset.longpress; ev.preventDefault(); return; } openConvo(c.id); setMView("chat"); },
+      oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more); },
+      onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more); }, 480); },
+      onpointerup: () => clearTimeout(press), onpointercancel: () => clearTimeout(press), onpointerleave: () => clearTimeout(press) },
       chatStrip(c.id),
-      avatar(c.title, "", c.kind === "group"),
+      el("span", { class: "av-wrap" }, avatar(c.title, "", c.kind === "group"), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       el("span", { class: "ci-meta" },
         c.lastMessage ? el("time", { text: listTime(c.lastMessage.sentAt) }) : "",
         el("span", { class: "ci-flags" },
+          c.pinned ? el("span", { class: "ci-pin", role: "img", "aria-label": "Pinned", title: "Pinned" }, icon("pin", 13)) : "",
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
-          c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : ""))));
+          c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : "")));
+    const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more); } }, icon("dots", 16));
+    nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : ""), "data-lvl": S.chatState[c.id]?.level || null }, row, more));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
   fillChatStates();
@@ -888,6 +978,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  dots: ["M13 6a1 1 0 1 1-2 0 1 1 0 0 1 2 0z", "M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0z", "M13 18a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"],
   search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "m20 20-4.2-4.2"],
   share: ["M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7", "m16 6-4-4-4 4", "M12 2v13"],
   copy: ["M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z", "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"],

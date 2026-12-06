@@ -1,4 +1,4 @@
-import { onChange } from "../lib/live.js";
+import { hasMacesOpen, onChange, tabClosed, tabOpened } from "../lib/live.js";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import QRCode from "qrcode";
@@ -38,6 +38,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     };
     await readFollows();
     reply.hijack();
+    tabOpened(uid);
     const res = reply.raw;
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
     res.write("retry: 3000\n\n");
@@ -45,7 +46,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     // A comment every 20s keeps proxies from closing a quiet connection.
     const beat = setInterval(() => res.write(": ping\n\n"), 20_000);
     const refresh = setInterval(() => { readFollows().catch(() => {}); }, 60_000);
-    req.raw.on("close", () => { off(); clearInterval(beat); clearInterval(refresh); });
+    req.raw.on("close", () => { off(); clearInterval(beat); clearInterval(refresh); tabClosed(uid); });
   });
 
   function waOr503(reply: FastifyReply): WhatsAppManager | null {
@@ -94,12 +95,19 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const wa = uid != null && waOr503(reply);
     if (uid == null || !wa) return;
     const chats = await wa.listChats(uid);
-    const followed = await db.query<{ external_id: string }>(
-      "SELECT c.external_id FROM conversations c JOIN follows f ON f.conversation_id = c.id WHERE f.user_id = $1",
+    // Everything you follow is listed as followed, groups and direct chats alike, even when
+    // WhatsApp has not sent that chat again since the last restart.
+    const followed = await db.query<{ external_id: string; kind: string; title: string | null; member_count: number | null }>(
+      `SELECT c.external_id, c.kind, c.title, c.member_count FROM conversations c JOIN follows f ON f.conversation_id = c.id
+       WHERE f.user_id = $1 AND c.platform = 'whatsapp'`,
       [uid],
     );
     const set = new Set(followed.rows.map((r) => r.external_id));
-    return { chats: chats.map((c) => ({ ...c, followed: set.has(c.jid) })) };
+    const listed = new Set(chats.map((c) => c.jid));
+    const extra = followed.rows.filter((r) => !listed.has(r.external_id)).map((r) => ({
+      jid: r.external_id, kind: r.kind === "group" ? "group" : "direct", title: r.title || "+" + r.external_id.split("@")[0], memberCount: r.member_count, lastActiveAt: null,
+    }));
+    return { chats: [...chats, ...extra].map((c) => ({ ...c, followed: set.has(c.jid) })) };
   });
 
   // Find a WhatsApp chat by phone number (for direct chats WhatsApp has not listed yet).
@@ -137,7 +145,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const { rows } = await db.query(
-      `SELECT c.id::int AS id, c.kind, c.title, c.member_count,
+      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, f.pinned_at,
+         (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = 'whatsapp'
+            AND ((m2.pn_jid IS NOT NULL AND ci2.pn_jid = m2.pn_jid) OR (m2.lid_jid IS NOT NULL AND ci2.lid_jid = m2.lid_jid))
+            WHERE m2.conversation_id = c.id AND ci2.user_id <> $1 LIMIT 1) AS other_user,
          (SELECT m.display_name FROM conversation_members m
             LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name,
@@ -158,9 +169,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
            AND ((msg.sender_pn IS NOT NULL AND mm.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND mm.lid_jid = msg.sender_lid))
          WHERE msg.conversation_id = c.id AND msg.sent_at >= f.created_at
          ORDER BY msg.sent_at DESC LIMIT 1) last ON true
-       WHERE f.user_id = $1 ORDER BY last.sent_at DESC NULLS LAST, c.title NULLS LAST`,
+       WHERE f.user_id = $1 ORDER BY f.pinned_at ASC NULLS LAST, last.sent_at DESC NULLS LAST, c.title NULLS LAST`,
       [uid],
     );
+    const waOnline = ctx.wa ? ctx.wa.onlineNow(uid, rows.filter((r) => r.kind === "direct").map((r) => r.external_id)) : new Set<string>();
     const out = [];
     for (const r of rows) {
       out.push({
@@ -175,9 +187,80 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
           : null,
         unread: r.unread ?? 0,
         risk: r.risk ?? null,
+        pinned: r.pinned_at != null,
+        // Direct chats only: the other person has Maces open, or WhatsApp says they are online.
+        online: r.kind === "direct" && (hasMacesOpen(r.other_user) || waOnline.has(r.external_id)),
       });
     }
     return { conversations: out };
+  });
+
+  // ---- Pinned chats (up to 3) and personal folders ----
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/pin", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const b = z.object({ pinned: z.boolean() }).safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Bad request" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (b.data.pinned) {
+      const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM follows WHERE user_id = $1 AND pinned_at IS NOT NULL AND conversation_id <> $2", [uid, p.data.id]);
+      if (n.rows[0]!.n >= 3) return reply.code(409).send({ error: "You can pin up to 3 chats. Unpin one first." });
+    }
+    await db.query("UPDATE follows SET pinned_at = CASE WHEN $3 THEN COALESCE(pinned_at, now()) END WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id, b.data.pinned]);
+    return { ok: true };
+  });
+
+  const folderBody = z.object({ name: z.string().trim().min(1).max(24), chatIds: z.array(z.number().int().positive()).max(500).default([]) });
+  async function folderOut(uid: number) {
+    const { rows } = await db.query<{ id: number; name: string; chat_ids: number[] | null }>(
+      `SELECT f.id::int AS id, f.name, array_agg(i.conversation_id::int) FILTER (WHERE i.conversation_id IS NOT NULL) AS chat_ids
+       FROM chat_folders f LEFT JOIN chat_folder_items i ON i.folder_id = f.id
+       WHERE f.user_id = $1 GROUP BY f.id ORDER BY f.position, f.id`, [uid]);
+    return rows.map((r) => ({ id: r.id, name: r.name, chatIds: r.chat_ids ?? [] }));
+  }
+  async function setFolderChats(uid: number, folderId: number, chatIds: number[]) {
+    await db.query("DELETE FROM chat_folder_items WHERE folder_id = $1", [folderId]);
+    // Only chats this person follows can go in their folders.
+    if (chatIds.length) await db.query(
+      `INSERT INTO chat_folder_items (folder_id, conversation_id)
+       SELECT $1, f.conversation_id FROM follows f WHERE f.user_id = $2 AND f.conversation_id = ANY($3::bigint[]) ON CONFLICT DO NOTHING`,
+      [folderId, uid, chatIds]);
+  }
+  app.get("/api/folders", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    return { folders: await folderOut(uid) };
+  });
+  app.post("/api/folders", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const b = folderBody.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Give the folder a name (up to 24 characters)" });
+    const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM chat_folders WHERE user_id = $1", [uid]);
+    if (n.rows[0]!.n >= 10) return reply.code(409).send({ error: "Up to 10 folders" });
+    const r = await db.query<{ id: number }>("INSERT INTO chat_folders (user_id, name, position) VALUES ($1,$2,$3) RETURNING id::int AS id", [uid, b.data.name, n.rows[0]!.n]);
+    await setFolderChats(uid, r.rows[0]!.id, b.data.chatIds);
+    return { folders: await folderOut(uid), id: r.rows[0]!.id };
+  });
+  app.put<{ Params: { id: string } }>("/api/folders/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const b = folderBody.safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Give the folder a name (up to 24 characters)" });
+    const r = await db.query("UPDATE chat_folders SET name = $3 WHERE id = $1 AND user_id = $2", [p.data.id, uid, b.data.name]);
+    if (!r.rowCount) return reply.code(404).send({ error: "Folder not found" });
+    await setFolderChats(uid, p.data.id, b.data.chatIds);
+    return { folders: await folderOut(uid) };
+  });
+  app.delete<{ Params: { id: string } }>("/api/folders/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    await db.query("DELETE FROM chat_folders WHERE id = $1 AND user_id = $2", [p.data.id, uid]);
+    return { folders: await folderOut(uid) };
   });
 
   // ---- One chat: members and what this viewer may see of each ----
