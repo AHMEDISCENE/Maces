@@ -400,6 +400,16 @@ export class WhatsAppManager extends EventEmitter {
     s.savedNamesTimer.unref?.();
   }
 
+  /** Whether this chat is in the person's own WhatsApp chat list (so they may see its picture). */
+  inChatList(userId: number, jid: string): boolean {
+    const s = this.sessions.get(userId);
+    if (!s) return false;
+    if (s.groups?.list.some((g) => g.jid === jid)) return true;
+    if (s.directChats.has(jid)) return true;
+    for (const [lid, pn] of s.lidPn) if (pn === jid && s.directChats.has(lid)) return true;
+    return false;
+  }
+
   /**
    * A small copy of someone's (or a group's) WhatsApp picture, as this person's WhatsApp sees it.
    * null: WhatsApp has no picture for them (or hides it). undefined: not available right now

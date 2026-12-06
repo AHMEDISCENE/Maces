@@ -312,7 +312,7 @@ async function loadObChats() {
 }
 function obChatRow(c, checked = false) {
   const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
-  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group"), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
+  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group", "/api/wa-pic/" + encodeURIComponent(c.jid)), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
 }
 // Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
 function filterObChats() {

@@ -216,7 +216,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   // ---- WhatsApp pictures: a copy per viewer, refreshed weekly ----
-  // Only for people and groups in chats you follow (or yourself), and only as your own WhatsApp sees them.
+  // Only for chats you follow or that are in your own WhatsApp chat list (or yourself), and only as your own WhatsApp sees them.
   const WEEK = 7 * 24 * 60 * 60_000;
   const picLoads = new Map<string, Promise<unknown>>();
   app.get<{ Params: { jid: string } }>("/api/wa-pic/:jid", async (req, reply) => {
@@ -229,8 +229,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        WHERE f.user_id = $1 AND (c.external_id = $2 OR EXISTS (
          SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND (m.pn_jid = $2 OR m.lid_jid = $2)))
        UNION ALL SELECT 1 FROM chat_identities ci WHERE ci.user_id = $1 AND (ci.pn_jid = $2 OR ci.lid_jid = $2)
+       UNION ALL SELECT 1 FROM wa_known_chats k WHERE k.user_id = $1 AND k.jid = $2
        LIMIT 1`, [uid, jid]);
-    if (!ok.rowCount) return reply.code(404).send({ error: "Not found" });
+    // Chats in your own WhatsApp list (the Add chats picker) show their picture too, before you follow them.
+    if (!ok.rowCount && !ctx.wa?.inChatList(uid, jid)) return reply.code(404).send({ error: "Not found" });
     const read = () => db.query<{ image: Buffer | null; mime: string | null; fetched_at: Date }>(
       "SELECT image, mime, fetched_at FROM wa_photos WHERE user_id = $1 AND jid = $2", [uid, jid]);
     let row = (await read()).rows[0];
