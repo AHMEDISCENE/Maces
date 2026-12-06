@@ -160,7 +160,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const convo = (await sharing.conversation(p.data.id))!;
-    const members = await sharing.members(p.data.id);
+    const members = await sharing.members(p.data.id, uid);
     const viewerIsMember = members.some((m) => m.userId === uid);
 
     // Only people whose portfolio this viewer may see here; their hidden tokens are left out.

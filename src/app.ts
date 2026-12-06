@@ -21,6 +21,7 @@ import type { HeliusApi } from "./trades/helius-api.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
 import { BudgetError, type UsageMeter } from "./lib/usage.js";
+import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
 
 export interface AppDeps {
   config: Config;
@@ -127,6 +128,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     const type = f.endsWith(".svg") ? "image/svg+xml" : f.endsWith(".jpg") ? "image/jpeg" : null;
     if (type) assets.set("img/" + f, { body: readFileSync(join(webDir, "img", f)), type });
   }
+  for (const f of readdirSync(avatarDir)) if (f.endsWith(".webp")) assets.set("av/" + f, { body: readFileSync(join(avatarDir, f)), type: "image/webp" });
   assets.set("fonts/inter.woff2", { body: readFileSync(join(webDir, "fonts", "inter.woff2")), type: "font/woff2" });
   app.get<{ Params: { dir: string; file: string } }>("/assets/:dir/:file", async (req, reply) => {
     const a = assets.get(`${req.params.dir}/${req.params.file}`);
@@ -235,8 +237,27 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       "SELECT id::int AS id, network, address, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
       [uid],
     );
-    const u = await db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [uid]);
-    return { userId: uid, displayName: u.rows[0]?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null };
+    const u = await db.query<{ display_name: string | null; avatar: string | null; pn_jid: string | null; lid_jid: string | null }>(
+      `SELECT u.display_name, u.avatar, ci.pn_jid, ci.lid_jid FROM users u
+       LEFT JOIN chat_identities ci ON ci.user_id = u.id AND ci.platform = 'whatsapp' WHERE u.id = $1 LIMIT 1`, [uid]);
+    const r = u.rows[0];
+    return {
+      userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
+      avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: picFor(null, r?.pn_jid ?? r?.lid_jid),
+    };
+  });
+
+  // Your own Maces avatar. Only you can change it; null goes back to your WhatsApp picture.
+  app.get("/api/avatars", async () => ({
+    packs: AVATAR_PACKS.map((p) => ({ ...p, avatars: [...AVATAR_IDS].filter((id) => id.startsWith(p.id + "-")).sort() })),
+  }));
+  app.put("/api/me/avatar", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const b = z.object({ avatar: z.string().nullable() }).safeParse(req.body);
+    if (!b.success || (b.data.avatar !== null && !AVATAR_IDS.has(b.data.avatar))) return reply.code(400).send({ error: "Pick one of the Maces avatars" });
+    await db.query("UPDATE users SET avatar = $2 WHERE id = $1", [uid, b.data.avatar]);
+    return { ok: true, avatar: b.data.avatar };
   });
 
   // ---- Own wallets (sharing with others comes with the chat features) ----

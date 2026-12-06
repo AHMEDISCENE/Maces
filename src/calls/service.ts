@@ -1,3 +1,4 @@
+import { picFor } from "../lib/pics.js";
 import { changed } from "../lib/live.js";
 import { Decimal } from "decimal.js";
 import { EventEmitter } from "node:events";
@@ -35,6 +36,10 @@ export interface CallRow {
   name: string | null;
   callerName: string | null;
   callerUserId: number | null;
+  /** Caller's WhatsApp ids and Maces avatar: for each viewer's contact name and the picture. */
+  callerPn?: string | null;
+  callerLid?: string | null;
+  callerAvatar?: string | null;
   calledAt: Date;
   priceAtCallUsd: string | null;
   riskLevelAtCall: Level;
@@ -224,11 +229,12 @@ export class CallService extends EventEmitter {
    */
   async scoreboard(conversationId: number, viewerId: number, days = 30) {
     const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; symbol: string | null; token_address: string;
-      direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date }>(
+      direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date; pic_jid: string | null; avatar: string | null }>(
       `SELECT COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
-              COALESCE(cm.display_name, c.caller_name) AS name, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
+              COALESCE(contact_name($3, c.caller_pn, c.caller_lid), cm.display_name, c.caller_name) AS name, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
               c.symbol, c.token_address, c.direction, c.price_at_call_usd::text AS price,
-              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned, c.called_at
+              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned, c.called_at,
+              COALESCE(c.caller_pn, c.caller_lid) AS pic_jid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS avatar
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
@@ -236,18 +242,18 @@ export class CallService extends EventEmitter {
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
        WHERE c.conversation_id = $1 AND c.called_at > $2 AND c.price_at_call_usd > 0
        ORDER BY c.called_at DESC LIMIT 500`,
-      [conversationId, new Date(this.now() - days * 86400_000)],
+      [conversationId, new Date(this.now() - days * 86400_000), viewerId],
     );
     const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
     const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
-    const by = new Map<string, { name: string | null; userId: number | null; results: number[]; best: { symbol: string | null; pct: number } | null }>();
+    const by = new Map<string, { name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null }>();
     for (const r of rows) {
       const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
       const move = changePct(r.price, end);
       if (move == null) continue;
       const pct = r.direction === "short" ? -Number(move) : Number(move);
       if (!Number.isFinite(pct)) continue;
-      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, results: [], best: null };
+      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, pic: picFor(r.avatar, r.pic_jid), results: [], best: null };
       g.results.push(pct);
       if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
       by.set(r.key, g);
@@ -255,7 +261,7 @@ export class CallService extends EventEmitter {
     return [...by.values()].map((g) => {
       const wins = g.results.filter((x) => x > 0).length;
       const avg = g.results.reduce((a, b) => a + b, 0) / g.results.length;
-      return { name: g.name, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
+      return { name: g.name, pic: g.pic, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
         avgPct: avg.toFixed(1), best: g.best ? { symbol: g.best.symbol, pct: g.best.pct.toFixed(1) } : null };
     }).sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls);
   }
@@ -359,6 +365,7 @@ export class CallService extends EventEmitter {
     const { rows } = await this.db.query(
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
               COALESCE(cm.display_name, c.caller_name) AS caller_name, COALESCE(c.pinned_by, ci.user_id)::int AS caller_user_id,
+              c.caller_pn, c.caller_lid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS caller_avatar,
               c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.expires_at, c.drawdown_alerted_at
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
@@ -376,6 +383,9 @@ export class CallService extends EventEmitter {
       name: r.name,
       callerName: r.caller_name,
       callerUserId: r.caller_user_id,
+      callerPn: r.caller_pn ?? null,
+      callerLid: r.caller_lid ?? null,
+      callerAvatar: r.caller_avatar ?? null,
       calledAt: r.called_at,
       priceAtCallUsd: r.price,
       riskLevelAtCall: r.risk_level_at_call,

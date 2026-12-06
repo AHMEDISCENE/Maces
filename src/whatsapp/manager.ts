@@ -56,6 +56,11 @@ interface Session {
   /** WhatsApp online status per person, when their privacy settings share it. */
   presence?: Map<string, { online: boolean; at: number }>;
   presenceAsked?: Map<string, number>;
+  /** Names saved in this person's phone, waiting to be written (batched). */
+  savedNames?: Map<string, string>;
+  savedNamesTimer?: NodeJS.Timeout | null;
+  /** Profile picture lookups in the last 10 minutes, to stay well under WhatsApp's limits. */
+  picTimes?: number[];
 }
 
 export type SocketFactory = (cfg: Parameters<typeof makeWASocket>[0]) => WASocket;
@@ -191,6 +196,7 @@ export class WhatsAppManager extends EventEmitter {
 
     sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
       for (const c of contacts ?? []) if (c.id && (c.name || c.notify)) s.names.set(normalizeJid(c.id)!, (c.name || c.notify)!);
+      learnContacts((contacts ?? []) as { id?: string; name?: string; notify?: string }[]);
       for (const c of chats ?? []) this.learnChat(userId, s, c);
       // Chats with recent messages, even ones WhatsApp did not list as chats.
       for (const m of (messages ?? []) as { key?: any; messageTimestamp?: any; pushName?: string | null }[]) this.learnFromMessage(userId, s, m);
@@ -230,6 +236,8 @@ export class WhatsAppManager extends EventEmitter {
         const name = c.name || c.notify;
         if (name) { for (const j of [pn, lid]) if (j) s.names.set(j, name); }
         if (c.name && (pn || lid)) this.rememberDirect(userId, s, (pn || lid)!, c.name);
+        // c.name is what you saved them as in your phone (notify is the name they set themselves).
+        if (c.name) for (const j of [pn, lid]) if (j) this.saveContactName(userId, s, j, c.name);
       }
     };
     sock.ev.on("contacts.upsert", learnContacts);
@@ -362,6 +370,60 @@ export class WhatsAppManager extends EventEmitter {
       }
     }
     return out;
+  }
+
+  /** Contact names are written in batches: history sync can bring thousands at once. */
+  private saveContactName(userId: number, s: Session, jid: string, name: string): void {
+    const n = name.trim().slice(0, 80);
+    if (!n) return;
+    s.savedNames ??= new Map();
+    s.savedNames.set(jid, n);
+    if (s.savedNamesTimer) return;
+    s.savedNamesTimer = setTimeout(() => {
+      s.savedNamesTimer = null;
+      const batch = [...(s.savedNames ?? new Map()).entries()];
+      s.savedNames = new Map();
+      if (!batch.length) return;
+      this.db.query(
+        `INSERT INTO wa_contact_names (user_id, jid, name)
+         SELECT $1, j, n FROM unnest($2::text[], $3::text[]) AS t(j, n)
+         ON CONFLICT (user_id, jid) DO UPDATE SET name = EXCLUDED.name, updated_at = now()
+         WHERE wa_contact_names.name IS DISTINCT FROM EXCLUDED.name`,
+        [userId, batch.map((b) => b[0]), batch.map((b) => b[1])],
+      ).catch((err) => this.log.warn({ err, userId }, "saving contact names failed"));
+    }, 3000);
+    s.savedNamesTimer.unref?.();
+  }
+
+  /**
+   * A small copy of someone's (or a group's) WhatsApp picture, as this person's WhatsApp sees it.
+   * null: WhatsApp has no picture for them (or hides it). undefined: not available right now
+   * (not linked, busy, or too many lookups lately), so try again later.
+   */
+  async profilePicture(userId: number, jid: string): Promise<{ image: Buffer; mime: string } | null | undefined> {
+    const s = this.sessions.get(userId);
+    if (!s?.sock || s.status !== "connected") return undefined;
+    const now = Date.now();
+    s.picTimes = (s.picTimes ?? []).filter((t) => now - t < 10 * 60_000);
+    if (s.picTimes.length >= 120) return undefined;
+    s.picTimes.push(now);
+    let url: string | undefined;
+    try {
+      url = await Promise.race([s.sock.profilePictureUrl(jid, "preview"), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 6000))]);
+    } catch (err) {
+      // "item-not-found" / "not-authorized": no picture, or hidden from this person.
+      const msg = String((err as Error)?.message ?? err);
+      return /not-found|not-authorized|404|401|403/i.test(msg) ? null : undefined;
+    }
+    if (!url) return null;
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return undefined;
+      const mime = r.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+      if (!/^image\/(jpeg|png|webp)$/.test(mime)) return null;
+      const image = Buffer.from(await r.arrayBuffer());
+      return image.length > 0 && image.length < 400_000 ? { image, mime } : null;
+    } catch { return undefined; }
   }
 
   /** A phone number to a WhatsApp chat id, if that number is on WhatsApp. */

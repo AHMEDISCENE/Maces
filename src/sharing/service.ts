@@ -1,3 +1,4 @@
+import { picFor } from "../lib/pics.js";
 import type { Db } from "../db/pool.js";
 import type { PortfolioView } from "../portfolio/engine.js";
 import type { WalletSync, WalletRef } from "../trades/sync.js";
@@ -21,6 +22,8 @@ export interface MemberRow {
   memberKey: string;
   displayName: string | null;
   userId: number | null; // null = not on Maces yet
+  /** Their picture: Maces avatar, else WhatsApp picture (only when asked for a viewer). */
+  pic?: string | null;
 }
 
 export class SharingService {
@@ -103,17 +106,25 @@ export class SharingService {
     return r ? { id: r.id, kind: r.kind, title: r.title, memberCount: r.member_count, externalId: r.external_id } : null;
   }
 
-  /** Members of a chat, matched to Maces users by phone ID or private LID. */
-  async members(conversationId: number): Promise<MemberRow[]> {
+  /**
+   * Members of a chat, matched to Maces users by phone ID or private LID. With a viewer, names
+   * are what that viewer saved them as in their phone, and each member gets a picture.
+   */
+  async members(conversationId: number, viewerId?: number): Promise<MemberRow[]> {
     const { rows } = await this.db.query(
-      `SELECT m.member_key, m.display_name, ci.user_id::int AS user_id
+      `SELECT m.member_key, ${viewerId != null ? "COALESCE(contact_name($2, m.pn_jid, m.lid_jid), m.display_name)" : "m.display_name"} AS display_name,
+              ci.user_id::int AS user_id, m.pn_jid, m.lid_jid, u.avatar
        FROM conversation_members m
        LEFT JOIN chat_identities ci ON ci.platform = 'whatsapp'
          AND ((m.pn_jid IS NOT NULL AND ci.pn_jid = m.pn_jid) OR (m.lid_jid IS NOT NULL AND ci.lid_jid = m.lid_jid))
-       WHERE m.conversation_id = $1 ORDER BY m.display_name NULLS LAST, m.member_key`,
-      [conversationId],
+       LEFT JOIN users u ON u.id = ci.user_id
+       WHERE m.conversation_id = $1 ORDER BY 2 NULLS LAST, m.member_key`,
+      viewerId != null ? [conversationId, viewerId] : [conversationId],
     );
-    return rows.map((r) => ({ memberKey: r.member_key, displayName: r.display_name, userId: r.user_id }));
+    return rows.map((r) => ({
+      memberKey: r.member_key, displayName: r.display_name, userId: r.user_id,
+      ...(viewerId != null ? { pic: picFor(r.avatar, r.pn_jid ?? r.lid_jid) } : {}),
+    }));
   }
 
   async isMember(userId: number, conversationId: number): Promise<boolean> {

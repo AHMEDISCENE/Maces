@@ -87,12 +87,15 @@ const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] 
 // Unknown is never safe: "Checks clear" is only ever said about an OK result.
 const NO_DATA = "Not enough data to check this token";
 const riskWhy = (level, reasons, sep = " · ") => level === "ok" ? "Checks clear" : (Array.isArray(reasons) ? reasons.filter(Boolean).join(sep) : reasons) || NO_DATA;
-// Illustrated avatars from the design: emblems for groups, portraits for people, picked by name.
-function avatar(name, size = "", group = false) {
+// Pictures: the Maces avatar someone picked, else their WhatsApp picture (pic, from the server),
+// else an illustrated default (emblems for groups, portraits for people, picked by name).
+function avatar(name, size = "", group = false, pic = null) {
   const n = (name || "?").trim();
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const src = `/assets/img/av-${group ? "g" : "p"}${(h % 4) + 1}.jpg`;
-  return el("span", { class: "av " + size, "aria-hidden": "true" }, el("img", { src, alt: "" }));
+  const fallback = `/assets/img/av-${group ? "g" : "p"}${(h % 4) + 1}.jpg`;
+  const img = el("img", { src: pic || fallback, alt: "", decoding: "async", loading: "lazy" });
+  if (pic) img.addEventListener("error", () => { img.src = fallback; }, { once: true });
+  return el("span", { class: "av " + size, "aria-hidden": "true" }, img);
 }
 
 // ---- State ----
@@ -331,8 +334,8 @@ async function slowPoll() {
 
 function renderMe() {
   const name = S.me?.displayName || "You";
-  $("me-avatar").replaceChildren(avatar(name, "md"));
-  $("m-me").replaceChildren(avatar(name, "m42"));
+  $("me-avatar").replaceChildren(avatar(name, "md", false, S.me?.pic));
+  $("m-me").replaceChildren(avatar(name, "m42", false, S.me?.pic));
   $("me-name").textContent = name;
 }
 // Today: 14:05. This week: Mon. Older: 3 Dec.
@@ -373,7 +376,7 @@ function editFolder(f, preselect = null) {
   const chosen = new Set(f?.chatIds || (preselect ? [preselect] : []));
   const list = el("div", { class: "cf-pick" }, ...S.convos.map((c) => {
     const sw = el("input", { type: "checkbox", role: "switch", checked: chosen.has(c.id), onchange: (ev) => { ev.target.checked ? chosen.add(c.id) : chosen.delete(c.id); } });
-    return el("label", { class: "cf-pick-row" }, avatar(c.title, "sm", c.kind === "group"), el("span", { class: "grow", text: c.title || "Chat" }), sw);
+    return el("label", { class: "cf-pick-row" }, avatar(c.title, "sm", c.kind === "group", c.pic), el("span", { class: "grow", text: c.title || "Chat" }), sw);
   }));
   const err = el("p", { class: "err small", role: "alert" });
   const save = el("button", { class: "btn primary", text: f ? "Save" : "Create folder", onclick: async () => {
@@ -437,7 +440,7 @@ function renderChatList() {
       oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more); },
       onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more); }, 480); },
       onpointerup: () => clearTimeout(press), onpointercancel: () => clearTimeout(press), onpointerleave: () => clearTimeout(press) },
-      el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group"), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
+      el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group", c.pic), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       el("span", { class: "ci-meta" },
@@ -486,16 +489,36 @@ $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
-$("m-me").addEventListener("click", () => openSettings());
+$("m-me").addEventListener("click", () => openSettings("profile"));
+$("me-open").addEventListener("click", () => openSettings("profile"));
 setMView("list");
 
 // ---- Themes from the design: Blue Hour (default), Pistachio, After Hours ----
 const THEMES = { blue: "Blue Hour", pistachio: "Pistachio", night: "After Hours" };
+const THEME_ICON = { blue: "beach", pistachio: "cocktail", night: "night" };
 function applyTheme(t) {
   if (!THEMES[t]) t = "blue";
   document.documentElement.dataset.theme = t;
   localStorage.setItem("maces.theme", t);
+  // The theme buttons show the current theme; a tap moves to the next one.
+  // (After the script has run: the icon set is defined further down.)
+  queueMicrotask(() => {
+    const keys = Object.keys(THEMES), next = keys[(keys.indexOf(t) + 1) % keys.length];
+    for (const id of ["btn-theme", "m-theme"]) {
+      const b = $(id); if (!b) continue;
+      b.replaceChildren(icon(THEME_ICON[t], 20));
+      b.setAttribute("aria-label", `Theme: ${THEMES[t]}. Switch to ${THEMES[next]}`);
+      b.title = `${THEMES[t]} · tap for ${THEMES[next]}`;
+    }
+  });
 }
+function nextTheme() {
+  const keys = Object.keys(THEMES), cur = document.documentElement.dataset.theme;
+  const t = keys[(keys.indexOf(cur) + 1) % keys.length];
+  applyTheme(t); toast(THEMES[t]);
+}
+$("btn-theme").addEventListener("click", nextTheme);
+$("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
 $("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
 function swapLabel() { $("btn-swap").querySelector("span").textContent = $("workspace").classList.contains("swapped") ? "Put the chat in the middle" : "Put group data in the middle"; }
@@ -599,7 +622,7 @@ async function openConvo(id) {
   $("m-name").textContent = meta?.title || "Chat";
   $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
   $("m-tab-ov").textContent = "Overview";
-  $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group") : "");
+  $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group", meta.pic) : "");
   $("chat-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp group` : "WhatsApp chat") : "";
   $("messages").replaceChildren(el("div", { class: "empty", text: id ? "Loading…" : "Follow a chat to start." }));
   $("members").replaceChildren(el("p", { class: "muted", text: id ? "Loading portfolios…" : "" }));
@@ -657,7 +680,7 @@ function renderMembers() {
       const s = m.summary; fetched = fetched && fetched < s.fetchedAt ? fetched : s.fetchedAt;
       const lvlText = `${LEVEL[s.level] || s.level} · ${riskWhy(s.level, s.summary)}`;
       t.append(el("tr", { class: "click", onclick: () => openHoldings(m) },
-        el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md"), name)),
+        el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)),
         el("td", { class: "v", text: usd(s.totalValueUsd, { whole: true }) }),
         el("td", { class: "p" }, pctEl(s.unrealizedPnlPct)),
         el("td", { class: "rk lvl-" + s.level, text: lvlText }),
@@ -668,7 +691,7 @@ function renderMembers() {
         : m.isYou
           ? el("button", { class: "link small", text: S.sharing?.settings.paused ? "Paused · resume" : "Share here", onclick: () => (S.sharing?.settings.paused ? api("PATCH", "/api/sharing/settings", { paused: false }).then(() => { loadSharing(); loadConvo(); }) : askToShare(c)) })
           : el("span", { class: "muted small", text: WHY[m.why] || "Not shared" });
-      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md"), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
+      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
     }
   }
   box.append(t);
@@ -719,7 +742,7 @@ function renderMessages(messages) {
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
     const body = m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
-    box.append(el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm"), who, el("time", { text: hhmm(m.sentAt) })), body));
+    box.append(el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body));
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
 }
@@ -962,6 +985,10 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  // Theme icons: beach for Blue Hour, cocktail for Pistachio, night for After Hours.
+  beach: ["M3.5 12a8.5 8.5 0 0 1 17 0z", "M12 12v6", "M12 3.5V2", "M3 21c1.5 0 1.5-1.2 3-1.2s1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2"],
+  cocktail: ["M4 4h16l-8 9z", "M12 13v7", "M8 20h8", "M15 2l-2.5 5", "M7 7.5h10"],
+  night: ["M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z", "M17 3v3", "M15.5 4.5h3"],
   dots: ["M13 6a1 1 0 1 1-2 0 1 1 0 0 1 2 0z", "M13 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0z", "M13 18a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"],
   search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "m20 20-4.2-4.2"],
   share: ["M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7", "m16 6-4-4-4 4", "M12 2v13"],
@@ -1173,7 +1200,7 @@ function renderBoard() {
     const avg = Number(c.avgPct);
     list.append(el("li", { class: "board-row" + (c.isYou ? " you" : "") },
       el("span", { class: "board-n", text: String(i + 1) }),
-      avatar(c.name || "Member", "sm"),
+      avatar(c.name || "Member", "sm", false, c.pic),
       el("span", { class: "board-who" }, el("b", { text: c.isYou ? `${c.name || "You"} (you)` : c.name || "A member" }),
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
       el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
@@ -1310,8 +1337,8 @@ function hideDialog(d) {
   if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
 }
 function closeModal() { const m = $("modal"); const cb = m._onClose; m._onClose = null; hideDialog(m); cb?.(); }
-function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
-function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
+function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function closeDrawer() { $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
 // Escape closes the top dialog only: the modal first, then the drawer.
@@ -1372,7 +1399,7 @@ async function openHoldings(m) {
   catch (e) { body.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
   body.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
-  body.append(el("div", { class: "head" }, avatar(m.name, "lg"), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
+  body.append(el("div", { class: "head" }, avatar(m.name, "lg", false, m.pic), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
     el("div", { class: "muted small", text: m.isYou ? "What this chat sees of your portfolio · your wallet address is hidden from them" : `Shared with ${chat?.title || "this chat"} · wallet address hidden` }))));
 
   const hero = el("section", { class: "pnl-hero", "aria-label": "Profit and loss" });
@@ -2028,62 +2055,144 @@ function openRiskHelp() {
 }
 
 // ---- Settings ----
-$("btn-settings").addEventListener("click", openSettings);
-async function openSettings() {
+
+// ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["appearance", "Appearance"], ["privacy", "Privacy & sharing"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["chat", "This chat"], ["help", "Help & advanced"]];
+async function openSettings(goTo = null) {
   const body = openDrawer();
-  body.append(el("h2", { text: "Settings" }), el("p", { class: "muted", text: "Sharing, privacy and connections" }));
-  const cur = document.documentElement.dataset.theme;
-  const themeSeg = el("div", { class: "seg theme-seg", role: "group", "aria-label": "Theme" });
-  for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { class: k === cur ? "on" : null, text: label, onclick: (ev) => { applyTheme(k); themeSeg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); } }));
-  body.append(el("h3", { text: "Theme" }), themeSeg);
-  const [sh, al, us] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null)]);
+  $("drawer").classList.add("settings");
+  body.append(el("h2", { text: "Settings" }));
+  const jump = el("nav", { class: "set-jump", "aria-label": "Settings sections" });
+  body.append(jump);
+  const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
+  const [sh, al, us, wa, packs] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null), api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null)]);
+  if (!$("drawer").classList.contains("settings")) return; // closed while loading
   const patch = (b) => api("PATCH", "/api/sharing/settings", b).then(() => { loadSharing(); toast("Saved"); }).catch((e) => toast(errText(e)));
+  const row = (label, desc, control) => el("div", { class: "setting" }, el("div", {}, el("b", { text: label }), desc ? el("div", { class: "d", text: desc }) : ""), control);
+
+  // Profile: your picture and name. Only you can change your picture; names come from WhatsApp.
+  const name = S.me?.displayName || "You";
+  const preview = el("span", { class: "set-av" }, avatar(name, "xl", false, S.me?.pic));
+  const picker = el("div", { class: "av-picker" });
+  const choose = async (id) => {
+    try {
+      await api("PUT", "/api/me/avatar", { avatar: id });
+      S.me.avatar = id; S.me.pic = id ? `/assets/av/${id}.webp` : S.me.waPic;
+      preview.replaceChildren(avatar(name, "xl", false, S.me.pic)); renderMe(); fillPicker();
+      toast(id ? "Picture updated" : "Using your WhatsApp picture");
+    } catch (e) { toast(errText(e)); }
+  };
+  let pack = (S.me?.avatar && packs?.packs.find((p) => S.me.avatar.startsWith(p.id + "-"))?.id) || packs?.packs[0]?.id;
+  const fillPicker = () => {
+    picker.textContent = "";
+    if (!packs) { picker.append(el("p", { class: "muted small", text: "Couldn't load the avatars. Try again later." })); return; }
+    const tabs = el("div", { class: "av-packs", role: "tablist", "aria-label": "Avatar packs" }, ...packs.packs.map((p) =>
+      el("button", { type: "button", role: "tab", class: "av-pack" + (p.id === pack ? " on" : ""), "aria-selected": String(p.id === pack), onclick: () => { pack = p.id; fillPicker(); } }, p.name)));
+    const cur = packs.packs.find((p) => p.id === pack);
+    const grid = el("div", { class: "av-grid", role: "radiogroup", "aria-label": `${cur?.name || ""} avatars` }, ...(cur?.avatars || []).map((id, i) =>
+      el("button", { type: "button", role: "radio", class: "av-opt" + (S.me?.avatar === id ? " on" : ""), "aria-checked": String(S.me?.avatar === id), "aria-label": `${cur.name} ${i + 1}`, onclick: () => choose(id) },
+        el("img", { src: `/assets/av/${id}.webp`, alt: "", loading: "lazy", decoding: "async" }))));
+    picker.append(tabs, grid,
+      el("div", { class: "av-foot" }, el("button", { type: "button", class: "btn small", disabled: !S.me?.avatar, onclick: () => choose(null) }, "Use my WhatsApp picture"),
+        el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here. Nobody else can change it." })));
+  };
+  fillPicker();
+  body.append(sec("profile", "Profile",
+    el("div", { class: "set-me" }, preview, el("div", {}, el("b", { class: "set-name", text: name }),
+      el("div", { class: "d small muted", text: "Your WhatsApp name. Others see you under the name they saved you as in their phone." }))),
+    el("h4", { class: "set-sub", text: "Picture" }), picker));
+
+  // Appearance
+  const cur = document.documentElement.dataset.theme;
+  const themeSeg = el("div", { class: "theme-pick", role: "radiogroup", "aria-label": "Theme" });
+  for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { type: "button", role: "radio", class: "theme-opt" + (k === cur ? " on" : ""), "aria-checked": String(k === cur), onclick: (ev) => {
+    applyTheme(k); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+  } }, icon(THEME_ICON[k], 18), el("span", { text: label })));
+  body.append(sec("appearance", "Appearance", themeSeg));
+
+  // Privacy & sharing
+  const privacy = sec("privacy", "Privacy & sharing");
   if (sh) {
     const s = sh.settings;
-    const toggle = (key, label, desc, warn) => el("div", { class: "setting" }, el("div", {}, el("b", { text: label }), el("div", { class: "d", text: desc })),
+    const toggle = (key, label, desc, warn) => row(label, desc,
       el("input", { type: "checkbox", role: "switch", "aria-label": label, checked: s[key], onchange: async (ev) => { const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; } patch({ [key]: box.checked }); } }));
-    body.append(el("h3", { text: "Sharing" }),
+    privacy.append(
       toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused."),
       toggle("shareWithAll", "Share with all followed chats", "Skip the question for each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
-      el("div", { class: "setting" }, el("div", {}, el("b", { text: "Large group limit" }), el("div", { class: "d", text: "Groups bigger than this always ask first." })),
-        el("input", { class: "field", type: "number", min: "2", max: "1024", value: String(s.largeGroupLimit), style: "width:90px", onchange: (ev) => patch({ largeGroupLimit: Number(ev.target.value) }) })));
-    if (sh.hiddenTokens.length) {
-      body.append(el("h3", { text: "Hidden tokens" }));
-      for (const h of sh.hiddenTokens) body.append(el("div", { class: "setting" }, el("span", { class: "ca", text: h.tokenAddress }), el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings(); } })));
-    }
+      row("Large group limit", "Groups bigger than this always ask first.",
+        el("input", { class: "field", type: "number", min: "2", max: "1024", value: String(s.largeGroupLimit), style: "width:90px", "aria-label": "Large group limit", onchange: (ev) => patch({ largeGroupLimit: Number(ev.target.value) }) })));
   }
-  body.append(el("h3", { text: "Hide a token from others" }));
-  const hideIn = el("input", { class: "field", placeholder: "Token contract address", style: "flex:1" });
-  body.append(el("div", { class: "row" }, hideIn, el("button", { class: "btn", text: "Hide", onclick: async () => { try { await api("POST", "/api/sharing/hidden", { tokenAddress: hideIn.value.trim() }); openSettings(); } catch (e) { toast(errText(e)); } } })));
+  const hideIn = el("input", { class: "field", placeholder: "Token contract address", "aria-label": "Token contract address" });
+  privacy.append(el("h4", { class: "set-sub", text: "Hidden tokens" }),
+    el("p", { class: "d small muted", text: "Tokens you hide never show in what others see of your portfolio." }),
+    el("div", { class: "row set-hide" }, hideIn, el("button", { class: "btn", text: "Hide", onclick: async () => { try { await api("POST", "/api/sharing/hidden", { tokenAddress: hideIn.value.trim() }); openSettings("privacy"); } catch (e) { toast(errText(e)); } } })));
+  for (const h of sh?.hiddenTokens || []) privacy.append(el("div", { class: "setting" }, el("span", { class: "ca", text: h.tokenAddress }), el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
+  body.append(privacy);
+
+  // Alerts
+  const alerts = sec("alerts", "Alerts");
   if (al) {
-    const pctIn = el("input", { class: "field", type: "number", min: "5", max: "90", value: String(al.settings.movePct), style: "width:70px" });
+    const pctIn = el("input", { class: "field", type: "number", min: "5", max: "90", value: String(al.settings.movePct), style: "width:70px", "aria-label": "Big move size in percent" });
     const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Price move alerts", checked: al.settings.enabled });
     const save = () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: Number(pctIn.value) }).then(() => toast("Saved")).catch((e) => toast(errText(e)));
     on.addEventListener("change", save); pctIn.addEventListener("change", save);
-    body.append(el("h3", { text: "WhatsApp alerts to yourself" }), el("div", { class: "setting" }, el("div", {}, el("b", { text: "Big moves and risk changes" }), el("div", { class: "d", text: "Messages your own chat when a token you hold moves a lot within a day, or its risk gets worse." })), on),
-      el("div", { class: "setting" }, el("div", {}, el("b", { text: "What counts as a big move" }), el("div", { class: "d", text: "Price change within a day." })), el("span", { class: "row nowrap", style: "gap:6px" }, pctIn, "%")));
-  }
-  const wa = await api("GET", "/api/whatsapp/status").catch(() => null);
-  body.append(el("h3", { text: "Connections" }),
-    el("div", { class: "setting" }, el("div", {}, el("b", { text: "Solana wallet" }), el("div", { class: "d", text: S.me?.wallets?.[0] ? short(S.me.wallets[0].address) + " · only you see this" : "Not linked" })),
-      el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } })),
-    el("div", { class: "setting" }, el("div", {}, el("b", { text: "WhatsApp" }), el("div", { class: "d", text: wa?.status === "connected" ? "Linked" : "Not linked" })),
+    alerts.append(row("WhatsApp alerts to yourself", "Messages your own chat when a token you hold moves a lot within a day, or its risk gets worse.", on),
+      row("What counts as a big move", "Price change within a day.", el("span", { class: "row nowrap", style: "gap:6px" }, pctIn, "%")));
+  } else alerts.append(el("p", { class: "muted small", text: "Couldn't load your alert settings." }));
+  body.append(alerts);
+
+  // Accounts
+  body.append(sec("accounts", "Accounts",
+    row("Solana wallet", S.me?.wallets?.[0] ? short(S.me.wallets[0].address) + " · only you see this" : "Not linked", el("span")),
+    row("WhatsApp", wa?.status === "connected" ? "Linked" : "Not linked",
       wa?.status === "connected"
-        ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings(); } })
-        : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })));
-  if (us) body.append(el("h3", { text: "CoinGecko credits" }), el("p", { class: "small", text: `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : "") }));
+        ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
+        : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })),
+    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } }))));
+
+  // This chat
+  const chat = sec("chat", "This chat");
   if (S.convoId) {
     const c = S.convos.find((x) => x.id === S.convoId);
-    body.append(el("h3", { text: "This chat" }), el("div", { class: "row" },
-      unpinAllBtn(S.convoId, "Unpin all my calls here"),
+    chat.append(el("p", { class: "d small muted", text: c?.title || "The open chat" }), el("div", { class: "row set-acts" },
+      unpinAllBtn(S.convoId, "Unpin my calls here"),
       el("button", { class: "btn small", text: "Stop sharing here", onclick: async () => { await api("POST", "/api/sharing/decision", { conversationId: S.convoId, status: "stopped" }); toast("Stopped sharing with " + (c?.title || "this chat")); loadConvo(); } }),
       el("button", { class: "btn small", text: "Unfollow chat", onclick: async () => { if (!(await confirmBox({ title: `Unfollow ${c?.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
-  }
-  body.append(el("h3", { text: "Help" }), el("div", { class: "row" }, el("button", { class: "btn small", text: "How risk checks work", onclick: openRiskHelp })));
-  body.append(el("h3", { text: "Your calls" }), el("div", { class: "setting" },
-    el("div", {}, el("b", { text: "Unpin all my calls" }), el("div", { class: "d", text: "Removes every call you made from Maces in every chat. Nothing is sent to WhatsApp." })),
-    unpinAllBtn(null, "Unpin all")));
-  body.append(el("p", { class: "drawer-foot" }, el("a", { class: "link", href: "/setup", text: "Advanced setup page" }), " · Data by CoinGecko"));
+  } else chat.append(el("p", { class: "muted small", text: "Open a chat to see its options here." }));
+  chat.append(row("Unpin all my calls", "Removes every call you made from Maces in every chat. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
+  body.append(chat);
+
+  // Help & advanced
+  body.append(sec("help", "Help & advanced",
+    row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Open", onclick: openRiskHelp })),
+    us ? row("CoinGecko credits", `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : ""), el("span")) : "",
+    row("Advanced setup page", "Linking and wallet tools on a plain page.", el("a", { class: "btn small", href: "/setup", text: "Open" })),
+    el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
+
+  // Jump row: chips scroll to a section; the one in view is marked and remembered.
+  const scroller = $("drawer");
+  for (const [id, label] of SETTINGS_SECTIONS) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
+    const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jump.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
+  } }, label));
+  const mark = (id) => {
+    localStorage.setItem("maces.settings", id);
+    jump.querySelectorAll(".set-chip").forEach((b) => { const on = b.dataset.s === id; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
+    // Keep the marked chip in view by scrolling the row only (scrollIntoView would also stop the page scroll).
+    const chip = jump.querySelector(".set-chip.on");
+    if (chip) { const l = chip.offsetLeft - jump.offsetLeft, r = l + chip.offsetWidth; if (l < jump.scrollLeft + 16) jump.scrollLeft = l - 32; else if (r > jump.scrollLeft + jump.clientWidth - 16) jump.scrollLeft = r - jump.clientWidth + 32; }
+  };
+  const onScroll = () => {
+    if (!$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
+    const y = scroller.scrollTop + jump.offsetHeight + 24;
+    let curId = SETTINGS_SECTIONS[0][0];
+    for (const [id] of SETTINGS_SECTIONS) if ($("set-" + id).offsetTop <= y) curId = id;
+    if (!jump.querySelector(`.set-chip.on[data-s="${curId}"]`)) mark(curId);
+  };
+  scroller.addEventListener("scroll", onScroll, { passive: true });
+  const start = goTo || localStorage.getItem("maces.settings") || "profile";
+  const target = $("set-" + start);
+  mark(target ? start : "profile");
+  if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jump.offsetHeight - 8;
 }
 
 boot();

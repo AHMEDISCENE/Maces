@@ -1,3 +1,4 @@
+import { picFor } from "../lib/pics.js";
 import { hasMacesOpen, onChange, tabClosed, tabOpened } from "../lib/live.js";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -149,9 +150,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
          (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = 'whatsapp'
             AND ((m2.pn_jid IS NOT NULL AND ci2.pn_jid = m2.pn_jid) OR (m2.lid_jid IS NOT NULL AND ci2.lid_jid = m2.lid_jid))
             WHERE m2.conversation_id = c.id AND ci2.user_id <> $1 LIMIT 1) AS other_user,
-         (SELECT m.display_name FROM conversation_members m
+         (SELECT COALESCE(contact_name($1, m.pn_jid, m.lid_jid), m.display_name) FROM conversation_members m
             LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name,
+         (SELECT maces_avatar(m.pn_jid, m.lid_jid) FROM conversation_members m
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_avatar,
          last.body AS last_body, last.kind AS last_kind, last.sent_at AS last_at, last.sender AS last_sender, last.mine AS last_mine,
          (SELECT count(*)::int FROM messages msg
             WHERE msg.conversation_id = c.id AND msg.sent_at > GREATEST(f.created_at, COALESCE(f.last_read_at, f.created_at))
@@ -162,7 +166,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        FROM conversations c JOIN follows f ON f.conversation_id = c.id
        LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
        LEFT JOIN LATERAL (
-         SELECT msg.body, msg.kind, msg.sent_at, COALESCE(mm.display_name, msg.sender_name) AS sender,
+         SELECT msg.body, msg.kind, msg.sent_at, COALESCE(contact_name($1, msg.sender_pn, msg.sender_lid), mm.display_name, msg.sender_name) AS sender,
                 ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid)) AS mine
          FROM messages msg
          LEFT JOIN conversation_members mm ON mm.conversation_id = msg.conversation_id
@@ -180,6 +184,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         id: r.id,
         kind: r.kind,
         title: r.kind === "direct" ? (r.other_name ?? "Direct chat") : r.title,
+        pic: r.kind === "direct" ? picFor(r.other_avatar, r.external_id) : picFor(null, r.external_id),
         memberCount: r.member_count,
         needsSharingDecision: await sharing.needsPrompt(uid, r.id),
         // For the chat list: the latest message (text only, trimmed), unread count and recent call risk.
@@ -196,6 +201,54 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       });
     }
     return { conversations: out };
+  });
+
+  /** What this viewer saved these WhatsApp ids as in their phone. */
+  async function contactNames(uid: number, jids: (string | null | undefined)[]): Promise<Map<string, string>> {
+    const list = [...new Set(jids.filter((j): j is string => !!j))];
+    if (!list.length) return new Map();
+    const { rows } = await db.query<{ jid: string; name: string }>("SELECT jid, name FROM wa_contact_names WHERE user_id = $1 AND jid = ANY($2::text[])", [uid, list]);
+    return new Map(rows.map((r) => [r.jid, r.name]));
+  }
+
+  // ---- WhatsApp pictures: a copy per viewer, refreshed weekly ----
+  // Only for people and groups in chats you follow (or yourself), and only as your own WhatsApp sees them.
+  const WEEK = 7 * 24 * 60 * 60_000;
+  const picLoads = new Map<string, Promise<unknown>>();
+  app.get<{ Params: { jid: string } }>("/api/wa-pic/:jid", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const jid = String(req.params.jid ?? "");
+    if (!/^[0-9a-zA-Z.:_-]{3,80}@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return reply.code(400).send({ error: "Bad id" });
+    const ok = await db.query(
+      `SELECT 1 FROM follows f JOIN conversations c ON c.id = f.conversation_id
+       WHERE f.user_id = $1 AND (c.external_id = $2 OR EXISTS (
+         SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id AND (m.pn_jid = $2 OR m.lid_jid = $2)))
+       UNION ALL SELECT 1 FROM chat_identities ci WHERE ci.user_id = $1 AND (ci.pn_jid = $2 OR ci.lid_jid = $2)
+       LIMIT 1`, [uid, jid]);
+    if (!ok.rowCount) return reply.code(404).send({ error: "Not found" });
+    const read = () => db.query<{ image: Buffer | null; mime: string | null; fetched_at: Date }>(
+      "SELECT image, mime, fetched_at FROM wa_photos WHERE user_id = $1 AND jid = $2", [uid, jid]);
+    let row = (await read()).rows[0];
+    if ((!row || Date.now() - row.fetched_at.getTime() > WEEK) && ctx.wa) {
+      // One lookup per picture at a time; a cached copy is served at once while it refreshes.
+      const key = uid + "|" + jid;
+      let load = picLoads.get(key);
+      if (!load) {
+        load = ctx.wa.profilePicture(uid, jid).then(async (got) => {
+          if (got === undefined) return; // not available right now: keep what we have, try later
+          await db.query(
+            `INSERT INTO wa_photos (user_id, jid, image, mime, fetched_at) VALUES ($1,$2,$3,$4,now())
+             ON CONFLICT (user_id, jid) DO UPDATE SET image = EXCLUDED.image, mime = EXCLUDED.mime, fetched_at = now()`,
+            [uid, jid, got?.image ?? null, got?.mime ?? null]);
+        }).catch(() => {}).finally(() => picLoads.delete(key));
+        picLoads.set(key, load);
+      }
+      if (!row) { await load; row = (await read()).rows[0]; }
+    }
+    if (!row?.image) return reply.code(404).header("cache-control", "private, max-age=3600").send({ error: "No picture" });
+    return reply.header("content-type", row.mime || "image/jpeg").header("x-content-type-options", "nosniff")
+      .header("cache-control", "private, max-age=86400").header("content-security-policy", "default-src 'none'").send(row.image);
   });
 
   // ---- Pinned chats (up to 3) and personal folders ----
@@ -274,11 +327,11 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const convo = (await sharing.conversation(p.data.id))!;
-    const members = await sharing.members(p.data.id);
+    const members = await sharing.members(p.data.id, uid);
     const rows = [];
     for (const m of members) {
       if (m.userId == null) {
-        rows.push({ memberKey: m.memberKey, name: m.displayName, onMaces: false, isYou: false, visible: false, why: "not_on_maces" });
+        rows.push({ memberKey: m.memberKey, name: m.displayName, pic: m.pic ?? null, onMaces: false, isYou: false, visible: false, why: "not_on_maces" });
         continue;
       }
       const { vis, portfolio } = await sharing.portfolioFor(uid, m.userId, p.data.id);
@@ -286,6 +339,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         memberKey: m.memberKey,
         userId: m.userId,
         name: m.displayName,
+        pic: m.pic ?? null,
         onMaces: true,
         isYou: m.userId === uid,
         visible: vis.visible,
@@ -353,8 +407,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const [prices, follows, members] = await Promise.all([
       ctx.calls.currentPrices(calls.map((c) => c.tokenAddress)),
       ctx.calls.followsFor(calls.map((c) => c.id)),
-      sharing.members(p.data.id),
+      sharing.members(p.data.id, uid),
     ]);
+    const callerNames = await contactNames(uid, calls.flatMap((c) => [c.callerPn, c.callerLid]));
     const viewerIsMember = members.some((m) => m.userId === uid);
     const nameOf = new Map(members.filter((m) => m.userId != null).map((m) => [m.userId!, m.displayName]));
 
@@ -390,7 +445,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       out.push({
         id: c.id,
         token: { address: c.tokenAddress, symbol: c.symbol, name: c.name },
-        caller: { name: c.callerName, isYou: c.callerUserId === uid },
+        caller: {
+          name: (c.callerPn && callerNames.get(c.callerPn)) || (c.callerLid && callerNames.get(c.callerLid)) || c.callerName,
+          isYou: c.callerUserId === uid, pic: picFor(c.callerAvatar, c.callerPn ?? c.callerLid),
+        },
         calledAt: c.calledAt,
         priceAtCallUsd: c.priceAtCallUsd,
         priceNowUsd: now,
@@ -414,8 +472,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const before = req.query.before ? new Date(req.query.before) : new Date(Date.now() + 60_000);
     const { rows } = await db.query(
-      `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at, COALESCE(m.display_name, msg.sender_name) AS sender_name,
-              (ci.user_id = $2) AS is_you
+      `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at,
+              COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
+              (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar
        FROM messages msg
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
@@ -428,7 +487,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     // Loading the newest page means you are looking at the chat: it counts as read.
     if (!req.query.before) await db.query("UPDATE follows SET last_read_at = now() WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
-    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you })) };
+    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid) })) };
   });
 
   // ---- Sharing settings ----
