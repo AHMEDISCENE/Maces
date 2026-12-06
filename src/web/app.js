@@ -1520,7 +1520,7 @@ function drawAttach(pop) {
   let t = null, seq = 0;
   const tokRow = (x, why) => el("div", { class: "at-row" },
     el("button", { type: "button", class: "at-main", title: `Mention $${x.symbol || short(x.address)} in your message`, onclick: () => { insertText(x.symbol ? `$${x.symbol} ` : x.address + " "); pop.hidden = true; } },
-      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
+      payIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
     el("button", { type: "button", class: "at-b", onclick: () => { pop.hidden = true; tokenOut(x, false); } }, "Quote"),
     el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; tokenOut(x, true); } }, "Send"));
   const head = (h) => el("div", { class: "cpop-h", text: h });
@@ -1529,9 +1529,8 @@ function drawAttach(pop) {
     const ql = q.toLowerCase();
     const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
     if (!q) {
-      list.append(el("p", { class: "at-hint", text: "Tap a token to mention it. Quote puts its card above your message, Send posts it now." }));
       const calls = S.calls.slice(0, 3);
-      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
+      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
     }
     list.append(head(mine.length ? "In this chat" : q ? "Nothing in this chat matches" : "No tokens mentioned in this chat yet"));
     for (const x of mine.slice(0, q ? 4 : 6)) list.append(tokRow(x, x.said ? `${x.why} · said ${x.said}×` : x.why));
@@ -2284,7 +2283,7 @@ function pickNoteToken(done) {
     const list = el("div", { class: "at-list" });
     card.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
     const row = (x, why) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done({ address: x.address, symbol: x.symbol || null }); } },
-      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why })));
+      payIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why })));
     let t = null, seq = 0;
     const draw = async (q) => {
       const my = ++seq; list.textContent = "";
