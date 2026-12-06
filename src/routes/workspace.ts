@@ -565,6 +565,32 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  // ---- Pin a message: in the real WhatsApp chat too, for 24 hours, 7 days or 30 days ----
+  const PIN_SECONDS: Record<number, number> = { 1: 86400, 7: 604800, 30: 2592000 };
+  app.post<{ Params: { id: string; mid: string } }>("/api/conversations/:id/messages/:mid/pin", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const mid = idParam.safeParse({ id: req.params.mid });
+    const body = z.object({ days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(0)]) }).strict().safeParse(req.body);
+    if (!p.success || !mid.success || !body.success) return reply.code(400).send({ error: "Pick 24 hours, 7 days or 30 days" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { rows } = await db.query<{ wa_id: string; sender_pn: string | null; sender_lid: string | null }>(
+      "SELECT wa_id, sender_pn, sender_lid FROM messages WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id]);
+    const msg = rows[0];
+    if (!msg) return reply.code(404).send({ error: "Message not found" });
+    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return reply.code(404).send({ error: "Chat not found" });
+    try {
+      await ctx.wa.pinMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, PIN_SECONDS[body.data.days] ?? 0);
+      return { ok: true };
+    } catch (e) {
+      req.log.warn({ err: String(e) }, "pin failed");
+      return reply.code(502).send({ error: `WhatsApp did not take the ${body.data.days ? "pin" : "unpin"}: ${(e as Error).message || "unknown reason"}` });
+    }
+  });
+
   // ---- GIFs: search Giphy (the key stays here), then send one into a followed chat ----
   const gifTimes = new Map<number, number[]>();
   const gifLimit = (uid: number, max: number) => {

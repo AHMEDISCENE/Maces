@@ -6,7 +6,7 @@ import type { Db } from "../db/pool.js";
 import type { Sealer } from "../lib/crypto.js";
 import { clearAuthState, usePostgresAuthState } from "./auth-state.js";
 import { directChatKey, isGroupJid, isIgnoredJid, memberKey, normalizeJid, personIds, type PersonIds } from "./identity.js";
-import { extractText, mediaOf } from "./text.js";
+import { extractText, mediaOf, pinOf } from "./text.js";
 
 /**
  * One WhatsApp "linked device" session per Maces user, like WhatsApp Web. The user scans a QR code
@@ -279,7 +279,8 @@ export class WhatsAppManager extends EventEmitter {
     const remote = normalizeJid(m.key?.remoteJid);
     if (!remote || isIgnoredJid(remote) || !m.key?.id) return;
     const text = extractText(m.message);
-    if (!text) return;
+    const pin = text ? null : pinOf(m.message);
+    if (!text && !pin) return;
 
     let externalId: string;
     let sender: PersonIds;
@@ -300,6 +301,8 @@ export class WhatsAppManager extends EventEmitter {
 
     const conversationId = await store.followedConversationId(this.db, userId, externalId);
     if (!conversationId) return; // not followed: ignored and never stored
+    if (pin) return this.applyPin(conversationId, pin.waId, pin.seconds);
+    if (!text) return;
 
     const ts = Number(m.messageTimestamp ?? 0);
     const stored = {
@@ -385,6 +388,33 @@ export class WhatsAppManager extends EventEmitter {
       }
     });
     return "queued";
+  }
+
+  /** Record a pin seen in WhatsApp (seconds 0 = unpinned). Only for messages Maces has. */
+  private async applyPin(conversationId: number, waId: string, seconds: number, byUser: number | null = null): Promise<void> {
+    const { rows } = await this.db.query<{ id: number }>("SELECT id::int AS id FROM messages WHERE conversation_id = $1 AND wa_id = $2", [conversationId, waId]);
+    const mid = rows[0]?.id;
+    if (mid == null) return;
+    if (seconds <= 0) await this.db.query("DELETE FROM message_pins WHERE message_id = $1", [mid]);
+    else await this.db.query(
+      `INSERT INTO message_pins (message_id, conversation_id, pinned_by_user, expires_at) VALUES ($1,$2,$3, now() + make_interval(secs => $4))
+       ON CONFLICT (message_id) DO UPDATE SET pinned_by_user = EXCLUDED.pinned_by_user, pinned_at = now(), expires_at = EXCLUDED.expires_at`,
+      [mid, conversationId, byUser, seconds]);
+    this.emit("pins", conversationId);
+  }
+
+  /**
+   * Pin or unpin a message in the real WhatsApp chat, then in Maces. Waits for WhatsApp to take it,
+   * so a refusal shows as an error instead of a silent failure.
+   */
+  async pinMessage(userId: number, toJid: string, conversationId: number, msg: { waId: string; senderPn: string | null; senderLid: string | null }, seconds: number): Promise<void> {
+    const { s, sock } = this.requireSocket(userId);
+    const fromMe = (!!msg.senderPn && msg.senderPn === s.me.pn) || (!!msg.senderLid && msg.senderLid === s.me.lid);
+    const key: any = { remoteJid: toJid, id: msg.waId, fromMe };
+    if (isGroupJid(toJid) && !fromMe) key.participant = msg.senderLid ?? msg.senderPn ?? undefined;
+    const send = sock.sendMessage(toJid, { pin: key, type: seconds > 0 ? 1 : 2, time: seconds > 0 ? (seconds as 86400 | 604800 | 2592000) : undefined } as any);
+    await Promise.race([send, new Promise((_, no) => setTimeout(() => no(new Error("WhatsApp did not answer in time")), 10_000))]);
+    await this.applyPin(conversationId, msg.waId, seconds, seconds > 0 ? userId : null);
   }
 
   /** Send a sticker (a WebP Maces kept from one of your chats) as a real WhatsApp sticker. */

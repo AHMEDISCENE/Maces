@@ -8,7 +8,7 @@ import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { Giphy } from "./gifs/giphy.js";
 import { WalletSync } from "./trades/sync.js";
-import { extractText, mediaOf } from "./whatsapp/text.js";
+import { extractText, mediaOf, pinOf } from "./whatsapp/text.js";
 
 // GIF search, GIF sending checks, and stickers kept from chats. Every key, id and link is test data.
 const url = process.env.TEST_DATABASE_URL;
@@ -22,6 +22,11 @@ describe("stickers and GIFs in messages", () => {
     expect(mediaOf({ stickerMessage: { fileLength: 30000 } })).toEqual({ kind: "sticker", mime: "image/webp", size: 30000 });
     expect(mediaOf({ ephemeralMessage: { message: { videoMessage: { gifPlayback: true, fileLength: 900000 } } } })?.kind).toBe("gif");
     expect(mediaOf({ imageMessage: {} })).toBeNull();
+  });
+  it("reads pins made in WhatsApp", () => {
+    expect(pinOf({ pinInChatMessage: { key: { id: "SAMPLEPIN" }, type: 1 }, messageContextInfo: { messageAddOnDurationInSecs: 86400 } })).toEqual({ waId: "SAMPLEPIN", seconds: 86400 });
+    expect(pinOf({ pinInChatMessage: { key: { id: "SAMPLEPIN" }, type: 2 } })).toEqual({ waId: "SAMPLEPIN", seconds: 0 });
+    expect(pinOf({ conversation: "hi" })).toBeNull();
   });
 });
 
@@ -108,5 +113,19 @@ run("gifs", () => {
     const send = (who: string, messageId: number) => app.inject({ method: "POST", url: `/api/conversations/${conv}/sticker`, headers: { cookie: cookies[who]! }, payload: { messageId } });
     expect((await send("Tobi", newest)).statusCode).toBe(404); // Tobi does not follow this chat
     expect((await send("Ada", newest)).statusCode).toBe(409); // WhatsApp not linked in tests
+  });
+
+  it("shows pinned messages to followers and checks before pinning", async () => {
+    const conv = (await db.query("SELECT id::int AS id FROM conversations WHERE external_id = '1203630009@g.us'")).rows[0].id;
+    const msg = (await db.query("INSERT INTO messages (conversation_id, wa_id, body, kind, sent_at) VALUES ($1,'SAMPLEP1','Sample pinned text','text', now()) RETURNING id::int AS id", [conv])).rows[0].id;
+    const pin = (who: string, days: number) => app.inject({ method: "POST", url: `/api/conversations/${conv}/messages/${msg}/pin`, headers: { cookie: cookies[who]! }, payload: { days } });
+    expect((await pin("Tobi", 1)).statusCode).toBe(404);
+    expect((await pin("Ada", 3)).statusCode).toBe(400);
+    expect((await pin("Ada", 7)).statusCode).toBe(409); // WhatsApp not linked in tests
+    await db.query("INSERT INTO message_pins (message_id, conversation_id, expires_at) VALUES ($1,$2, now() + interval '1 day')", [msg, conv]);
+    const pins = (await get("Ada", `/api/conversations/${conv}/messages`)).json().pins;
+    expect(pins.map((p: any) => [p.id, p.body])).toEqual([[msg, "Sample pinned text"]]);
+    await db.query("UPDATE message_pins SET expires_at = now() - interval '1 minute' WHERE message_id = $1", [msg]);
+    expect((await get("Ada", `/api/conversations/${conv}/messages`)).json().pins).toEqual([]);
   });
 });

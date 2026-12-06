@@ -182,6 +182,19 @@ export class SharingService {
     return { vis, portfolio, wallets, exclude };
   }
 
+  /** Your own portfolio across your switched-on wallets, outside any chat (general Overview). */
+  async myPortfolio(userId: number): Promise<PortfolioView | null> {
+    const wallets = await this.activeWallets(userId);
+    if (!wallets.length) return null;
+    let portfolio = await this.sync.portfolioMany(wallets, { exclude: new Set<string>() });
+    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
+      let done = false;
+      await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt, 60_000))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
+      if (done) portfolio = (await this.sync.portfolioMany(wallets, { exclude: new Set<string>() })) ?? portfolio;
+    }
+    return portfolio;
+  }
+
   /** Per-token P&L stats for an owner's wallet, with that viewer's hidden tokens already left out. */
   pnlStats(wallets: WalletRef[], exclude: Set<string>) {
     return this.sync.pnlStatsMany(wallets, exclude);

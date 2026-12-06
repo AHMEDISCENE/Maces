@@ -638,9 +638,15 @@ function callRing(pctStr) {
 }
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
 const phone = matchMedia("(max-width: 640px)");
-function setMView(v) {
-  if (v !== "list" && !S.convoId) v = "list";
+// Overview has two scopes: "all" from the bottom nav (your portfolio, your trades, Market; no chat),
+// and "chat" from the Chat / Overview tabs inside a chat (that chat's calls, members and notes).
+function setMView(v, scope) {
+  if (v === "overview") document.body.dataset.ov = scope || "chat";
+  const general = v === "overview" && document.body.dataset.ov === "all";
+  if (v !== "list" && !S.convoId && !general) v = "list";
   document.body.dataset.mview = v;
+  $("data-panel").querySelector(".m-ov-title").textContent = general ? "Overview" : "Group overview";
+  if (general) { scrollTo(0, 0); loadMyPortfolio(); loadPerps(); }
   const btns = [...$("m-nav").querySelectorAll("button")];
   btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
@@ -717,14 +723,14 @@ fastThumb(window, () => phone.matches && document.body.dataset.mview === "list" 
 $("m-back").addEventListener("click", () => setMView("list"));
 $("m-market").addEventListener("click", () => openMarket());
 $("m-search").addEventListener("click", () => openMarket());
-$("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
+$("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v, v === "overview" ? "all" : undefined); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
 $("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "swap"); });
 queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade").prepend(icon("lever", 24)); });
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
 $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
-$("m-tab-ov").addEventListener("click", () => setMView("overview"));
+$("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
 $("m-me").addEventListener("click", () => openSettings("profile"));
 $("me-open").addEventListener("click", () => openSettings("profile"));
 setMView("list");
@@ -901,6 +907,7 @@ async function openConvo(id) {
   flushNote();
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
+  S.msgPins = []; msgPinIdx = 0; renderMsgPin();
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
@@ -1001,9 +1008,10 @@ setInterval(renderFetched, 5000);
 async function loadMessages() {
   const id = S.convoId;
   try {
-    const { messages } = await api("GET", `/api/conversations/${id}/messages`);
+    const { messages, pins } = await api("GET", `/api/conversations/${id}/messages`);
     if (id !== S.convoId) return;
-    renderMessages(messages);
+    S.msgPins = pins || [];
+    renderMessages(messages); renderMsgPin();
   } catch (e) { $("messages").replaceChildren(el("div", { class: "empty err", text: errText(e) })); }
 }
 const PLACE = { image: "[image]", video: "[video]", audio: "[voice note]", sticker: "[sticker]", document: "[document]" };
@@ -1030,15 +1038,69 @@ function renderMessages(messages) {
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
-    if (msgText(m)) row.append(el("div", { class: "m-act" },
-      el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)),
-      el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16))));
+    row.dataset.mid = String(m.id);
+    const pinned = (S.msgPins || []).some((p) => p.id === m.id);
+    row.append(el("div", { class: "m-act" },
+      msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
+      msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
+      el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+}
+// ---- Pinned messages: pinned in the real WhatsApp chat too, like WhatsApp's own "Pin" ----
+function pinMenu(m, anchor) {
+  document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
+  const sheet = phone.matches;
+  const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
+  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
+  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
+  const item = (days, label) => el("button", { type: "button", role: "menuitem", class: "ci-mi", onclick: () => { close(); pinMsg(m, days); } }, icon("clock", 16), el("span", { text: label }));
+  const menu = el("div", { class: "ci-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "Pin message" },
+    el("div", { class: "ci-hint" }, el("b", { text: "Pin for everyone" }), el("small", { text: "Also pins it in WhatsApp. In some groups only admins can pin." })),
+    item(1, "24 hours"), item(7, "7 days"), item(30, "30 days"));
+  if (scrim) document.body.append(scrim);
+  document.body.append(menu);
+  if (!sheet) {
+    const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+    menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  }
+  menu.querySelector("button")?.focus();
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+}
+async function pinMsg(m, days) {
+  const id = S.convoId;
+  toast(days ? "Pinning in WhatsApp…" : "Unpinning in WhatsApp…");
+  try {
+    await api("POST", `/api/conversations/${id}/messages/${m.id}/pin`, { days });
+    toast(days ? `Pinned for ${days === 1 ? "24 hours" : days + " days"}` : "Unpinned");
+    if (id === S.convoId) loadMessages();
+  } catch (e) { toast(errText(e)); }
+}
+let msgPinIdx = 0;
+function renderMsgPin() {
+  const bar = $("msg-pin"); const pins = S.msgPins || [];
+  if (!pins.length) { bar.hidden = true; bar.textContent = ""; return; }
+  msgPinIdx = msgPinIdx % pins.length;
+  const p = pins[msgPinIdx];
+  const text = p.kind === "text" ? p.body : p.body.replace(/^\[(\w+)\].*$/s, "$1").replace(/^./, (c) => c.toUpperCase());
+  bar.hidden = false;
+  bar.replaceChildren(
+    el("button", { type: "button", class: "mp-go", "aria-label": `Pinned message${pins.length > 1 ? ` ${msgPinIdx + 1} of ${pins.length}` : ""}. Show it in the chat`, onclick: () => {
+      const row = $("messages").querySelector(`.msg[data-mid="${p.id}"]`);
+      if (row) { row.scrollIntoView({ behavior: "smooth", block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
+      else toast("That message is older than what's loaded here");
+      if (pins.length > 1) { msgPinIdx++; renderMsgPin(); }
+    } },
+      pins.length > 1 ? el("span", { class: "mp-dots", "aria-hidden": "true" }, ...pins.map((_, i) => el("i", { class: i === msgPinIdx ? "on" : null }))) : "",
+      icon("pin", 15),
+      el("span", { class: "mp-t" }, el("b", { text: (p.isYou ? "You" : p.senderName || "Member") + ": " }), text)),
+    el("button", { type: "button", class: "mp-x", "aria-label": "Unpin this message", title: "Unpin", onclick: () => pinMsg(p, 0) }, icon("pin-off", 15)));
 }
 // Swipe a message to the right to quote it, as in WhatsApp. Vertical scrolling wins when the
 // finger moves more up or down than sideways; the bubble springs back either way.
@@ -3077,6 +3139,31 @@ function perpForm(tk, chat) {
   }
   sync();
   return { form, amount };
+}
+
+// Your own portfolio across your wallets, for the general Overview on phone. Only you see it.
+async function loadMyPortfolio() {
+  const box = $("my-pf");
+  if (!box.childElementCount) box.replaceChildren(el("p", { class: "muted small", text: "Loading your portfolio…" }));
+  let p;
+  try { p = (await api("GET", "/api/me/portfolio")).portfolio; } catch (e) { box.replaceChildren(el("p", { class: "err small", text: errText(e) })); return; }
+  const head = el("div", { class: "pf-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "muted small", text: "Only you see this" }));
+  if (!p) {
+    box.replaceChildren(head, el("p", { class: "muted small", text: "Link a wallet to see what you hold, across all your wallets." }),
+      el("button", { type: "button", class: "link small", onclick: () => openSettings("accounts") }, icon("plus", 13), "Link a wallet"));
+    return;
+  }
+  const total = num(p.totalValueUsd) || 0;
+  const top = [...p.holdings].filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd)).slice(0, 5);
+  box.replaceChildren(head,
+    el("div", { class: "pf-total" }, el("span", { class: "pf-big", text: usd(total) }),
+      p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""),
+    top.length ? el("ul", { class: "pf-list" }, ...top.map((x) => el("li", {},
+      el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, x.address) },
+        tokenIcon({ symbol: x.symbol, address: x.address }),
+        el("span", { class: "pf-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
+        el("span", { class: "pf-val" }, el("b", { text: money(x.valueUsd) }), x.change24hPct != null ? el("small", {}, pctEl(x.change24hPct), " 24h") : ""))))) :
+      el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
 }
 
 // Open trades across all of your wallets, in the right column (Overview on phone).

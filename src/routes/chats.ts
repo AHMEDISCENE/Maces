@@ -165,7 +165,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const { rows } = await db.query(
-      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, f.pinned_at,
+      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, f.pinned_at, me.pn_jid AS my_pn,
          (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = 'whatsapp'
             AND ((m2.pn_jid IS NOT NULL AND ci2.pn_jid = m2.pn_jid) OR (m2.lid_jid IS NOT NULL AND ci2.lid_jid = m2.lid_jid))
             WHERE m2.conversation_id = c.id AND ci2.user_id <> $1 LIMIT 1) AS other_user,
@@ -195,7 +195,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        WHERE f.user_id = $1 ORDER BY f.pinned_at ASC NULLS LAST, last.sent_at DESC NULLS LAST, c.title NULLS LAST`,
       [uid],
     );
-    const waOnline = ctx.wa ? ctx.wa.onlineNow(uid, rows.filter((r) => r.kind === "direct").map((r) => r.external_id)) : new Set<string>();
+    // A direct chat is stored under both people's numbers ("a|b"); the picture and online dot are the other person's.
+    const otherJid = (r: { external_id: string | null; my_pn: string | null }) => {
+      const parts = String(r.external_id ?? "").split("|").filter(Boolean);
+      return parts.find((pn) => pn !== r.my_pn) ?? parts[0] ?? null;
+    };
+    const waOnline = ctx.wa ? ctx.wa.onlineNow(uid, rows.filter((r) => r.kind === "direct").map((r) => otherJid(r)!).filter(Boolean)) : new Set<string>();
     const callAvg = ctx.calls ? await ctx.calls.liveAverages(rows.map((r) => r.id)).catch(() => new Map<number, number>()) : new Map<number, number>();
     const out = [];
     for (const r of rows) {
@@ -203,7 +208,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         id: r.id,
         kind: r.kind,
         title: r.kind === "direct" ? (r.other_name ?? "Direct chat") : r.title,
-        pic: r.kind === "direct" ? picFor(r.other_avatar, r.external_id) : picFor(null, r.external_id),
+        pic: r.kind === "direct" ? picFor(r.other_avatar, otherJid(r)) : picFor(null, r.external_id),
         memberCount: r.member_count,
         needsSharingDecision: await sharing.needsPrompt(uid, r.id),
         // For the chat list: the latest message (text only, trimmed), unread count and recent call risk.
@@ -216,7 +221,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         // Average result of this chat's live calls, for the ring on the chat's picture.
         callsPct: callAvg.has(r.id) ? callAvg.get(r.id)!.toFixed(1) : null,
         // Direct chats only: the other person has Maces open, or WhatsApp says they are online.
-        online: r.kind === "direct" && (hasMacesOpen(r.other_user) || waOnline.has(r.external_id)),
+        online: r.kind === "direct" && (hasMacesOpen(r.other_user) || waOnline.has(otherJid(r) ?? "")),
       });
     }
     return { conversations: out };
@@ -405,6 +410,14 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ...portfolio, perps, attribution: "Data by CoinGecko" };
   });
 
+  // Your own portfolio for the general Overview (not tied to a chat). Only you see this.
+  app.get("/api/me/portfolio", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const portfolio = await sharing.myPortfolio(uid);
+    return { portfolio, attribution: "Data by CoinGecko" };
+  });
+
   // ---- Messages: text only, since the viewer followed the chat ----
   // Calls: tokens posted in this chat, how they did since, and who followed them.
   // Who calls well here: results of every call in the last 30 days, by caller.
@@ -513,7 +526,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     // Loading the newest page means you are looking at the chat: it counts as read.
     if (!req.query.before) await db.query("UPDATE follows SET last_read_at = now() WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
-    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
+    const pins = (await db.query(
+      `SELECT mp.message_id::int AS id, mp.expires_at, msg.body, msg.kind, msg.sent_at,
+              COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
+              EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2 AND ci.platform = 'whatsapp'
+                AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))) AS is_you
+       FROM message_pins mp JOIN messages msg ON msg.id = mp.message_id
+       LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
+         AND ((msg.sender_pn IS NOT NULL AND m.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND m.lid_jid = msg.sender_lid))
+       WHERE mp.conversation_id = $1 AND mp.expires_at > now() ORDER BY mp.pinned_at DESC LIMIT 3`,
+      [p.data.id, uid],
+    )).rows.map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, expiresAt: r.expires_at }));
+    return { pins, messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
       media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null })) };
   });
 

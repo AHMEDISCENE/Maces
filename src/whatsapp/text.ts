@@ -66,3 +66,14 @@ export function mediaOf(message: Msg): { kind: "sticker" | "gif"; mime: string; 
   if (m.videoMessage?.gifPlayback) return { kind: "gif", mime: "video/mp4", size: Number(m.videoMessage.fileLength ?? 0) };
   return null;
 }
+
+/** A pin or unpin made in WhatsApp: which message, and for how long (seconds; 0 means unpin). */
+export function pinOf(message: Msg): { waId: string; seconds: number } | null {
+  const m = unwrap(message);
+  const pin = m?.pinInChatMessage;
+  if (!pin?.key?.id) return null;
+  const type = Number(pin.type ?? 0);
+  if (type !== 1 && type !== 2) return null;
+  const secs = Number(message?.messageContextInfo?.messageAddOnDurationInSecs ?? m?.messageContextInfo?.messageAddOnDurationInSecs ?? 0);
+  return { waId: String(pin.key.id), seconds: type === 2 ? 0 : secs > 0 ? Math.min(secs, 30 * 86400) : 7 * 86400 };
+}
