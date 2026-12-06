@@ -2363,3 +2363,11 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .msg.sticker { background: none; box-shadow: none; padding-left: 0; padding-right: 0; }
 .msg.sticker .m-media { width: 140px; height: 140px; object-fit: contain; border-radius: 0; }
 .m-cap { padding: 6px 2px 0; }
+
+/* ---- Optional collateral section, folded by default ---- */
+.pp-opt summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 40px; }
+.pp-opt summary::-webkit-details-marker { display: none; }
+.pp-opt-t { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.pp-opt summary svg { flex: none; color: var(--muted); transition: transform .2s ease; }
+.pp-opt[open] summary svg { transform: rotate(180deg); }
+.pp-opt-b { margin-top: 12px; }

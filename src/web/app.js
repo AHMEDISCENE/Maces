@@ -1534,6 +1534,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  chev: ["M6 9l6 6 6-6"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],
   layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
@@ -3062,7 +3063,7 @@ function renderPerps() {
     return;
   }
   box.append(el("ul", { class: "pp-list" }, ...ps.map((p) => perpRow(p, () => openPosition(p)))),
-    el("p", { class: "muted small pp-foot", text: "Tap a trade to close it, set take profit or stop loss, or change collateral." }));
+    el("p", { class: "muted small pp-foot", text: "Tap a trade to close it, or set take profit and stop loss." }));
 }
 
 // One open trade: numbers, close, take profit and stop loss, collateral.
@@ -3155,7 +3156,10 @@ function openPosition(p) {
   };
   cAmt.addEventListener("input", csync); cTok.addEventListener("change", csync);
   csync();
-  body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Collateral" }), cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok, cBtn), cHint, cOut));
+  // Optional: folded away until you open it. Most trades never need it.
+  body.append(el("details", { class: "mk-card pp-sec pp-opt" },
+    el("summary", {}, el("span", { class: "pp-opt-t" }, el("b", { text: "Change collateral" }), el("span", { class: "muted small", text: "Optional · add to make the trade safer, or take some out" })), icon("chev", 16)),
+    el("div", { class: "pp-opt-b" }, cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok, cBtn), cHint, cOut)));
   body.append(el("p", { class: "mk-sub", text: "Numbers from Jupiter Perps. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
 }
 async function drawChart(box, tk, frame) {
