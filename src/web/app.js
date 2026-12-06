@@ -3488,7 +3488,7 @@ function scopeMenu(anchor) {
     av, el("span", { class: "sc-t" }, el("b", { text: label }), el("small", { text: sub })), cur === key ? icon("check", 16) : el("i", { class: "ci-mi-sp" }));
   const menu = el("div", { class: "ci-menu sc-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "Show the overview for" },
     el("div", { class: "ci-hint" }, el("b", { text: "Show the overview for" })),
-    item("all", "General", "Your calls, trades and alerts from every chat", el("span", { class: "sc-gen" }, icon("layout", 18)), () => setScope(true)),
+    item("all", "All", "Every chat together", "", () => setScope(true)),
     el("div", { class: "sc-list" }, ...(S.convos || []).map((c) => item(c.id, c.title, c.kind === "group" ? `${c.memberCount} members` : "Direct chat", avatar(c.title, "sm", c.kind === "group", c.pic), () => pickChat(c.id)))));
   if (scrim) document.body.append(scrim);
   document.body.append(menu);
@@ -3496,7 +3496,8 @@ function scopeMenu(anchor) {
     const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
     // Right edge lines up with the button's right edge, so it drops straight down from it.
     menu.style.left = "auto"; menu.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
-    menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+    menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 4) + "px";
+    menu.style.transformOrigin = "top right";
   }
   menu.querySelector(".sc-mi.on, button")?.focus();
   setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);

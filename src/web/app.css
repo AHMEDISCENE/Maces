@@ -2766,3 +2766,5 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .at-h { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 8px 10px; }
 .at-h b { font-size: 15px; }
 .cpop.attach .at-h button { padding: 6px; }
+/* The overview picker hangs from the eye button's right edge on every screen. */
+.ci-menu.sc-menu { left: auto; }
