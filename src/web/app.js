@@ -1895,6 +1895,50 @@ function openDrawer() {
 }
 function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
+// ---- Phone sheets: pull down to close ----
+// Drag from the handle area, or pull down when the sheet is already scrolled to the top. The
+// sheet follows your finger and the dim fades with it. Let go past a quarter of its height, or
+// flick down, and it slides away; otherwise it springs back.
+(() => {
+  const d = $("drawer"), dim = $("dim");
+  let y0 = null, x0 = 0, dy = 0, dragging = false, fromTop = false, last = [];
+  d.addEventListener("touchstart", (e) => {
+    if (!phone.matches || e.touches.length !== 1 || d.classList.contains("docked")) return;
+    if (e.target.closest("input, textarea, select, [type=range], .fthumb, .set-jump, .av-packs, .cf-scroll, .cf-tabs")) return;
+    const t = e.touches[0];
+    fromTop = t.clientY - d.getBoundingClientRect().top < 64;
+    if (!fromTop && d.scrollTop > 0) return;
+    y0 = t.clientY; x0 = t.clientX; dy = 0; dragging = false; last = [[performance.now(), t.clientY]];
+  }, { passive: true });
+  d.addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    const t = e.touches[0], ddy = t.clientY - y0, ddx = t.clientX - x0;
+    if (!dragging) {
+      if (ddy < -4 || Math.abs(ddx) > 10 && Math.abs(ddx) > ddy) { y0 = null; return; } // scrolling up or sideways: not a close
+      if (ddy < 8) return;
+      if (!fromTop && d.scrollTop > 0) { y0 = null; return; }
+      dragging = true; d.classList.add("dragging"); dim.classList.add("dragging");
+    }
+    e.preventDefault();
+    dy = Math.max(0, ddy);
+    d.style.transform = `translateY(${dy}px)`;
+    dim.style.opacity = String(Math.max(0, 1 - dy / (d.offsetHeight * 0.9)));
+    last.push([performance.now(), t.clientY]); if (last.length > 5) last.shift();
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!dragging) return;
+    dragging = false; d.classList.remove("dragging"); dim.classList.remove("dragging");
+    const [ta, ya] = last[0], [tb, yb] = last[last.length - 1];
+    const v = (yb - ya) / Math.max(1, tb - ta); // px per ms, downward is positive
+    if (dy > d.offsetHeight * 0.25 || (v > 0.5 && dy > 30)) {
+      d.style.transform = "translateY(100%)"; dim.style.opacity = "0";
+      setTimeout(() => { closeDrawer(); d.style.transform = ""; dim.style.opacity = ""; }, 280);
+    } else { d.style.transform = ""; dim.style.opacity = ""; }
+  };
+  d.addEventListener("touchend", end); d.addEventListener("touchcancel", end);
+})();
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
 // Escape closes the top dialog only: the modal first, then the drawer.

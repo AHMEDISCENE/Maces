@@ -2044,6 +2044,11 @@ button.quote.qc { cursor: pointer; }
   .drawer:not(.market) { padding-top: 26px; }
   .drawer:not(.market)::before { content: ""; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #c9d3da; z-index: 5; }
   .drawer:not([hidden]) { animation: drawer-up .42s cubic-bezier(.32, .72, 0, 1); }
+  /* pull down to close: follows the finger while dragging, glides when let go */
+  .drawer { transition: transform .28s cubic-bezier(.32, .72, 0, 1); overscroll-behavior-y: contain; }
+  .drawer.dragging { transition: none; }
+  .dim { transition: opacity .28s ease; }
+  .dim.dragging { transition: none; }
   .drawer.settings > .x { display: none; }
   .drawer.settings .set-head { margin: 0 0 6px; }
   .drawer.settings .set-head .set-x { display: grid; box-shadow: 0 1px 3px rgba(20,36,59,.12); }
