@@ -2763,3 +2763,6 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (max-width: 640px) {
   .m-bar-top .m-market[data-mode="scope"], [data-theme] .m-bar-top .m-market[data-mode="scope"] { background: transparent; color: var(--t-ink, var(--ink)); box-shadow: none; }
 }
+.at-h { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 8px 10px; }
+.at-h b { font-size: 15px; }
+.cpop.attach .at-h button { padding: 6px; }

@@ -728,7 +728,7 @@ function syncHeadBtn(v) {
   const b = $("m-market"), ov = v === "overview";
   if (b.dataset.mode === (ov ? "scope" : "search")) return;
   b.dataset.mode = ov ? "scope" : "search";
-  if (ov) b.replaceChildren(icon("layout", 24)); else b.innerHTML = M_SEARCH;
+  if (ov) b.replaceChildren(icon("eye", 24)); else b.innerHTML = M_SEARCH;
   b.setAttribute("aria-label", ov ? "Show the overview for this chat, General or another chat" : "Open Market");
   b.setAttribute("aria-haspopup", ov ? "menu" : "false");
 }
@@ -1514,6 +1514,7 @@ function chatTokens() {
 function msgText(m) { return (m.body || "").split("\n").filter((l) => !l.startsWith("> ")).join(" ").replace(/\s+/g, " ").trim(); }
 function clip(t, n = 120) { return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
 function drawAttach(pop) {
+  pop.append(el("div", { class: "at-h" }, el("b", { text: "Attach" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", onclick: (ev) => { ev.stopPropagation(); pop.hidden = true; } }, icon("chev", 20))));
   const input = el("input", { type: "search", placeholder: "Search tokens or messages", autocomplete: "off", "aria-label": "Search tokens or messages" });
   const list = el("div", { class: "at-list" });
   pop.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
@@ -1903,7 +1904,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
-  chev: ["M6 9l6 6 6-6"], updown: ["m7 15 5 5 5-5", "m7 9 5-5 5 5"],
+  chev: ["M6 9l6 6 6-6"], eye: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"], updown: ["m7 15 5 5 5-5", "m7 9 5-5 5 5"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],
   layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
@@ -3493,7 +3494,8 @@ function scopeMenu(anchor) {
   document.body.append(menu);
   if (!sheet) {
     const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
-    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+    // Right edge lines up with the button's right edge, so it drops straight down from it.
+    menu.style.left = "auto"; menu.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
     menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
   }
   menu.querySelector(".sc-mi.on, button")?.focus();
