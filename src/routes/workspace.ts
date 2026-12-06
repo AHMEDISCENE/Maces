@@ -1,3 +1,4 @@
+import { Giphy } from "../gifs/giphy.js";
 import { CALL_DIRECTIONS } from "../calls/service.js";
 import { Decimal } from "decimal.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
@@ -22,6 +23,7 @@ interface Ctx {
   calls: CallService | null;
   alerts: AlertService | null;
   market: MarketService | null;
+  gifs?: Giphy | null;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
 }
 
@@ -513,5 +515,53 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     const sent = await ctx.wa.sendText(uid, to, body.data.body, "chat");
     return { sent };
+  });
+
+  // ---- GIFs: search Giphy (the key stays here), then send one into a followed chat ----
+  const gifTimes = new Map<number, number[]>();
+  const gifLimit = (uid: number, max: number) => {
+    const now = Date.now(), t = (gifTimes.get(uid) ?? []).filter((x) => now - x < 60_000);
+    if (t.length >= max) return false;
+    t.push(now); gifTimes.set(uid, t); return true;
+  };
+  app.get<{ Querystring: { q?: string } }>("/api/gifs", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.gifs) return reply.code(503).send({ error: "GIFs are off on this server" });
+    if (!gifLimit(uid, 40)) return reply.code(429).send({ error: "Too many GIF searches. Try again in a minute." });
+    try {
+      const gifs = await ctx.gifs.search(String(req.query.q ?? ""));
+      return { gifs: gifs.map(({ id, title, preview, width, height }) => ({ id, title, preview, width, height })) };
+    } catch {
+      return reply.code(502).send({ error: "Giphy is not answering right now" });
+    }
+  });
+
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/gif", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const body = z.object({ gifId: z.string().regex(/^[A-Za-z0-9]{4,40}$/) }).strict().safeParse(req.body);
+    if (!p.success || !body.success) return reply.code(400).send({ error: "Pick a GIF" });
+    if (!ctx.gifs) return reply.code(503).send({ error: "GIFs are off on this server" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    if (!gifLimit(-uid, 10)) return reply.code(429).send({ error: "Slow down a little before sending another GIF" });
+    const convo = await sharing.conversation(p.data.id);
+    if (!convo?.externalId) return reply.code(404).send({ error: "Chat not found" });
+    let to = convo.externalId;
+    if (convo.kind === "direct") {
+      const me = ctx.wa.status(uid).me;
+      const other = convo.externalId.split("|").find((pn) => pn !== me?.pn);
+      if (!other) return reply.code(404).send({ error: "Chat not found" });
+      to = other;
+    }
+    const gif = await ctx.gifs.byId(body.data.gifId).catch(() => null);
+    if (!gif?.mp4) return reply.code(404).send({ error: "That GIF is not available" });
+    try {
+      return { sent: await ctx.wa.sendGif(uid, to, { id: gif.id, mp4: gif.mp4, preview: gif.preview }) };
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message || "Could not send that GIF" });
+    }
   });
 }

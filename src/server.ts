@@ -47,6 +47,8 @@ const app = await buildApp({ config, db, sync, wa, calls, helius, alerts, usage,
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
+// Stickers and GIFs are kept a few days; clear the old ones every hour.
+if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
 
 // Wallets linked before the history backfill existed (or before the key was added) are filled in once.
 if (helius) {

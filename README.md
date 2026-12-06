@@ -67,7 +67,7 @@ Judges open `/judge`, type the access code, and see the team's demo account read
 Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, choose chats. Then:
 
 - **Left:** the chats you follow, and whether your portfolio is shared (one click to pause).
-- **Middle:** the conversation, text only, and a box to reply. Maces adds private notices when someone in the chat buys a token rated Danger or Caution.
+- **Middle:** the conversation (text, stickers and GIFs), a box to reply, emoji, and GIFs from Giphy when `GIPHY_API_KEY` is set (searches go through the server, so the key is never sent to browsers). Maces adds private notices when someone in the chat buys a token rated Danger or Caution.
 - **Right:** the newest member trade with its risk and plain reasons, everyone's shared portfolio (click for holdings, entry, PnL, risk and exit risk), the latest call and your price alerts.
 - **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp when the level is crossed.
 
@@ -114,7 +114,7 @@ When CoinGecko answers "unknown", the check shows **not checked**: unknown is ne
 ### WhatsApp and privacy
 
 - Each user links WhatsApp as a **linked device** by scanning a QR code, like WhatsApp Web (Baileys). No bots, no business account. The login is stored **encrypted** (AES-256-GCM) in Postgres.
-- Only chats the user chooses to follow are stored, and only as **text** (media becomes "[image]", "[voice note]"). Everything else in their WhatsApp is ignored.
+- Only chats the user chooses to follow are stored, and only as **text** (media becomes "[image]", "[voice note]"). The one exception: small stickers (up to 500 KB) and GIFs (up to 2 MB) are kept for 3 days so they show in the chat, then deleted. Everything else in their WhatsApp is ignored.
 - Members are matched to Maces users by phone ID or WhatsApp's private LID, so it works in groups that hide phone numbers.
 - **Nothing is shared until the owner approves a chat.** "Share with all" covers every chat except excluded ones and groups over 50 members, which still ask first. "Pause" hides you everywhere. Hidden tokens are removed before totals are calculated, so they leave no trace. Friends never see wallet addresses. The rules live in `src/sharing/permissions.ts`.
 - Maces sends WhatsApp messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.

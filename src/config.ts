@@ -30,6 +30,8 @@ const schema = z.object({
   PERPS: z.enum(["on", "off"]).default("on"),
   /** Optional. Overrides the Jupiter Perps API address if Jupiter moves it. */
   PERPS_API_URL: z.string().default(""),
+  /** Giphy API key for the GIF picker. Empty turns GIFs off (stickers people send still show). */
+  GIPHY_API_KEY: z.string().default(""),
   NODE_ENV: z.string().default("development"),
 });
 

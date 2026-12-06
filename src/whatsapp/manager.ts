@@ -1,12 +1,12 @@
 import { EventEmitter } from "node:events";
-import makeWASocket, { Browsers, DisconnectReason, makeCacheableSignalKeyStore, type WASocket } from "baileys";
+import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, makeCacheableSignalKeyStore, type WASocket } from "baileys";
 import pino from "pino";
 import * as store from "../chats/store.js";
 import type { Db } from "../db/pool.js";
 import type { Sealer } from "../lib/crypto.js";
 import { clearAuthState, usePostgresAuthState } from "./auth-state.js";
 import { directChatKey, isGroupJid, isIgnoredJid, memberKey, normalizeJid, personIds, type PersonIds } from "./identity.js";
-import { extractText } from "./text.js";
+import { extractText, mediaOf } from "./text.js";
 
 /**
  * One WhatsApp "linked device" session per Maces user, like WhatsApp Web. The user scans a QR code
@@ -29,6 +29,8 @@ export interface DiscoveredChat {
 
 export const SEND_DAILY_CAP = 20;
 export const SEND_MIN_GAP_MS = 5_000;
+/** Largest sticker and GIF Maces keeps from chats, and largest GIF it sends. */
+export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, send: 3_000_000 };
 
 type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
 
@@ -51,6 +53,8 @@ interface Session {
   attempts: number;
   sendChain: Promise<unknown>;
   stopping: boolean;
+  /** GIFs sent from Maces: WhatsApp message id to the Giphy preview, so the chat shows the GIF. */
+  sentGifs?: Map<string, string>;
   /** Group list from WhatsApp, kept 5 minutes so the chat picker opens at once. */
   groups?: { at: number; list: DiscoveredChat[] } | null;
   groupsLoading?: Promise<DiscoveredChat[]> | null;
@@ -308,8 +312,79 @@ export class WhatsAppManager extends EventEmitter {
       sentAt: ts ? new Date(ts * 1000) : new Date(),
     };
     const id = await store.saveMessage(this.db, stored);
+    if (id != null) await this.keepMedia(s, m, id);
     // Emitted once per message, even when several Maces users follow the same chat.
     if (id != null) this.emit("message", conversationId, { id, ...stored });
+  }
+
+  /**
+   * Keep a copy of a sticker or GIF for a few days so it shows in Maces. Only once per message,
+   * only small files (stickers up to 500 KB, GIFs up to 2 MB). A GIF sent from Maces is shown
+   * from Giphy instead of being downloaded again.
+   */
+  private async keepMedia(s: Session, m: { key: any; message?: any }, messageId: number): Promise<void> {
+    const med = mediaOf(m.message);
+    if (!med) return;
+    const keep = "now() + interval '3 days'";
+    try {
+      const sent = m.key?.fromMe ? s.sentGifs?.get(String(m.key.id)) : undefined;
+      if (med.kind === "gif" && sent) {
+        await this.db.query(`INSERT INTO wa_media (message_id, mime, url, expires_at) VALUES ($1, 'image/webp', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, sent]);
+        return;
+      }
+      const cap = med.kind === "sticker" ? MEDIA_MAX.sticker : MEDIA_MAX.gif;
+      if (med.size > cap) return;
+      const buf = await Promise.race([
+        downloadMediaMessage(m as any, "buffer", {}, { logger: pino({ level: "error" }) as any, reuploadRequest: s.sock!.updateMediaMessage }) as Promise<Buffer>,
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 15_000)),
+      ]);
+      if (!buf?.length || buf.length > cap) return;
+      await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, $2, $3, ${keep}) ON CONFLICT DO NOTHING`, [messageId, med.mime, buf]);
+    } catch (err) {
+      this.log.warn({ err: String(err) }, "could not keep sticker or GIF");
+    }
+  }
+
+  /** Drop stickers and GIFs past their few days. */
+  async purgeMedia(): Promise<void> {
+    await this.db.query("DELETE FROM wa_media WHERE expires_at < now()").catch(() => {});
+  }
+
+  /**
+   * Send a GIF (an MP4 from Giphy) into a chat, the way WhatsApp sends GIFs: a looping silent video.
+   * The file is fetched here from Giphy's media servers only, at most 3 MB.
+   */
+  async sendGif(userId: number, toJid: string, gif: { id: string; mp4: string; preview: string }): Promise<"queued"> {
+    const { s } = this.requireSocket(userId);
+    if (!/^https:\/\/media[0-9]?\.giphy\.com\//.test(gif.mp4)) throw new Error("Not a Giphy file");
+    const r = await fetch(gif.mp4, { signal: AbortSignal.timeout(15_000), redirect: "error" });
+    if (!r.ok) throw new Error("Could not get that GIF");
+    const len = Number(r.headers.get("content-length") ?? 0);
+    if (len > MEDIA_MAX.send) throw new Error("That GIF is too big to send");
+    const video = Buffer.from(await r.arrayBuffer());
+    if (!video.length || video.length > MEDIA_MAX.send) throw new Error("That GIF is too big to send");
+    const ins = await this.db.query<{ id: number }>(
+      "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,'chat','queued') RETURNING id::int AS id",
+      [userId, toJid, `[gif] giphy:${gif.id}`],
+    );
+    const id = ins.rows[0]!.id;
+    s.sendChain = s.sendChain.then(async () => {
+      try {
+        const sock = this.requireSocket(userId).sock;
+        const sent = await sock.sendMessage(toJid, { video, gifPlayback: true, mimetype: "video/mp4" });
+        const waId = sent?.key?.id;
+        if (waId) {
+          s.sentGifs ??= new Map();
+          s.sentGifs.set(waId, gif.preview);
+          if (s.sentGifs.size > 200) s.sentGifs.delete(s.sentGifs.keys().next().value!);
+        }
+        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
+      } catch (e) {
+        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
+        this.log.warn({ err: String(e) }, "GIF send failed");
+      }
+    });
+    return "queued";
   }
 
   private async pnForLid(s: Session, lid: string): Promise<string | null> {

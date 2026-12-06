@@ -489,8 +489,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query(
       `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
-              (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar
+              (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
+              wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept
        FROM messages msg
+       LEFT JOIN wa_media wm ON wm.message_id = msg.id AND wm.expires_at > now()
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
          AND ((msg.sender_pn IS NOT NULL AND m.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND m.lid_jid = msg.sender_lid))
@@ -502,7 +504,24 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     );
     // Loading the newest page means you are looking at the chat: it counts as read.
     if (!req.query.before) await db.query("UPDATE follows SET last_read_at = now() WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
-    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid) })) };
+    return { messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
+      media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null })) };
+  });
+
+  // A sticker or GIF kept from a chat you follow (see wa_media).
+  app.get<{ Params: { id: string } }>("/api/media/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    const { rows } = await db.query<{ mime: string; data: Buffer }>(
+      `SELECT wm.mime, wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+       JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.expires_at > now()`, [p.data.id, uid]);
+    const r = rows[0];
+    if (!r || !/^(image\/webp|video\/mp4)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", r.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, max-age=86400")
+      .header("content-security-policy", "default-src 'none'").send(r.data);
   });
 
   // ---- Sharing settings ----

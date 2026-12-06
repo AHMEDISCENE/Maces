@@ -1,6 +1,7 @@
 /**
- * Maces shows chats as text only. Text messages keep their words; everything else becomes a
- * placeholder such as "[image]". Media is never downloaded.
+ * Maces shows chats as text. Text messages keep their words; everything else becomes a
+ * placeholder such as "[image]". Stickers and GIFs are the only media Maces downloads, and only
+ * small ones, kept for a few days (see mediaOf).
  */
 export interface ExtractedText {
   body: string;
@@ -44,11 +45,24 @@ export function extractText(message: Msg): ExtractedText | null {
   if (!m) return null;
   const text = m.conversation ?? m.extendedTextMessage?.text;
   if (typeof text === "string" && text.trim()) return { body: text.slice(0, 4000), kind: "text" };
+  if (m.videoMessage?.gifPlayback) {
+    const caption = m.videoMessage.caption;
+    return { body: typeof caption === "string" && caption.trim() ? `[gif] ${caption.slice(0, 1000)}` : "[gif]", kind: "placeholder" };
+  }
   for (const [key, label] of PLACEHOLDERS) {
     if (m[key]) {
       const caption = m[key]?.caption;
       return { body: typeof caption === "string" && caption.trim() ? `${label} ${caption.slice(0, 1000)}` : label, kind: "placeholder" };
     }
   }
+  return null;
+}
+
+/** A sticker or GIF in this message that Maces may keep a copy of, with its size when WhatsApp says. */
+export function mediaOf(message: Msg): { kind: "sticker" | "gif"; mime: string; size: number } | null {
+  const m = unwrap(message);
+  if (!m) return null;
+  if (m.stickerMessage) return { kind: "sticker", mime: "image/webp", size: Number(m.stickerMessage.fileLength ?? 0) };
+  if (m.videoMessage?.gifPlayback) return { kind: "gif", mime: "video/mp4", size: Number(m.videoMessage.fileLength ?? 0) };
   return null;
 }

@@ -13,6 +13,7 @@ import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
+import { Giphy } from "./gifs/giphy.js";
 import { JupiterPerps } from "./perps/jupiter-perps.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
 import { Jupiter } from "./swap/jupiter.js";
@@ -39,9 +40,11 @@ export interface AppDeps {
   jupiter?: Jupiter | null;
   /** Leveraged trading through Jupiter Perps. Omitted: built from config (PERPS=off turns it off). */
   perps?: JupiterPerps | null;
+  /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
+  giphy?: Giphy | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -122,8 +125,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
-  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
@@ -251,6 +254,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     return {
       userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: picFor(null, r?.pn_jid ?? r?.lid_jid),
+      gifs: !!config.GIPHY_API_KEY || !!giphy,
     };
   });
 
@@ -396,9 +400,10 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   });
 
   const sharing = new SharingService(db, sync);
+  const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
   await registerChatRoutes(app, { db, sharing, wa, calls, perps: perpsApi, appOrigin: origin.origin, requireUser });
-  await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, requireUser });
+  await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });

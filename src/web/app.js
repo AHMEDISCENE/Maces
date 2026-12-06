@@ -1022,8 +1022,9 @@ function renderMessages(messages) {
       continue;
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const body = m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
-    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
+    const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
+    const sticker = m.media && /^\[sticker\]/.test(m.body || "");
+    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     if (msgText(m)) row.append(el("div", { class: "m-act" },
       el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)),
       el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16))));
@@ -1079,6 +1080,17 @@ function quoteCard(q, extra = null) {
   return [el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
 }
+// A sticker or GIF kept from the chat: a sticker shows on its own, a GIF loops silently like on WhatsApp.
+function mediaBody(m) {
+  const sticker = /^\[sticker\]/.test(m.body || "");
+  const caption = (m.body || "").replace(/^\[(sticker|gif)\]\s*/, "");
+  const media = m.media.mime === "video/mp4"
+    ? el("video", { class: "m-media", src: m.media.url, autoplay: true, loop: true, muted: true, playsinline: true, preload: "metadata", "aria-label": "GIF" })
+    : el("img", { class: "m-media", src: m.media.url, alt: sticker ? "Sticker" : "GIF", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+  if (media.tagName === "VIDEO") media.muted = true;
+  media.addEventListener("error", () => media.replaceWith(el("span", { class: "placeholder", text: sticker ? "[sticker]" : "[gif]" })), { once: true });
+  return el("div", { class: "body media" }, media, caption ? el("div", { class: "m-cap", text: caption }) : "");
+}
 function msgBody(text) {
   const lines = text.split("\n"); const q = [];
   while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
@@ -1093,6 +1105,33 @@ function msgBody(text) {
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
 const EMOJI = ["🔥", "🚀", "👀", "😭", "💀", "😂", "🙏", "✅", "❌", "📈", "📉", "💎", "🫡", "🤝", "⚠️", "🎯"];
+// GIF picker: trending first, then search as you type. Tap one to send it into the open chat.
+async function drawGifs(pop, host) {
+  const find = el("input", { type: "search", class: "em-find", placeholder: "Search GIFs", "aria-label": "Search GIFs", autocomplete: "off" });
+  const grid = el("div", { class: "gif-grid", "aria-live": "polite" });
+  host.append(find, grid, el("p", { class: "gif-by", text: "Powered by GIPHY" }));
+  let seq = 0, t = null;
+  const load = async () => {
+    const my = ++seq;
+    grid.replaceChildren(el("p", { class: "muted small em-load", text: "Loading GIFs…" }));
+    try {
+      const { gifs } = await api("GET", "/api/gifs?q=" + encodeURIComponent(find.value.trim()));
+      if (my !== seq || pop.hidden) return;
+      grid.replaceChildren(...(gifs.length ? gifs.map((g) => el("button", { type: "button", class: "gif", title: g.title || "GIF", "aria-label": `Send GIF: ${g.title || "GIF"}`, style: `aspect-ratio: ${g.width} / ${g.height}`, onclick: (ev) => { ev.stopPropagation(); sendGif(g); } },
+        el("img", { src: g.preview, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" }))) : [el("p", { class: "muted small em-none", text: "No GIFs found" })]));
+    } catch (e) { if (my === seq) grid.replaceChildren(el("p", { class: "muted small em-none", text: errText(e) })); }
+  };
+  find.addEventListener("click", (ev) => ev.stopPropagation());
+  find.addEventListener("input", () => { clearTimeout(t); t = setTimeout(load, 350); });
+  load();
+  if (!phone.matches) find.focus({ preventScroll: true });
+}
+async function sendGif(g) {
+  if (!S.convoId) return toast("Open a chat first");
+  $("cpop").hidden = true;
+  try { await api("POST", `/api/conversations/${S.convoId}/gif`, { gifId: g.id }); toast("GIF sent"); setTimeout(loadMessages, 2500); }
+  catch (e) { toast(errText(e)); }
+}
 // Full emoji picker: a Recent row (starts with the trading favourites), every category, and search.
 // The list (about 110 KB) loads the first time the picker opens.
 let emojiData = null;
@@ -1103,11 +1142,11 @@ function useEmoji(e) {
   const r = [e, ...recentEmoji().filter((x) => x !== e)].slice(0, 24);
   localStorage.setItem("maces.emoji", JSON.stringify(r));
 }
-async function drawEmoji(pop) {
+async function drawEmoji(pop, host = pop) {
   const find = el("input", { type: "search", class: "em-find", placeholder: "Search emoji", "aria-label": "Search emoji", autocomplete: "off" });
   const tabs = el("div", { class: "em-tabs", role: "tablist", "aria-label": "Emoji categories" });
   const grid = el("div", { class: "em-grid" });
-  pop.append(find, tabs, grid);
+  host.append(find, tabs, grid);
   const btn = (e, label) => el("button", { type: "button", class: "em", text: e, title: label || "", "aria-label": label || e, onclick: (ev) => { ev.stopPropagation(); useEmoji(e); } });
   const section = (name, items) => {
     const sec = el("section", { class: "em-sec", "data-name": name }, el("h4", { class: "em-h", text: name }), el("div", { class: "em-row" }, ...items.map(([e, l]) => btn(e, l))));
@@ -1155,7 +1194,19 @@ function openCpop(kind) {
   pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false;
   if (kind === "emoji") {
     pop.className = "cpop emoji";
-    drawEmoji(pop);
+    // Emoji, and GIFs when this server has a Giphy key.
+    const host = el("div", { class: "cp-host" });
+    if (S.me?.gifs) {
+      const mode = localStorage.getItem("maces.cpMode") === "gif" ? "gif" : "emoji";
+      const seg = el("div", { class: "cp-seg", role: "tablist", "aria-label": "Emoji or GIF" });
+      const show = (m) => {
+        localStorage.setItem("maces.cpMode", m); host.replaceChildren();
+        for (const b of seg.children) { const on = b.dataset.m === m; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); }
+        if (m === "gif") drawGifs(pop, host); else drawEmoji(pop, host);
+      };
+      for (const [m, label] of [["emoji", "Emoji"], ["gif", "GIF"]]) seg.append(el("button", { type: "button", role: "tab", "data-m": m, text: label, onclick: (ev) => { ev.stopPropagation(); show(m); } }));
+      pop.append(seg, host); show(mode);
+    } else { pop.append(host); drawEmoji(pop, host); }
   } else {
     pop.className = "cpop attach";
     drawAttach(pop);

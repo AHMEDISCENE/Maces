@@ -2346,3 +2346,20 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .ci-strip, .ci-strip[class*="fc"] { display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; background: none; border: 0; border-right: 4px solid var(--fc); color: var(--fc); pointer-events: none; }
 
 .ob-more { height: 1px; }
+
+/* ---- Emoji / GIF switch, GIF grid, stickers and GIFs in the chat ---- */
+.cpop.emoji .cp-seg { display: flex; gap: 4px; padding: 2px; margin: 0 2px; border-radius: 10px; background: rgba(100,117,126,.12); }
+.cpop.emoji .cp-seg button { flex: 1; height: 30px; font-size: 13px; font-weight: 600; border-radius: 8px; color: inherit; opacity: .7; }
+.cpop.emoji .cp-seg button.on { background: var(--t-surface, var(--card)); opacity: 1; box-shadow: 0 1px 2px rgba(20,36,59,.12); }
+.cp-host { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.gif-grid { flex: 1; overflow-y: auto; overscroll-behavior: contain; columns: 2; column-gap: 6px; padding: 0 2px; }
+.gif-grid > p { column-span: all; }
+.cpop.emoji .gif { display: block; width: 100%; height: auto; padding: 0; margin: 0 0 6px; border-radius: 8px; overflow: hidden; break-inside: avoid; background: rgba(100,117,126,.14); }
+.gif img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.gif-by { margin: 0; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-align: right; color: var(--t-muted, var(--muted)); padding: 0 4px 2px; }
+.msg .body.media { padding: 0; }
+.m-media { display: block; max-width: 100%; border-radius: 10px; }
+.msg.gif .m-media { width: 240px; max-height: 260px; object-fit: cover; margin-top: 2px; }
+.msg.sticker { background: none; box-shadow: none; padding-left: 0; padding-right: 0; }
+.msg.sticker .m-media { width: 140px; height: 140px; object-fit: contain; border-radius: 0; }
+.m-cap { padding: 6px 2px 0; }
