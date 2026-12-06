@@ -655,6 +655,7 @@ function setMView(v, scope) {
   showNavLabel();
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
+  syncHeadBtn(v);
   if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
 }
 let navLabelTimer = null;
@@ -720,7 +721,17 @@ function fastThumb(scroller, when = () => true) {
 fastThumb($("messages"));
 fastThumb(window, () => phone.matches && document.body.dataset.mview === "list" && $("drawer").hidden);
 $("m-back").addEventListener("click", () => setMView("list"));
-$("m-market").addEventListener("click", () => openMarket());
+// In a chat the round button searches Market; on Overview it becomes the "show the overview for" picker.
+const M_SEARCH = $("m-market").innerHTML;
+$("m-market").addEventListener("click", (ev) => { if (document.body.dataset.mview === "overview") scopeMenu(ev.currentTarget); else openMarket(); });
+function syncHeadBtn(v) {
+  const b = $("m-market"), ov = v === "overview";
+  if (b.dataset.mode === (ov ? "scope" : "search")) return;
+  b.dataset.mode = ov ? "scope" : "search";
+  if (ov) b.replaceChildren(icon("updown", 22)); else b.innerHTML = M_SEARCH;
+  b.setAttribute("aria-label", ov ? "Show the overview for this chat, General or another chat" : "Open Market");
+  b.setAttribute("aria-haspopup", ov ? "menu" : "false");
+}
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v, v === "overview" ? "all" : undefined); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
@@ -1893,7 +1904,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
-  chev: ["M6 9l6 6 6-6"],
+  chev: ["M6 9l6 6 6-6"], updown: ["m7 15 5 5 5-5", "m7 9 5-5 5 5"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],
   layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
@@ -3467,7 +3478,7 @@ async function loadGeneral() {
 }
 function scopeMenu(anchor) {
   document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
-  const sheet = phone.matches;
+  const sheet = false; // opens right under the button that asked for it, on every screen
   const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
   const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
   const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };

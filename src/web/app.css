@@ -1248,7 +1248,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
   body[data-mview="chat"] .m-search { transform: translateY(140%); opacity: 0; pointer-events: none; }
   /* Search lives in the nav now: no field inside the Overview card, no second button up top */
   .data .card.market .market-top .search { display: none; }
-  body[data-mview="overview"] .m-bar-top .m-market { display: none; }
+  /* On Overview the round head button is the chat / General picker (search stays in the nav) */
   /* Room for the floating nav under the last card */
   .data { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 }
@@ -2746,4 +2746,4 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (prefers-reduced-motion: reduce) { .cbox.tight .c-more, .cbox.tight .ctools { transition: none; } }
 
 /* Phone: the chat/General switcher belongs to Overview only; in the chat it is hidden and the tabs take the row. */
-body:not([data-mview="overview"]) .m-scope { display: none; }
+.m-scope { display: none !important; } /* phones use the round head button instead */
