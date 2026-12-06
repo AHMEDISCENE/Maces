@@ -476,16 +476,19 @@ export class AlertService {
     const { rows } = await this.db.query<{ user_id: number; move_pct: string; payload: any }>(
       `SELECT s.user_id::int AS user_id, s.move_pct::text AS move_pct, snap.payload
        FROM alert_settings s
-       JOIN LATERAL (SELECT id FROM wallets w WHERE w.user_id = s.user_id ORDER BY id LIMIT 1) w ON true
+       JOIN wallets w ON w.user_id = s.user_id AND w.enabled
        JOIN LATERAL (SELECT payload FROM wallet_snapshots ws WHERE ws.wallet_id = w.id AND ws.kind = 'balances'
                      ORDER BY fetched_at DESC LIMIT 1) snap ON true
        WHERE s.enabled`,
     );
     const out: Watched[] = [];
+    const seen = new Set<string>();
     for (const r of rows) {
       const balances = (r.payload?.data?.attributes?.balances ?? []) as CgBalance[];
       for (const b of balances) {
         if (isLikelySpam(b)) continue;
+        if (seen.has(r.user_id + ":" + b.address)) continue;
+        seen.add(r.user_id + ":" + b.address);
         out.push({
           userId: r.user_id,
           movePct: r.move_pct,

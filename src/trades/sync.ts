@@ -12,6 +12,7 @@ import { priceSwap } from "./pricing.js";
 
 const RISK_TTL_MS = 30 * 60_000;
 /** When Helius reports a transaction, CoinGecko usually lists the trade within about 15 seconds. */
+import { combineBalances, combineStats } from "../portfolio/combine.js";
 export const TX_POLL_DELAYS_MS = [5_000, 10_000, 15_000, 30_000];
 /** History backfill reads at most this many past transactions per wallet (100 per page). */
 export const BACKFILL_MAX_PAGES = 10;
@@ -174,6 +175,38 @@ export class WalletSync extends EventEmitter {
       tokenInfo: new Map(risk.rows.map((r) => [r.token_address, r.payload])),
       fetchedAt: bal.fetched_at,
     });
+  }
+
+  /**
+   * One portfolio across several wallets: balances and buy/sell records of the same token are
+   * added up before the maths, so totals, P&L and concentration describe the person, not one wallet.
+   */
+  async portfolioMany(ws: WalletRef[], opts: { exclude?: Set<string> } = {}): Promise<PortfolioView | null> {
+    if (ws.length <= 1) return ws[0] ? this.portfolio(ws[0], opts) : null;
+    const ex = opts.exclude ?? new Set<string>();
+    const lists: CgBalance[][] = []; const statLists: CgPnlTokenStat[][] = []; let fetchedAt: Date | null = null;
+    for (const w of ws) {
+      const snap = await this.db.query<{ kind: string; payload: any; fetched_at: Date }>(
+        `SELECT DISTINCT ON (kind) kind, payload, fetched_at FROM wallet_snapshots WHERE wallet_id = $1 ORDER BY kind, fetched_at DESC`, [w.id]);
+      const bal = snap.rows.find((r) => r.kind === "balances");
+      if (!bal) continue;
+      lists.push((bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address)));
+      statLists.push(await this.pnlStats(w, ex, snap.rows.find((r) => r.kind === "pnl")?.payload));
+      if (!fetchedAt || bal.fetched_at < fetchedAt) fetchedAt = bal.fetched_at;
+    }
+    if (!fetchedAt) return null;
+    const balances = combineBalances(lists);
+    const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
+      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
+       WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,
+      [ws[0]!.network, balances.map((b) => b.address)],
+    );
+    return buildPortfolio({ walletAddress: "", balances, pnl: combineStats(statLists), tokenInfo: new Map(risk.rows.map((r) => [r.token_address, r.payload])), fetchedAt });
+  }
+
+  async pnlStatsMany(ws: WalletRef[], ex: Set<string> = new Set()): Promise<CgPnlTokenStat[]> {
+    if (ws.length === 1) return this.pnlStats(ws[0]!, ex);
+    return combineStats(await Promise.all(ws.map((w) => this.pnlStats(w, ex))));
   }
 
   /** Per-token buys, sells and P&L: CoinGecko's, filled in from the wallet's own swaps. Hidden tokens left out. */

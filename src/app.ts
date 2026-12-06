@@ -202,7 +202,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       sameSite: "lax",
       maxAge: Math.floor(SESSION_TTL_MS / 1000),
     });
-    return { userId: uid };
+    return { userId: uid, added: existing.rows.length === 0 && signedIn != null };
   });
 
   app.post("/api/auth/logout", async (_req, reply) => {
@@ -234,7 +234,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const wallets = await db.query(
-      "SELECT id::int AS id, network, address, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
+      "SELECT id::int AS id, network, address, label, enabled, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
       [uid],
     );
     const u = await db.query<{ display_name: string | null; avatar: string | null; pn_jid: string | null; lid_jid: string | null }>(
@@ -245,6 +245,36 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
       userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: picFor(null, r?.pn_jid ?? r?.lid_jid),
     };
+  });
+
+  // ---- Your wallets: name one, switch one out of your portfolio, or unlink it ----
+  app.put<{ Params: { id: string } }>("/api/wallets/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    const b = z.object({ enabled: z.boolean().optional(), label: z.string().trim().max(24).nullable().optional() }).strict().safeParse(req.body);
+    if (!id.success || !b.success) return reply.code(400).send({ error: "Names can be up to 24 characters" });
+    if (!(await ownWallet(uid, id.data))) return reply.code(404).send({ error: "Wallet not found" });
+    if (b.data.enabled === false) {
+      const on = await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND enabled AND id <> $2", [uid, id.data]);
+      if (!on.rows.length) return reply.code(409).send({ error: "Keep at least one wallet in your portfolio" });
+    }
+    await db.query("UPDATE wallets SET enabled = COALESCE($3, enabled), label = CASE WHEN $4 THEN $5 ELSE label END WHERE id = $1 AND user_id = $2",
+      [id.data, uid, b.data.enabled ?? null, b.data.label !== undefined, b.data.label || null]);
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>("/api/wallets/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const id = z.coerce.number().int().positive().safeParse(req.params.id);
+    if (!id.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await ownWallet(uid, id.data))) return reply.code(404).send({ error: "Wallet not found" });
+    // Your wallet is how you sign in, so the last one stays.
+    const others = await db.query<{ enabled: boolean }>("SELECT enabled FROM wallets WHERE user_id = $1 AND id <> $2", [uid, id.data]);
+    if (!others.rows.length) return reply.code(409).send({ error: "This is your only wallet. Link another one before removing it." });
+    await db.query("DELETE FROM wallets WHERE id = $1 AND user_id = $2", [id.data, uid]);
+    if (!others.rows.some((r) => r.enabled)) await db.query("UPDATE wallets SET enabled = true WHERE id = (SELECT min(id) FROM wallets WHERE user_id = $1)", [uid]);
+    return { ok: true };
   });
 
   // Your own Maces avatar. Only you can change it; null goes back to your WhatsApp picture.

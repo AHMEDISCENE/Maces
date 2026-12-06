@@ -104,6 +104,22 @@ run("API end to end", () => {
     walletId = me.json().wallets[0].id;
   });
 
+  it("adds a second wallet to the signed-in account, and keeps one wallet in the portfolio", async () => {
+    const kp2 = nacl.sign.keyPair(); const addr2 = bs58.encode(kp2.publicKey);
+    const n = (await app.inject({ method: "POST", url: "/api/auth/nonce", payload: { address: addr2 } })).json();
+    const signature = bs58.encode(nacl.sign.detached(new TextEncoder().encode(n.message), kp2.secretKey));
+    const v = await app.inject({ method: "POST", url: "/api/auth/verify", headers: { cookie }, payload: { address: addr2, nonce: n.nonce, signature } });
+    expect(v.json()).toMatchObject({ added: true });
+    const ws = (await app.inject({ method: "GET", url: "/api/me", headers: { cookie } })).json().wallets;
+    expect(ws.map((w: { address: string }) => w.address)).toEqual([ADDRESS, addr2]);
+    const second = ws[1].id;
+    const put = (id: number, payload: object) => app.inject({ method: "PUT", url: `/api/wallets/${id}`, headers: { cookie }, payload });
+    expect((await put(second, { enabled: false, label: "Degen" })).statusCode).toBe(200);
+    expect((await put(walletId, { enabled: false })).statusCode).toBe(409);
+    expect((await app.inject({ method: "DELETE", url: `/api/wallets/${second}`, headers: { cookie } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "DELETE", url: `/api/wallets/${walletId}`, headers: { cookie } })).statusCode).toBe(409);
+  });
+
   it("rejects a bad signature", async () => {
     const n = (await app.inject({ method: "POST", url: "/api/auth/nonce", payload: { address: ADDRESS } })).json();
     const other = nacl.sign.keyPair();

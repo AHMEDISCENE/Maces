@@ -1930,3 +1930,23 @@ button.quote.qc { cursor: pointer; }
 [data-theme="night"] .nt-check input[type="checkbox"]:checked { background: #3ec58a; border-color: #3ec58a; }
 .drawer.notes-all .nt-filter, .drawer.notes-all .nt-list { padding-left: 28px; padding-right: 28px; }
 .drawer.notes-all .mk-head { background: var(--t-surface, #fff); }
+
+/* ---- Wallets in Settings, the add-a-wallet dialog, and the swap's wallet picker ---- */
+.wl { display: flex; flex-direction: column; gap: 4px; padding: 12px 0; border-bottom: 1px solid var(--t-line, var(--divider, #e3e9ee)); }
+.wl-h { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.wl-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.wl-ic { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(23,59,86,.1); color: var(--navy); }
+.wl-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wl-t .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wl-name { flex: 1; min-width: 0; height: 34px; }
+.wl-sw { display: inline-flex; }
+.wl-add { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.card.aw { width: min(420px, 100%); }
+.aw-steps { margin: 8px 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.45; color: var(--t-ink, var(--ink)); }
+.aw-list { display: flex; flex-direction: column; gap: 8px; }
+.aw-list .wallet-btn { justify-content: flex-start; gap: 10px; }
+.aw-list .wallet-btn img { width: 22px; height: 22px; border-radius: 6px; }
+.sw-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.sw-top h3 { margin: 0; }
+.sw-wallet { display: inline-flex; align-items: center; gap: 8px; }
+.sw-wallet select { height: 34px; max-width: 220px; }

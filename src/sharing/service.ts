@@ -147,43 +147,44 @@ export class SharingService {
     };
   }
 
-  async primaryWallet(userId: number): Promise<WalletRef | null> {
+  /** The wallets that make up someone's portfolio: every linked wallet they have not switched off. */
+  async activeWallets(userId: number): Promise<WalletRef[]> {
     const { rows } = await this.db.query<WalletRef>(
-      "SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 ORDER BY id LIMIT 1",
+      "SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 AND enabled ORDER BY id",
       [userId],
     );
-    return rows[0] ?? null;
+    return rows;
   }
 
   /**
    * What `viewerId` may see of `ownerId`'s portfolio inside one chat. Hidden tokens are removed
    * before any number is calculated. The owner sees everything.
    */
-  async portfolioFor(viewerId: number, ownerId: number, conversationId: number): Promise<{ vis: Visibility; portfolio: PortfolioView | null; wallet?: WalletRef; exclude?: Set<string> }> {
+  async portfolioFor(viewerId: number, ownerId: number, conversationId: number): Promise<{ vis: Visibility; portfolio: PortfolioView | null; wallets?: WalletRef[]; exclude?: Set<string> }> {
     const convo = await this.conversation(conversationId);
     if (!convo) return { vis: { visible: false, why: "not_member" }, portfolio: null };
     const members = await this.members(conversationId);
     const owner = await this.ownerFacts(ownerId, conversationId, members);
     const vis = visibility(owner, viewerId, members.some((m) => m.userId === viewerId), { id: convo.id, memberCount: convo.memberCount });
     if (!vis.visible) return { vis, portfolio: null };
-    const wallet = await this.primaryWallet(ownerId);
-    if (!wallet) return { vis, portfolio: null };
+    const wallets = await this.activeWallets(ownerId);
+    if (!wallets.length) return { vis, portfolio: null };
     const exclude = viewerId === ownerId ? new Set<string>() : hiddenFor(await this.hiddenTokens(ownerId), conversationId);
-    let portfolio = await this.sync.portfolio(wallet, { exclude });
+    let portfolio = await this.sync.portfolioMany(wallets, { exclude });
     // Old prices: refresh them, waiting up to 5 seconds; a slower refresh shows on the next open.
     if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
       let done = false;
-      await Promise.race([this.sync.refreshIfStale(wallet, portfolio.fetchedAt).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
-      if (done) portfolio = (await this.sync.portfolio(wallet, { exclude })) ?? portfolio;
+      await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
+      if (done) portfolio = (await this.sync.portfolioMany(wallets, { exclude })) ?? portfolio;
     }
     // Friends never see wallet addresses.
     if (portfolio && viewerId !== ownerId) portfolio.walletAddress = "";
-    return { vis, portfolio, wallet, exclude };
+    return { vis, portfolio, wallets, exclude };
   }
 
   /** Per-token P&L stats for an owner's wallet, with that viewer's hidden tokens already left out. */
-  pnlStats(wallet: WalletRef, exclude: Set<string>) {
-    return this.sync.pnlStats(wallet, exclude);
+  pnlStats(wallets: WalletRef[], exclude: Set<string>) {
+    return this.sync.pnlStatsMany(wallets, exclude);
   }
 
   async needsPrompt(userId: number, conversationId: number): Promise<boolean> {

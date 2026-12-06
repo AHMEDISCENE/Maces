@@ -34,8 +34,10 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!ctx.jupiter) void reply.code(503).send({ error: "Swaps are not set up on this server" });
     return ctx.jupiter;
   }
-  async function walletOf(uid: number): Promise<WalletRef | null> {
-    const { rows } = await db.query<WalletRef>("SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 AND network = 'solana' ORDER BY id LIMIT 1", [uid]);
+  // The wallet you picked in the swap box pays; with none picked, your first linked wallet.
+  async function walletOf(uid: number, walletId?: number): Promise<WalletRef | null> {
+    const { rows } = await db.query<WalletRef>(
+      "SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 AND network = 'solana' AND ($2::bigint IS NULL OR id = $2) ORDER BY id LIMIT 1", [uid, walletId ?? null]);
     return rows[0] ?? null;
   }
   function limited(uid: number): boolean {
@@ -52,13 +54,14 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const jup = jupiterOr503(reply);
     if (!jup) return;
-    const q = z.object({ inputMint: MINT, outputMint: MINT, amount: z.string().regex(/^[1-9]\d{0,29}$/) }).safeParse(req.query);
+    const q = z.object({ inputMint: MINT, outputMint: MINT, amount: z.string().regex(/^[1-9]\d{0,29}$/), walletId: z.coerce.number().int().positive().optional() }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "Pick two tokens and an amount above zero" });
     if (q.data.inputMint === q.data.outputMint) return reply.code(400).send({ error: "Pick two different tokens" });
     if (limited(uid)) return reply.code(429).send({ error: "Too many quotes, wait a few seconds" });
-    const wallet = await walletOf(uid);
+    const wallet = await walletOf(uid, q.data.walletId);
+    if (q.data.walletId && !wallet) return reply.code(404).send({ error: "Wallet not found" });
     try {
-      const order = await jup.order({ ...q.data, taker: wallet?.address ?? null });
+      const order = await jup.order({ inputMint: q.data.inputMint, outputMint: q.data.outputMint, amount: q.data.amount, taker: wallet?.address ?? null });
       sweep();
       if (order.transaction && order.requestId && wallet) {
         orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });

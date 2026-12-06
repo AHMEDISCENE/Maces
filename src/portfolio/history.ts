@@ -118,13 +118,13 @@ export class PnlHistory {
   private cache = new Map<string, { at: number; value: unknown }>();
   constructor(private readonly db: Db, private readonly prices: PriceSource, private readonly now: () => number = Date.now) {}
 
-  private async series(walletId: number, range: PnlRange, portfolio: PortfolioView, exclude: Set<string>): Promise<Point[]> {
+  private async series(walletIds: number[], range: PnlRange, portfolio: PortfolioView, exclude: Set<string>): Promise<Point[]> {
     const start = this.now() - RANGES[range].ms;
     const holdings = new Map<string, number>();
     for (const h of portfolio.holdings) if (!h.likelySpam) holdings.set(mintOf(h.address), (holdings.get(mintOf(h.address)) ?? 0) + Number(h.amount));
     const { rows } = await this.db.query<{ at: Date; from_token: string; to_token: string; from_amount: string; to_amount: string }>(
       `SELECT block_time AS at, from_token, to_token, from_amount::text, to_amount::text FROM trades
-       WHERE wallet_id = $1 AND block_time > $2 AND NOT is_anomalous ORDER BY block_time`, [walletId, new Date(start)]);
+       WHERE wallet_id = ANY($1) AND block_time > $2 AND NOT is_anomalous ORDER BY block_time`, [walletIds, new Date(start)]);
     const swaps = rows.map((r) => ({ at: r.at.getTime(), from: mintOf(r.from_token), to: mintOf(r.to_token), fromAmt: Number(r.from_amount), toAmt: Number(r.to_amount) }))
       .filter((s) => !exclude.has(s.from) && !exclude.has(s.to) && Number.isFinite(s.fromAmt) && Number.isFinite(s.toAmt));
     // Price the biggest holdings and the tokens swapped in the range: at most 10 lookups.
@@ -139,19 +139,19 @@ export class PnlHistory {
   }
 
   /** The graph for a range, the day streaks over the last 30 days, and coin stats. Cached 5 minutes. */
-  async forWallet(walletId: number, range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
-    const key = `${walletId}:${range}:${[...exclude].sort().join(",")}`;
+  async forWallet(walletIds: number[], range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
+    const key = `${walletIds.join("+")}:${range}:${[...exclude].sort().join(",")}`;
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < 5 * 60_000) return hit.value as Awaited<ReturnType<PnlHistory["build"]>>;
-    const value = await this.build(walletId, range, portfolio, stats, exclude);
+    const value = await this.build(walletIds, range, portfolio, stats, exclude);
     this.cache.set(key, { at: this.now(), value });
     if (this.cache.size > 500) this.cache.delete(this.cache.keys().next().value!);
     return value;
   }
 
-  private async build(walletId: number, range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
-    const points = await this.series(walletId, range, portfolio, exclude);
-    const month = range === "30d" ? points : await this.series(walletId, "30d", portfolio, exclude);
+  private async build(walletIds: number[], range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
+    const points = await this.series(walletIds, range, portfolio, exclude);
+    const month = range === "30d" ? points : await this.series(walletIds, "30d", portfolio, exclude);
     const first = points[0]?.v ?? 0, last = points.at(-1)?.v ?? 0;
     return {
       range,

@@ -180,24 +180,25 @@ window.addEventListener("wallet-standard:register-wallet", (ev) => { try { ev.de
 window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: { register: addWallets } }));
 async function signIn(w) {
   $("ob-1-err").textContent = "";
-  try {
-    let address, sign;
-    if (w.legacy) {
-      const { publicKey } = await w.legacy.connect();
-      address = publicKey.toString();
-      sign = async (bytes) => (await w.legacy.signMessage(bytes, "utf8")).signature;
-    } else {
-      const { accounts } = await w.features["standard:connect"].connect();
-      const account = accounts.find((a) => a.chains?.some((c) => c.startsWith("solana:"))) ?? accounts[0];
-      if (!account) throw new Error("The wallet did not share an account");
-      address = account.address;
-      sign = async (bytes) => (await w.features["solana:signMessage"].signMessage({ account, message: bytes }))[0].signature;
-    }
-    const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
-    const signature = await sign(new TextEncoder().encode(message));
-    await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) });
-    await boot();
-  } catch (e) { $("ob-1-err").textContent = errText(e); }
+  try { await linkWallet(w); await boot(); } catch (e) { $("ob-1-err").textContent = errText(e); }
+}
+// Connect a wallet and sign the Maces message. Signed in already, this adds the wallet to your account.
+async function linkWallet(w) {
+  let address, sign;
+  if (w.legacy) {
+    const { publicKey } = await w.legacy.connect();
+    address = publicKey.toString();
+    sign = async (bytes) => (await w.legacy.signMessage(bytes, "utf8")).signature;
+  } else {
+    const { accounts } = await w.features["standard:connect"].connect();
+    const account = accounts.find((a) => a.chains?.some((c) => c.startsWith("solana:"))) ?? accounts[0];
+    if (!account) throw new Error("The wallet did not share an account");
+    address = account.address;
+    sign = async (bytes) => (await w.features["solana:signMessage"].signMessage({ account, message: bytes }))[0].signature;
+  }
+  const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
+  const signature = await sign(new TextEncoder().encode(message));
+  return { address, ...(await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) })) };
 }
 async function renderObWa() {
   const box = $("ob-wa"); box.textContent = "";
@@ -1152,7 +1153,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  out: ["M7 17 17 7", "M7 7h10v10"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -1893,10 +1894,10 @@ async function openHoldings(m) {
   }
   const row = el("div", { class: "row pnl-actions" },
     el("button", { class: "btn", text: "Watch a position in price alerts", onclick: () => openMarket(null, p.holdings[0]?.address || SOL_MINT, "alert") }));
-  if (m.isYou && S.me?.wallets?.[0]) {
-    const w = S.me.wallets[0].id;
-    row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
-      el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { const r = await api("POST", `/api/wallets/${w}/backfill`); toast(r.added + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
+  if (m.isYou && S.me?.wallets?.length) {
+    const ids = S.me.wallets.filter((w) => w.enabled !== false).map((w) => w.id);
+    row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { for (const w of ids) await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
+      el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { let n = 0; for (const w of ids) n += (await api("POST", `/api/wallets/${w}/backfill`)).added; toast(n + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
   }
   body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by CoinGecko, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
 }
@@ -2210,8 +2211,7 @@ function fmtAmt(str, d) { const n = Number(fromBase(str, d)); return n >= 1 ? n.
 const b64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 function bytesToB64(u) { let s1 = ""; for (let i = 0; i < u.length; i += 0x8000) s1 += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s1); }
 // The wallet the user signed in with signs the swap. Any Wallet Standard wallet works.
-async function signWithWallet(txB64) {
-  const want = S.me?.wallets?.[0]?.address;
+async function signWithWallet(txB64, want = swapWallet()?.address) {
   const ws = [...WALLETS.values()].filter((w) => w.features?.["solana:signTransaction"]);
   if (!ws.length) throw new Error("No wallet here can sign. Open Maces in your wallet app's browser, or install a Solana wallet extension.");
   for (const w of ws) {
@@ -2222,8 +2222,66 @@ async function signWithWallet(txB64) {
     const [out] = await w.features["solana:signTransaction"].signTransaction({ account, transaction: b64ToBytes(txB64), chain: "solana:mainnet" });
     return bytesToB64(out.signedTransaction);
   }
-  throw new Error(`Switch your wallet to ${short(want || "")}, the wallet you signed in with, then try again.`);
+  throw new Error(`Switch your wallet app to ${short(want || "")}, the wallet picked for this swap, then try again.`);
 }
+// Settings: every linked wallet. Switched-on wallets add up into one portfolio; the last
+// wallet cannot be removed because it is how you sign in.
+function walletList() {
+  const ws = S.me?.wallets || [];
+  const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Solana wallets" }),
+    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address." })));
+  const reload = async () => { S.me = await api("GET", "/api/me"); openSettings("accounts"); };
+  ws.forEach((w, i) => {
+    const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `Count ${walletName(w, i)} in my portfolio` }); sw.checked = w.enabled !== false;
+    sw.addEventListener("change", async () => { try { await api("PUT", `/api/wallets/${w.id}`, { enabled: sw.checked }); await reload(); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
+    box.append(el("div", { class: "wl-row" },
+      el("span", { class: "wl-ic" }, icon("wallet", 16)),
+      el("div", { class: "wl-t" }, el("b", { text: walletName(w, i) }), el("span", { class: "muted small ca", text: short(w.address) + (w.enabled === false ? " · left out of portfolio" : "") })),
+      ws.length > 1 ? el("label", { class: "wl-sw", title: "Count in my portfolio" }, sw) : "",
+      el("button", { type: "button", class: "nt-tool", "aria-label": `Rename ${walletName(w, i)}`, title: "Rename", onclick: (ev) => {
+        const t = ev.currentTarget.parentElement.querySelector(".wl-t b");
+        const input = el("input", { class: "field small wl-name", value: w.label || "", maxlength: "24", placeholder: walletName(w, i), "aria-label": "Wallet name" });
+        const save = async () => { input.disabled = true; try { await api("PUT", `/api/wallets/${w.id}`, { label: input.value.trim() || null }); await reload(); } catch (e) { input.disabled = false; toast(errText(e)); } };
+        input.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); save(); } if (k.key === "Escape") { k.stopPropagation(); reload(); } });
+        input.addEventListener("blur", () => { if (!input.disabled) save(); });
+        t.replaceWith(input); input.focus(); input.select(); } }, icon("note", 15)),
+      ws.length > 1 ? el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
+        if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later.", ok: "Remove" }))) return;
+        try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)) : ""));
+  });
+  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: openAddWallet }, icon("plus", 15), "Add a wallet"));
+  return box;
+}
+function openAddWallet() {
+  const md = $("modal"); md.textContent = "";
+  const err = el("p", { class: "err small", role: "alert" });
+  const list = [...WALLETS.values()];
+  const legacy = !list.length && (window.phantom?.solana || window.solana);
+  if (legacy) list.push({ name: "Solana wallet", legacy });
+  const pick = async (w, btn) => {
+    err.textContent = ""; btn.disabled = true;
+    try {
+      const r = await linkWallet(w);
+      S.me = await api("GET", "/api/me"); closeModal();
+      toast(r.added ? `Added ${short(r.address)}. Its coins join your portfolio after the first sync.` : `${short(r.address)} is already linked. Switch to another account in your wallet app to add a different one.`);
+      openSettings("accounts");
+    } catch (e) { err.textContent = errText(e); btn.disabled = false; }
+  };
+  md.append(el("div", { class: "card aw" }, el("h2", { text: "Add a wallet" }),
+    el("ol", { class: "aw-steps" },
+      el("li", { text: "In your wallet app, switch to the account you want to add." }),
+      el("li", { text: "Pick the wallet below and approve the sign-in message. It costs nothing and sends no transaction." })),
+    list.length ? el("div", { class: "aw-list" }, ...list.map((w) => { const b = el("button", { type: "button", class: "btn wallet-btn", onclick: () => pick(w, b) }, w.icon ? el("img", { src: w.icon, alt: "" }) : icon("wallet", 18), w.name); return b; }))
+      : el("p", { class: "muted small", text: "No Solana wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
+    err, el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn", text: "Close", onclick: () => closeModal() }))));
+  showDialog(md);
+}
+// The wallet that pays for swaps: the last one picked, else the first linked.
+function swapWallet() {
+  const ws = S.me?.wallets || []; const id = Number(localStorage.getItem("maces.swapWallet"));
+  return ws.find((w) => w.id === id) || ws[0] || null;
+}
+const walletName = (w, i) => w.label || (i === 0 ? "Main wallet" : `Wallet ${i + 1}`);
 function swapForm(tk, chat) {
   const sym = tk.symbol || "token";
   const bases = BASES.filter((b) => b.mint !== tk.address);
@@ -2248,7 +2306,11 @@ function swapForm(tk, chat) {
   const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, el("span", { text: `Pin as a Buy call in ${chat.title}` })) : "";
   const go = el("button", { class: "btn primary sw-go", text: "Swap", disabled: true, onclick: () => doSwap() });
   const done = el("div", { class: "sw-done", hidden: true });
-  const form = el("section", { class: "mk-form sw", hidden: true }, el("h3", { text: `Swap ${sym}` }), seg,
+  const ws = S.me?.wallets || [];
+  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Pay from" }),
+    el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
+      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const form = el("section", { class: "mk-form sw", hidden: true }, el("div", { class: "sw-top" }, el("h3", { text: `Swap ${sym}` }), payFrom), seg,
     el("div", { class: "row sw-row" }, lead, amount, unit, baseSel, tail), out, meta, riskBox, el("div", { class: "row sw-foot" }, pinRow, go), done,
     el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
   riskOk.addEventListener("change", () => sync());
@@ -2281,7 +2343,7 @@ function swapForm(tk, chat) {
     qTimer2 = setTimeout(async () => {
       const [i, o] = mode === "buy" ? [base.mint, tk.address] : [tk.address, base.mint];
       try {
-        const r = await api("GET", `/api/swap/quote?inputMint=${i}&outputMint=${o}&amount=${amt}`);
+        const r = await api("GET", `/api/swap/quote?inputMint=${i}&outputMint=${o}&amount=${amt}` + (swapWallet() ? `&walletId=${swapWallet().id}` : ""));
         if (my !== seq) return;
         quote = r.quote; quotedAt = Date.now();
         const outSym = mode === "buy" ? sym : base.symbol;
@@ -2561,7 +2623,7 @@ async function openSettings(goTo = null) {
 
   // Accounts
   body.append(sec("accounts", "Accounts",
-    row("Solana wallet", S.me?.wallets?.[0] ? short(S.me.wallets[0].address) + " · only you see this" : "Not linked", el("span")),
+    walletList(),
     row("WhatsApp", wa?.status === "connected" ? "Linked" : "Not linked",
       wa?.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })

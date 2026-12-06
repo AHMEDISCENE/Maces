@@ -54,12 +54,12 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success || !q.success) return reply.code(400).send({ error: "Bad request" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     if (!history) return reply.code(503).send({ error: "Market data is not available on this server" });
-    const { vis, portfolio, wallet, exclude } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
+    const { vis, portfolio, wallets, exclude } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
     if (!vis.visible) return reply.code(403).send({ error: "Not shared with this chat" });
-    if (!portfolio || !wallet) return reply.code(404).send({ error: "No portfolio yet" });
+    if (!portfolio || !wallets?.length) return reply.code(404).send({ error: "No portfolio yet" });
     const ex = exclude ?? new Set<string>();
-    const stats = await sharing.pnlStats(wallet, ex);
-    return { ...(await history.forWallet(wallet.id, q.data.range, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
+    const stats = await sharing.pnlStats(wallets, ex);
+    return { ...(await history.forWallet(wallets.map((w) => w.id), q.data.range, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
   });
 
   function marketOr503(reply: FastifyReply): MarketService | null {
