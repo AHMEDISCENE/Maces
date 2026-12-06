@@ -592,8 +592,9 @@ body.judge .mk-btns { opacity: .45; pointer-events: none; }
 .chart-pin { position: absolute; transform: translate(-5px, -5px); display: flex; align-items: center; gap: 4px; pointer-events: auto; cursor: default; white-space: nowrap; }
 .chart-pin i { width: 10px; height: 10px; border-radius: 50%; background: var(--navy); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--navy); flex: none; }
 .chart-pin b { font-size: 11px; background: var(--navy); color: #fff; padding: 2px 6px; border-radius: var(--r-s); }
-.chart-pin.short i { background: var(--danger-text); box-shadow: 0 0 0 1px var(--danger-text); }
-.chart-pin.short b { background: var(--danger-text); }
+/* Short is a direction, not a risk: navy outline with the down arrow, never red */
+.chart-pin.short i { background: #fff; box-shadow: 0 0 0 2px var(--navy); }
+.chart-pin.short b { background: #fff; color: var(--navy); box-shadow: inset 0 0 0 1.5px var(--navy); }
 .chart-pin.flip { flex-direction: row-reverse; transform: translate(calc(-100% + 5px), -5px); }
 .chart-pin:focus { outline: none; }
 .chart-pin:focus b, .chart-pin:hover b { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--navy); }
@@ -819,11 +820,12 @@ textarea, input { caret-color: #087f76; }
 :root, [data-theme="blue"] {
   --mk-bg: #edf2f5; --mk-surface: #fff; --mk-soft: #f2f5f7; --mk-ink: #172b39; --mk-muted: #536878;
   --mk-line: #e5edf1; --mk-on: #172b39; --mk-on-ink: #fff; --mk-btn: #e5edf1; --mk-btn-on: #d3e0e7;
-  --mk-up: #13824a; --mk-up-bg: #e3f6ea; --mk-down: #c4302b; --mk-down-bg: #fde8e7;
+  --mk-up: #0e6e3e; --mk-up-bg: #e3f6ea; --mk-down: #c4302b; --mk-down-bg: #fde8e7;
 }
 [data-theme="pistachio"] {
   --mk-bg: #eef2e6; --mk-surface: #fff; --mk-soft: #f1f4eb; --mk-ink: #232b21; --mk-muted: #596654;
   --mk-line: #e6eddc; --mk-on: #2f4a1f; --mk-on-ink: #fff; --mk-btn: #e6eddc; --mk-btn-on: #d6e2c6;
+  --mk-up: #0e6e3e;
 }
 [data-theme="night"] {
   --mk-bg: #0a1024; --mk-surface: #14213a; --mk-soft: #1b2a47; --mk-ink: #eff4fb; --mk-muted: #bbccdd;
@@ -977,7 +979,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 .b { text-transform: none; font-size: 12px; letter-spacing: 0; }
 .pc-risk { font-size: 11.5px; }
 /* F23: "since call" beside every call result */
-.since-l { font-size: .8em; font-weight: 500; color: var(--muted); }
+.since-l { font-size: max(11px, .8em); font-weight: 500; color: var(--muted); }
 /* F39: the Maces mark on private risk notices */
 .msg .who .mark { flex: none; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; background: var(--navy); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: -.02em; }
 [data-theme="night"] .msg .who .mark { color: #192f39; }
@@ -1002,7 +1004,7 @@ h1, h2, h3, h4 { text-wrap: balance; }
 
 /* ---- Second round of fixes from the critique ---- */
 /* F11 / F51: one palette. Links are navy in Blue Hour (themes keep their own link colour) */
-:root, [data-theme="blue"] { --link: #173b56; }
+:root:not([data-theme]), [data-theme="blue"] { --link: #173b56; }
 .btn.primary:hover { filter: brightness(1.15); }
 .btn, .link { display: inline-flex; align-items: center; gap: 6px; }
 /* F13: drawn icons */
@@ -1657,7 +1659,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .cf-tabs { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px; overflow-x: auto; scrollbar-width: none; }
 .cf-tabs::-webkit-scrollbar { display: none; }
 .cf-tab { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: var(--r-m); border: 1px solid var(--border); background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
-.cf-tab.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.cf-tab.on { background: var(--navy); border-color: var(--navy); color: var(--navy-sub, #fff); }
+:root:not([data-theme]) .cf-tab.on, [data-theme="blue"] .cf-tab.on, [data-theme="pistachio"] .cf-tab.on { color: #fff; }
 .cf-n { min-width: 18px; height: 18px; padding: 0 4px; border-radius: 50%; background: #087f76; color: #fff; font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
 .cf-add { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; border: 1px dashed var(--border); background: none; color: var(--muted); cursor: pointer; }
 .cf-edit { flex: none; padding: 0 6px; }
@@ -1808,7 +1811,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .al-empty { margin: 12px 0 8px; }
 .al-rows { list-style: none; margin: 0; padding: 0; }
 .al-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--divider); }
-.al-row.muted .al-coin b, .al-row.muted .al-ch { opacity: .55; }
+.al-row.muted .al-coin b, .al-row.muted .al-ch, .al-row.muted .al-ch .muted { opacity: 1; color: var(--t-muted, var(--muted)); }
 .al-coin { display: flex; flex-direction: column; gap: 2px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
 .al-coin b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .al-coin .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2059,13 +2062,10 @@ button.quote.qc { cursor: pointer; }
 
 /* ---- Leveraged trading (Jupiter Perps) ---- */
 .mk-btns.four { grid-template-columns: 1.1fr 1.1fr 1fr 1fr; }
-.mk-btn.trade { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: #172b39; color: #fff; }
-.mk-btn.trade.on { background: #0d1d28; }
-[data-theme="night"] .mk-btn.trade { background: #a9c4ed; color: #192f39; }
+.mk-btn.trade { display: inline-flex; align-items: center; justify-content: center; gap: 8px; background: var(--mk-on); color: var(--mk-on-ink); }
+.mk-btn.trade.on { background: color-mix(in srgb, var(--mk-on) 85%, #000); }
 .pf-side { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-top: 4px; }
-.pf-side button { padding: 9px 12px; }
-.pf-side button.pf-long.on { background: #0f7a52; color: #fff; }
-.pf-side button.pf-short.on { background: #b23a33; color: #fff; }
+.pf-side button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 12px; }
 .pf-hint { margin: 6px 0 0; }
 .pf-lev { margin-top: 14px; }
 .pf-lev-top { display: flex; align-items: baseline; justify-content: space-between; }
@@ -2089,7 +2089,6 @@ button.quote.qc { cursor: pointer; }
 .pf-q span { font-size: 12px; color: var(--mk-muted, #536878); }
 .pf-q b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .pf-q.liq b { color: var(--danger-text, #a42a24); }
-.pf-go.pf-short:not(:disabled) { background: #b23a33; border-color: #b23a33; }
 
 /* Positions card, and the shared-portfolio list */
 .perp-card[hidden] { display: none; }
@@ -2102,11 +2101,10 @@ button.pp-row { cursor: pointer; }
 button.pp-row:hover { background: var(--panel); }
 button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .pp-side { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pp-side.long { background: rgba(15,122,82,.14); color: #0b6a47; }
-.pp-side.short { background: rgba(178,58,51,.13); color: #a42a24; }
-[data-theme="night"] .pp-side.long { background: rgba(126,214,170,.16); color: #9fe3bf; }
-[data-theme="night"] .pp-side.short { background: rgba(255,160,155,.16); color: #ffb2af; }
-.pp-side.big { font-size: 15px; padding: 4px 10px; vertical-align: 3px; }
+.pp-side { display: inline-flex; align-items: center; gap: 4px; }
+.pp-side.long { background: var(--mk-up-bg); color: var(--mk-up); }
+.pp-side.short { background: color-mix(in srgb, var(--navy) 14%, transparent); color: var(--navy); }
+.pp-side.big { font-size: 15px; padding: 4px 10px; vertical-align: 3px; gap: 6px; }
 .pp-asset { font-size: 15px; }
 .pp-size { font-variant-numeric: tabular-nums; }
 .pp-pnl { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -2118,7 +2116,7 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .pp-big { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .pp-big b { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .pp-big span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.pp-big.win b { color: var(--win, #0f7a52); }
+.pp-big.win b { color: var(--mk-up); }
 .pp-big.loss b { color: var(--danger-text, #a42a24); }
 .pp-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; }
 .pp-stats .mk-lbl { font-size: 12px; color: var(--muted); }
@@ -2152,8 +2150,8 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .messages { scrollbar-width: none; }
 .messages::-webkit-scrollbar { display: none; }
 .fthumb { position: fixed; top: 0; left: 0; z-index: 9; width: 4px; height: 40px; border-radius: 999px; background: rgba(23,43,57,.42); opacity: 0; pointer-events: none; touch-action: none;
-  transition: opacity .35s ease, height .28s cubic-bezier(.32,.72,0,1), width .28s cubic-bezier(.32,.72,0,1), background-color .2s ease; will-change: transform; }
-.fthumb.on { opacity: 1; pointer-events: auto; transition-duration: .12s, .28s, .28s, .2s; }
+  transition: opacity .35s ease, height .28s cubic-bezier(.32,.72,0,1), width .28s cubic-bezier(.32,.72,0,1), background-color .2s ease; }
+.fthumb.on { will-change: transform; opacity: 1; pointer-events: auto; transition-duration: .12s, .28s, .28s, .2s; }
 .fthumb.drag { background: #087f76; }
 .fthumb::before { content: ""; position: absolute; inset: -6px -10px; }
 [data-theme="night"] .fthumb { background: rgba(214,226,245,.5); }
@@ -2189,7 +2187,7 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .lv-pick:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
 .lv-pick b { font-size: 16px; }
 .lv-p { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.lv-c { font-size: 12px; font-weight: 700; color: var(--win, #0f7a52); font-variant-numeric: tabular-nums; }
+.lv-c { font-size: 12px; font-weight: 700; color: var(--mk-up); font-variant-numeric: tabular-nums; }
 .lv-c .neg { color: var(--danger-text, #a42a24); }
 
 /* ---- Theme switch: page cross-fade, icon spins in ---- */
@@ -2217,7 +2215,7 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
   background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--mk-bg, #edf2f5) 85%, transparent)); }
 .mk-actions { padding-top: 14px; }
 .mk-actions .mk-form { border-bottom: 0; margin: 0 0 10px; padding: 16px; border-radius: 18px; background: var(--mk-soft, #f2f5f7); box-shadow: inset 0 0 0 1px var(--mk-line, #e5edf1); animation: mk-form-in .32s cubic-bezier(.32,.72,0,1); }
-.mk-actions .mk-form-x { top: 10px; right: 10px; background: var(--mk-surface, #fff); box-shadow: 0 1px 3px rgba(20,36,59,.12); }
+.mk-actions .mk-form-x { top: 10px; right: 10px; background: var(--mk-surface); box-shadow: 0 1px 3px rgba(20,36,59,.12); }
 .mk-actions .mk-form .pf-qgrid, .mk-actions .mk-form .seg { background: var(--mk-surface, #fff); }
 @keyframes mk-form-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .mk-actions .mk-form { animation: none; } }
@@ -2266,4 +2264,16 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
   .data, .ws.swapped .data { padding-top: 10px; }
   /* the sticky header keeps 10px under the tabs, so cards never touch them while scrolling */
   body[data-mview="overview"] .m-bar { padding-bottom: 10px; }
+}
+
+/* ---- Audit fixes ---- */
+/* Desktop Market search: a visible ring while typing */
+.search:focus-within { box-shadow: 0 0 0 2px var(--navy); border-color: var(--navy); }
+/* Quote card subtitle inside your own (tinted) bubble: ink-tinted, not gray */
+:root:not([data-theme="night"]) .qc-s { color: color-mix(in srgb, var(--t-ink, var(--ink)) 74%, transparent); }
+/* Phone: comfortable thumb targets on the position page, Trade and tool buttons */
+@media (max-width: 640px) {
+  .btn.small { min-height: 40px; padding: 8px 14px; font-size: 13px; }
+  .pf-chips .mk-chip { min-height: 40px; }
+  .mk-form-x, .nt-tool { width: 40px; height: 40px; }
 }

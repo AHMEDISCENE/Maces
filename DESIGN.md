@@ -70,6 +70,8 @@ rounded:
   sm: "8px"
   md: "14px"
   field: "26px"
+  panel: "18px"
+  sheet: "22px"
   full: "999px"
 spacing:
   xxs: "4px"
@@ -170,7 +172,7 @@ A cool, low-saturation base with one confident navy, one action teal and a stric
 - **Risk Danger**, **Risk Caution**, **Risk OK**, each with its own light background, used for badges, notices and risk rows.
 
 ### Named Rules
-**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip.
+**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip. Trade direction is not risk: Long is the up green with an up arrow, Short is Harbour Navy with a down arrow, in buttons, pills, chart pins and lists. A liquidation price is risk and stays red.
 
 **The Unknown Is Not Green Rule.** A token with missing or unchecked data never gets the OK colour. It shows as unknown or Caution with a plain reason.
 
@@ -202,7 +204,7 @@ Desktop: three columns (followed chats about 248px, conversation about 520px and
 
 ## Elevation & Depth
 
-Mostly flat. Cards, bubbles and panels separate by tint, not shadow. Shadows are reserved for elements that float above the page: the floating navigation, pinned-call cards, pop-up menus, the market drawer and toasts. Every shadow has a vertical offset and a soft blur in navy-tinted black, never a hard or zero-offset halo.
+Mostly flat. Cards, bubbles and panels separate by tint, not shadow. Shadows are reserved for elements that float above the page: the floating navigation and its search button, pinned-call cards, pop-up menus, the market drawer, phone sheets, toasts, and the sticky action bar at the foot of a token page (rounded 22px top corners, an upward two-layer shadow and a short fade where content slides under it). Panels that open inside that bar are flat tinted cards (18px corners, a hairline inset outline). Every shadow has a vertical offset and a soft blur in navy-tinted black, never a hard or zero-offset halo.
 
 ### Named Rules
 **The Only Floaters Cast Shadows Rule.** If it scrolls with the page, it is flat. If it hovers over the page, it gets one soft, offset shadow.
@@ -225,7 +227,8 @@ Soft and rounded, scaled to size: small controls and badges about 6px, cards abo
 - **Focus:** a soft 2px accent ring around the whole field.
 
 ### Navigation
-- **Phone:** a floating, frosted-glass pill with three icon tabs (Chats, Thread, Overview). One highlight glides to the chosen tab, which widens to show its name. Hidden inside a thread.
+- **Phone:** a floating, frosted-glass pill with four icon tabs (Chats, Swap, Trade, Overview), and a round search button in the same row, 8px away; the pair stays centred as one group. One highlight glides to the chosen tab, which widens to show its name for about two seconds, then shrinks back. Hidden inside a thread.
+- **Phone sheets:** every panel slides up as a sheet with a grab handle; pull it down to close (past a quarter of its height, or a flick).
 - **Desktop:** the left column of followed chats; the selected chat is filled Harbour Navy.
 
 ### Message bubbles
@@ -233,6 +236,10 @@ Soft and rounded, scaled to size: small controls and badges about 6px, cards abo
 
 ### Pinned-call stack (signature)
 A stack of cards above the thread on phones. Each card shows the call, its result since the call, who made it and the entry price. Swipe the top card up and the cards behind step forward one by one; tap a card for "Open in Market" and "Quote in chat"; fold the stack into a small pill.
+
+### Leveraged trading (Jupiter Perps)
+- **Trade panel:** Long / Short as a full-width segmented control with arrows, amount and pay token, a leverage slider with quick picks, warnings above 5x (caution) and above 20x (danger with a required tick), optional take profit and stop loss, and a quote grid (size, entry, liquidation in risk red, fees).
+- **Direction pill:** arrow plus word plus leverage, e.g. "▲ Long 4.8x"; Long on the up-green tint, Short on a navy tint. Friends see only market, side, leverage and percent.
 
 ### Risk badge
 - **Style:** small rounded label in the risk colour on its light background, with the level name (OK, Caution, Danger) and always a plain reason nearby.
@@ -243,7 +250,7 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - **Do** keep red and amber for risk and errors only.
 - **Do** show every price with its source and how long ago it was fetched.
 - **Do** use drawn line icons (2px stroke) for actions; emoji belong in message content only.
-- **Do** keep motion short (about 0.2 to 0.3s), ease-out with no bounce, and respect reduced-motion settings.
+- **Do** keep motion short (about 0.2 to 0.3s), ease-out with no bounce, and respect reduced-motion settings. Three authored moments are longer on purpose: the phone nav's label glide (0.6s), the theme switch (a circle that grows from the pressed button over about 0.6s), and each theme icon's entrance (sun rises, glass tips, moon swings, with a small overshoot). The chat scroll thumb grows with scroll speed and fades when still.
 - **Do** label all demo and design data as sample data.
 
 ### Don't:

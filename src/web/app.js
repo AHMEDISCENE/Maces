@@ -2649,6 +2649,8 @@ const PERP_MAX_LEV = 100;
 const u6 = (s) => (s == null || s === "" || !Number.isFinite(Number(s)) ? null : Number(s) / 1e6);
 const levText = (n) => `${Number(n).toFixed(Number(n) % 1 ? 1 : 0)}x`;
 const sideWord = (s) => (s === "long" ? "Long" : "Short");
+// Direction reads from the arrow and the word; Short is navy, never red (red means risk).
+const sideArrow = (s, n = 9) => icon(s === "long" ? "tri-up" : "tri-down", n);
 const walletErr = (e) => { const m = errText(e); return /reject|denied|cancel/i.test(m) ? "You cancelled in your wallet. Nothing was sent." : m; };
 const txLink = (sig) => el("a", { href: `https://solscan.io/tx/${sig}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12));
 const errP = (t) => el("span", { class: "err", text: t });
@@ -2689,9 +2691,9 @@ function perpForm(tk, chat) {
   const asset = PERP_BY_MINT[tk.address];
   let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false;
   const seg = el("div", { class: "seg pf-side", role: "radiogroup", "aria-label": "Long or short" });
-  for (const s of ["long", "short"]) seg.append(el("button", { type: "button", role: "radio", class: "pf-" + s + (s === side ? " on" : ""), "aria-checked": String(s === side), text: `${sideWord(s)} ${asset}`, onclick: (ev) => {
+  for (const s of ["long", "short"]) seg.append(el("button", { type: "button", role: "radio", class: "pf-" + s + (s === side ? " on" : ""), "aria-checked": String(s === side), onclick: (ev) => {
     side = s; seg.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); requote();
-  } }));
+  } }, sideArrow(s, 10), `${sideWord(s)} ${asset}`));
   const sideHint = el("p", { class: "small muted pf-hint" });
   const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0.0", autocomplete: "off", "aria-label": "Amount to put in" });
   const paySel = el("select", { class: "field sw-base", "aria-label": "Pay with" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: asset, text: asset }));
@@ -2739,8 +2741,7 @@ function perpForm(tk, chat) {
     riskRow.hidden = lev <= 20;
     if (pinRow) pinRow.lastChild.textContent = `Pin as a ${sideWord(side)} call in ${chat.title}`;
     go.disabled = !q?.id || (lev > 20 && !riskOk.checked) || busy;
-    go.textContent = busy ? "Check your wallet…" : `Open ${L} ${sideWord(side)}`;
-    go.classList.toggle("pf-short", side === "short");
+    if (busy) go.textContent = "Check your wallet…"; else go.replaceChildren(sideArrow(side, 10), `Open ${L} ${sideWord(side)}`);
   }
   function requote() {
     clearTimeout(timer); q = null; done.hidden = true; sync();
@@ -2813,7 +2814,7 @@ async function loadPerps() {
 }
 function perpRow(x, onclick) {
   const pnl = num(x.pnlAfterFeesPct ?? x.pnlPct);
-  const kids = [el("span", { class: "pp-side " + x.side, text: `${sideWord(x.side)} ${levText(x.leverage)}` }), el("b", { class: "pp-asset", text: x.asset }),
+  const kids = [el("span", { class: "pp-side " + x.side }, sideArrow(x.side), `${sideWord(x.side)} ${levText(x.leverage)}`), el("b", { class: "pp-asset", text: x.asset }),
     el("span", { class: "pp-size muted small", text: x.sizeUsd != null ? usd(u6(x.sizeUsd), { whole: true }) : "" }),
     el("span", { class: "pp-pnl" }, pctEl(pnl), x.pnlAfterFeesUsd != null ? el("small", { class: "muted", text: signedUsd(u6(x.pnlAfterFeesUsd)) }) : "")];
   return el("li", {}, onclick ? el("button", { type: "button", class: "pp-row", onclick }, ...kids) : el("div", { class: "pp-row" }, ...kids));
@@ -2837,7 +2838,7 @@ function openPosition(p) {
   const L = levText(p.leverage), pnl = num(p.pnlAfterFeesPct);
   const t = Number(p.createdTime); const opened = t ? (t < 1e12 ? t * 1000 : t) : null;
   body.append(el("div", { class: "head" }, el("div", {},
-    el("h2", {}, el("span", { class: "pp-side big " + p.side, text: `${sideWord(p.side)} ${L}` }), ` ${p.asset}`),
+    el("h2", {}, el("span", { class: "pp-side big " + p.side }, sideArrow(p.side, 11), `${sideWord(p.side)} ${L}`), ` ${p.asset}`),
     el("div", { class: "muted small", text: [opened ? `Opened ${ago(opened)}` : "", short(p.walletAddress)].filter(Boolean).join(" · ") }))));
   const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
   body.append(el("section", { class: "mk-card pp-hero" },
