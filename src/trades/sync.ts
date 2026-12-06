@@ -32,6 +32,8 @@ type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: s
 export class WalletSync extends EventEmitter {
   /** One sync at a time per wallet; a new signal during a sync just queues one more pass. */
   private running = new Map<number, Promise<void>>();
+  /** Background price refreshes: one in flight per wallet, and at most one try every 15 minutes. */
+  private staleTries = new Map<number, { at: number; p: Promise<void> }>();
   /** Per wallet, the pass that is queued but not started yet. */
   private waiting = new Map<number, { items: { signature: string | null; tx: unknown }[]; done: Promise<void> }>();
 
@@ -103,6 +105,21 @@ export class WalletSync extends EventEmitter {
     }
     await this.ensureRisk(list.filter((b) => b.address !== NATIVE_SOL && !isLikelySpam(b)).map((b) => b.address), w.network);
     await this.db.query("UPDATE wallets SET last_synced_at = now() WHERE id = $1", [w.id]);
+  }
+
+  /**
+   * Refreshes balances and prices when the newest snapshot is older than `maxAgeMs` (2 CoinGecko
+   * calls). Someone opening an idle wallet's portfolio no longer sees hours-old prices.
+   * Never throws: a failed refresh leaves the last snapshot in place.
+   */
+  refreshIfStale(w: WalletRef, fetchedAt: Date | string, maxAgeMs = 15 * 60_000): Promise<void> {
+    const age = Date.now() - new Date(fetchedAt).getTime();
+    if (age < maxAgeMs) return Promise.resolve();
+    const tried = this.staleTries.get(w.id);
+    if (tried && Date.now() - tried.at < maxAgeMs) return tried.p;
+    const p = this.refreshSnapshots(w).catch((err) => this.log.warn({ err: String(err), walletId: w.id }, "background price refresh failed"));
+    this.staleTries.set(w.id, { at: Date.now(), p });
+    return p;
   }
 
   /** Token info is cached for 30 minutes per token, and never fetched for spam (saves credits). */

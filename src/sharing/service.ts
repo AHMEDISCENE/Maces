@@ -158,7 +158,13 @@ export class SharingService {
     const wallet = await this.primaryWallet(ownerId);
     if (!wallet) return { vis, portfolio: null };
     const exclude = viewerId === ownerId ? new Set<string>() : hiddenFor(await this.hiddenTokens(ownerId), conversationId);
-    const portfolio = await this.sync.portfolio(wallet, { exclude });
+    let portfolio = await this.sync.portfolio(wallet, { exclude });
+    // Old prices: refresh them, waiting up to 5 seconds; a slower refresh shows on the next open.
+    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
+      let done = false;
+      await Promise.race([this.sync.refreshIfStale(wallet, portfolio.fetchedAt).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
+      if (done) portfolio = (await this.sync.portfolio(wallet, { exclude })) ?? portfolio;
+    }
     // Friends never see wallet addresses.
     if (portfolio && viewerId !== ownerId) portfolio.walletAddress = "";
     return { vis, portfolio, wallet, exclude };
