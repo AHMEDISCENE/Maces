@@ -546,7 +546,7 @@ function setMView(v) {
   // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
   // grows to show its name, then shrinks back to an icon about 2 seconds later).
   const i = Math.max(0, btns.findIndex((b) => b.dataset.v === v));
-  $("m-nav").style.setProperty("--ind-x", `${i * 64}px`);
+  $("m-nav").style.setProperty("--ind-i", String(i));
   showNavLabel();
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
@@ -554,8 +554,9 @@ function setMView(v) {
 }
 let navLabelTimer = null;
 function showNavLabel() {
-  const nav = $("m-nav"); nav.classList.add("labels");
-  clearTimeout(navLabelTimer); navLabelTimer = setTimeout(() => nav.classList.remove("labels"), 2000);
+  // The search button follows the nav's width (body.nav-labels), so the gap and centring hold.
+  const nav = $("m-nav"); nav.classList.add("labels"); document.body.classList.add("nav-labels");
+  clearTimeout(navLabelTimer); navLabelTimer = setTimeout(() => { nav.classList.remove("labels"); document.body.classList.remove("nav-labels"); }, 2000);
 }
 // ---- Scroll thumb, WhatsApp style ----
 // Shows while you scroll and fades out a moment after you stop. Its size follows your speed:
@@ -619,7 +620,9 @@ $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
 $("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "swap"); });
-queueMicrotask(() => $("m-nav-swap").prepend(icon("swap", 24)));
+queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade").prepend(icon("lever", 24)); });
+// Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
+$("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
 $("m-me").addEventListener("click", () => openSettings("profile"));
@@ -629,26 +632,31 @@ setMView("list");
 // ---- Themes from the design: Blue Hour (default), Pistachio, After Hours ----
 const THEMES = { blue: "Blue Hour", pistachio: "Pistachio", night: "After Hours" };
 const THEME_ICON = { blue: "beach", pistachio: "cocktail", night: "night" };
-function applyTheme(t) {
+// A switch cross-fades the whole page into the new colours while the theme icon spins into
+// the next one. Without View Transitions (older browsers) or with reduced motion, it just changes.
+function applyTheme(t, animate = false) {
   if (!THEMES[t]) t = "blue";
-  document.documentElement.dataset.theme = t;
-  localStorage.setItem("maces.theme", t);
-  // The theme buttons show the current theme; a tap moves to the next one.
-  // (After the script has run: the icon set is defined further down.)
-  queueMicrotask(() => {
+  const icons = (spin) => {
     const keys = Object.keys(THEMES), next = keys[(keys.indexOf(t) + 1) % keys.length];
     for (const id of ["btn-theme", "m-theme"]) {
       const b = $(id); if (!b) continue;
-      b.replaceChildren(icon(THEME_ICON[t], 20));
+      const ic = icon(THEME_ICON[t], 20); if (spin) ic.classList.add("th-spin");
+      b.replaceChildren(ic);
       b.setAttribute("aria-label", `Theme: ${THEMES[t]}. Switch to ${THEMES[next]}`);
       b.title = `${THEMES[t]} · tap for ${THEMES[next]}`;
     }
-  });
+  };
+  const set = () => { document.documentElement.dataset.theme = t; if (animate) icons(true); };
+  localStorage.setItem("maces.theme", t);
+  if (animate && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(set);
+  else set();
+  // The first time, the icon set is defined further down the script.
+  if (!animate) queueMicrotask(() => icons(false));
 }
 function nextTheme() {
   const keys = Object.keys(THEMES), cur = document.documentElement.dataset.theme;
   const t = keys[(keys.indexOf(cur) + 1) % keys.length];
-  applyTheme(t); toast(THEMES[t]);
+  applyTheme(t, true); toast(THEMES[t]);
 }
 $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
@@ -2149,7 +2157,7 @@ async function openMarket(query, address, focus) {
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); } }, icon("x", 16)))), results, detail);
   let t = null;
@@ -2157,7 +2165,15 @@ async function openMarket(query, address, focus) {
     if (address || detail.childElementCount) return;
     const pick = (label, a) => el("button", { type: "button", class: "mk-chip", onclick: () => { input.value = label; body.querySelector(".mk-clear").hidden = false; showToken(detail, a, focus); } }, label);
     const called = [...new Map(S.calls.map((c) => [c.token.address, c.token.symbol])).entries()].slice(0, 6);
-    results.append(el("div", { class: "mk-quick" },
+    // Leverage first: Jupiter Perps trades SOL, ETH and BTC, long or short.
+    const lev = el("div", { class: "lv-picks" }, ...Object.entries(PERP_BY_MINT).map(([a, sym]) => el("button", { type: "button", class: "lv-pick", "data-a": sym,
+      onclick: () => { input.value = sym; body.querySelector(".mk-clear").hidden = false; results.textContent = ""; showToken(detail, a, "trade"); } },
+      el("b", { text: sym }), el("span", { class: "lv-p", text: "…" }), el("span", { class: "lv-c" }))));
+    api("GET", "/api/perps/markets").then((r) => { for (const m of r.markets) { const b = lev.querySelector(`[data-a="${m.asset}"]`); if (!b) continue; b.querySelector(".lv-p").textContent = price(m.price); const c = num(m.priceChange24H); b.querySelector(".lv-c").replaceChildren(c == null ? "" : pctEl(c)); } })
+      .catch(() => lev.querySelectorAll(".lv-p").forEach((x) => { x.textContent = "Long or short"; }));
+    const levSec = [el("div", { class: "lv-h" }, el("h3", { text: "Trade with leverage" }), el("span", { class: "muted small", text: "Jupiter Perps · up to 100x" })), lev];
+    results.append(el("div", { class: "mk-quick" + (focus === "trade" ? " lv-first" : "") },
+      ...levSec,
       el("h3", { text: "Major coins" }),
       el("div", { class: "mk-chips" }, ...MAJOR_PICKS.map(([l, a]) => pick(l, a))),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
@@ -2316,23 +2332,26 @@ async function showToken(box, address, focus) {
   const swap = swapForm(tk, chat);
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
   // SOL, ETH and BTC also trade with leverage on Jupiter Perps.
-  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, chat) : null;
-  const tradeBtn = perp ? el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade") : null;
+  // Other tokens get a short note and a way over to SOL, ETH or BTC.
+  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, chat) : noPerpForm(tk, box);
+  const tradeBtn = el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade");
   const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
   const alertBtn = el("button", { class: "mk-btn", text: "Price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
-  const pairs = [[swap.form, swapBtn], ...(perp ? [[perp.form, tradeBtn]] : []), [pinForm, pinBtn], [alertForm, alertBtn]];
+  const pairs = [[swap.form, swapBtn], [perp.form, tradeBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
+  // Every panel has its own close button too.
+  for (const [form] of pairs) form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(form) }, icon("x", 18)));
   const show = (f) => {
     const open = f.hidden;
     for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
-    if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : f === perp?.form ? perp.amount : swap.amount).focus({ preventScroll: true });
+    if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : f === perp.form ? perp.amount : swap.amount).focus({ preventScroll: true });
   };
 
   // Action bar, pinned to the bottom of the drawer
-  box.append(el("footer", { class: "mk-actions" }, swap.form, perp ? perp.form : "", pinForm, alertForm,
+  box.append(el("footer", { class: "mk-actions" }, swap.form, perp.form, pinForm, alertForm,
     el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
-    el("div", { class: "mk-btns" + (perp ? " four" : "") }, swapBtn, tradeBtn || "", pinBtn, alertBtn)));
-  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form); else if (focus === "trade" && perp) show(perp.form);
+    el("div", { class: "mk-btns four" }, swapBtn, tradeBtn, pinBtn, alertBtn)));
+  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form); else if (focus === "trade") show(perp.form);
 }
 // Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
 // Verified: a blue 20-point starburst with a square-ended white tick.
@@ -2601,6 +2620,16 @@ async function perpAct(method, path, body, btn, out, okText) {
   return perpSign(r, btn, out, okText);
 }
 
+// Jupiter Perps only has SOL, ETH and BTC: say so and offer those instead.
+function noPerpForm(tk, box) {
+  const go = el("div", { class: "pf-chips" }, ...Object.entries(PERP_BY_MINT).map(([a, sym]) => el("button", { type: "button", class: "mk-chip", text: `Trade ${sym}`, onclick: () => showToken(box, a, "trade") })));
+  const form = el("section", { class: "mk-form pf", hidden: true }, el("h3", { text: "Trade with leverage" }),
+    el("p", { class: "small", text: `Leveraged trading runs on Jupiter Perps, which offers SOL, ETH and BTC only, so ${tk.symbol || "this token"} can't be traded with leverage. You can still swap it.` }),
+    go, el("p", { class: "mk-sub", text: "Long wins when the price goes up, short wins when it goes down. Not financial advice." }));
+  return { form, amount: go.querySelector("button") };
+}
+// Jupiter will not open a new trade with less than this much collateral.
+const PERP_MIN_USD = 10;
 function perpForm(tk, chat) {
   const asset = PERP_BY_MINT[tk.address];
   let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false;
@@ -2634,6 +2663,7 @@ function perpForm(tk, chat) {
   const form = el("section", { class: "mk-form sw pf", hidden: true },
     el("div", { class: "sw-top" }, el("h3", { text: `Trade ${asset} with leverage` }), payFrom), seg, sideHint,
     el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in" }), amount, paySel),
+    el("p", { class: "small muted pf-min", text: `This is your collateral, at least $${PERP_MIN_USD}. Leverage multiplies it into the trade size, and it's what you can lose.` }),
     el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
     warn, riskRow, tpsl, out, el("div", { class: "row sw-foot" }, pinRow, go), done,
     el("p", { class: "mk-sub", text: "Jupiter Perps. Your wallet signs; Maces never holds your funds. Leverage can lose everything you put in. Not financial advice." }));
@@ -2662,6 +2692,10 @@ function perpForm(tk, chat) {
     const pay = paySel.value;
     const amt = toBase(amount.value.trim(), PERP_DEC[pay]);
     if (!amt) { out.textContent = amount.value.trim() ? "Type an amount, like 10" : ""; return; }
+    // Collateral is what you put in; leverage multiplies it. Adding to an open trade has no minimum.
+    const inUsd = pay === "USDC" ? Number(amount.value) : Number(amount.value) * (num(tk.priceUsd) || 0);
+    const adding = (S.perps || []).some((x) => x.asset === asset && x.side === side);
+    if (!adding && inUsd && inUsd < PERP_MIN_USD) { out.replaceChildren(errP(`Put in at least $${PERP_MIN_USD}${pay === "USDC" ? "" : ` of ${asset}`}. Jupiter needs that much collateral to open a trade.`)); return; }
     const tpv = num(tp.value.trim()), slv = num(sl.value.trim()), mark = num(tk.priceUsd);
     for (const [v, name, up] of [[tpv, "Take profit", side === "long"], [slv, "Stop loss", side !== "long"]]) {
       if (v != null && (!Number.isFinite(v) || v <= 0)) { out.replaceChildren(errP(`${name}: type a price, like 150`)); return; }
@@ -3022,7 +3056,7 @@ async function openSettings(goTo = null) {
   const cur = document.documentElement.dataset.theme;
   const themeSeg = el("div", { class: "theme-pick", role: "radiogroup", "aria-label": "Theme" });
   for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { type: "button", role: "radio", class: "theme-opt" + (k === cur ? " on" : ""), "aria-checked": String(k === cur), onclick: (ev) => {
-    applyTheme(k); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    applyTheme(k, true); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
   } }, icon(THEME_ICON[k], 18), el("span", { text: label })));
   body.append(sec("appearance", "Appearance", themeSeg));
 

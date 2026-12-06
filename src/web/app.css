@@ -2155,3 +2155,49 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 [data-theme="night"] .fthumb.drag { background: #a9c4ed; }
 @media (prefers-reduced-motion: reduce) { .fthumb { transition: opacity .2s ease; } }
 @media (max-width: 640px) { .toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); border-radius: 999px; padding: 10px 18px; } }
+
+/* ---- Phone nav with Trade: four tabs; search keeps an even gap and the pair stays centred ---- */
+@media (max-width: 640px) {
+  .m-nav { --tab: 56px; }
+  .m-nav button, .m-nav button[aria-current="true"] { width: var(--tab); }
+  .m-nav-ind { width: var(--tab); transform: translateX(calc(var(--tab) * var(--ind-i, 0))); }
+  .m-nav.labels button[aria-current="true"], .m-nav.labels .m-nav-ind { width: calc(var(--tab) + 60px); }
+  /* nav is 4 tabs + 8px padding + 2px border; search is 54px with a 12px gap */
+  body { --nav-half: 117px; }
+  body.nav-labels { --nav-half: 147px; }
+  #workspace:not([hidden]) ~ .m-search { left: calc(50% + var(--nav-half) - 21px);
+    transition: left .6s cubic-bezier(.32,.72,0,1), transform .35s cubic-bezier(.22,.9,.3,1), opacity .25s ease; }
+}
+@media (max-width: 370px) {
+  .m-nav { --tab: 50px; }
+  body { --nav-half: 105px; }
+  body.nav-labels { --nav-half: 135px; }
+}
+
+/* ---- Panels in the token page: a close button on each ---- */
+.mk-form { position: relative; }
+.mk-form-x { position: absolute; top: -6px; right: -4px; z-index: 1; width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--mk-btn, #e5edf1); color: var(--mk-ink, #172b39); cursor: pointer; }
+.mk-form-x:hover { background: var(--mk-btn-on, #d3e0e7); }
+.mk-form-x:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+.mk-form > h3, .mk-form .sw-top { padding-right: 44px; }
+.pf-min { margin: 6px 0 0; }
+
+/* ---- Market home: leverage picks ---- */
+.lv-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.lv-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 18px; }
+.lv-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px; border-radius: var(--r-m); border: 1px solid var(--mk-line, #d3e0e7); background: var(--mk-surface, #fff); color: var(--mk-ink, #172b39); font: inherit; text-align: left; cursor: pointer; transition: border-color .18s ease, transform .12s ease; }
+.lv-pick:hover { border-color: #087f76; }
+.lv-pick:active { transform: scale(.98); }
+.lv-pick:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+.lv-pick b { font-size: 16px; }
+.lv-p { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lv-c { font-size: 12px; font-weight: 700; color: var(--win, #0f7a52); font-variant-numeric: tabular-nums; }
+.lv-c .neg { color: var(--danger-text, #a42a24); }
+
+/* ---- Theme switch: page cross-fade, icon spins in ---- */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .4s; animation-timing-function: cubic-bezier(.32,.72,0,1); }
+.th-spin { animation: th-spin .55s cubic-bezier(.32,.72,0,1); }
+@keyframes th-spin { from { transform: rotate(-150deg) scale(.4); opacity: 0; } 60% { opacity: 1; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .th-spin { animation: none; } }
+.mk-form-x + h3, .mk-form-x + .sw-top { margin-top: 0; min-height: 22px; }
+.mk-form-x + .sw-top h3 { margin-top: 0; }
