@@ -167,6 +167,7 @@ Data by CoinGecko.
 - Users prove wallet ownership by signing a message (Sign-In With Solana).
 - Helius watches linked wallets on mainnet and signals each new transaction. Maces reads swaps from those transactions when CoinGecko does not list them, and uses the Helius history API to fill in past swaps.
 - Every trade, holding and PnL figure comes from on-chain Solana activity, priced from real Solana DEX pools.
+- **Leveraged trading with Jupiter Perps.** On the SOL, ETH and BTC token pages, the Trade tab opens a long or short with leverage, paid in USDC or the coin itself, with an optional take profit and stop loss. Open trades show in a Leveraged trades card, where you can close all or part, set, move or cancel take profit and stop loss, and add or take out collateral. Jupiter's Perps API builds each transaction for the user's own wallet; the wallet signs it in the browser; Maces checks the signed transaction is byte for byte the one Jupiter built for that person, sends it once, and never holds keys or funds. In shared portfolios friends see only the market, side, leverage and percent, never dollar sizes. `PERPS=off` turns it off; `PERPS_API_URL` overrides the API address.
 
 ## License
 

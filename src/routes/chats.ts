@@ -10,6 +10,8 @@ import type { Db } from "../db/pool.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
+import type { JupiterPerps } from "../perps/jupiter-perps.js";
+import { perpsSummary } from "./perps.js";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 
@@ -18,6 +20,8 @@ interface Ctx {
   sharing: SharingService;
   wa: WhatsAppManager | null;
   calls: CallService | null;
+  /** Leveraged positions shown in shared portfolios, as percent and leverage only. */
+  perps?: JupiterPerps | null;
   appOrigin: string;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
 }
@@ -374,11 +378,14 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const p = z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }).safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    const { vis, portfolio } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
+    const { vis, portfolio, wallets } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
     // Same answer whether the person does not exist or does not share: no probing.
     if (!vis.visible) return reply.code(403).send({ error: "Not shared with this chat" });
     if (!portfolio) return reply.code(404).send({ error: "No portfolio yet" });
-    return { ...portfolio, attribution: "Data by CoinGecko" };
+    // Their open perps, if any: market, side, leverage and percent, never dollars. Waits 3 seconds at most.
+    const addrs = (wallets ?? []).filter((w) => w.network === "solana").map((w) => w.address);
+    const perps = await Promise.race([perpsSummary(ctx.perps ?? null, addrs), new Promise<[]>((r) => setTimeout(() => r([]), 3000).unref?.())]);
+    return { ...portfolio, perps, attribution: "Data by CoinGecko" };
   });
 
   // ---- Messages: text only, since the viewer followed the chat ----

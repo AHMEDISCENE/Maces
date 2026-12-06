@@ -26,6 +26,10 @@ const schema = z.object({
   JUPITER_BASE_URL: z.string().default(""),
   /** "off" turns swaps off. */
   SWAPS: z.enum(["on", "off"]).default("on"),
+  /** "off" turns leveraged trading (Jupiter Perps) off. */
+  PERPS: z.enum(["on", "off"]).default("on"),
+  /** Optional. Overrides the Jupiter Perps API address if Jupiter moves it. */
+  PERPS_API_URL: z.string().default(""),
   NODE_ENV: z.string().default("development"),
 });
 

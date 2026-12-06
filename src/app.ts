@@ -12,6 +12,8 @@ import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
+import { registerPerpsRoutes } from "./routes/perps.js";
+import { JupiterPerps } from "./perps/jupiter-perps.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
 import { Jupiter } from "./swap/jupiter.js";
 import type { MarketService } from "./market/service.js";
@@ -35,9 +37,11 @@ export interface AppDeps {
   market?: MarketService | null;
   /** Swaps through Jupiter. Omitted: built from config (SWAPS=off turns them off). */
   jupiter?: Jupiter | null;
+  /** Leveraged trading through Jupiter Perps. Omitted: built from config (PERPS=off turns it off). */
+  perps?: JupiterPerps | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -390,10 +394,12 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   });
 
   const sharing = new SharingService(db, sync);
-  await registerChatRoutes(app, { db, sharing, wa, calls, appOrigin: origin.origin, requireUser });
+  const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
+  await registerChatRoutes(app, { db, sharing, wa, calls, perps: perpsApi, appOrigin: origin.origin, requireUser });
   await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
+  await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   if (market && jup) market.jupiter = jup;
 
   return app;

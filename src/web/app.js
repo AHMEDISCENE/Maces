@@ -354,7 +354,7 @@ function showWorkspace() {
   $("onboarding").hidden = true; $("workspace").hidden = false;
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
   if (!S.convos.some((c) => c.id === S.convoId)) S.convoId = S.convos[0]?.id ?? null;
-  renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId);
+  renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
   clearInterval(timers.slow); timers.slow = setInterval(slowPoll, 45_000);
   startLive();
@@ -384,7 +384,7 @@ function startLive() {
 }
 function catchUp() {
   if (!S.convoId) return;
-  loadMessages(); loadCalls(); loadPriceAlerts(); refreshList();
+  loadMessages(); loadCalls(); loadPriceAlerts(); refreshList(); loadPerps();
 }
 // Coming back to the tab: polls were paused while it was hidden, so refresh now.
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("workspace").hidden) catchUp(); });
@@ -392,6 +392,7 @@ async function slowPoll() {
   if (document.hidden) return;
   loadSol();
   if (S.convoId) { loadConvo(); loadActivity(); loadCalls(); loadPriceAlerts(); }
+  loadPerps();
   S.wa = await api("GET", "/api/whatsapp/status").catch(() => S.wa); renderWaWarn();
   const c = await api("GET", "/api/conversations").catch(() => null); if (c) { S.convos = c.conversations; renderChatList(); }
 }
@@ -556,6 +557,62 @@ function showNavLabel() {
   const nav = $("m-nav"); nav.classList.add("labels");
   clearTimeout(navLabelTimer); navLabelTimer = setTimeout(() => nav.classList.remove("labels"), 2000);
 }
+// ---- Scroll thumb, WhatsApp style ----
+// Shows while you scroll and fades out a moment after you stop. Its size follows your speed:
+// a slow scroll keeps it slim and short, a fast flick stretches it longer and wider, and it
+// eases back as you slow down. Drag it to move through a long chat quickly.
+function fastThumb(scroller, when = () => true) {
+  const isWin = scroller === window;
+  const thumb = el("div", { class: "fthumb", "aria-hidden": "true" });
+  document.body.append(thumb);
+  let lastY = null, lastT = 0, speed = 0, raf = 0, hideT = null, decayT = null, drag = null;
+  const m = () => {
+    if (isWin) { const de = document.documentElement; return { top: scrollY, h: innerHeight, sh: de.scrollHeight, r: { top: 0, right: de.clientWidth, height: innerHeight } }; }
+    return { top: scroller.scrollTop, h: scroller.clientHeight, sh: scroller.scrollHeight, r: scroller.getBoundingClientRect() };
+  };
+  function place() {
+    raf = 0;
+    const x = m(), range = x.sh - x.h;
+    if (!when() || range < 60 || x.r.height < 120) { thumb.classList.remove("on"); return; }
+    // speed is in pixels per millisecond: about 0.5 is a calm scroll, 4 and up is a hard flick.
+    const k = Math.min(1, Math.max(0, (speed - 0.4) / 3.6));
+    const len = Math.round(40 + k * 52), wide = 4 + k * 4, pad = 6;
+    const track = x.r.height - len - pad * 2;
+    const y = x.r.top + pad + Math.min(1, Math.max(0, x.top / range)) * track;
+    thumb.style.height = len + "px"; thumb.style.width = wide + "px";
+    thumb.style.transform = `translate3d(${x.r.right - wide - 3}px, ${y}px, 0)`;
+    thumb.classList.add("on");
+  }
+  const kick = () => { if (!raf) raf = requestAnimationFrame(place); };
+  function onScroll() {
+    const now = performance.now(), y = isWin ? scrollY : scroller.scrollTop;
+    if (lastY != null && now > lastT) {
+      const v = Math.abs(y - lastY) / Math.max(8, now - lastT);
+      speed = drag ? 0.5 : speed * 0.55 + v * 0.45; // smooth, so one jumpy frame does not flash it big
+    }
+    lastY = y; lastT = now;
+    kick();
+    // Slowing down: let the size ease back, then fade out.
+    clearTimeout(decayT); decayT = setTimeout(() => { speed = 0; kick(); }, 140);
+    clearTimeout(hideT); if (!drag) hideT = setTimeout(() => thumb.classList.remove("on"), 1100);
+  }
+  (isWin ? window : scroller).addEventListener("scroll", onScroll, { passive: true });
+  thumb.addEventListener("pointerdown", (ev) => {
+    ev.preventDefault(); thumb.setPointerCapture(ev.pointerId);
+    drag = { y: ev.clientY, top: isWin ? scrollY : scroller.scrollTop }; thumb.classList.add("drag"); clearTimeout(hideT);
+  });
+  thumb.addEventListener("pointermove", (ev) => {
+    if (!drag) return;
+    const x = m(), track = x.r.height - thumb.offsetHeight - 12;
+    const to = drag.top + ((ev.clientY - drag.y) / Math.max(1, track)) * (x.sh - x.h);
+    if (isWin) window.scrollTo(0, to); else scroller.scrollTop = to;
+  });
+  const end = () => { if (!drag) return; drag = null; thumb.classList.remove("drag"); hideT = setTimeout(() => thumb.classList.remove("on"), 1100); };
+  thumb.addEventListener("pointerup", end); thumb.addEventListener("pointercancel", end);
+  return thumb;
+}
+fastThumb($("messages"));
+fastThumb(window, () => phone.matches && document.body.dataset.mview === "list" && $("drawer").hidden);
 $("m-back").addEventListener("click", () => setMView("list"));
 $("m-market").addEventListener("click", () => openMarket());
 $("m-search").addEventListener("click", () => openMarket());
@@ -1242,6 +1299,7 @@ const ICONS = {
   copy: ["M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z", "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"],
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
+  lever: ["M3 17l6-6 4 4 8-8", "M15 7h6v6"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
@@ -1827,7 +1885,7 @@ function openDrawer() {
   if (fromSettings) body.append(el("button", { type: "button", class: "set-back", onclick: () => openSettings("help") }, icon("back", 18), "Settings"));
   return body;
 }
-function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
@@ -1975,6 +2033,9 @@ async function openHoldings(m) {
         el("button", { type: "button", class: "mpin-q mpin-sw hl-sw", "aria-label": `Swap ${x.symbol}`, onclick: () => openMarket(null, addr, "swap") }, icon("swap", 15))));
     }
     hold.append(list);
+    // Leveraged trades: market, side, leverage and percent only. Dollar sizes stay private.
+    if (p.perps?.length) hold.append(el("div", { class: "pp-shared" }, el("div", { class: "pnl-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: "Jupiter Perps · percent only" })),
+      el("ul", { class: "pp-list" }, ...p.perps.map((x) => perpRow(x)))));
     const notes = p.holdings.filter((x) => x.risk.level === "danger" || x.risk.level === "caution");
     if (notes.length) {
       const d = el("details", { class: "hl-notes" }, el("summary", { text: `Why ${notes.length === 1 ? "1 holding is" : notes.length + " holdings are"} flagged` }));
@@ -2254,21 +2315,24 @@ async function showToken(box, address, focus) {
     el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
   const swap = swapForm(tk, chat);
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
+  // SOL, ETH and BTC also trade with leverage on Jupiter Perps.
+  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, chat) : null;
+  const tradeBtn = perp ? el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade") : null;
   const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
   const alertBtn = el("button", { class: "mk-btn", text: "Price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
-  const pairs = [[swap.form, swapBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
+  const pairs = [[swap.form, swapBtn], ...(perp ? [[perp.form, tradeBtn]] : []), [pinForm, pinBtn], [alertForm, alertBtn]];
   const show = (f) => {
     const open = f.hidden;
     for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
-    if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : swap.amount).focus({ preventScroll: true });
+    if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : f === perp?.form ? perp.amount : swap.amount).focus({ preventScroll: true });
   };
 
   // Action bar, pinned to the bottom of the drawer
-  box.append(el("footer", { class: "mk-actions" }, swap.form, pinForm, alertForm,
+  box.append(el("footer", { class: "mk-actions" }, swap.form, perp ? perp.form : "", pinForm, alertForm,
     el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
-    el("div", { class: "mk-btns" }, swapBtn, pinBtn, alertBtn)));
-  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form);
+    el("div", { class: "mk-btns" + (perp ? " four" : "") }, swapBtn, tradeBtn || "", pinBtn, alertBtn)));
+  if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form); else if (focus === "trade" && perp) show(perp.form);
 }
 // Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
 // Verified: a blue 20-point starburst with a square-ended white tick.
@@ -2500,6 +2564,276 @@ function swapForm(tk, chat) {
   // Buy or sell from outside, e.g. right after pinning a Buy or Sell call.
   const setMode = (m) => { seg.querySelectorAll("button")[m === "sell" ? 1 : 0].click(); };
   return { form, amount, setMode };
+}
+// ---- Leveraged trading on Jupiter Perps: long or short SOL, ETH and BTC ----
+// Jupiter builds each transaction for the user's own wallet; the wallet signs it here; Maces checks
+// it is the same transaction and passes it on. Maces never holds keys or funds.
+const PERP_BY_MINT = { [SOL_MINT]: "SOL", "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH", "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC" };
+const PERP_DEC = { SOL: 9, ETH: 8, BTC: 8, USDC: 6 };
+const PERP_MAX_LEV = 100;
+// Jupiter Perps sends dollars as whole numbers of millionths.
+const u6 = (s) => (s == null || s === "" || !Number.isFinite(Number(s)) ? null : Number(s) / 1e6);
+const levText = (n) => `${Number(n).toFixed(Number(n) % 1 ? 1 : 0)}x`;
+const sideWord = (s) => (s === "long" ? "Long" : "Short");
+const walletErr = (e) => { const m = errText(e); return /reject|denied|cancel/i.test(m) ? "You cancelled in your wallet. Nothing was sent." : m; };
+const txLink = (sig) => el("a", { href: `https://solscan.io/tx/${sig}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12));
+const errP = (t) => el("span", { class: "err", text: t });
+// Sign what Jupiter built, then send it. Shows the outcome in `out`.
+async function perpSign(r, btn, out, okText) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Check your wallet…";
+  try {
+    const signed = await signWithWallet(r.tx, r.wallet);
+    btn.textContent = "Sending…";
+    const ex = await api("POST", "/api/perps/execute", { id: r.id, signedTransaction: signed });
+    out.replaceChildren(icon("check", 14), el("b", { text: ` ${okText}.` }), " Jupiter updates it in a few seconds. ", ex.txid ? txLink(ex.txid) : "");
+    toast(okText); setTimeout(loadPerps, 4000); setTimeout(loadPerps, 15000);
+    btn.textContent = label; btn.disabled = false;
+    return true;
+  } catch (e) { out.replaceChildren(errP(walletErr(e))); btn.textContent = label; btn.disabled = false; return false; }
+}
+// Build, then sign: for actions where the wallet's own prompt is the confirmation.
+async function perpAct(method, path, body, btn, out, okText) {
+  btn.disabled = true; out.textContent = "Asking Jupiter…";
+  let r;
+  try { r = await api(method, path, body); } catch (e) { out.replaceChildren(errP(errText(e))); btn.disabled = false; return false; }
+  if (!r.id) { out.replaceChildren(errP("Jupiter did not send a transaction to sign. Try again.")); btn.disabled = false; return false; }
+  out.textContent = "";
+  return perpSign(r, btn, out, okText);
+}
+
+function perpForm(tk, chat) {
+  const asset = PERP_BY_MINT[tk.address];
+  let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false;
+  const seg = el("div", { class: "seg pf-side", role: "radiogroup", "aria-label": "Long or short" });
+  for (const s of ["long", "short"]) seg.append(el("button", { type: "button", role: "radio", class: "pf-" + s + (s === side ? " on" : ""), "aria-checked": String(s === side), text: `${sideWord(s)} ${asset}`, onclick: (ev) => {
+    side = s; seg.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); requote();
+  } }));
+  const sideHint = el("p", { class: "small muted pf-hint" });
+  const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0.0", autocomplete: "off", "aria-label": "Amount to put in" });
+  const paySel = el("select", { class: "field sw-base", "aria-label": "Pay with" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: asset, text: asset }));
+  const levOut = el("output", { class: "pf-lev-v" });
+  const slider = el("input", { type: "range", class: "pf-slider", min: "1.1", max: String(PERP_MAX_LEV), step: "0.1", value: String(lev), "aria-label": "Leverage" });
+  const chips = el("div", { class: "pf-chips", role: "group", "aria-label": "Quick leverage" }, ...[2, 5, 10, 25, 50, 100].map((v) =>
+    el("button", { type: "button", class: "mk-chip", "data-v": String(v), text: v + "x", onclick: () => { lev = v; slider.value = String(v); requote(); } })));
+  const warn = el("p", { class: "pf-warn", role: "note" });
+  const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand I can lose everything I put in" });
+  const riskRow = el("label", { class: "sw-risk danger pf-ok" }, riskOk, el("span", { text: "I understand a small move can close this at a loss and I lose what I put in." }));
+  const tp = el("input", { class: "field", inputmode: "decimal", placeholder: "Take profit at $", "aria-label": "Take profit price in dollars" });
+  const sl = el("input", { class: "field", inputmode: "decimal", placeholder: "Stop loss at $", "aria-label": "Stop loss price in dollars" });
+  const tpsl = el("details", { class: "pf-tpsl" }, el("summary", { text: "Take profit and stop loss" }),
+    el("div", { class: "row pf-tpsl-row" }, tp, sl), el("p", { class: "small muted", text: "Optional. Closes the whole trade at that price and pays out in USDC." }));
+  const out = el("div", { class: "pf-quote", role: "status", "aria-live": "polite" });
+  const pinAfter = el("input", { type: "checkbox", role: "switch" });
+  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, el("span")) : "";
+  const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => doOpen() });
+  const done = el("div", { class: "sw-done", hidden: true });
+  const ws = S.me?.wallets || [];
+  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
+    el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
+      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const form = el("section", { class: "mk-form sw pf", hidden: true },
+    el("div", { class: "sw-top" }, el("h3", { text: `Trade ${asset} with leverage` }), payFrom), seg, sideHint,
+    el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in" }), amount, paySel),
+    el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
+    warn, riskRow, tpsl, out, el("div", { class: "row sw-foot" }, pinRow, go), done,
+    el("p", { class: "mk-sub", text: "Jupiter Perps. Your wallet signs; Maces never holds your funds. Leverage can lose everything you put in. Not financial advice." }));
+  slider.addEventListener("input", () => { lev = Number(slider.value); requote(); });
+  for (const x of [amount, tp, sl]) x.addEventListener("input", () => requote());
+  paySel.addEventListener("change", () => requote());
+  riskOk.addEventListener("change", () => sync());
+
+  function sync() {
+    const L = levText(lev);
+    levOut.textContent = L;
+    chips.querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === lev));
+    sideHint.textContent = side === "long" ? `Long wins when ${asset} goes up.` : `Short wins when ${asset} goes down.`;
+    const move = 100 / lev;
+    warn.hidden = lev <= 5;
+    warn.className = "pf-warn" + (lev > 20 ? " danger" : "");
+    warn.replaceChildren(icon("warn", 14), el("span", { text: `At ${L}, a move of about ${move < 1 ? move.toFixed(2) : move.toFixed(1)}% against you, before fees, closes the trade and you lose what you put in.` }));
+    riskRow.hidden = lev <= 20;
+    if (pinRow) pinRow.lastChild.textContent = `Pin as a ${sideWord(side)} call in ${chat.title}`;
+    go.disabled = !q?.id || (lev > 20 && !riskOk.checked) || busy;
+    go.textContent = busy ? "Check your wallet…" : `Open ${L} ${sideWord(side)}`;
+    go.classList.toggle("pf-short", side === "short");
+  }
+  function requote() {
+    clearTimeout(timer); q = null; done.hidden = true; sync();
+    const pay = paySel.value;
+    const amt = toBase(amount.value.trim(), PERP_DEC[pay]);
+    if (!amt) { out.textContent = amount.value.trim() ? "Type an amount, like 10" : ""; return; }
+    const tpv = num(tp.value.trim()), slv = num(sl.value.trim()), mark = num(tk.priceUsd);
+    for (const [v, name, up] of [[tpv, "Take profit", side === "long"], [slv, "Stop loss", side !== "long"]]) {
+      if (v != null && (!Number.isFinite(v) || v <= 0)) { out.replaceChildren(errP(`${name}: type a price, like 150`)); return; }
+      if (v && mark && (up ? v <= mark : v >= mark)) { out.replaceChildren(errP(`${name} must be ${up ? "above" : "below"} the price now, ${price(mark)}.`)); return; }
+    }
+    out.textContent = "Getting a price from Jupiter…";
+    const my = ++seq;
+    timer = setTimeout(async () => {
+      try {
+        const r = await api("POST", "/api/perps/open", { asset, side, inputToken: pay, amount: amt, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id, ...(tpv ? { tp: tpv } : {}), ...(slv ? { sl: slv } : {}) });
+        if (my !== seq) return;
+        q = r; qAt = Date.now();
+        const k = r.quote || {};
+        const row = (label, value, cls) => el("div", { class: "pf-q" + (cls ? " " + cls : "") }, el("span", { text: label }), el("b", { text: value }));
+        out.replaceChildren(el("div", { class: "pf-qgrid" },
+          row("Position size", usd(u6(k.positionSizeUsd))),
+          row("Entry price", price(u6(k.averagePriceUsd))),
+          row("Liquidation price", price(u6(k.liquidationPriceUsd)), "liq"),
+          row("Fees to open", usd((u6(k.openFeeUsd) || 0) + (u6(k.priceImpactFeeUsd) || 0)))),
+          el("p", { class: "sw-meta", text: "Borrow fees build up by the hour while the trade is open · via Jupiter Perps" }));
+        if (!r.id) out.append(errP("Link a Solana wallet to trade."));
+      } catch (e) { if (my === seq) out.replaceChildren(errP(errText(e))); }
+      sync();
+    }, 600);
+  }
+  async function doOpen() {
+    if (!q?.id) return;
+    if (Date.now() - qAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
+    busy = true; sync();
+    const r = q, s = side, L = levText(lev);
+    try {
+      const signed = await signWithWallet(r.tx, r.wallet);
+      go.textContent = "Sending…";
+      const ex = await api("POST", "/api/perps/execute", { id: r.id, signedTransaction: signed });
+      busy = false; done.hidden = false;
+      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` ${L} ${sideWord(s)} ${asset} sent.` }), " It shows under Leveraged trades in a few seconds. ", ex.txid ? txLink(ex.txid) : ""));
+      toast(`${L} ${sideWord(s)} ${asset} opened`);
+      amount.value = ""; q = null; out.textContent = ""; sync();
+      setTimeout(loadPerps, 4000); setTimeout(loadPerps, 15000);
+      if (chat && pinAfter.checked) {
+        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: s, note: `Opened ${L} ${sideWord(s)} via Maces`, expiresInHours: null }); toast(`Pinned as a ${sideWord(s)} call in ${chat.title}`); loadCalls(); }
+        catch (e) { toast("Trade sent, but the call wasn't pinned: " + errText(e)); }
+      }
+    } catch (e) {
+      busy = false; sync();
+      done.hidden = false; done.replaceChildren(el("p", { class: "err", text: walletErr(e) }));
+      if (/expired/i.test(errText(e))) requote();
+    }
+  }
+  sync();
+  return { form, amount };
+}
+
+// Open trades across all of your wallets, in the right column (Overview on phone).
+async function loadPerps() {
+  const box = $("perps"); if (!box) return;
+  try { S.perps = (await api("GET", "/api/perps/positions")).positions; }
+  catch (e) { if (e.status === 503 || e.status === 401 || !S.perps) { box.hidden = true; return; } }
+  renderPerps();
+}
+function perpRow(x, onclick) {
+  const pnl = num(x.pnlAfterFeesPct ?? x.pnlPct);
+  const kids = [el("span", { class: "pp-side " + x.side, text: `${sideWord(x.side)} ${levText(x.leverage)}` }), el("b", { class: "pp-asset", text: x.asset }),
+    el("span", { class: "pp-size muted small", text: x.sizeUsd != null ? usd(u6(x.sizeUsd), { whole: true }) : "" }),
+    el("span", { class: "pp-pnl" }, pctEl(pnl), x.pnlAfterFeesUsd != null ? el("small", { class: "muted", text: signedUsd(u6(x.pnlAfterFeesUsd)) }) : "")];
+  return el("li", {}, onclick ? el("button", { type: "button", class: "pp-row", onclick }, ...kids) : el("div", { class: "pp-row" }, ...kids));
+}
+function renderPerps() {
+  const box = $("perps"); const ps = S.perps || [];
+  box.hidden = false;
+  box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: ps.length ? `${ps.length} open · Jupiter Perps` : "Jupiter Perps" })));
+  if (!ps.length) {
+    box.append(el("p", { class: "muted small pp-empty", text: "Go long or short on SOL, ETH or BTC with leverage, signed by your own wallet." }),
+      el("button", { type: "button", class: "link small", onclick: () => openMarket(null, SOL_MINT, "trade") }, icon("plus", 13), "Open a trade"));
+    return;
+  }
+  box.append(el("ul", { class: "pp-list" }, ...ps.map((p) => perpRow(p, () => openPosition(p)))),
+    el("p", { class: "muted small pp-foot", text: "Tap a trade to close it, set take profit or stop loss, or change collateral." }));
+}
+
+// One open trade: numbers, close, take profit and stop loss, collateral.
+function openPosition(p) {
+  const body = openDrawer(); $("drawer").classList.add("perp-pos");
+  const L = levText(p.leverage), pnl = num(p.pnlAfterFeesPct);
+  const t = Number(p.createdTime); const opened = t ? (t < 1e12 ? t * 1000 : t) : null;
+  body.append(el("div", { class: "head" }, el("div", {},
+    el("h2", {}, el("span", { class: "pp-side big " + p.side, text: `${sideWord(p.side)} ${L}` }), ` ${p.asset}`),
+    el("div", { class: "muted small", text: [opened ? `Opened ${ago(opened)}` : "", short(p.walletAddress)].filter(Boolean).join(" · ") }))));
+  const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
+  body.append(el("section", { class: "mk-card pp-hero" },
+    el("div", { class: "pp-big " + (pnl != null && pnl < 0 ? "loss" : "win") }, el("b", { text: pct(pnl) }), el("span", { text: `${signedUsd(u6(p.pnlAfterFeesUsd))} after fees` })),
+    el("div", { class: "pp-stats" },
+      stat("Size", usd(u6(p.sizeUsd))), stat("Collateral", usd(u6(p.collateralUsd))),
+      stat("Entry price", price(u6(p.entryPriceUsd))), stat("Price now", price(u6(p.markPriceUsd))),
+      stat("Liquidation price", price(u6(p.liquidationPriceUsd)), "lvl-danger"), stat("Fees so far", usd(u6(p.totalFeesUsd))))));
+
+  // Close, all or part. First a price, then the wallet.
+  let frac = 1, built = null;
+  const recv = el("select", { class: "field sw-base", "aria-label": "Get paid in" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: p.asset, text: p.asset }));
+  const fracs = el("div", { class: "pf-chips", role: "radiogroup", "aria-label": "How much to close" }, ...[0.25, 0.5, 0.75, 1].map((f) =>
+    el("button", { type: "button", role: "radio", class: "mk-chip" + (f === frac ? " on" : ""), "aria-checked": String(f === frac), text: f === 1 ? "All" : `${f * 100}%`, onclick: (ev) => {
+      frac = f; fracs.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); reset();
+    } })));
+  const closeOut = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  const closeBtn = el("button", { class: "btn primary pp-close", text: "Get closing price", onclick: async () => {
+    if (built && Date.now() - built.at < 50_000) { if (await perpSign(built, closeBtn, closeOut, frac === 1 ? "Trade closed" : `Closed ${frac * 100}%`)) { built = null; closeBtn.textContent = "Get closing price"; } return; }
+    closeBtn.disabled = true; closeOut.textContent = "Getting a price…";
+    try {
+      const r = await api("POST", "/api/perps/close", { positionPubkey: p.positionPubkey, receiveToken: recv.value, ...(frac < 1 ? { sizeUsd: Math.round((u6(p.sizeUsd) || 0) * frac * 100) / 100 } : {}) });
+      if (!r.id) throw new Error("Jupiter did not send a transaction to sign. Try again.");
+      built = { ...r, at: Date.now() };
+      const k = r.quote || {}, g = u6(k.pnlAfterFeesUsd);
+      closeOut.replaceChildren("You get about ", el("b", { text: usd(u6(k.transferAmountUsd)) }), ` in ${recv.value}. P&L after fees `, el("b", { class: g != null && g < 0 ? "loss" : "win", text: signedUsd(g) }), ".");
+      closeBtn.textContent = frac === 1 ? "Sign to close" : `Sign to close ${frac * 100}%`;
+    } catch (e) { closeOut.replaceChildren(errP(errText(e))); }
+    closeBtn.disabled = false;
+  } });
+  const reset = () => { built = null; closeBtn.textContent = "Get closing price"; closeOut.textContent = ""; };
+  recv.addEventListener("change", reset);
+  body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Close" }), fracs,
+    el("div", { class: "row pp-act" }, el("span", { class: "sw-lead", text: "Get paid in" }), recv, closeBtn), closeOut));
+
+  // Take profit and stop loss: set, move, cancel.
+  const tpslOut = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  const tpslSec = el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Take profit and stop loss" }));
+  for (const kind of ["tp", "sl"]) {
+    const name = kind === "tp" ? "Take profit" : "Stop loss";
+    const has = (p.tpslRequests || []).find((x) => x.requestType === kind);
+    const input = el("input", { class: "field", inputmode: "decimal", placeholder: has ? "New price" : "Price in $", "aria-label": `${name} price in dollars` });
+    const setBtn = el("button", { class: "btn small", text: has ? "Move" : "Set", onclick: async () => {
+      const v = num(input.value.trim()), mark = u6(p.markPriceUsd);
+      if (!v || !Number.isFinite(v) || v <= 0) return tpslOut.replaceChildren(errP("Type a price, like 150"));
+      const up = (kind === "tp") === (p.side === "long");
+      if (mark && (up ? v <= mark : v >= mark)) return tpslOut.replaceChildren(errP(`${name} must be ${up ? "above" : "below"} the price now, ${price(mark)}.`));
+      await perpAct(has ? "PATCH" : "POST", "/api/perps/tpsl", has ? { requestPubkey: has.positionRequestPubkey, price: v } : { positionPubkey: p.positionPubkey, kind, price: v }, setBtn, tpslOut, `${name} ${has ? "moved" : "set"} at ${price(v)}`);
+    } });
+    const cancel = has ? el("button", { class: "btn small ghost", text: "Cancel", onclick: () => perpAct("DELETE", "/api/perps/tpsl", { requestPubkey: has.positionRequestPubkey }, cancel, tpslOut, `${name} cancelled`) }) : el("span");
+    tpslSec.append(el("div", { class: "pp-tr" }, el("span", { class: "pp-tl" }, el("b", { text: name }), el("small", { class: "muted", text: has ? `at ${price(u6(has.triggerPriceUsd))}` : "not set" })), input, setBtn, cancel));
+  }
+  tpslSec.append(tpslOut);
+  body.append(tpslSec);
+
+  // Collateral: adding lowers leverage, taking out raises it. Size stays the same.
+  let mode = "add";
+  const cAmt = el("input", { class: "field", inputmode: "decimal", placeholder: "Amount", "aria-label": "Amount" });
+  const cTok = el("select", { class: "field sw-base", "aria-label": "Token" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: p.asset, text: p.asset }));
+  const cHint = el("p", { class: "small muted" });
+  const cOut = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  const cLead = el("span", { class: "sw-lead" });
+  const cBtn = el("button", { class: "btn primary", onclick: async () => {
+    const raw = cAmt.value.trim(), v = num(raw);
+    if (!v || !Number.isFinite(v) || v <= 0) return cOut.replaceChildren(errP("Type an amount above zero"));
+    const b = mode === "add" ? { positionPubkey: p.positionPubkey, mode, token: cTok.value, amount: toBase(raw, PERP_DEC[cTok.value]) } : { positionPubkey: p.positionPubkey, mode, token: cTok.value, usd: v };
+    await perpAct("POST", "/api/perps/collateral", b, cBtn, cOut, mode === "add" ? "Collateral added" : "Collateral taken out");
+  } });
+  const cSeg = el("div", { class: "seg", role: "radiogroup", "aria-label": "Add or take out" }, ...[["add", "Add"], ["remove", "Take out"]].map(([m, label]) =>
+    el("button", { type: "button", role: "radio", class: m === mode ? "on" : null, "aria-checked": String(m === mode), text: label, onclick: (ev) => {
+      mode = m; cSeg.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); csync();
+    } })));
+  const csync = () => {
+    cLead.textContent = mode === "add" ? "Add" : "Take out $";
+    cTok.setAttribute("aria-label", mode === "add" ? "Pay with" : "Get paid in");
+    cBtn.textContent = mode === "add" ? "Add collateral" : "Take out";
+    const size = u6(p.sizeUsd), coll = u6(p.collateralUsd), v = num(cAmt.value.trim());
+    const delta = v && Number.isFinite(v) ? (mode === "remove" || cTok.value === "USDC" ? v : null) : null;
+    const after = delta != null && size && coll ? size / (coll + (mode === "add" ? delta : -delta)) : null;
+    cHint.textContent = `Now ${L} on ${usd(coll)} collateral.` + (after && after > 0 ? ` After: about ${levText(after)}, liquidation moves ${mode === "add" ? "further away" : "closer"}.` : mode === "add" ? " Adding lowers leverage and moves liquidation further away." : " Taking out raises leverage and moves liquidation closer.");
+  };
+  cAmt.addEventListener("input", csync); cTok.addEventListener("change", csync);
+  csync();
+  body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Collateral" }), cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok, cBtn), cHint, cOut));
+  body.append(el("p", { class: "mk-sub", text: "Numbers from Jupiter Perps. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
 }
 async function drawChart(box, tk, frame) {
   box.textContent = "";
