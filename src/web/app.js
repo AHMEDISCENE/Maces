@@ -495,13 +495,27 @@ async function setPinned(c, pinned) {
   catch (e) { toast(errText(e)); }
 }
 // Row menu: the ⋯ button, a long press on touch, or right-click.
-function chatMenu(c, anchor) {
-  document.querySelector(".ci-menu")?.remove();
-  const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
-  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+async function unfollowChat(c) {
+  if (!(await confirmBox({ title: `Unfollow ${c.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return;
+  try {
+    await api("DELETE", `/api/conversations/${c.id}/follow`);
+    S.convos = S.convos.filter((x) => x.id !== c.id);
+    if (S.convoId === c.id) { S.convoId = null; localStorage.removeItem("maces.convo"); if (phone.matches) setMView("list"); boot(); }
+    else renderChatList();
+    toast(`Unfollowed ${c.title || "chat"}`);
+  } catch (e) { toast(errText(e)); }
+}
+function chatMenu(c, anchor, row = null) {
+  document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
+  // Phones: a sheet from the bottom, so it never lands on top of the wrong chat.
+  const sheet = phone.matches;
+  const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
+  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
   const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
   const item = (ic, label, fn, extra = "") => el("button", { type: "button", role: "menuitem", class: "ci-mi " + extra, onclick: () => { close(); fn(); } }, ic ? icon(ic, 16) : el("i", { class: "ci-mi-sp" }), el("span", { text: label }));
-  const menu = el("div", { class: "ci-menu", role: "menu", "aria-label": `${c.title} options` },
+  const menu = el("div", { class: "ci-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": `${c.title} options` },
+    sheet ? el("div", { class: "ci-sh" }, avatar(c.title, "md", c.kind === "group", c.pic), el("b", { text: c.title || "Chat" })) : "",
     item(c.pinned ? "pin-off" : "pin", c.pinned ? "Unpin" : "Pin to top", () => setPinned(c, !c.pinned)),
     el("div", { class: "ci-mh", text: "Folders" }),
     ...S.folders.map((f) => {
@@ -511,11 +525,19 @@ function chatMenu(c, anchor) {
         try { S.folders = (await api("PUT", `/api/folders/${f.id}`, { name: f.name, chatIds: ids })).folders; renderChatList(); toast(inF ? `Removed from ${f.name}` : `Added to ${f.name}`); } catch (e) { toast(errText(e)); }
       }, inF ? "on" : "");
     }),
-    item("plus", "New folder…", () => editFolder(null, c.id)));
+    item("plus", "New folder…", () => editFolder(null, c.id)),
+    el("div", { class: "ci-sep" }),
+    item("out", "Unfollow chat", () => unfollowChat(c), "danger"));
+  if (scrim) document.body.append(scrim);
   document.body.append(menu);
-  const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
-  menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
-  menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  if (!sheet) {
+    // Hidden ⋯ button (touch, or not hovered): place it by the row instead.
+    let r = anchor.getBoundingClientRect();
+    if (!r.width && row) r = row.getBoundingClientRect();
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+    menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  }
   menu.querySelector("button")?.focus();
   setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
 }
@@ -529,8 +551,8 @@ function renderChatList() {
     let press = null;
     const row = el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null,
       onclick: (ev) => { if (row.dataset.longpress) { delete row.dataset.longpress; ev.preventDefault(); return; } openConvo(c.id); setMView("chat"); },
-      oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more); },
-      onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more); }, 480); },
+      oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more, row); },
+      onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more, row); }, 480); },
       onpointerup: () => clearTimeout(press), onpointercancel: () => clearTimeout(press), onpointerleave: () => clearTimeout(press) },
       el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group", c.pic), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
@@ -541,7 +563,7 @@ function renderChatList() {
           c.pinned ? el("span", { class: "ci-pin", role: "img", "aria-label": "Pinned", title: "Pinned" }, icon("pin", 13)) : "",
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
           c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : "")));
-    const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more); } }, icon("dots", 16));
+    const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more, row); } }, icon("dots", 16));
     nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : "") }, row, more));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
