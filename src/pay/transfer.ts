@@ -69,24 +69,36 @@ export class Transfers {
    * exactly as built. Anything else added is refused. The payer's signature must be valid.
    */
   static matches(b64: string, payer: string, moves: string[]): boolean {
+    return Transfers.check(b64, payer, moves).ok;
+  }
+
+  /**
+   * Wallets may add harmless steps before signing: fee settings (Compute Budget), Phantom's safety
+   * assertions (Lighthouse) and memos. Those are allowed. Everything that moves money must be exactly
+   * what Maces built, in order, with nothing extra; the payer must pay the fee and have signed.
+   */
+  static check(b64: string, payer: string, moves: string[]): { ok: boolean; why?: string; programs?: string[] } {
     try {
       const raw = Buffer.from(b64, "base64");
-      let ixs: TransactionInstruction[], feePayer: PublicKey | undefined, ok = false;
+      let ixs: TransactionInstruction[], feePayer: PublicKey | undefined, signed = false;
       try {
         const t = Transaction.from(raw);
-        ixs = t.instructions; feePayer = t.feePayer; ok = t.verifySignatures(true);
+        ixs = t.instructions; feePayer = t.feePayer; signed = t.verifySignatures(true);
       } catch {
         const v = VersionedTransaction.deserialize(raw);
-        if (v.message.addressTableLookups.length) return false;
+        if (v.message.addressTableLookups.length) return { ok: false, why: "uses lookup tables" };
         const m = TransactionMessage.decompile(v.message);
         ixs = m.instructions; feePayer = m.payerKey;
-        const i = v.message.staticAccountKeys.findIndex((k) => k.toBase58() === payer);
-        ok = i === 0 && !!v.signatures[0] && v.signatures[0].some((b) => b !== 0);
+        signed = v.message.staticAccountKeys[0]?.toBase58() === payer && !!v.signatures[0] && v.signatures[0].some((b) => b !== 0);
       }
-      if (!ok || feePayer?.toBase58() !== payer) return false;
-      const got = ixs.filter((i) => !i.programId.equals(ComputeBudgetProgram.programId)).map(ixKey);
-      return got.length === moves.length && got.every((k, i) => k === moves[i]);
-    } catch { return false; }
+      const programs = ixs.map((i) => i.programId.toBase58());
+      if (feePayer?.toBase58() !== payer) return { ok: false, why: "different fee payer", programs };
+      if (!signed) return { ok: false, why: "not signed by the payer", programs };
+      const rest = ixs.filter((i) => !HARMLESS.has(i.programId.toBase58()));
+      const got = rest.map(ixKey);
+      if (got.length !== moves.length || !got.every((k, i) => k === moves[i])) return { ok: false, why: "payment steps changed", programs };
+      return { ok: true, programs };
+    } catch (e) { return { ok: false, why: "unreadable: " + String((e as Error).message).slice(0, 80) }; }
   }
 
   /** The message bytes inside a signed transaction, or null if it is not one Maces can read. */
@@ -122,3 +134,11 @@ export class Transfers {
 function ixKey(i: TransactionInstruction): string {
   return [i.programId.toBase58(), ...i.keys.map((k) => `${k.pubkey.toBase58()}:${k.isSigner ? 1 : 0}${k.isWritable ? 1 : 0}`), i.data.toString("hex")].join("|");
 }
+
+/** Programs a wallet may add that cannot move the payer's money. */
+const HARMLESS = new Set([
+  ComputeBudgetProgram.programId.toBase58(),
+  "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95", // Lighthouse: Phantom's "this must still be true" checks
+  "MemoSq4gqABAXKb96qnH8TuCTyR4sgg6d4kYVvYm3G1q2", // Memo v2
+  "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",  // Memo v1
+]);

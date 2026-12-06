@@ -272,7 +272,9 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const h = held.get(b.data.hold);
     if (!h || h.uid !== uid || now() - h.at > HOLD_MS) return reply.code(409).send({ error: "This expired. Tap Pay again." });
     held.delete(b.data.hold);
-    if (!Transfers.matches(b.data.signedTransaction, h.fromWallet, h.moves)) return reply.code(400).send({ error: "That is not the payment Maces built. Nothing was sent." });
+    const chk = Transfers.check(b.data.signedTransaction, h.fromWallet, h.moves);
+    if (!chk.ok) req.log.warn({ why: chk.why, programs: chk.programs }, "signed payment refused");
+    if (!chk.ok) return reply.code(400).send({ error: `That is not the payment Maces built (${chk.why}). Nothing was sent.` });
     const p = await load(h.payId);
     if (!p) return reply.code(404).send({ error: "Payment not found" });
     // Claim it, so two people can't pay one request at the same time.
