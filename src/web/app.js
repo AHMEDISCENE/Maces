@@ -525,7 +525,7 @@ $("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
 $("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
 function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Put the chat in the middle" : "Put group data in the middle"; }
-$("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); });
+$("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); requestAnimationFrame(() => dispatchEvent(new Event("resize"))); });
 setTimeout(swapLabel, 0);
 
 // ---- The ⋮ menu ----
@@ -745,7 +745,7 @@ const PLACE = { image: "[image]", video: "[video]", audio: "[voice note]", stick
 function renderMessages(messages) {
   const box = $("messages");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  box.textContent = "";
+  box.textContent = ""; S.messages = messages;
   // Maces notices (danger and caution trades by others) are shown in the flow, only to you.
   const notices = S.activity.filter((a) => !a.isYou && (a.risk.level === "danger" || a.risk.level === "caution")).map((a) => ({ notice: a, sentAt: a.at }));
   const items = [...messages, ...notices].sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt));
@@ -763,19 +763,43 @@ function renderMessages(messages) {
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
     const body = m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
-    box.append(el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body));
+    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
+    if (msgText(m)) row.append(el("div", { class: "m-act" },
+      el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)),
+      el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16))));
+    // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
+    row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
+    box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
 }
-// WhatsApp quote lines ("> text") show as a quote block; a quoted pinned call opens its token.
+// WhatsApp quote lines ("> text") show as a quote card. The text that goes to WhatsApp starts
+// with a marker (📌 call, 📊 portfolio, 💬 reply, ↪ forward) so friends there can read it too;
+// in Maces the marker becomes a drawn icon and the line is laid out as title and detail.
+function parseQuote(q) {
+  let m;
+  if ((m = q.match(/^📌 (.+?) · pinned by (.+?)(?: at (\$\S+))?$/s))) return { kind: "call", title: m[1], sub: `Pinned by ${m[2]}` + (m[3] ? ` · entry ${m[3]}` : "") };
+  if ((m = q.match(/^🪙 (.+?) · (.+?)(?:\nCA: (\S+))?$/s))) return { kind: "token", title: m[1], sub: m[2], address: m[3] || null };
+  if ((m = q.match(/^📊 (.+?) · (.+)$/s))) return { kind: "portfolio", title: m[1], sub: m[2] };
+  if ((m = q.match(/^💬 (.+?): (.*)$/s))) return { kind: "reply", title: m[1], sub: m[2] };
+  if ((m = q.match(/^↪️? From (.+?) · (.+?): (.*)$/s))) return { kind: "forward", title: `${m[2]} in ${m[1]}`, sub: m[3] };
+  return { kind: "plain", title: null, sub: q.replace(/^📌 /, "") };
+}
+const QUOTE_ICON = { token: "coin", call: "pin", portfolio: "chart", reply: "quote", forward: "out", plain: "quote" };
+function quoteCard(q, extra = null) {
+  return [el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
+    el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
+}
 function msgBody(text) {
   const lines = text.split("\n"); const q = [];
   while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
   if (!q.length) return el("div", { class: "body", text });
-  const quote = q.join("\n"); const call = callFromQuote(quote);
-  const shown = quote.replace(/^📌 /, "");
-  const block = call ? el("button", { class: "quote call", onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, icon(quote.startsWith("📌") ? "pin" : "quote", 14), el("span", { text: shown }))
-    : el("div", { class: "quote" }, icon(quote.startsWith("📌") ? "pin" : "quote", 14), el("span", { text: shown }));
+  const quote = q.join("\n"); const call = callFromQuote(quote); const parsed = parseQuote(quote);
+  // A quoted call that is still pinned shows how it is doing now, and opens its token.
+  const live = call && callResult(call) != null ? el("span", { class: "qc-r" }, pctEl(callResult(call))) : null;
+  const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
+    : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard(parsed, live))
+    : el("div", { class: "quote qc " + parsed.kind }, ...quoteCard(parsed));
   return el("div", { class: "body" }, block, lines.join("\n"));
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
@@ -789,11 +813,115 @@ function openCpop(kind) {
     for (const e of EMOJI) pop.append(el("button", { type: "button", text: e, onclick: () => insertText(e) }));
   } else {
     pop.className = "cpop attach";
-    const calls = S.calls.slice(0, 4);
-    pop.append(el("div", { class: "cpop-h", text: calls.length ? "Quote a pinned call" : "No pinned calls in this chat yet" }));
-    for (const c of calls) pop.append(el("button", { type: "button", onclick: () => { quoteCall(c); pop.hidden = true; } }, icon("pin", 15), " ", el("b", { text: callTitle(c) }), el("span", { class: "muted", text: " · " + (c.caller.isYou ? "you" : c.caller.name || "member") })));
-    pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Find a token in Market…"));
+    drawAttach(pop);
   }
+}
+// ---- Paperclip: find a token or a message, then mention, quote or send it ----
+// Tokens this chat talked about come first: pinned calls, member trades, and $TICKERs or
+// contract addresses in the messages loaded here. Typing also searches messages and all tokens.
+function chatTokens() {
+  const m = new Map();
+  const add = (t, why) => { if (t?.address && !m.has(t.address)) m.set(t.address, { address: t.address, symbol: t.symbol || null, name: t.name || null, why }); };
+  for (const c of S.calls) add(c.token, "Pinned call");
+  for (const a of S.activity) add(a.token, `${a.isYou ? "You" : a.who || "A member"} ${a.side}`);
+  const known = [...m.values()];
+  for (const x of S.messages || []) {
+    const b = x.body || "";
+    for (const t of known) if (t.symbol && new RegExp(`\\$${t.symbol.replace(/[^\w]/g, "")}\\b`, "i").test(b) || b.includes(t.address)) t.said = (t.said || 0) + 1;
+    for (const ca of b.match(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g) || []) add({ address: ca }, "Mentioned in chat");
+  }
+  return known.concat([...m.values()].filter((t) => !known.includes(t))).sort((p, q) => (q.said || 0) - (p.said || 0));
+}
+function msgText(m) { return (m.body || "").split("\n").filter((l) => !l.startsWith("> ")).join(" ").replace(/\s+/g, " ").trim(); }
+function clip(t, n = 120) { return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
+function drawAttach(pop) {
+  const input = el("input", { type: "search", placeholder: "Search tokens or messages", autocomplete: "off", "aria-label": "Search tokens or messages" });
+  const list = el("div", { class: "at-list" });
+  pop.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
+  let t = null, seq = 0;
+  const tokRow = (x, why) => el("div", { class: "at-row" },
+    el("button", { type: "button", class: "at-main", title: `Mention $${x.symbol || short(x.address)} in your message`, onclick: () => { insertText(x.symbol ? `$${x.symbol} ` : x.address + " "); pop.hidden = true; } },
+      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
+    el("button", { type: "button", class: "at-b", onclick: () => { pop.hidden = true; tokenOut(x, false); } }, "Quote"),
+    el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; tokenOut(x, true); } }, "Send"));
+  const head = (h) => el("div", { class: "cpop-h", text: h });
+  const draw = async (q) => {
+    const my = ++seq; list.textContent = "";
+    const ql = q.toLowerCase();
+    const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
+    if (!q) {
+      list.append(el("p", { class: "at-hint", text: "Tap a token to mention it. Quote puts its card above your message, Send posts it now." }));
+      const calls = S.calls.slice(0, 3);
+      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
+    }
+    list.append(head(mine.length ? "In this chat" : q ? "Nothing in this chat matches" : "No tokens mentioned in this chat yet"));
+    for (const x of mine.slice(0, q ? 4 : 6)) list.append(tokRow(x, x.said ? `${x.why} · said ${x.said}×` : x.why));
+    if (q.length < 2) return;
+    const msgs = (S.messages || []).filter((m) => msgText(m).toLowerCase().includes(ql)).slice(-4).reverse();
+    if (msgs.length) {
+      list.append(head("Messages"));
+      for (const m of msgs) list.append(el("button", { type: "button", class: "at-msg", title: "Reply to this message", onclick: () => { pop.hidden = true; replyTo(m); } },
+        el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) }))));
+    }
+    const all = el("div", {}, head("All tokens"), el("p", { class: "at-hint", text: "Searching…" }));
+    list.append(all);
+    try {
+      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
+      if (my !== seq) return;
+      const seen = new Set(mine.map((x) => x.address));
+      const res = r.results.filter((x) => !seen.has(x.address)).slice(0, 5);
+      all.replaceChildren(head("All tokens"), ...(res.length ? res.map((x) => tokRow(x, (x.name || "") + (x.possibleCopy ? " · possible copy" : ""))) : [el("p", { class: "at-hint", text: "No other tokens found." })]));
+    } catch (e) { if (my === seq) all.replaceChildren(head("All tokens"), el("p", { class: "at-hint err", text: errText(e) })); }
+  };
+  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => draw(input.value.trim()), 300); });
+  input.addEventListener("click", (ev) => ev.stopPropagation());
+  pop.addEventListener("click", (ev) => ev.stopPropagation());
+  draw("");
+  pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Open Market to pin a call…"));
+  if (!phone.matches) input.focus();
+}
+// The token card is WhatsApp quote text too: ticker, price, 24h move, and the contract
+// address on its own line so friends there can copy it.
+async function tokenLine(x) {
+  let d = null;
+  try { d = (await api("GET", "/api/market/tokens/" + x.address)).token; } catch { /* still quote it without a price */ }
+  const sym = d?.symbol || x.symbol || short(x.address);
+  const bits = [d?.priceUsd != null ? price(d.priceUsd) : null, d?.change24hPct != null ? `${Number(d.change24hPct) > 0 ? "+" : ""}${Number(d.change24hPct).toFixed(1)}% 24h` : null].filter(Boolean);
+  return `🪙 ${sym} · ${bits.join(" · ") || d?.name || x.name || "Solana token"}\nCA: ${x.address}`;
+}
+async function tokenOut(x, send) {
+  const line = await tokenLine(x);
+  if (!send) return setQuote(line);
+  const typed = $("msg-input").value.trim();
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body: line.split("\n").map((l) => "> " + l).join("\n") + (typed ? "\n" + typed : "") }); $("msg-input").value = ""; toast("Sent to the chat"); setTimeout(loadMessages, 1500); }
+  catch (e) { toast(errText(e)); }
+}
+// ---- Reply and forward ----
+function replyTo(m) { setQuote(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); }
+function openForward(m) {
+  const who = m.isYou ? (S.me?.displayName || "Me") : m.senderName || "Member";
+  const here = S.convos.find((c) => c.id === S.convoId);
+  const line = `↪ From ${here?.title || "a chat"} · ${who}: ${clip(msgText(m), 300)}`;
+  const others = S.convos.filter((c) => c.id !== S.convoId);
+  const md = $("modal"); md.textContent = "";
+  let to = null;
+  const note = el("input", { type: "text", class: "fw-note", placeholder: "Add a message (optional)", "aria-label": "Add a message" });
+  const send = el("button", { class: "btn primary", text: "Forward", disabled: true });
+  const pick = el("div", { class: "fw-list", role: "radiogroup", "aria-label": "Forward to" },
+    ...others.map((c) => el("button", { type: "button", role: "radio", "aria-checked": "false", class: "fw-chat", onclick: (ev) => {
+      to = c; pick.querySelectorAll(".fw-chat").forEach((b) => b.setAttribute("aria-checked", String(b === ev.currentTarget))); send.disabled = false; } },
+      avatar(c.title, "sm", c.kind === "group", c.pic), el("span", { text: c.title || "Chat" }))));
+  send.onclick = async () => {
+    send.disabled = true;
+    try { await api("POST", `/api/conversations/${to.id}/messages`, { body: "> " + line + (note.value.trim() ? "\n" + note.value.trim() : "") }); closeModal(); toast(`Forwarded to ${to.title}`); }
+    catch (e) { send.disabled = false; toast(errText(e)); }
+  };
+  md.append(el("div", { class: "card fw" }, el("h2", { text: "Forward to another chat" }),
+    el("div", { class: "quote qc forward" }, ...quoteCard(parseQuote(line))),
+    others.length ? pick : el("p", { class: "muted", text: "Follow another chat first, then you can forward messages to it." }),
+    others.length ? note : "",
+    el("div", { class: "row", style: "margin-top:16px" }, others.length ? send : "", el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
+  showDialog(md);
 }
 function insertText(t) {
   const i = $("msg-input"); const a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
@@ -806,7 +934,7 @@ $("composer").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const input = $("msg-input"); const text = input.value.trim();
   if (!text || !S.convoId) return;
-  const body = S.quote ? `> ${quoteLine(S.quote)}\n${text}` : text;
+  const body = S.quote ? S.quote.split("\n").map((l) => "> " + l).join("\n") + "\n" + text : text;
   input.disabled = true;
   try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); } finally { input.disabled = S.wa?.status !== "connected"; input.focus(); }
@@ -993,10 +1121,12 @@ function quoteLine(c) {
   const by = c.caller.isYou ? "me" : c.caller.name || "a member";
   return `📌 ${callTitle(c)} · pinned by ${by}` + (c.priceAtCallUsd != null ? ` at ${price(c.priceAtCallUsd)}` : "");
 }
-function quoteCall(c) {
-  S.quote = c;
+function quoteCall(c) { setQuote(quoteLine(c)); }
+// Anything quoted (a call, a portfolio, a message) waits above the box as the WhatsApp quote line.
+function setQuote(line) {
+  S.quote = line;
   const chip = $("quote-chip"); chip.hidden = false;
-  chip.replaceChildren(icon("quote", 16), el("span", { class: "q" }, el("b", { text: "Quoting" }), el("span", { text: quoteLine(c).replace(/^📌 /, "") })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
+  chip.replaceChildren(el("span", { class: "qc in-chip" }, ...quoteCard(parseQuote(line))), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
@@ -1022,7 +1152,8 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
+  out: ["M7 17 17 7", "M7 7h10v10"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
@@ -1399,7 +1530,8 @@ function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("ob-2-err").textConte
 // focus moves inside, and it returns to whatever opened it on close.
 const dialogOpener = new Map();
 function setInert() {
-  const open = [$("modal"), $("drawer")].find((d) => !d.hidden);
+  // Market docked in the right column is not a dialog: the rest of the page stays usable.
+  const open = [$("modal"), $("drawer")].find((d) => !d.hidden && !d.classList.contains("docked"));
   for (const n of document.body.children) {
     if (n.id === "drawer" || n.id === "modal" || n.id === "toast" || n.id === "dim" || n.tagName === "SCRIPT") continue;
     n.inert = !!open;
@@ -1427,8 +1559,29 @@ function hideDialog(d) {
   if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
 }
 function closeModal() { const m = $("modal"); const cb = m._onClose; m._onClose = null; hideDialog(m); cb?.(); }
-function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
-function closeDrawer() { $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
+// ---- Market in the right column (wide screens): it takes the place of the group data ----
+const wide = matchMedia("(min-width: 1101px)");
+function dockDrawer() {
+  const d = $("drawer"), r = $("data-panel").getBoundingClientRect();
+  d.classList.add("docked"); d.setAttribute("aria-modal", "false"); $("dim").hidden = true;
+  $("workspace").classList.add("mk-docked");
+  Object.assign(d.style, { left: r.left + "px", top: "0px", width: r.width + "px", height: innerHeight + "px", right: "auto", bottom: "auto" });
+  setInert();
+}
+function undockDrawer() {
+  const d = $("drawer"); if (!d.classList.contains("docked")) return;
+  d.classList.remove("docked"); d.setAttribute("aria-modal", "true"); d.removeAttribute("style");
+  $("workspace").classList.remove("mk-docked");
+}
+addEventListener("resize", () => {
+  const d = $("drawer"); if (!d.classList.contains("docked") || d.hidden) return;
+  if (!wide.matches) { undockDrawer(); $("dim").hidden = false; setInert(); return; }
+  $("workspace").classList.remove("mk-docked"); dockDrawer();
+});
+// The column moves when you drag the divider or swap columns: keep Market on top of it.
+new ResizeObserver(() => { const d = $("drawer"); if (d.classList.contains("docked") && !d.hidden && wide.matches) { $("workspace").classList.remove("mk-docked"); dockDrawer(); } }).observe($("data-panel"));
+function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
 // Escape closes the top dialog only: the modal first, then the drawer.
@@ -1481,6 +1634,20 @@ function statTile(k, v, sub, cls = "") {
   return el("div", { class: "pnl-tile" }, el("span", { class: "pt-k", text: k }), el("b", { class: "pt-v " + cls, text: v }), sub ? el("span", { class: "pt-s", text: sub }) : "");
 }
 
+// Portfolio quotes carry percentages only, never dollar amounts, and only for portfolios
+// the viewer can already open here.
+const signPct = (v) => `${Number(v) > 0 ? "+" : ""}${Number(v).toFixed(1)}%`;
+const whose = (m) => (m.isYou ? "My" : `${m.name || "A member"}'s`);
+function quotePortfolio(m, p, h) {
+  const total = num(p.totalValueUsd) || 1;
+  const top = [...p.holdings].sort((a, b) => num(b.valueUsd) - num(a.valueUsd)).slice(0, 3).map((x) => `${x.symbol} ${Math.round((num(x.valueUsd) / total) * 100)}%`);
+  const bits = [h && h.changePct != null ? `${signPct(h.changePct)} over ${RANGE_WORDS[S.pnlRange]}` : null, top.length ? "top " + top.join(", ") : null].filter(Boolean);
+  closeDrawer(); setQuote(`📊 ${whose(m)} portfolio · ${bits.join(" · ") || "shared in Maces"}`);
+}
+function quoteHolding(m, x, share) {
+  const bits = [x.unrealizedPnlPct != null && x.avgBuyUsd ? `${signPct(x.unrealizedPnlPct)} since entry` : null, `${share.toFixed(0)}% of portfolio`].filter(Boolean);
+  closeDrawer(); setQuote(`📊 ${whose(m)} ${x.symbol} · ${bits.join(" · ")}`);
+}
 async function openHoldings(m) {
   const body = openDrawer(); $("drawer").classList.add("pnl");
   body.append(el("p", { class: "muted", text: "Loading…" }));
@@ -1508,7 +1675,9 @@ async function openHoldings(m) {
         h ? el("div", { class: "pnl-big " + multCls(h.multiple) }, el("b", { text: mult(h.multiple) }),
           el("span", { text: h.changePct == null ? "" : `${signedUsd(h.changeUsd)} · ${Number(h.changePct) > 0 ? "+" : ""}${Number(h.changePct).toFixed(1)}%` }))
           : el("div", { class: "pnl-big" }, el("b", { class: "muted", text: h === null ? "…" : "—" }))),
-      m.isYou && h && h.multiple != null ? el("button", { type: "button", class: "btn pnl-share", onclick: () => openShareCard(m, h) }, icon("share", 16), "Share") : "");
+      el("div", { class: "pnl-acts" },
+        el("button", { type: "button", class: "btn pnl-share", title: "Quote this portfolio in the chat, percent only", onclick: () => quotePortfolio(m, p, h) }, icon("quote", 16), "Quote"),
+        m.isYou && h && h.multiple != null ? el("button", { type: "button", class: "btn pnl-share", onclick: () => openShareCard(m, h) }, icon("share", 16), "Share") : ""));
     hero.append(top, seg, h ? pnlChart(h.points) : el("div", { class: "pnl-chart pnl-wait", "aria-hidden": "true" }),
       el("div", { class: "pnl-sub" },
         el("span", {}, "Value ", el("b", { text: usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }) })),
@@ -1555,6 +1724,7 @@ async function openHoldings(m) {
             : el("span", { class: "muted small", title: "Received without a recorded buy, so there is no entry price to measure from", text: "No buy recorded" }),
           x.avgBuyUsd ? el("span", { class: "muted small", text: `Entry ${price(x.avgBuyUsd)}${x.entrySource === "maces" ? " · from transactions" : ""}` }) : ""),
         el("span", { class: "hl-risk", title: riskWhy(x.risk.level, x.risk.reasons) }, badge(x.risk.level)),
+        el("button", { type: "button", class: "mpin-q hl-q", "aria-label": `Quote ${x.symbol} in the chat`, title: "Quote in chat", onclick: () => quoteHolding(m, x, share) }, icon("quote", 14)),
         el("button", { type: "button", class: "mpin-q mpin-sw hl-sw", "aria-label": `Swap ${x.symbol}`, onclick: () => openMarket(null, addr, "swap") }, icon("swap", 15))));
     }
     hold.append(list);
@@ -1667,6 +1837,7 @@ const MAJOR_PICKS = [["SOL", "So11111111111111111111111111111111111111112"], ["c
 let drawerToken = null;
 async function openMarket(query, address, focus) {
   const body = openDrawer(); $("drawer").classList.add("market");
+  if (wide.matches) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
