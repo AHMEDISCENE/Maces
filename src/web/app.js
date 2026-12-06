@@ -632,15 +632,16 @@ setMView("list");
 // ---- Themes from the design: Blue Hour (default), Pistachio, After Hours ----
 const THEMES = { blue: "Blue Hour", pistachio: "Pistachio", night: "After Hours" };
 const THEME_ICON = { blue: "beach", pistachio: "cocktail", night: "night" };
-// A switch cross-fades the whole page into the new colours while the theme icon spins into
-// the next one. Without View Transitions (older browsers) or with reduced motion, it just changes.
-function applyTheme(t, animate = false) {
+// A switch spreads the new theme out in a circle from the button you pressed (wherever it sits:
+// top bar on phone, profile row on desktop, or Settings), while the new theme's icon plays its
+// own entrance. Without View Transitions (older browsers) or with reduced motion, it just changes.
+function applyTheme(t, animate = false, from = null) {
   if (!THEMES[t]) t = "blue";
   const icons = (spin) => {
     const keys = Object.keys(THEMES), next = keys[(keys.indexOf(t) + 1) % keys.length];
     for (const id of ["btn-theme", "m-theme"]) {
       const b = $(id); if (!b) continue;
-      const ic = icon(THEME_ICON[t], 20); if (spin) ic.classList.add("th-spin");
+      const ic = icon(THEME_ICON[t], 20); if (spin) ic.classList.add("th-in", "th-in-" + t);
       b.replaceChildren(ic);
       b.setAttribute("aria-label", `Theme: ${THEMES[t]}. Switch to ${THEMES[next]}`);
       b.title = `${THEMES[t]} · tap for ${THEMES[next]}`;
@@ -648,15 +649,23 @@ function applyTheme(t, animate = false) {
   };
   const set = () => { document.documentElement.dataset.theme = t; if (animate) icons(true); };
   localStorage.setItem("maces.theme", t);
-  if (animate && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(set);
-  else set();
+  if (animate && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    // The circle starts at the centre of the pressed button and grows to the farthest corner.
+    const r = from?.getBoundingClientRect?.();
+    const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : innerHeight / 2;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    const vt = document.startViewTransition(set);
+    vt.ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 620, easing: "cubic-bezier(.32,.72,0,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+  } else set();
   // The first time, the icon set is defined further down the script.
   if (!animate) queueMicrotask(() => icons(false));
 }
-function nextTheme() {
+function nextTheme(ev) {
   const keys = Object.keys(THEMES), cur = document.documentElement.dataset.theme;
   const t = keys[(keys.indexOf(cur) + 1) % keys.length];
-  applyTheme(t, true); toast(THEMES[t]);
+  applyTheme(t, true, ev?.currentTarget); toast(THEMES[t]);
 }
 $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
@@ -3100,7 +3109,7 @@ async function openSettings(goTo = null) {
   const cur = document.documentElement.dataset.theme;
   const themeSeg = el("div", { class: "theme-pick", role: "radiogroup", "aria-label": "Theme" });
   for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { type: "button", role: "radio", class: "theme-opt" + (k === cur ? " on" : ""), "aria-checked": String(k === cur), onclick: (ev) => {
-    applyTheme(k, true); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    applyTheme(k, true, ev.currentTarget); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
   } }, icon(THEME_ICON[k], 18), el("span", { text: label })));
   body.append(sec("appearance", "Appearance", themeSeg));
 
