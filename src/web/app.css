@@ -91,8 +91,10 @@ img.i { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; 
 .av.lg { width: 56px; height: 56px; }
 
 /* ---- Workspace ---- */
-.ws { display: grid; grid-template-columns: var(--left-w) var(--chat-w) 18px minmax(420px, 1fr); height: 100vh; }
-.ws.swapped { grid-template-columns: var(--left-w) minmax(420px, 1fr) 18px var(--chat-w); }
+/* The chat list and the chat keep the widths you set, but give way when the window is too narrow,
+   so the right column never gets pushed off screen. */
+.ws { display: grid; grid-template-columns: minmax(220px, var(--left-w)) minmax(360px, var(--chat-w)) 18px minmax(420px, 1fr); height: 100vh; }
+.ws.swapped { grid-template-columns: minmax(220px, var(--left-w)) minmax(420px, 1fr) 18px minmax(360px, var(--chat-w)); }
 .ws.swapped .chat { order: 4; }
 .ws.swapped .split { order: 3; }
 .ws.swapped .data { order: 2; }
