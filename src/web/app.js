@@ -637,9 +637,7 @@ function callRing(pctStr) {
   return el("span", { class: "cring-wrap", role: "img", title: say, "aria-label": say }, svg);
 }
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
-// Phone layout up to 1100px wide: a small or half-screen window gets the same list, chat and overview
-// screens as a phone, centred, instead of three squeezed columns.
-const phone = matchMedia("(max-width: 1100px)");
+const phone = matchMedia("(max-width: 640px)");
 // Overview has two scopes: "all" from the bottom nav (your portfolio, your trades, Market; no chat),
 // and "chat" from the Chat / Overview tabs inside a chat (that chat's calls, members and notes).
 function setMView(v, scope) {
