@@ -71,7 +71,7 @@ Open the app's address and it walks you through three steps: connect a Solana wa
 - **Right:** the newest member trade with its risk and plain reasons, everyone's shared portfolio (click for holdings, entry, PnL, risk and exit risk), the latest call and your price alerts.
 - **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp when the level is crossed.
 
-The plain setup page is still at `/setup`.
+The old plain setup page is gone: its tools are in Settings, under Help & advanced.
 
 ## How it works
 

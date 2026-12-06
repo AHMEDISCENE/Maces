@@ -102,7 +102,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     return rows[0] ?? null;
   }
 
-  // Web pages, served from src/web so they ship as-is: the workspace at "/", the plain setup page at "/setup".
+  // Web pages, served from src/web so they ship as-is: the workspace at "/", and "/setup" sends old links to the workspace.
   const webDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web");
   const page = (file: string, type: string, csp: string) => {
     const body = readFileSync(join(webDir, file), "utf8");
@@ -136,7 +136,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     return reply.header("content-type", a.type).header("x-content-type-options", "nosniff").header("cache-control", "public, max-age=86400")
       .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'").send(a.body);
   });
-  app.get("/setup", page("setup.html", html, "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
+  // The old plain setup page: its tools now live in Settings, Help & advanced.
+  app.get("/setup", async (_req, reply) => reply.redirect("/"));
 
   app.get("/healthz", async () => {
     await db.query("SELECT 1");

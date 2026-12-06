@@ -35,6 +35,7 @@
   --r-s: 8px;
   --r-m: 14px;
   --chat-w: 520px;
+  --left-w: 300px;
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: var(--ink);
   font-feature-settings: "tnum" 1, "cv11" 1;
@@ -90,12 +91,12 @@ img.i { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; 
 .av.lg { width: 56px; height: 56px; }
 
 /* ---- Workspace ---- */
-.ws { display: grid; grid-template-columns: 248px var(--chat-w) 18px minmax(420px, 1fr); height: 100vh; }
-.ws.swapped { grid-template-columns: 248px minmax(420px, 1fr) 18px var(--chat-w); }
+.ws { display: grid; grid-template-columns: var(--left-w) var(--chat-w) 18px minmax(420px, 1fr); height: 100vh; }
+.ws.swapped { grid-template-columns: var(--left-w) minmax(420px, 1fr) 18px var(--chat-w); }
 .ws.swapped .chat { order: 4; }
 .ws.swapped .split { order: 3; }
 .ws.swapped .data { order: 2; }
-.left { background: var(--panel); padding: 24px 14px 20px; display: flex; flex-direction: column; overflow: hidden; margin-right: 6px; }
+.left { position: relative; background: var(--panel); padding: 24px 14px 20px; display: flex; flex-direction: column; overflow: hidden; margin-right: 6px; }
 .left .logo { padding-left: 12px; }
 .left .label { padding-left: 12px; margin: 56px 0 8px; }
 .chat-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
@@ -732,13 +733,19 @@ button:focus:not(:focus-visible) { outline: none; }
   body[data-mview="chat"] .m-nav { transform: translate(-50%, 140%); opacity: 0; pointer-events: none; }
   body[data-mview="chat"] .chat { height: calc(100dvh - 137px); }
   .m-nav { --ind-x: 0px; position: fixed; }
-  .m-nav button, .m-nav button[aria-current="true"] { position: relative; z-index: 1; background: transparent; transition: width .3s var(--ease-out), color .25s ease; }
-  .m-nav-ind { position: absolute; top: 4px; left: 4px; height: 44px; width: 126px; border-radius: 999px; background: var(--nav-on); box-shadow: 0 1px 3px rgba(20,36,59,.12);
-    transform: translateX(var(--ind-x)); transition: transform .3s var(--ease-out); }
-  .m-nav button span { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transition: max-width .3s var(--ease-out), opacity .2s ease; }
-  .m-nav button[aria-current="true"] span { display: inline-block; max-width: 80px; opacity: 1; transition-delay: 0s, .08s; }
-  .m-nav button { gap: 0; }
-  .m-nav button[aria-current="true"] { gap: 8px; }
+  /* A tap grows the chosen tab with its name; about 2 seconds later it eases back to an icon.
+     Width, gap, label and the gliding pill all move on one soft curve so it reads as one motion. */
+  .m-nav { --glide: cubic-bezier(.32, .72, 0, 1); }
+  .m-nav button, .m-nav button[aria-current="true"] { position: relative; z-index: 1; background: transparent; width: 64px; gap: 0;
+    transition: width .6s var(--glide), gap .6s var(--glide), color .25s ease; }
+  .m-nav-ind { position: absolute; top: 4px; left: 4px; height: 44px; width: 64px; border-radius: 999px; background: var(--nav-on); box-shadow: 0 1px 3px rgba(20,36,59,.12);
+    transform: translateX(var(--ind-x)); transition: transform .6s var(--glide), width .6s var(--glide); }
+  .m-nav button span { display: inline-block; max-width: 0; opacity: 0; overflow: hidden; white-space: nowrap; transform: translateX(-4px);
+    transition: max-width .6s var(--glide), opacity .3s ease, transform .6s var(--glide); }
+  .m-nav.labels button[aria-current="true"] { width: 124px; gap: 8px; }
+  .m-nav.labels .m-nav-ind { width: 124px; }
+  .m-nav.labels button[aria-current="true"] span { max-width: 80px; opacity: 1; transform: none; transition-delay: 0s, .1s, 0s; }
+  @media (prefers-reduced-motion: reduce) { .m-nav button, .m-nav-ind, .m-nav button span { transition-duration: .01s; } }
 
   /* Pinned calls: a stack of independent cards */
   .pin-bar:not([hidden]) { display: block; position: sticky; top: 0; z-index: 3; margin: 10px 14px 6px; padding: 0; background: none; box-shadow: none; border-radius: 0; touch-action: auto; }
@@ -1670,11 +1677,11 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .cring-wrap { position: absolute; inset: -5px; pointer-events: none; }
 .cring { width: 100%; height: 100%; overflow: visible; }
 .cring circle { fill: none; stroke-width: 2.5; }
-.cring .cr-track { stroke: var(--divider, #e3eaef); }
+.cring .cr-track { stroke: #b9c5ce; stroke-linecap: round; stroke-width: 2.5; }
 .cring .cr-arc { stroke-linecap: round; }
 .cring.up .cr-arc { stroke: #13a36b; } .cring.down .cr-arc { stroke: #d23a32; } .cring.flat .cr-arc { stroke: #e08a1e; }
-.chat-item.on .cring .cr-track { stroke: rgba(255, 255, 255, .18); }
-@media (max-width: 640px) { .cring .cr-track { stroke: var(--t-line); } .chat-item.on .cring .cr-track { stroke: var(--t-line); } }
+.chat-item.on .cring .cr-track { stroke: rgba(255, 255, 255, .45); }
+@media (max-width: 640px) { .cring .cr-track { stroke: var(--t-muted, #9aa8b2); } .chat-item.on .cring .cr-track { stroke: var(--t-muted, #9aa8b2); } }
 .ci-strip { display: none; }
 /* Desktop: the list reads as its own surface; tabs stay compact with + always in reach */
 @media (min-width: 1101px) {
@@ -2015,3 +2022,32 @@ button.quote.qc { cursor: pointer; }
 #ob-wallet .wallet-links .btn { height: 44px; justify-content: center; text-decoration: none; font-weight: 600; border-radius: var(--r-s); }
 #ob-wallet .wallet-btn { height: 48px; justify-content: flex-start; gap: 10px; padding: 0 16px; }
 #ob-wallet .wallet-btn img { width: 24px; height: 24px; border-radius: 6px; }
+
+/* Drag the chat list's edge to make it wider or narrower; double-click resets. */
+.left-grip { position: absolute; top: 0; right: -6px; width: 12px; height: 100%; cursor: col-resize; z-index: 4; touch-action: none; border: 0; background: none; padding: 0; }
+.left-grip::after { content: ""; position: absolute; top: 50%; left: 5px; width: 3px; height: 40px; margin-top: -20px; border-radius: 3px; background: #c9d3de; opacity: 0; transition: opacity .15s; }
+.left:hover .left-grip::after, .left-grip:focus-visible::after, .left-grip.drag::after { opacity: 1; }
+.left-grip.drag::after { background: #087f76; }
+@media (max-width: 640px) { .left-grip { display: none; } }
+
+/* ---- Settings header, and the way back to Settings from tools opened there ---- */
+.set-head { display: flex; align-items: center; gap: 12px; }
+.set-head h2 { margin: 0; }
+.set-head .set-x { display: none; }
+.set-sub { margin: 20px 0 4px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--t-muted, var(--muted)); }
+.set-back { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 12px -6px; padding: 6px 10px 6px 4px; border: 0; border-radius: 999px; background: none; color: var(--t-ink, var(--ink)); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.set-back:hover { background: rgba(100,117,126,.1); }
+
+/* ---- Phone: every panel is a sheet that slides up, like Market ---- */
+@media (max-width: 640px) {
+  .drawer:not(.market) { top: 16px; width: 100vw; border-radius: var(--r-m) var(--r-m) 0 0; box-shadow: 0 -8px 32px rgba(12,24,38,.18); }
+  .drawer:not(.market) { padding-top: 26px; }
+  .drawer:not(.market)::before { content: ""; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #c9d3da; z-index: 5; }
+  .drawer:not([hidden]) { animation: drawer-up .42s cubic-bezier(.32, .72, 0, 1); }
+  .drawer.settings > .x { display: none; }
+  .drawer.settings .set-head { margin: 0 0 6px; }
+  .drawer.settings .set-head .set-x { display: grid; box-shadow: 0 1px 3px rgba(20,36,59,.12); }
+  .drawer.settings .set-head h2 { font-size: 26px; }
+}
+@keyframes drawer-up { from { transform: translateY(100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .drawer:not([hidden]) { animation: none; } }

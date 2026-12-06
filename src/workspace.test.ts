@@ -145,7 +145,7 @@ run("workspace", () => {
     expect(r.body).toContain('src="/assets/app.js"');
     expect(String(r.headers["content-security-policy"])).toContain("script-src 'self';");
     expect((await app.inject({ method: "GET", url: "/assets/app.js" })).headers["content-type"]).toContain("javascript");
-    expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(302);
   });
 
   it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {

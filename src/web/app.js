@@ -524,11 +524,13 @@ function renderChatList() {
 function callRing(pctStr) {
   if (pctStr == null) return "";
   const pct = Number(pctStr); if (!Number.isFinite(pct)) return "";
-  const cls = Math.abs(pct) < 2 ? "flat" : pct > 0 ? "up" : "down";
+  // Orange full ring: about even, or down by less than 10%. Otherwise the arc shows how far, and
+  // the rest of the circle is a dotted track rather than left empty.
+  const cls = pct <= -10 ? "down" : pct < 2 ? "flat" : "up";
   const frac = cls === "flat" ? 1 : Math.min(1, Math.abs(pct) / 100);
   const R = 25, L = 2 * Math.PI * R;
   const svg = svgEl("svg", { class: "cring " + cls, viewBox: "0 0 56 56", "aria-hidden": "true" });
-  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-track" }),
+  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-track", "stroke-dasharray": `0.01 ${(L / 36).toFixed(2)}`, transform: "rotate(-90 28 28)" }),
     svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-arc", "stroke-dasharray": `${(L * frac).toFixed(2)} ${L.toFixed(2)}`, transform: "rotate(-90 28 28)" }));
   const say = `Live calls here average ${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
   return el("span", { class: "cring-wrap", role: "img", title: say, "aria-label": say }, svg);
@@ -540,19 +542,26 @@ function setMView(v) {
   document.body.dataset.mview = v;
   const btns = [...$("m-nav").querySelectorAll("button")];
   btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
-  // The highlight is one pill that glides to the chosen tab (tabs are 78px, the chosen one 126px).
+  // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
+  // grows to show its name, then shrinks back to an icon about 2 seconds later).
   const i = Math.max(0, btns.findIndex((b) => b.dataset.v === v));
-  $("m-nav").style.setProperty("--ind-x", `${i * 78}px`);
+  $("m-nav").style.setProperty("--ind-x", `${i * 64}px`);
+  showNavLabel();
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
   if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
+}
+let navLabelTimer = null;
+function showNavLabel() {
+  const nav = $("m-nav"); nav.classList.add("labels");
+  clearTimeout(navLabelTimer); navLabelTimer = setTimeout(() => nav.classList.remove("labels"), 2000);
 }
 $("m-back").addEventListener("click", () => setMView("list"));
 $("m-market").addEventListener("click", () => openMarket());
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
-$("m-nav-swap").addEventListener("click", () => openMarket(null, null, "swap"));
+$("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "swap"); });
 queueMicrotask(() => $("m-nav-swap").prepend(icon("swap", 24)));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview"));
@@ -629,7 +638,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(
 // ---- Drag the divider to resize the chat against the numbers ----
 (function splitter() {
   const ws = $("workspace"), bar = $("split");
-  const clamp = (w) => Math.max(360, Math.min(w, window.innerWidth - 248 - 18 - 420));
+  const clamp = (w) => Math.max(360, Math.min(w, window.innerWidth - (parseFloat(getComputedStyle(ws).getPropertyValue("--left-w")) || 300) - 18 - 420));
   const set = (w) => { const v = clamp(w); ws.style.setProperty("--chat-w", v + "px"); return v; };
   const saved = Number(localStorage.getItem("maces.chatW")); if (saved) set(saved);
   bar.addEventListener("pointerdown", (e) => {
@@ -650,6 +659,24 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(
     localStorage.setItem("maces.chatW", String(set(cur + dir * 24)));
   });
   bar.addEventListener("dblclick", () => { localStorage.removeItem("maces.chatW"); ws.style.removeProperty("--chat-w"); });
+})();
+
+// ---- Drag the chat list's edge: wider for long names, narrower for more room ----
+(function leftGrip() {
+  const ws = $("workspace"), bar = $("left-grip");
+  const clamp = (w) => Math.max(240, Math.min(w, 460, window.innerWidth - 360 - 18 - 420));
+  const set = (w) => { const v = clamp(w); ws.style.setProperty("--left-w", v + "px"); return v; };
+  const saved = Number(localStorage.getItem("maces.leftW")); if (saved) set(saved);
+  const cur = () => parseFloat(getComputedStyle(ws).getPropertyValue("--left-w")) || 300;
+  bar.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); bar.setPointerCapture(e.pointerId); bar.classList.add("drag"); document.body.classList.add("resizing");
+    const startX = e.clientX, startW = cur();
+    const move = (ev) => set(startW + ev.clientX - startX);
+    const up = (ev) => { bar.removeEventListener("pointermove", move); bar.removeEventListener("pointerup", up); bar.classList.remove("drag"); document.body.classList.remove("resizing"); localStorage.setItem("maces.leftW", String(set(startW + ev.clientX - startX))); };
+    bar.addEventListener("pointermove", move); bar.addEventListener("pointerup", up);
+  });
+  bar.addEventListener("keydown", (e) => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault(); localStorage.setItem("maces.leftW", String(set(cur() + (e.key === "ArrowRight" ? 20 : -20)))); });
+  bar.addEventListener("dblclick", () => { localStorage.removeItem("maces.leftW"); ws.style.removeProperty("--left-w"); });
 })();
 
 // ---- Sharing on/off ----
@@ -1218,7 +1245,7 @@ const ICONS = {
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
-  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -1793,7 +1820,14 @@ addEventListener("resize", () => {
 });
 // The column moves when you drag the divider or swap columns: keep Market on top of it.
 new ResizeObserver(() => { const d = $("drawer"); if (d.classList.contains("docked") && !d.hidden && wide.matches) { $("workspace").classList.remove("mk-docked"); dockDrawer(); } }).observe($("data-panel"));
-function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function openDrawer() {
+  // Opened from Settings (Link WhatsApp, Follow more chats, a help page): offer a way back to it.
+  const fromSettings = !$("drawer").hidden && $("drawer").classList.contains("settings");
+  const body = openDrawerRaw();
+  if (fromSettings) body.append(el("button", { type: "button", class: "set-back", onclick: () => openSettings("help") }, icon("back", 18), "Settings"));
+  return body;
+}
+function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
@@ -2606,7 +2640,10 @@ const SETTINGS_SECTIONS = [["profile", "Profile"], ["appearance", "Appearance"],
 async function openSettings(goTo = null) {
   const body = openDrawer();
   $("drawer").classList.add("settings");
-  body.append(el("h2", { text: "Settings" }));
+  body.textContent = "";
+  body.append(el("header", { class: "set-head" },
+    el("button", { type: "button", class: "m-back set-x", "aria-label": "Back", onclick: closeDrawer }, icon("back", 22)),
+    el("h2", { text: "Settings" })));
   const jump = el("nav", { class: "set-jump", "aria-label": "Settings sections" });
   body.append(jump);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
@@ -2711,7 +2748,13 @@ async function openSettings(goTo = null) {
   body.append(sec("help", "Help & advanced",
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Open", onclick: openRiskHelp })),
     us ? row("CoinGecko credits", `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : ""), el("span")) : "",
-    row("Advanced setup page", "Linking and wallet tools on a plain page.", el("a", { class: "btn small", href: "/setup", text: "Open" })),
+    el("h4", { class: "set-sub", text: "Advanced" }),
+    row("Link WhatsApp again", "Show a new QR code or phone-number code, for example after unlinking or on a new phone.", el("button", { class: "btn small", text: "Open", onclick: openLinkWa })),
+    row("Follow more chats", "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Open", onclick: openAddChats })),
+    row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next automatic check.", el("button", { class: "btn small", text: "Sync", onclick: async (ev) => {
+      ev.target.disabled = true; try { for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) await api("POST", `/api/wallets/${w.id}/sync`); toast("Wallets synced"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } })),
+    row("Read past swaps", "Look back through older transactions for swaps made before you joined.", el("button", { class: "btn small", text: "Read", onclick: async (ev) => {
+      ev.target.disabled = true; try { let n = 0; for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) n += (await api("POST", `/api/wallets/${w.id}/backfill`)).added; toast(n + " past swaps added"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } })),
     el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.

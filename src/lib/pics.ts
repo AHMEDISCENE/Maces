@@ -8,6 +8,7 @@ export const AVATAR_PACKS = [
   { id: "block-party", name: "Block Party" },
   { id: "colourblock", name: "Colourblock" },
   { id: "original-circle", name: "Original Circle" },
+  { id: "soft-signal", name: "Soft Signal" },
 ] as const;
 
 export const avatarDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src", "web", "avatars");
