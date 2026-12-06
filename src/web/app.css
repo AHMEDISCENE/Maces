@@ -2758,7 +2758,7 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 }
 /* The tools pill and the Send / Request panel open on the right, above the + they came from. */
 .cbox.tight .ctools { left: auto; right: 6px; transform-origin: bottom right; }
-.cpop.pay-form { left: auto !important; right: calc(-1 * var(--pay-r, 0px)) !important; width: min(420px, calc(100vw - 24px)); transform-origin: bottom right; }
+.cpop.pay-form { left: auto; right: calc(-1 * var(--pay-r, 0px)); width: min(420px, calc(100vw - 24px)); transform-origin: bottom right; }
 /* On Overview the head button is a plain icon: no circle, no fill. */
 @media (max-width: 640px) {
   .m-bar-top .m-market[data-mode="scope"], [data-theme] .m-bar-top .m-market[data-mode="scope"] { background: transparent; color: var(--t-ink, var(--ink)); box-shadow: none; }
@@ -2777,3 +2777,10 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
   border-color: color-mix(in srgb, var(--t-line, #deeaf2) 70%, transparent);
 }
+
+/* Phones: the attach and Send panels span the chat bar exactly, field edge to send button, no overhang. */
+@media (max-width: 640px) {
+  .cpop.attach, .cpop.pay-form { left: 0 !important; right: calc(-1 * var(--pay-r, 0px)) !important; width: auto !important; max-width: none; }
+}
+/* The All / chat picker pill: even padding when there is no picture in front of the name. */
+.ov-scope:not(:has(.av)) { padding: 6px 12px 6px 16px; gap: 6px; }

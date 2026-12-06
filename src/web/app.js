@@ -1130,7 +1130,7 @@ async function openPay(mode = "send") {
   if (!card.hidden && card.dataset.kind === "pay") { card.hidden = true; return; }
   card.dataset.kind = "pay"; card.className = "cpop pay-form"; card.hidden = false;
   // Its right edge lines up with the send button, the far right of the chat bar.
-  { const box = card.parentElement.getBoundingClientRect(), bar = $("composer").getBoundingClientRect(); card.style.setProperty("--pay-r", Math.max(0, bar.right - box.right - 8) + "px"); }
+  reachBar(card);
   card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   if (!card._payBound) { card._payBound = true; fastThumb(card, () => !card.hidden && card.dataset.kind === "pay"); card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
   const closeModal = () => { card.hidden = true; };
@@ -1471,10 +1471,16 @@ async function drawEmoji(pop, host = pop) {
   });
   if (!phone.matches) find.focus({ preventScroll: true });
 }
+// Panels over the chat field reach from the field's left edge to the send button's right edge.
+function reachBar(pop) {
+  const box = pop.parentElement.getBoundingClientRect(), bar = $("composer").getBoundingClientRect();
+  const send = $("composer").querySelector(".send")?.getBoundingClientRect();
+  pop.style.setProperty("--pay-r", Math.max(0, (send ? send.right : bar.right) - box.right) + "px");
+}
 function openCpop(kind) {
   const pop = $("cpop");
   if (!pop.hidden && pop.dataset.kind === kind) { pop.hidden = true; return; }
-  pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false;
+  pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false; reachBar(pop);
   if (kind === "emoji") {
     pop.className = "cpop emoji";
     // Emoji, stickers from your chats, and GIFs when this server has a Giphy key.
