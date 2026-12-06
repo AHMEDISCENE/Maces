@@ -2747,3 +2747,5 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 
 /* Phone: the chat/General switcher belongs to Overview only; in the chat it is hidden and the tabs take the row. */
 .m-scope { display: none !important; } /* phones use the round head button instead */
+/* Paperclip pinned calls: the pin icon alone, no circle behind it */
+.at-pin { flex: none; width: 28px; display: grid; place-items: center; color: var(--t-muted, var(--muted)); }
