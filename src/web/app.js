@@ -130,6 +130,10 @@ function showOnboarding(step, fromWorkspace = false) {
     { const d = $("st-" + i).querySelector(".dot"); if (i < step) d.replaceChildren(icon("check", 14)); else d.textContent = String(i); }
     $("ob-" + i).className = "card onb-card" + (i === step ? " now" : i > step ? " later" : "");
   }
+  $("onb-count").textContent = `Step ${Math.min(step, 3)} of 3`;
+  $("onb-bar").style.width = (Math.min(step, 3) / 3) * 100 + "%";
+  $("onb-prog").setAttribute("aria-valuenow", String(Math.min(step, 3)));
+  if (step === 2) { waAuto = false; delete $("ob-wa").dataset.mode; }
   renderObWallet();
   renderObWa();
   if (step === 3) loadObChats();
@@ -200,28 +204,87 @@ async function linkWallet(w) {
   const signature = await sign(new TextEncoder().encode(message));
   return { address, ...(await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) })) };
 }
+// ---- Linking WhatsApp: scan a QR, or type a code WhatsApp sends to your phone ----
+// The box is built once per mode, then each poll only swaps the QR picture, the code and the
+// countdown, so typing a number or reading the steps is never interrupted.
+let waMode = "qr", waSeq = 0, waAuto = false, waExpires = 0;
+const WA_STEPS = {
+  qr: [["phone", "Open WhatsApp on your phone"], ["more", "Tap Settings on iPhone, or the three-dot menu on Android"], ["link", "Tap Linked devices, then Link a device"], ["scan", "Point your phone at this code"]],
+  phone: [["phone", "Type your WhatsApp number, with country code"], ["bell", "WhatsApp on your phone shows a notice: tap it. Or go to Linked devices, Link a device, Link with phone number instead"], ["key", "Type the 8-letter code shown here"]],
+};
 async function renderObWa() {
-  const box = $("ob-wa"); box.textContent = "";
-  if (!S.me) { box.append(el("p", { class: "muted small", text: "Connect your wallet first." })); return; }
-  let s = S.wa;
-  try { s = S.wa = await api("GET", "/api/whatsapp/status"); } catch (e) { box.append(el("p", { class: "err", text: errText(e) })); return; }
+  const my = ++waSeq; clearTimeout(timers.wa);
+  const box = $("ob-wa");
+  if (!S.me) { box.replaceChildren(el("p", { class: "muted small", text: "Connect your wallet first." })); return; }
+  let s;
+  try { s = S.wa = await api("GET", "/api/whatsapp/status"); }
+  catch (e) { if (my === waSeq) box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
+  if (my !== waSeq) return;
   if (s.status === "connected") {
-    box.append(el("span", { class: "connected" }, icon("check", 14), " WhatsApp linked"));
-    if (obStep === 2) showOnboarding(3);
-    if (borrowed.length) { renderWaWarn(); box.append(el("div", { class: "row" }, el("button", { class: "btn primary", text: "Done", onclick: closeDrawer }))); }
+    clearInterval(timers.waTick); delete box.dataset.mode;
+    box.replaceChildren(el("div", { class: "wa-ok", role: "status" }, el("span", { class: "wa-ok-ic" }, icon("check", 28)),
+      el("div", {}, el("b", { text: "WhatsApp linked" }), el("p", { class: "muted small", text: "Maces now shows up under Linked devices on your phone." })),
+      borrowed.length ? el("button", { class: "btn primary", text: "Done", onclick: closeDrawer }) : ""));
+    if (borrowed.length) renderWaWarn();
+    if (obStep === 2) setTimeout(() => { if (obStep === 2) showOnboarding(3); }, 1200);
     return;
   }
-  if (s.qrDataUrl) box.append(el("div", { class: "qr" }, el("img", { src: s.qrDataUrl, alt: "WhatsApp link code" })));
-  if (s.pairingCode) box.append(el("p", {}, "Or type this code on your phone: ", el("b", { text: s.pairingCode })));
-  if (["connecting", "qr"].includes(s.status)) {
-    box.append(el("p", { class: "muted small" }, el("i", { class: "ldot live", "aria-hidden": "true" }), "Waiting for scan… the code refreshes on its own."));
-    clearTimeout(timers.wa); timers.wa = setTimeout(renderObWa, 2500);
-    return;
+  const waiting = ["connecting", "qr"].includes(s.status);
+  // Opening the QR tab starts linking straight away: one less button to find.
+  if (!waiting && waMode === "qr" && !waAuto) { waAuto = true; startWa({}); return; }
+  drawWa(box, s);
+  if (waiting) timers.wa = setTimeout(renderObWa, 2500);
+}
+function drawWa(box, s) {
+  if (box.dataset.mode !== waMode) {
+    box.dataset.mode = waMode;
+    const tab = (m, label) => el("button", { type: "button", role: "tab", "aria-selected": String(waMode === m), class: waMode === m ? "on" : "",
+      onclick: () => { if (waMode === m) return; waMode = m; if (m === "qr" && S.wa?.status === "qr") startWa({ pairingPhone: "" }); else renderObWa(); } }, label);
+    const steps = el("ol", { class: "wa-steps" }, ...WA_STEPS[waMode].map(([ic, t], i) => el("li", {}, el("span", { class: "wa-n", text: String(i + 1) }), el("span", { class: "wa-si" }, icon(ic, 16)), el("span", { text: t }))));
+    const stage = el("div", { class: "wa-stage", id: "wa-stage" });
+    box.replaceChildren(el("div", { class: "seg wa-tabs", role: "tablist", "aria-label": "How to link" }, tab("qr", "Scan QR code"), tab("phone", "Use phone number")),
+      el("div", { class: "wa-grid" }, stage, steps),
+      el("p", { class: "wa-status", id: "wa-status", role: "status", "aria-live": "polite" }));
   }
-  const phone = el("input", { class: "field", placeholder: "Or your number, e.g. 2348012345678", inputmode: "tel" });
-  box.append(el("div", { class: "row" },
-    el("button", { class: "btn primary", text: s.status === "disconnected" || s.status === "logged_out" ? "Reconnect WhatsApp" : "Show link code", onclick: () => startWa({}) })),
-    el("div", { class: "row" }, phone, el("button", { class: "btn", text: "Use a code instead", onclick: () => { if (!phone.value.trim()) return toast("Type your WhatsApp number with country code first"); startWa({ pairingPhone: phone.value.trim() }); } })));
+  const stage = $("wa-stage"), status = $("wa-status");
+  const waiting = ["connecting", "qr"].includes(s.status);
+  if (waMode === "qr") {
+    if (s.qrDataUrl) {
+      let img = stage.querySelector("img");
+      if (!img) { stage.replaceChildren(el("div", { class: "qr" }, el("img", { alt: "WhatsApp link code. Scan it from Linked devices in WhatsApp." })), el("div", { class: "wa-timer" }, el("i", { id: "wa-bar" })), el("span", { class: "wa-left", id: "wa-left" })); img = stage.querySelector("img"); }
+      if (img.getAttribute("src") !== s.qrDataUrl) img.src = s.qrDataUrl;
+      if (s.qrExpiresInMs != null) waExpires = Date.now() + s.qrExpiresInMs;
+      tickWa(); clearInterval(timers.waTick); timers.waTick = setInterval(tickWa, 1000);
+    } else if (waiting) stage.replaceChildren(el("div", { class: "qr wa-wait" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", { class: "muted small", text: "Getting a code from WhatsApp…" })));
+    else stage.replaceChildren(el("div", { class: "qr wa-wait" }, el("button", { class: "btn primary", text: s.status === "idle" ? "Show QR code" : "Show a new QR code", onclick: () => startWa({}) })));
+    status.replaceChildren(waiting && !s.qrDataUrl ? el("span", {}, el("i", { class: "ldot live", "aria-hidden": "true" }), "Waiting for WhatsApp") : "");
+  } else {
+    clearInterval(timers.waTick);
+    if (!stage.querySelector(".wa-phone")) {
+      const num = el("input", { class: "field", id: "wa-num", placeholder: "2348012345678", inputmode: "tel", autocomplete: "tel", "aria-label": "WhatsApp number with country code" });
+      const go = el("button", { class: "btn primary", text: "Get code", onclick: () => { const v = num.value.trim(); if (!/^\+?[0-9 ]{8,20}$/.test(v)) { $("ob-2-err").textContent = "Type your number with country code, digits only, for example 2348012345678."; return; } startWa({ pairingPhone: v }); } });
+      num.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); go.click(); } });
+      stage.replaceChildren(el("div", { class: "wa-phone" }, el("label", { class: "small muted", for: "wa-num", text: "Your WhatsApp number" }), el("div", { class: "row" }, num, go), el("div", { class: "wa-code", id: "wa-code" })));
+    }
+    const code = $("wa-code");
+    if (s.pairingCode) {
+      const c = s.pairingCode.replace(/[^A-Z0-9]/gi, "").toUpperCase();
+      if (code.dataset.c !== c) {
+        code.dataset.c = c;
+        code.replaceChildren(el("span", { class: "small muted", text: "Type this in WhatsApp" }),
+          el("div", { class: "wa-boxes", "aria-label": "Code " + c.split("").join(" ") }, ...c.slice(0, 4).split("").map((x) => el("b", { text: x })), el("i", { "aria-hidden": "true" }), ...c.slice(4).split("").map((x) => el("b", { text: x }))),
+          el("button", { type: "button", class: "link small", onclick: async () => { try { await navigator.clipboard.writeText(c); toast("Code copied"); } catch { toast(c); } } }, icon("copy", 14), "Copy code"));
+      }
+    } else { code.textContent = ""; delete code.dataset.c; }
+    status.replaceChildren(s.pairingCode ? el("span", {}, el("i", { class: "ldot live", "aria-hidden": "true" }), "Waiting for you to type the code") : "");
+  }
+}
+function tickWa() {
+  const left = Math.max(0, Math.ceil((waExpires - Date.now()) / 1000));
+  const bar = $("wa-bar"), txt = $("wa-left");
+  if (!bar || !txt) { clearInterval(timers.waTick); return; }
+  bar.style.width = Math.min(100, (left / 60) * 100) + "%";
+  txt.replaceChildren(el("i", { class: "ldot live", "aria-hidden": "true" }), left > 0 ? `Waiting for scan · new code in ${left}s` : "Refreshing the code…");
 }
 async function startWa(body) {
   $("ob-2-err").textContent = "";
@@ -1153,7 +1216,9 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
+  link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
+  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -1662,8 +1727,8 @@ function renderHistory() {
 let borrowed = [];
 function borrow(cardId, title) {
   const body = openDrawer(); const card = $(cardId);
-  borrowed = [...card.children].map((n) => [n, card]);
-  body.append(el("h2", { text: title }), ...[...card.children].filter((n) => n.tagName !== "H2"));
+  borrowed = [...card.children].filter((n) => n.tagName !== "H2" && !n.classList.contains("onb-art")).map((n) => [n, card]);
+  body.append(el("h2", { text: title }), ...[...card.children].filter((n) => n.tagName !== "H2" && !n.classList.contains("onb-art")));
   obStep = 0; return body;
 }
 function giveBack() { for (const [n, card] of borrowed) card.append(n); borrowed = []; }
@@ -1672,7 +1737,7 @@ function openAddChats() {
   $("ob-continue").textContent = "Follow selected"; $("ob-skip").hidden = true; $("ob-3-err").textContent = "";
   $("ob-find").value = ""; loadObChats();
 }
-function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("ob-2-err").textContent = ""; renderObWa(); }
+function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("drawer").classList.add("wa-link"); $("ob-2-err").textContent = ""; waAuto = false; delete $("ob-wa").dataset.mode; renderObWa(); }
 // ---- Dialogs: the drawer and the modal ----
 // While one is open, everything else is inert (unreachable by Tab, hidden from screen readers),
 // focus moves inside, and it returns to whatever opened it on close.
@@ -1728,7 +1793,7 @@ addEventListener("resize", () => {
 });
 // The column moves when you drag the divider or swap columns: keep Market on top of it.
 new ResizeObserver(() => { const d = $("drawer"); if (d.classList.contains("docked") && !d.hidden && wide.matches) { $("workspace").classList.remove("mk-docked"); dockDrawer(); } }).observe($("data-panel"));
-function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);

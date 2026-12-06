@@ -41,8 +41,11 @@
 
 <!-- Onboarding: wallet, WhatsApp, chats -->
 <section id="onboarding" class="onb" hidden>
-  <h1 class="logo">maces.</h1>
-  <p class="sub">Set up in three steps. Your chats stay in WhatsApp.</p>
+  <header class="onb-top">
+    <h1 class="logo">maces.</h1>
+    <span class="onb-count" id="onb-count">Step 1 of 3</span>
+  </header>
+  <div class="onb-prog" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" id="onb-prog"><i id="onb-bar"></i></div>
   <ol class="steps">
     <li id="st-1"><span class="dot">1</span> Connect wallet</li>
     <li id="st-2"><span class="dot">2</span> Link WhatsApp</li>
@@ -50,6 +53,20 @@
   </ol>
   <div class="onb-cards">
     <div class="card onb-card" id="ob-1">
+      <div class="onb-art" aria-hidden="true">
+        <svg viewBox="0 0 280 240" width="280" height="240">
+          <circle cx="206" cy="62" r="34" fill="#d6a028"/>
+          <circle cx="206" cy="62" r="22" fill="none" stroke="#173b56" stroke-width="3" opacity=".35"/>
+          <rect x="40" y="86" width="190" height="122" rx="18" fill="#173b56"/>
+          <rect x="40" y="86" width="190" height="34" rx="17" fill="#21506f"/>
+          <rect x="168" y="132" width="76" height="42" rx="12" fill="#087f76"/>
+          <circle cx="190" cy="153" r="7" fill="#e8f4f1"/>
+          <g transform="rotate(-8 92 52)"><rect x="40" y="24" width="112" height="70" rx="8" fill="#fff" stroke="#173b56" stroke-width="2"/>
+          <path d="M54 70c10-16 18-18 22-6s10 10 16-4 12-10 18 2 10 4 16-6" fill="none" stroke="#087f76" stroke-width="3" stroke-linecap="round"/>
+          <path d="M54 44h50M54 54h30" stroke="#c9d3de" stroke-width="4" stroke-linecap="round"/></g>
+        </svg>
+        <p>Sign once. No fees, nothing leaves your wallet.</p>
+      </div>
       <h2>Connect your Solana wallet</h2>
       <p class="muted">Sign a message to prove the wallet is yours. No transaction, no fees, and nothing leaves your wallet.</p>
       <div id="ob-wallet"></div>
@@ -57,13 +74,42 @@
       <div class="err" id="ob-1-err"></div>
     </div>
     <div class="card onb-card" id="ob-2">
+      <div class="onb-art" aria-hidden="true">
+        <svg viewBox="0 0 280 240" width="280" height="240">
+          <circle cx="70" cy="70" r="44" fill="#d6a028"/>
+          <rect x="96" y="22" width="112" height="200" rx="22" fill="#173b56"/>
+          <rect x="106" y="40" width="92" height="160" rx="10" fill="#fff"/>
+          <g fill="#173b56"><rect x="118" y="58" width="22" height="22" rx="3"/><rect x="164" y="58" width="22" height="22" rx="3"/><rect x="118" y="104" width="22" height="22" rx="3"/>
+          <rect x="146" y="60" width="10" height="10"/><rect x="146" y="80" width="10" height="10"/><rect x="164" y="92" width="10" height="10"/><rect x="176" y="108" width="10" height="10"/><rect x="152" y="112" width="10" height="10"/><rect x="146" y="96" width="10" height="10"/></g>
+          <rect x="116" y="144" width="56" height="14" rx="7" fill="#e8f4f1"/><rect x="132" y="166" width="56" height="14" rx="7" fill="#087f76"/>
+          <path d="M214 150c26 0 40-16 40-40" fill="none" stroke="#087f76" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="254" cy="104" r="10" fill="#087f76"/>
+        </svg>
+        <p>Maces reads only the chats you pick next.</p>
+      </div>
       <h2>Link your WhatsApp</h2>
-      <p class="muted">On your phone, open WhatsApp, go to Settings, then Linked devices, and tap Link a device. Then scan this code.</p>
+      <p class="muted">Maces links as a device on your WhatsApp, like WhatsApp Web. Your chats stay in WhatsApp.</p>
       <div id="ob-wa"></div>
       <div class="note">Maces only reads the chats you choose in the next step. Everything else is ignored and never stored. Disconnect any time.</div>
       <div class="err" id="ob-2-err"></div>
     </div>
     <div class="card onb-card" id="ob-3">
+      <div class="onb-art" aria-hidden="true">
+        <svg viewBox="0 0 280 240" width="280" height="240">
+          <circle cx="214" cy="190" r="40" fill="#d6a028"/>
+          <rect x="36" y="30" width="196" height="46" rx="12" fill="#173b56"/>
+          <rect x="36" y="88" width="196" height="46" rx="12" fill="#fff" stroke="#173b56" stroke-width="2"/>
+          <rect x="36" y="146" width="196" height="46" rx="12" fill="#173b56"/>
+          <circle cx="60" cy="53" r="11" fill="#e8f4f1"/><circle cx="60" cy="111" r="11" fill="#c9d3de"/><circle cx="60" cy="169" r="11" fill="#e8f4f1"/>
+          <path d="M82 49h80M82 59h50" stroke="#5d7d95" stroke-width="5" stroke-linecap="round"/>
+          <path d="M82 107h80M82 117h50" stroke="#c9d3de" stroke-width="5" stroke-linecap="round"/>
+          <path d="M82 165h80M82 175h50" stroke="#5d7d95" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="208" cy="53" r="12" fill="#087f76"/><path d="m202 53 4 4 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="208" cy="169" r="12" fill="#087f76"/><path d="m202 169 4 4 8-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="208" cy="111" r="11" fill="none" stroke="#c9d3de" stroke-width="2.5"/>
+        </svg>
+        <p>Pick a few. You can follow more any time.</p>
+      </div>
       <h2>Choose chats to follow</h2>
       <p class="muted">Only these chats appear in your workspace.</p>
       <label class="search"><img class="i" src="/assets/img/icon-search.svg" alt=""><input id="ob-find" aria-label="Find a chat" type="search" placeholder="Search a name or phone number" autocomplete="off"></label>

@@ -36,6 +36,9 @@ interface Session {
   sock: WASocket | null;
   status: WaStatus;
   qr: string | null;
+  /** When the current QR arrived and how many came before it: WhatsApp gives the first 60s, later ones 20s. */
+  qrAt: number;
+  qrN: number;
   /** Optional: link by typing a code on the phone instead of scanning a QR (for phone-only users). */
   pairingPhone: string | null;
   pairingCode: string | null;
@@ -77,13 +80,14 @@ export class WhatsAppManager extends EventEmitter {
     super();
   }
 
-  status(userId: number): { status: WaStatus; qr: string | null; pairingCode: string | null; me: PersonIds | null } {
+  status(userId: number): { status: WaStatus; qr: string | null; qrExpiresInMs: number | null; pairingCode: string | null; me: PersonIds | null } {
     const s = this.sessions.get(userId);
-    if (!s) return { status: "idle", qr: null, pairingCode: null, me: null };
+    if (!s) return { status: "idle", qr: null, qrExpiresInMs: null, pairingCode: null, me: null };
     const waiting = s.status === "qr";
     return {
       status: s.status,
       qr: waiting && !s.pairingPhone ? s.qr : null,
+      qrExpiresInMs: waiting && s.qr ? Math.max(0, s.qrAt + (s.qrN <= 1 ? 60_000 : 20_000) - Date.now()) : null,
       pairingCode: waiting ? s.pairingCode : null,
       me: s.status === "connected" ? s.me : null,
     };
@@ -98,15 +102,15 @@ export class WhatsAppManager extends EventEmitter {
   /** pairingPhone: digits with country code, e.g. "2348012345678", to get a code instead of a QR. */
   async connect(userId: number, opts: { pairingPhone?: string } = {}): Promise<void> {
     const existing = this.sessions.get(userId);
-    // Switching from QR to a typed code while WhatsApp is waiting to link.
-    if (existing?.status === "qr" && existing.sock && opts.pairingPhone) {
+    // Switching between QR and a typed code while WhatsApp is waiting to link ("" goes back to QR).
+    if (existing?.status === "qr" && existing.sock && opts.pairingPhone !== undefined) {
       existing.pairingPhone = opts.pairingPhone.replace(/\D/g, "") || null;
-      if (existing.pairingPhone) existing.pairingCode = await existing.sock.requestPairingCode(existing.pairingPhone);
+      existing.pairingCode = existing.pairingPhone ? await existing.sock.requestPairingCode(existing.pairingPhone) : null;
       return;
     }
     if (existing && ["connecting", "qr", "connected"].includes(existing.status)) return;
     const s: Session = existing ?? {
-      sock: null, status: "connecting", qr: null, pairingPhone: null, pairingCode: null, me: { pn: null, lid: null }, lidPn: new Map(),
+      sock: null, status: "connecting", qr: null, qrAt: 0, qrN: 0, pairingPhone: null, pairingCode: null, me: { pn: null, lid: null }, lidPn: new Map(),
       directChats: new Map(), names: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false,
     };
     if (opts.pairingPhone !== undefined) {
@@ -136,6 +140,7 @@ export class WhatsAppManager extends EventEmitter {
     sock.ev.on("connection.update", async (u) => {
       try {
         if (u.qr) {
+          if (u.qr !== s.qr) { s.qrAt = Date.now(); s.qrN++; }
           s.qr = u.qr;
           s.status = "qr";
           // WhatsApp is ready to link. For phone-only users, ask for a code to type instead.
@@ -598,7 +603,7 @@ export class WhatsAppManager extends EventEmitter {
 
   /** For tests: install a session without a real socket. */
   _testSession(userId: number, me: PersonIds): Session {
-    const s: Session = { sock: null, status: "connected", qr: null, pairingPhone: null, pairingCode: null, me, directChats: new Map(), names: new Map(), lidPn: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
+    const s: Session = { sock: null, status: "connected", qr: null, qrAt: 0, qrN: 0, pairingPhone: null, pairingCode: null, me, directChats: new Map(), names: new Map(), lidPn: new Map(), attempts: 0, sendChain: Promise.resolve(), stopping: false };
     this.sessions.set(userId, s);
     return s;
   }
