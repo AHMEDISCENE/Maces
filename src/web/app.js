@@ -1307,7 +1307,7 @@ async function openMarket(query, address, focus) {
     try {
       const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
       results.textContent = "";
-      results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} results · sorted by liquidity` }));
+      results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
           tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : ""), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
@@ -1466,7 +1466,10 @@ async function showToken(box, address, focus) {
 // Listed on CoinGecko (or a well-known mint like SOL or USDC). Not a safety verdict: risk checks still apply.
 function verifiedMark(by = ["coingecko"]) {
   const src = by.map((b) => (b === "jupiter" ? "verified by Jupiter" : "listed on CoinGecko")).join(" and ") || "a well-known token";
-  return el("span", { class: "vmark", title: `Verified: ${src}. Still check the risk.`, "aria-label": `Verified, ${src}` }, icon("check", 11), "Verified");
+  const seal = svgEl("svg", { viewBox: "0 0 24 24", width: 17, height: 17, "aria-hidden": "true" });
+  seal.append(svgEl("path", { class: "vm-seal", d: "M12 1.6l2.6 1.9 3.2-.1 1 3.1 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3.1-3.2-.1L12 22.4l-2.6-1.9-3.2.1-1-3.1-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3.1 3.2.1z" }),
+    svgEl("path", { class: "vm-tick", d: "M7.6 12.3l3 3 5.8-6.2" }));
+  return el("span", { class: "vmark", role: "img", title: `Verified: ${src}. Still check the risk.`, "aria-label": `Verified, ${src}` }, seal);
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
 function tokenLinks(address) {

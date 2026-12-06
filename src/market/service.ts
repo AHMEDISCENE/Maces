@@ -81,6 +81,40 @@ export interface TokenDetail {
   fetchedAt: string;
 }
 
+/**
+ * Major coins people search for by name. Their pools are named by ticker ("SOL / USDC"), so a pool
+ * search for "solana" or "bitcoin" often misses them, while look-alike tokens come back instead.
+ * A search that matches one of these words puts the real contract first. Each is still looked up
+ * on CoinGecko before it is shown, so a wrong entry here is dropped rather than promoted.
+ */
+const MAJORS: { address: string; words: string[] }[] = [
+  { address: "So11111111111111111111111111111111111111112", words: ["sol", "solana", "wsol", "wrapped sol"] },
+  { address: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", words: ["btc", "bitcoin", "cbbtc", "coinbase wrapped btc"] },
+  { address: "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh", words: ["btc", "bitcoin", "wbtc", "wrapped bitcoin"] },
+  { address: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", words: ["eth", "ethereum", "weth", "wrapped ether"] },
+  { address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", words: ["usdc", "usd coin"] },
+  { address: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", words: ["usdt", "tether"] },
+  { address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", words: ["jup", "jupiter"] },
+  { address: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", words: ["jto", "jito"] },
+  { address: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", words: ["pyth", "pyth network"] },
+  { address: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", words: ["ray", "raydium"] },
+  { address: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", words: ["bonk"] },
+  { address: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", words: ["wif", "dogwifhat"] },
+];
+/** Majors for a query: an exact word, or the start of a word of 3+ letters ("sola" finds Solana). */
+export function majorsFor(q: string): string[] {
+  const k = q.trim().toLowerCase();
+  if (k.length < 2) return [];
+  return MAJORS.filter((m) => m.words.some((w) => w === k || (k.length >= 3 && w.startsWith(k)))).map((m) => m.address);
+}
+/** How closely a token's ticker or name matches the search: 2 exact, 1 starts with, 0 otherwise. */
+function matchScore(q: string, symbol: string | null, name: string | null): number {
+  const k = q.trim().toLowerCase(); const sy = (symbol ?? "").toLowerCase(); const nm = (name ?? "").toLowerCase();
+  if (sy === k || nm === k) return 2;
+  if (sy.startsWith(k) || nm.startsWith(k)) return 1;
+  return 0;
+}
+
 export class RateLimited extends Error {}
 
 export class MarketService {
@@ -149,12 +183,29 @@ export class MarketService {
       const by = [...(r.verified ? ["coingecko"] : []), ...(jup.has(r.address) ? ["jupiter"] : [])];
       r.verified = by.length > 0; (r as { verifiedBy?: string[] }).verifiedBy = by;
     }
-    const sorted = [...byToken.values()].sort((a, b) => Number(b.verified) - Number(a.verified) || b.liq.cmp(a.liq));
+    // Majors the words point to come first, confirmed on CoinGecko (cached), replacing any pool-search copy.
+    const majors = majorsFor(q);
+    const confirmed = (await Promise.all(majors.map((a) => this.token(a).catch(() => null))))
+      .filter((d): d is TokenDetail => d != null && d.verified);
+    for (const d of confirmed) {
+      const had = byToken.get(d.address);
+      if (had) { had.verified = true; (had as { verifiedBy?: string[] }).verifiedBy = d.verifiedBy.length ? d.verifiedBy : ["coingecko"]; continue; }
+      byToken.set(d.address, { address: d.address, symbol: d.symbol, name: d.name, liquidityUsd: null, volume24hUsd: null, possibleCopy: false,
+        imageUrl: d.imageUrl, verified: true, liq: new Decimal(d.liquidityUsd ?? 0), vol: new Decimal(d.volume24hUsd ?? 0) });
+      (byToken.get(d.address) as { verifiedBy?: string[] }).verifiedBy = d.verifiedBy.length ? d.verifiedBy : ["coingecko"];
+    }
+    const majorRank = (a: string) => { const i = confirmed.findIndex((d) => d.address === a); return i < 0 ? 99 : i; };
+    // Then verified before unverified; within each, an exact ticker or name match first, then liquidity.
+    const sorted = [...byToken.values()].sort((a, b) => majorRank(a.address) - majorRank(b.address)
+      || Number(b.verified) - Number(a.verified)
+      || matchScore(q, b.symbol, b.name) - matchScore(q, a.symbol, a.name)
+      || b.liq.cmp(a.liq));
     const seen = new Set<string>();
     const results = sorted.slice(0, 10).map((r) => {
       const ticker = (r.symbol ?? "").toUpperCase();
       const known = KNOWN_TOKENS[ticker];
-      const possibleCopy = !r.verified && ((known != null && known !== r.address) || (ticker !== "" && seen.has(ticker)));
+      const majorTicker = confirmed.some((d) => d.address !== r.address && (d.symbol ?? "").toUpperCase() === ticker);
+      const possibleCopy = !r.verified && ((known != null && known !== r.address) || majorTicker || (ticker !== "" && seen.has(ticker)));
       seen.add(ticker);
       return { address: r.address, symbol: r.symbol, name: r.name, liquidityUsd: r.liq.toFixed(0), volume24hUsd: r.vol.toFixed(0), possibleCopy, verified: r.verified, verifiedBy: (r as { verifiedBy?: string[] }).verifiedBy, imageUrl: r.imageUrl };
     });

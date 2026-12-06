@@ -1410,3 +1410,8 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 }
 [data-theme="night"] .board-card .card-top .link { color: var(--t-ink, #e8eef5); }
 @container (max-width: 400px) { .mpin { grid-template-columns: max-content minmax(56px, 1fr) 136px; } .mpin-end { justify-content: flex-end; } }
+
+/* ---- Verified: a blue tick beside the name ---- */
+.vmark, [data-theme="night"] .vmark { display: inline-flex; align-items: center; margin-left: 5px; padding: 0; background: none; vertical-align: -3px; line-height: 0; }
+.vmark .vm-seal { fill: #1d9bf0; }
+.vmark .vm-tick { fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

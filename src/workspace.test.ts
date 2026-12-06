@@ -23,6 +23,8 @@ const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const FAKE_BONK = "FakeBonk1111111111111111111111111111111111";
 const REAL_WIF = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
 const COPY_WIF = "CopyWif111111111111111111111111111111111111";
+const FAKE_SOL = "EPPiFakeSo1111111111111111111111111111SEnj";
+const SOL_SWAP = "HDa3SwapSo1111111111111111111111111111114gnF";
 const POOL = "5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9";
 const GROUP = "120363000000000009@g.us";
 const ADA = { pn: "2340002@s.whatsapp.net", lid: "9002@lid" };
@@ -44,6 +46,20 @@ run("workspace", () => {
     hits.push(u.pathname);
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
     const p = u.pathname;
+    if (p.endsWith("/search/pools") && String(input).includes("query=solana")) {
+      // Real SOL's pools are named by ticker, so a name search returns look-alikes only.
+      const pool = (addr: string, base: string, reserve: string) =>
+        ({ attributes: { address: addr, name: "x", reserve_in_usd: reserve, volume_usd: { h24: "1" } }, relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${REAL_WIF}` } } } });
+      return json({
+        data: [pool("S1", FAKE_SOL, "2574995996"), pool("S2", SOL_SWAP, "114253")],
+        included: [
+          { id: `solana_${FAKE_SOL}`, type: "token", attributes: { address: FAKE_SOL, name: "Solana", symbol: "SOL", coingecko_coin_id: null } },
+          { id: `solana_${SOL_SWAP}`, type: "token", attributes: { address: SOL_SWAP, name: "Solana Swap", symbol: "SOS", coingecko_coin_id: "solana-swap" } },
+        ],
+      });
+    }
+    if (p.endsWith(`/tokens/${SOL}/info`)) return json({ data: { attributes: { address: SOL, name: "Wrapped SOL", symbol: "SOL", mint_authority: "no", freeze_authority: "no" } } });
+    if (p.endsWith(`/tokens/${SOL}`)) return json({ data: { attributes: { address: SOL, name: "Wrapped SOL", symbol: "SOL", price_usd: "140", total_reserve_in_usd: "900000000", coingecko_coin_id: "solana" } }, included: [] });
     if (p.endsWith("/search/pools") && String(input).includes("query=wif")) {
       // A deep copy with no CoinGecko listing, and the real (listed) token with less liquidity.
       const pool = (addr: string, base: string, reserve: string) =>
@@ -135,6 +151,13 @@ run("workspace", () => {
   it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {
     const r = (await req("Ada", "GET", "/api/market/search?q=wif")).json();
     expect(r.results.map((x: any) => [x.address, x.verified, x.possibleCopy])).toEqual([[REAL_WIF, true, false], [COPY_WIF, false, true]]);
+  });
+
+  it("a name search for a major coin puts the real contract first and flags the look-alike", async () => {
+    const r = (await req("Ada", "GET", "/api/market/search?q=solana")).json().results;
+    expect(r[0]).toMatchObject({ address: SOL, verified: true, possibleCopy: false });
+    expect(r.find((x: { address: string }) => x.address === FAKE_SOL)).toMatchObject({ verified: false, possibleCopy: true });
+    expect(r.findIndex((x: { address: string }) => x.address === SOL_SWAP)).toBeGreaterThan(0);
   });
 
   it("search groups pools by token, ranks by liquidity and flags a copied ticker", async () => {
