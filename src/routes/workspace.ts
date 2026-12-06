@@ -561,7 +561,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       return { sent: await ctx.wa.sendSticker(uid, to, rows[0].data, body.data.messageId) };
     } catch (e) {
-      return reply.code(400).send({ error: (e as Error).message || "Could not send that sticker" });
+      req.log.warn({ err: String(e) }, "sticker send refused");
+      return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" });
     }
   });
 
@@ -635,7 +636,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       return { sent: await ctx.wa.sendGif(uid, to, { id: gif.id, mp4: gif.mp4, preview: gif.preview }) };
     } catch (e) {
-      return reply.code(400).send({ error: (e as Error).message || "Could not send that GIF" });
+      req.log.warn({ err: String(e) }, "GIF send refused");
+      return reply.code(502).send({ error: (e as Error).message || "Could not send that GIF" });
     }
   });
 }

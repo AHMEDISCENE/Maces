@@ -357,7 +357,31 @@ export class WhatsAppManager extends EventEmitter {
    * Send a GIF (an MP4 from Giphy) into a chat, the way WhatsApp sends GIFs: a looping silent video.
    * The file is fetched here from Giphy's media servers only, at most 3 MB.
    */
-  async sendGif(userId: number, toJid: string, gif: { id: string; mp4: string; preview: string }): Promise<"queued"> {
+  /**
+   * Send one media message in turn with the user's other sends, and wait for WhatsApp to take it
+   * (up to 20 seconds), so the person sees "sent" only when it really went, or the real reason.
+   */
+  private async sendAndWait(userId: number, s: Session, outboxId: number, what: string, send: (sock: WASocket) => Promise<void>): Promise<void> {
+    let fail: Error | null = null;
+    const job = s.sendChain.then(async () => {
+      try {
+        await send(this.requireSocket(userId).sock);
+        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [outboxId]);
+      } catch (e) {
+        fail = e as Error;
+        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [outboxId]);
+        this.log.warn({ err: String(e) }, `${what} send failed`);
+      }
+    });
+    s.sendChain = job;
+    let timer: NodeJS.Timeout | undefined;
+    const late = await Promise.race([job.then(() => false), new Promise<boolean>((r) => { timer = setTimeout(() => r(true), 20_000); })]);
+    clearTimeout(timer);
+    if (late) throw new Error(`WhatsApp has not confirmed the ${what} yet. It may still arrive, check the chat before sending again.`);
+    if (fail) throw new Error(`WhatsApp did not take the ${what}: ${(fail as Error).message || "unknown reason"}`);
+  }
+
+  async sendGif(userId: number, toJid: string, gif: { id: string; mp4: string; preview: string }): Promise<"sent"> {
     const { s } = this.requireSocket(userId);
     if (!/^https:\/\/media[0-9]?\.giphy\.com\//.test(gif.mp4)) throw new Error("Not a Giphy file");
     const r = await fetch(gif.mp4, { signal: AbortSignal.timeout(15_000), redirect: "error" });
@@ -371,23 +395,16 @@ export class WhatsAppManager extends EventEmitter {
       [userId, toJid, `[gif] giphy:${gif.id}`],
     );
     const id = ins.rows[0]!.id;
-    s.sendChain = s.sendChain.then(async () => {
-      try {
-        const sock = this.requireSocket(userId).sock;
-        const sent = await sock.sendMessage(toJid, { video, gifPlayback: true, mimetype: "video/mp4" });
-        const waId = sent?.key?.id;
-        if (waId) {
-          s.sentGifs ??= new Map();
-          s.sentGifs.set(waId, gif.preview);
-          if (s.sentGifs.size > 200) s.sentGifs.delete(s.sentGifs.keys().next().value!);
-        }
-        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
-      } catch (e) {
-        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
-        this.log.warn({ err: String(e) }, "GIF send failed");
+    await this.sendAndWait(userId, s, id, "GIF", async (sock) => {
+      const sent = await sock.sendMessage(toJid, { video, gifPlayback: true, mimetype: "video/mp4" });
+      const waId = sent?.key?.id;
+      if (waId) {
+        s.sentGifs ??= new Map();
+        s.sentGifs.set(waId, gif.preview);
+        if (s.sentGifs.size > 200) s.sentGifs.delete(s.sentGifs.keys().next().value!);
       }
     });
-    return "queued";
+    return "sent";
   }
 
   /** Record a pin seen in WhatsApp (seconds 0 = unpinned). Only for messages Maces has. */
@@ -418,7 +435,7 @@ export class WhatsAppManager extends EventEmitter {
   }
 
   /** Send a sticker (a WebP Maces kept from one of your chats) as a real WhatsApp sticker. */
-  async sendSticker(userId: number, toJid: string, sticker: Buffer, sourceMessageId: number): Promise<"queued"> {
+  async sendSticker(userId: number, toJid: string, sticker: Buffer, sourceMessageId: number): Promise<"sent"> {
     const { s } = this.requireSocket(userId);
     if (!sticker.length || sticker.length > MEDIA_MAX.sticker) throw new Error("That sticker is too big to send");
     const ins = await this.db.query<{ id: number }>(
@@ -426,16 +443,8 @@ export class WhatsAppManager extends EventEmitter {
       [userId, toJid, `[sticker] from message ${sourceMessageId}`],
     );
     const id = ins.rows[0]!.id;
-    s.sendChain = s.sendChain.then(async () => {
-      try {
-        await this.requireSocket(userId).sock.sendMessage(toJid, { sticker });
-        await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
-      } catch (e) {
-        await this.db.query("UPDATE wa_outbox SET status = 'failed' WHERE id = $1", [id]);
-        this.log.warn({ err: String(e) }, "sticker send failed");
-      }
-    });
-    return "queued";
+    await this.sendAndWait(userId, s, id, "sticker", async (sock) => { await sock.sendMessage(toJid, { sticker }); });
+    return "sent";
   }
 
   private async pnForLid(s: Session, lid: string): Promise<string | null> {

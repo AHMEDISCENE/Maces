@@ -1208,13 +1208,17 @@ async function drawStickers(pop, host) {
 async function sendSticker(k) {
   if (!S.convoId) return toast("Open a chat first");
   $("cpop").hidden = true;
-  try { await api("POST", `/api/conversations/${S.convoId}/sticker`, { messageId: k.id }); toast("Sticker sent"); setTimeout(loadMessages, 2500); }
+  const id = S.convoId;
+  toast("Sending sticker…");
+  try { await api("POST", `/api/conversations/${id}/sticker`, { messageId: k.id }); toast("Sticker sent"); if (id === S.convoId) setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); }
 }
 async function sendGif(g) {
   if (!S.convoId) return toast("Open a chat first");
   $("cpop").hidden = true;
-  try { await api("POST", `/api/conversations/${S.convoId}/gif`, { gifId: g.id }); toast("GIF sent"); setTimeout(loadMessages, 2500); }
+  const id = S.convoId;
+  toast("Sending GIF…");
+  try { await api("POST", `/api/conversations/${id}/gif`, { gifId: g.id }); toast("GIF sent"); if (id === S.convoId) setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); }
 }
 // Full emoji picker: a Recent row (starts with the trading favourites), every category, and search.
