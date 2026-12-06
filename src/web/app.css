@@ -2220,3 +2220,25 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 @keyframes mk-form-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .mk-actions .mk-form { animation: none; } }
 [data-theme="night"] .mk-actions { box-shadow: 0 -1px 0 rgba(255,255,255,.06), 0 -12px 30px -6px rgba(0,0,0,.55); }
+
+/* ---- Phone: Swap, Pin call and Price alert panels match Trade ---- */
+@media (max-width: 640px) {
+  /* Buy / Sell spans the card like Long / Short */
+  .mk-actions .sw > .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .mk-actions .sw > .seg button { padding: 9px 12px; }
+  .mk-actions .mk-form .seg { background: var(--mk-surface, #fff); }
+  /* no empty gap before a price arrives */
+  .sw-out:empty { min-height: 0; margin-top: 0; }
+  .sw-meta:empty { display: none; }
+  .sw-row { margin-top: 10px; }
+  .sw-row .sw-amt { flex: 1; min-width: 0; }
+  /* Pin call: note on its own line, then how long and the button side by side */
+  .pin-row { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pin-row > input.field { grid-column: 1 / -1; min-width: 0 !important; }
+  .pin-row > select.field { min-width: 0; width: 100%; }
+  .pin-row > .btn { width: 100%; justify-content: center; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* every main button in a panel is centred and full width */
+  .mk-actions .mk-form .sw-go, .mk-actions .al-foot .btn { width: 100%; justify-content: center; text-align: center; margin-left: 0; }
+  .mk-actions .sw-foot { flex-direction: column; align-items: stretch; gap: 10px; }
+  .mk-actions .sw-foot .sw-pin { align-self: flex-start; }
+}
