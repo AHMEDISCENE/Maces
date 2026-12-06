@@ -242,7 +242,15 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   app.get<{ Params: { jid: string } }>("/api/wa-pic/:jid", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    const jid = String(req.params.jid ?? "");
+    let jid = String(req.params.jid ?? "");
+    // A direct chat's id holds both numbers ("a|b"): show the other person's picture.
+    if (jid.includes("|")) {
+      const parts = jid.split("|").filter(Boolean);
+      const me = await db.query<{ pn_jid: string | null; lid_jid: string | null }>(
+        "SELECT pn_jid, lid_jid FROM chat_identities WHERE user_id = $1", [uid]);
+      const mine = new Set(me.rows.flatMap((r) => [r.pn_jid, r.lid_jid]).filter(Boolean));
+      jid = parts.find((p) => !mine.has(p)) ?? parts[0] ?? "";
+    }
     if (!/^[0-9a-zA-Z.:_-]{3,80}@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return reply.code(400).send({ error: "Bad id" });
     const ok = await db.query(
       `SELECT 1 FROM follows f JOIN conversations c ON c.id = f.conversation_id

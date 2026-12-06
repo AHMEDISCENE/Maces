@@ -31,7 +31,7 @@ export interface DiscoveredChat {
 export const SEND_DAILY_CAP = 20;
 export const SEND_MIN_GAP_MS = 5_000;
 /** Largest sticker and GIF Maces keeps from chats, and largest GIF it sends. */
-export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, voice: 1_500_000, image: 3_000_000, video: 8_000_000, send: 3_000_000 };
+export const MEDIA_MAX = { sticker: 1_000_000, gif: 2_000_000, voice: 1_500_000, image: 3_000_000, video: 8_000_000, send: 3_000_000 };
 
 type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
 
