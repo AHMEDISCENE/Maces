@@ -2167,16 +2167,9 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
   .m-nav button, .m-nav button[aria-current="true"] { width: var(--tab); }
   .m-nav-ind { width: var(--tab); transform: translateX(calc(var(--tab) * var(--ind-i, 0))); }
   .m-nav.labels button[aria-current="true"], .m-nav.labels .m-nav-ind { width: calc(var(--tab) + 60px); }
-  /* nav is 4 tabs + 8px padding + 2px border; search is 54px with a 12px gap */
-  body { --nav-half: 117px; }
-  body.nav-labels { --nav-half: 147px; }
-  #workspace:not([hidden]) ~ .m-search { left: calc(50% + var(--nav-half) - 21px);
-    transition: left .6s cubic-bezier(.32,.72,0,1), transform .35s cubic-bezier(.22,.9,.3,1), opacity .25s ease; }
 }
 @media (max-width: 370px) {
   .m-nav { --tab: 50px; }
-  body { --nav-half: 105px; }
-  body.nav-labels { --nav-half: 135px; }
 }
 
 /* ---- Panels in the token page: a close button on each ---- */
@@ -2250,4 +2243,20 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
   .mk-actions .mk-form .sw-go, .mk-actions .al-foot .btn { width: 100%; justify-content: center; text-align: center; margin-left: 0; }
   .mk-actions .sw-foot { flex-direction: column; align-items: stretch; gap: 10px; }
   .mk-actions .sw-foot .sw-pin { align-self: flex-start; }
+}
+
+/* ---- Phone dock: the nav and the search button live in one row, laid out together ----
+   The browser places search right after the nav, so as the nav grows and shrinks the gap
+   stays 8px and the pair stays centred on any phone. */
+.m-dock { display: none; }
+@media (max-width: 640px) {
+  #workspace:not([hidden]) ~ .m-dock { display: flex; align-items: center; gap: 8px; position: fixed; left: 50%; bottom: calc(15px + env(safe-area-inset-bottom)); z-index: 6;
+    transform: translateX(-50%); transition: transform .35s cubic-bezier(.22,.9,.3,1), opacity .25s ease; }
+  body[data-mview="chat"] #workspace:not([hidden]) ~ .m-dock { transform: translate(-50%, 140%); opacity: 0; pointer-events: none; }
+  .m-dock > .m-nav { display: flex !important; position: relative !important; left: auto !important; bottom: auto !important; transform: none !important; opacity: 1 !important; pointer-events: auto !important; flex: none; }
+  .m-dock > .m-search { display: grid !important; place-items: center; position: relative !important; left: auto !important; bottom: auto !important; transform: none; opacity: 1 !important; pointer-events: auto !important; flex: none;
+    width: 54px; height: 54px; padding: 0; border-radius: 50%; border: 1px solid var(--nav-line); background: var(--nav-bg); color: var(--nav-ink, var(--t-ink)); cursor: pointer;
+    -webkit-backdrop-filter: blur(24px) saturate(180%); backdrop-filter: blur(24px) saturate(180%);
+    box-shadow: 0 4px 14px rgba(20,36,59,.16), inset 0 1px 0 rgba(255,255,255,.18); transition: transform .15s ease; }
+  .m-dock > .m-search:active { transform: scale(.94); }
 }
