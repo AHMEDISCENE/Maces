@@ -2744,3 +2744,6 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   opacity: 0; transform: translateY(6px) scale(.96); transform-origin: bottom right; pointer-events: none; transition: opacity .18s ease, transform .2s cubic-bezier(.22,.9,.3,1); }
 .cbox.tight.tools-open .ctools { opacity: 1; transform: none; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) { .cbox.tight .c-more, .cbox.tight .ctools { transition: none; } }
+
+/* Phone: the chat/General switcher belongs to Overview only; in the chat it is hidden and the tabs take the row. */
+body:not([data-mview="overview"]) .m-scope { display: none; }
