@@ -1739,3 +1739,62 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .mk-btn.swap:hover { background: #d3eddd; }
 .mk-btn.swap.on { background: #c9e9d5; }
 [data-theme="night"] .pc .pb-swap, [data-theme="night"] .mk-btn.swap { background: rgba(34, 178, 95, .18); color: #bdf0d1; }
+
+/* ---- Price alerts: a list of coins, and History ---- */
+.alert-card.al-list { padding: 20px 16px 12px; background: var(--panel); container-type: inline-size; }
+.al-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.al-top h4 { font-size: 20px; margin: 0 0 4px; white-space: normal; }
+.al-top .muted { margin: 0; }
+.al-add { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.al-empty { margin: 12px 0 8px; }
+.al-rows { list-style: none; margin: 0; padding: 0; }
+.al-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--divider); }
+.al-row.muted .al-coin b, .al-row.muted .al-ch { opacity: .55; }
+.al-coin { display: flex; flex-direction: column; gap: 2px; min-width: 0; border: 0; background: none; padding: 0; text-align: left; color: var(--ink); font: inherit; cursor: pointer; }
+.al-coin b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al-coin .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.al-coin:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.al-move { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.al-ch { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 14px; white-space: nowrap; }
+.al-track { display: block; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+.al-track > i { display: block; height: 100%; background: var(--navy); border-radius: 2px; }
+.al-row.fired .al-track > i { background: #b07a1e; }
+.al-fired { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #8a5f12; }
+[data-theme="night"] .al-fired { color: #f1c879; }
+.al-acts { display: flex; align-items: center; gap: 2px; }
+.al-pct { height: 32px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.al-pct:hover { border-color: var(--navy); }
+.al-ic { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.al-ic:hover { background: var(--theirs); color: var(--ink); }
+.al-ic.off { color: var(--muted); opacity: .7; }
+.al-pct:focus-visible, .al-ic:focus-visible, .al-coin:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.al-more { margin-top: 8px; }
+.hist-card { margin-top: 16px; }
+.mv-menu { min-width: 200px; }
+.mv-h { border-top: 0; padding-top: 2px; margin-top: 2px; }
+/* Market: add a coin, pick a % */
+.al-q { margin: 0 0 10px; }
+.al-steps { display: flex; flex-wrap: wrap; gap: 8px; }
+.al-step.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+[data-theme="night"] .al-step.on { color: #192f39; }
+.al-preview { margin: 12px 0 4px; font-size: 13px; color: var(--ink); }
+/* Pin form: four call types */
+.pin-seg { display: grid; grid-template-columns: repeat(4, 1fr); width: 100%; max-width: 420px; }
+.pin-seg button { padding: 8px 0; }
+.pin-hint { margin: 8px 0 10px; }
+.pin-row { gap: 8px; flex-wrap: wrap; }
+.sw-next { margin: 0 0 10px; padding: 10px 12px; border-radius: var(--r-s); background: #e3f4ea; color: #0c5f33; font-size: 13px; font-weight: 700; }
+[data-theme="night"] .sw-next { background: rgba(34, 178, 95, .18); color: #bdf0d1; }
+@media (max-width: 640px) {
+  .al-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "coin acts" "move move"; row-gap: 8px; }
+  .al-row > .al-coin { grid-area: coin; } .al-row > .al-move { grid-area: move; } .al-row > .al-acts { grid-area: acts; }
+  .al-ic { width: 44px; height: 44px; } .al-pct { height: 40px; }
+  .al-step { min-height: 44px; }
+}
+/* Narrow card (beside Top callers, or a phone): name and buttons on top, the move below */
+@container (max-width: 460px) {
+  .al-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "coin acts" "move move"; row-gap: 8px; }
+  .al-row > .al-coin { grid-area: coin; } .al-row > .al-move { grid-area: move; } .al-row > .al-acts { grid-area: acts; }
+  .al-move { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 6px; }
+  .al-move .al-track { flex: 1 1 80px; }
+}

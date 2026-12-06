@@ -28,6 +28,12 @@ export interface StoredMessage {
   sentAt: Date;
 }
 
+/** Buy and Long win when the price rises; Short and Sell win when it falls. */
+export type CallDirection = "buy" | "long" | "short" | "sell";
+export const CALL_DIRECTIONS = ["buy", "long", "short", "sell"] as const;
+export function bearish(direction: string | null | undefined): boolean { return direction === "short" || direction === "sell"; }
+export const DIRECTION_LABEL: Record<CallDirection, string> = { buy: "Buy", long: "Long", short: "Short", sell: "Sell" };
+
 export interface CallRow {
   id: number;
   conversationId: number;
@@ -45,7 +51,7 @@ export interface CallRow {
   riskLevelAtCall: Level;
   riskReasonsAtCall: string[];
   /** Set for calls pinned from the market drawer; null for tokens posted in the chat. */
-  direction: "long" | "short" | null;
+  direction: CallDirection | null;
   note: string | null;
   /** When the call stops showing, if the caller chose an expiry. */
   expiresAt: Date | null;
@@ -92,7 +98,7 @@ export class CallService extends EventEmitter {
    * A call pinned on purpose from the market drawer: "Long SOL". Price and risk are saved at this
    * moment and can't be edited later.
    */
-  async pin(p: { conversationId: number; userId: number; tokenAddress: string; direction: "long" | "short"; note: string | null; expiresInHours?: number | null }): Promise<CallRow | null> {
+  async pin(p: { conversationId: number; userId: number; tokenAddress: string; direction: CallDirection; note: string | null; expiresInHours?: number | null }): Promise<CallRow | null> {
     const token = await this.resolve(p.tokenAddress);
     if (!token) return null;
     const { price, reserve } = await this.price(token.address, true);
@@ -251,7 +257,7 @@ export class CallService extends EventEmitter {
       const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
       const move = changePct(r.price, end);
       if (move == null) continue;
-      const pct = r.direction === "short" ? -Number(move) : Number(move);
+      const pct = bearish(r.direction) ? -Number(move) : Number(move);
       if (!Number.isFinite(pct)) continue;
       const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, pic: picFor(r.avatar, r.pic_jid), results: [], best: null };
       g.results.push(pct);
@@ -284,7 +290,7 @@ export class CallService extends EventEmitter {
     for (const r of rows) {
       const move = changePct(r.price, now.get(r.token_address) ?? null);
       if (move == null || !Number.isFinite(Number(move))) continue;
-      const pct = r.direction === "short" ? -Number(move) : Number(move);
+      const pct = bearish(r.direction) ? -Number(move) : Number(move);
       const g = sums.get(r.cid) ?? { t: 0, n: 0 }; g.t += pct; g.n++; sums.set(r.cid, g);
     }
     for (const [cid, g] of sums) out.set(cid, g.t / g.n);

@@ -1,7 +1,8 @@
+import { CALL_DIRECTIONS } from "../calls/service.js";
 import { Decimal } from "decimal.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { distancePct, TargetLimitError, type AlertService } from "../alerts/service.js";
+import { DEFAULT_MOVE_PCT, distancePct, MAX_ACTIVE_TARGETS, TargetLimitError, type AlertService } from "../alerts/service.js";
 import type { CallService } from "../calls/service.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
@@ -264,7 +265,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
-    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(["long", "short"]), note: z.string().trim().max(140).optional(), expiresInHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).nullable().optional() }).strict().safeParse(req.body);
+    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(CALL_DIRECTIONS), note: z.string().trim().max(140).optional(), expiresInHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).nullable().optional() }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Invalid call" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
@@ -296,6 +297,92 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (body.data.conversationId != null && !(await followedOr404(uid, body.data.conversationId, reply))) return;
     if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
     return { unpinned: await ctx.calls.unpinAll(uid, body.data.conversationId) };
+  });
+
+  // ---- Price alerts as a list of coins: pinned coins (automatic), coins you added, and History ----
+  const pctBody = z.number().min(1).max(500);
+  app.get<{ Querystring: { conversationId?: string } }>("/api/coin-alerts", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const c = req.query.conversationId ? Number(req.query.conversationId) : null;
+    if (c != null && !(Number.isInteger(c) && c > 0)) return reply.code(400).send({ error: "Bad id" });
+    if (c != null && !(await followedOr404(uid, c, reply))) return;
+    const [list, history, levels] = await Promise.all([
+      ctx.alerts.coinList(uid, c), c != null ? ctx.alerts.history(uid, c) : Promise.resolve([]),
+      ctx.alerts.targetsFor(uid, null).then((t) => t.filter((x) => x.isYours && !x.crossedAt)),
+    ]);
+    const tokens = [...new Set([...list.pins, ...list.own, ...history, ...levels].map((x) => x.tokenAddress))];
+    const prices = ctx.calls ? await ctx.calls.currentPrices(tokens).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    const withMove = <T extends { tokenAddress: string; baseUsd: string }>(x: T) => {
+      const now = prices.get(x.tokenAddress) ?? null;
+      return { ...x, priceNowUsd: now, changePct: now != null ? new Decimal(now).div(x.baseUsd).minus(1).mul(100).toFixed(1) : null };
+    };
+    return {
+      pins: list.pins.map(withMove),
+      own: list.own.map(withMove),
+      levels: levels.map((t) => ({ id: t.id, tokenAddress: t.tokenAddress, symbol: t.symbol, direction: t.direction, targetUsd: t.targetUsd, priceNowUsd: prices.get(t.tokenAddress) ?? null })),
+      history: history.map((h) => {
+        const end = h.unpinned && h.endPriceUsd ? h.endPriceUsd : prices.get(h.tokenAddress) ?? null;
+        const move = end != null ? new Decimal(end).div(h.baseUsd).minus(1).mul(100) : null;
+        return { ...h, endPriceUsd: end, resultPct: move ? (h.direction === "short" || h.direction === "sell" ? move.neg() : move).toFixed(1) : null };
+      }),
+      defaultMovePct: DEFAULT_MOVE_PCT, ownLimit: MAX_ACTIVE_TARGETS,
+      attribution: "Data by CoinGecko",
+    };
+  });
+  app.put<{ Params: { callId: string } }>("/api/coin-alerts/pins/:callId", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const p = z.object({ callId: z.coerce.number().int().positive() }).safeParse(req.params);
+    const b = z.object({ movePct: pctBody.optional(), muted: z.boolean().optional(), removed: z.boolean().optional() }).strict().safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
+    if (!(await ctx.alerts.setPinPref(uid, p.data.callId, b.data))) return reply.code(404).send({ error: "Not found" });
+    return { ok: true };
+  });
+  app.post("/api/coin-alerts", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const b = z.object({ tokenAddress: SOLANA_KEY, movePct: pctBody.default(DEFAULT_MOVE_PCT) }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
+    const t = ctx.market ? await ctx.market.token(b.data.tokenAddress).catch(() => null) : null;
+    if (!t?.priceUsd || !(Number(t.priceUsd) > 0)) return reply.code(404).send({ error: "CoinGecko has no price for this token yet" });
+    try {
+      return { id: await ctx.alerts.addCoin(uid, { tokenAddress: b.data.tokenAddress, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct }) };
+    } catch (e) {
+      if (e instanceof TargetLimitError) return reply.code(409).send({ error: e.message });
+      throw e;
+    }
+  });
+  app.put<{ Params: { id: string } }>("/api/coin-alerts/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const p = idParam.safeParse(req.params);
+    const b = z.object({ movePct: pctBody }).strict().safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
+    if (!(await ctx.alerts.updateCoin(uid, p.data.id, b.data.movePct))) return reply.code(404).send({ error: "Not found" });
+    return { ok: true };
+  });
+  app.delete<{ Params: { id: string } }>("/api/coin-alerts/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await ctx.alerts.removeCoin(uid, p.data.id))) return reply.code(404).send({ error: "Not found" });
+    return { ok: true };
+  });
+  app.post("/api/coin-alerts/history/hide", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
+    const b = z.object({ conversationId: z.number().int().positive(), callId: z.number().int().positive().nullable().default(null) }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Invalid request" });
+    if (!(await followedOr404(uid, b.data.conversationId, reply))) return;
+    return { hidden: await ctx.alerts.hideHistory(uid, b.data.conversationId, b.data.callId) };
   });
 
   // ---- Price alerts on a level ----

@@ -635,7 +635,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 async function openConvo(id) {
   flushNote();
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
-  S.convo = null; S.activity = []; S.calls = []; S.alerts = []; S.callSel = 0; S.alertSel = 0;
+  S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
@@ -854,7 +854,7 @@ function renderMarketRow() {
   const target = call?.token.address || act?.token.address || SOL_MINT;
   box.append(el("div", { class: "acts" },
     el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"),
-    el("button", { class: "btn small", onclick: () => openMarket(null, target, "alert") }, icon("plus", 14), "Set alert")));
+    el("button", { class: "btn small", onclick: () => openMarket(null, target, "alert") }, icon("plus", 14), "Add coins")));
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
       el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
@@ -978,11 +978,13 @@ function unpinAllBtn(convoId, label) {
 }
 // A call's result always says what it is measured against.
 function since(r) { return el("span", { class: "since" }, pctEl(r, ""), r != null ? el("span", { class: "since-l", text: " since call" }) : ""); }
-function callTitle(c) { return (c.direction ? (c.direction === "long" ? "Long " : "Short ") : "") + (c.token.symbol || short(c.token.address)); }
+function callTitle(c) { return (c.direction ? dirLabel(c.direction) + " " : "") + (c.token.symbol || short(c.token.address)); }
+// Short and Sell calls win when the price falls.
+const bearish = (d) => d === "short" || d === "sell";
 function callResult(c) {
-  // A short gains when the price falls.
+  // A short or a sell gains when the price falls.
   if (c.changeSinceCallPct == null) return null;
-  return c.direction === "short" ? String(-Number(c.changeSinceCallPct)) : c.changeSinceCallPct;
+  return bearish(c.direction) ? String(-Number(c.changeSinceCallPct)) : c.changeSinceCallPct;
 }
 // ---- Quoting a pinned call in the chat ----
 // The quote goes out as WhatsApp quote text ("> 📌 Long SOL · ..."), so friends on WhatsApp
@@ -1020,7 +1022,9 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
+  out: ["M7 17 17 7", "M7 7h10v10"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
+  "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
+  note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
 };
 // Swap: two green arrows chasing each other, the same mark everywhere a token swap starts.
 const SWAP_ARROW = "M5.2 14.7C3.4 11.3 3.9 7.6 7.4 5.6 8.8 4.6 10.4 4 12.1 3.7V2.9c0-.7.4-.9 1-.6l5.8 2.6c.8.4.8 1 0 1.4l-5.8 2.7c-.6.3-1 .1-1-.6v-1.1C9.6 7.5 7.5 8.4 6.2 10 5.3 11.2 5 12.9 5.2 14.7z";
@@ -1242,15 +1246,10 @@ function renderBoard() {
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
       el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
   });
-  box.append(list, el("p", { class: "muted small board-note", text: "Live calls count at today's price, ended ones at the price when they were unpinned. A short wins when the price falls." }));
+  box.append(list, el("p", { class: "muted small board-note", text: "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls." }));
 }
 
 // ---- Price alerts ----
-async function loadPriceAlerts() {
-  const id = S.convoId;
-  try { const r = await api("GET", `/api/price-alerts?conversationId=${id}`); if (id !== S.convoId) return; S.alerts = r.alerts; } catch { S.alerts = []; }
-  renderPriceAlerts();
-}
 // ---- Private note for this chat: autosaves as you type, only you can see it ----
 const NOTE_MAX = 4000;
 let noteTimer = null, notePending = null;
@@ -1284,44 +1283,98 @@ function renderNote(n) {
 // Leaving a chat with unsaved typing saves it first, against the chat it was written in.
 function flushNote() { if (notePending) notePending(); }
 window.addEventListener("pagehide", flushNote);
-function sideOf(a) {
-  if (a.priceNowUsd == null || a.awayPct == null) return "no price yet";
-  const p = Number(a.priceNowUsd), t = Number(a.targetUsd);
-  const d = (Math.abs(p - t) / t * 100).toFixed(1);
-  return p >= t ? `${d}% above target` : `${d}% below target`;
+async function loadPriceAlerts() {
+  const id = S.convoId;
+  try { const r = await api("GET", `/api/coin-alerts?conversationId=${id}`); if (id !== S.convoId) return; S.coins = r; }
+  catch { S.coins = { pins: [], own: [], levels: [], history: [], defaultMovePct: 10, ownLimit: 10 }; }
+  renderPriceAlerts(); renderHistory();
 }
-function alertTitle(a) { return `${a.symbol || short(a.tokenAddress)} ${a.direction === "below" ? "<" : ">"} ${price(a.targetUsd)}`; }
+const MOVE_STEPS = [5, 10, 15, 20, 25, 50, 100];
+const dirLabel = (d) => ({ buy: "Buy", long: "Long", short: "Short", sell: "Sell" }[d] || "Call");
+// Choose a coin's % from a small menu under its button.
+function movePicker(anchor, cur, onPick) {
+  document.querySelector(".ci-menu")?.remove();
+  const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus(); } };
+  const menu = el("div", { class: "ci-menu mv-menu", role: "menu", "aria-label": "Alert when it moves" }, el("div", { class: "ci-mh mv-h", text: "Alert when it moves up or down" }),
+    ...MOVE_STEPS.map((v) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(Number(cur) === v), class: "ci-mi" + (Number(cur) === v ? " on" : ""), onclick: () => { close(); onPick(v); } },
+      Number(cur) === v ? icon("check", 16) : el("i", { class: "ci-mi-sp" }), el("span", { text: `${v}%` }))));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+  menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  menu.querySelector("[aria-checked=true]")?.focus() || menu.querySelector("button")?.focus();
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+}
+// Price alerts: a list of coins. Pinned coins join on their own; you add others. Each has a % trigger.
 function renderPriceAlerts() {
-  const box = $("price-alerts"); box.textContent = ""; box.className = "card alert-card";
-  const list = S.alerts;
-  if (!list.length) { box.append(el("h4", { text: "No price alerts" }), el("p", { class: "muted", text: "Set one or more levels from Market. Maces messages you on WhatsApp when one is crossed." }), el("button", { class: "btn small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "alert") }, icon("plus", 14), "Set alerts")); return; }
-  if (S.alertSel >= list.length) S.alertSel = 0;
-  const go = (i) => { S.alertSel = i; renderPriceAlerts(); $("price-alerts").focus({ preventScroll: true }); };
-  cardKeys(box, list.length, go, () => S.alertSel);
-  const a = list[S.alertSel];
-  box.classList.add(a.state);
-  const stateText = { watching: "Watching", close: "Getting close", crossed: "Level crossed" }[a.state];
-  const bar = a.awayPct != null ? Math.max(4, Math.min(100, 100 - Number(a.awayPct) * 4)) : 0;
-  box.append(
-    el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Price alerts · ${list.length}` }), cardNav(S.alertSel, list.length, "alert", go)),
-    el("h4", {}, el("button", { type: "button", class: "h-link", title: "Open in Market", onclick: () => openMarket(null, a.tokenAddress) }, alertTitle(a))),
-    el("p", {}, el("b", { class: a.state === "close" ? "lvl-caution" : a.state === "crossed" ? "lvl-danger" : null, text: stateText }), " · " + (a.shared ? (a.isYours ? "shared with chat" : "set by " + (a.setBy || "a member")) : "only you")),
-    el("div", { class: "bar" }, el("i", { style: `width:${a.state === "crossed" ? 100 : bar}%` })),
-    el("p", { class: "small", text: a.crossedAt && a.crossedPriceUsd ? `Crossed at ${price(a.crossedPriceUsd)} · ${ago(a.crossedAt)} · now ${price(a.priceNowUsd)}` : `Now ${price(a.priceNowUsd)} · ${sideOf(a)}` }),
-    el("div", { class: "row card-acts" },
-      el("button", { class: "btn small", onclick: () => openMarket(null, a.tokenAddress, "alert") }, icon("plus", 14), "Add levels"),
-      a.isYours ? el("button", { class: "btn small", text: a.state === "crossed" ? "Clear" : "Remove", onclick: () => {
-        // Hide it now, delete it only if Undo isn't pressed within a few seconds.
-        S.alerts = S.alerts.filter((x) => x.id !== a.id); renderPriceAlerts();
-        toast(a.state === "crossed" ? "Alert cleared" : "Alert removed", { label: "Undo", onClick: () => loadPriceAlerts(),
-          onTimeout: () => api("DELETE", `/api/price-alerts/${a.id}`).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
-      } }) : ""));
-  if (list.length > 1) {
-    const more = el("div", { class: "more pick", role: "listbox", "aria-label": "Price alerts" });
-    list.forEach((k, i) => more.append(el("button", { type: "button", class: "it" + (i === S.alertSel ? " on" : ""), role: "option", "aria-selected": String(i === S.alertSel), onclick: () => go(i) },
-      el("b", { text: alertTitle(k) }), el("span", { class: k.state === "close" ? "lvl-caution" : k.state === "crossed" ? "lvl-danger" : "muted", text: k.state === "crossed" ? "crossed" : k.state === "close" ? "close" : sideOf(k) }))));
-    box.append(more);
+  const box = $("price-alerts"); box.textContent = ""; box.className = "card alert-card al-list";
+  const d = S.coins || { pins: [], own: [], levels: [] };
+  const rows = [...d.pins.map((x) => ({ ...x, kind: "pin" })), ...d.own.map((x) => ({ ...x, kind: "own" }))];
+  const total = rows.length + d.levels.length;
+  const addBtn = el("button", { type: "button", class: "btn small al-add", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins");
+  box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { text: "Price alerts" }), el("p", { class: "muted small", text: total ? `${total} coin${total === 1 ? "" : "s"} · alerts on WhatsApp` : "Alerts on WhatsApp" })), addBtn));
+  if (!total) {
+    box.append(el("p", { class: "muted al-empty", text: "Coins pinned in this chat show up here on their own. Add any other coin to watch it too." }));
+    return;
   }
+  const list = el("ul", { class: "al-rows", "aria-label": "Price alert coins" });
+  const shown = S.alertsAll ? rows : rows.slice(0, 6);
+  for (const x of shown) {
+    const ch = x.changePct != null ? Number(x.changePct) : null;
+    const prog = ch != null ? Math.min(100, Math.abs(ch) / Number(x.movePct) * 100) : 0;
+    const who = x.kind === "pin" ? `${dirLabel(x.direction)} · ${x.mine ? "you" : x.caller || "a member"}` : "Added by you";
+    const fired = x.firedAt ? el("span", { class: "al-fired" }, icon("check", 12), `Alert sent ${ago(x.firedAt)}`) : "";
+    const pctBtn = el("button", { type: "button", class: "al-pct", "aria-haspopup": "menu", "aria-label": `Alert at ${x.movePct}% move. Change`, title: "Alert when it moves this much, up or down",
+      onclick: (ev) => movePicker(ev.currentTarget, x.movePct, async (v) => {
+        try { await api("PUT", x.kind === "pin" ? `/api/coin-alerts/pins/${x.callId}` : `/api/coin-alerts/${x.id}`, { movePct: v }); toast(`${x.symbol || "Coin"}: alert at ${v}%`); loadPriceAlerts(); }
+        catch (e) { toast(errText(e)); }
+      }) }, `±${Number(x.movePct)}%`);
+    const mute = x.kind === "pin" ? el("button", { type: "button", class: "al-ic" + (x.muted ? " off" : ""), "aria-pressed": String(!x.muted), "aria-label": x.muted ? `Messages off for ${x.symbol}. Turn on` : `Messages on for ${x.symbol}. Turn off`, title: x.muted ? "Messages off" : "Messages on",
+      onclick: async () => { try { await api("PUT", `/api/coin-alerts/pins/${x.callId}`, { muted: !x.muted }); toast(x.muted ? "Messages on" : "Messages off for this coin"); loadPriceAlerts(); } catch (e) { toast(errText(e)); } } }, icon(x.muted ? "bell-off" : "bell", 16)) : "";
+    const remove = el("button", { type: "button", class: "al-ic", "aria-label": `Remove ${x.symbol || "this coin"}`, title: "Remove", onclick: () => {
+      if (x.kind === "pin") S.coins.pins = S.coins.pins.filter((p) => p.callId !== x.callId); else S.coins.own = S.coins.own.filter((p) => p.id !== x.id);
+      renderPriceAlerts();
+      toast(`${x.symbol || "Coin"} removed`, { label: "Undo", onClick: () => loadPriceAlerts(),
+        onTimeout: () => (x.kind === "pin" ? api("PUT", `/api/coin-alerts/pins/${x.callId}`, { removed: true }) : api("DELETE", `/api/coin-alerts/${x.id}`)).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
+    } }, icon("x", 16));
+    list.append(el("li", { class: "al-row" + (x.firedAt ? " fired" : "") + (x.muted ? " muted" : "") },
+      el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openMarket(null, x.tokenAddress) },
+        el("b", { text: x.symbol || short(x.tokenAddress) }), el("span", { class: "muted small", text: who })),
+      el("div", { class: "al-move" },
+        el("span", { class: "al-ch" }, ch != null ? pctEl(x.changePct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: x.kind === "pin" ? " since pin" : " since added" })),
+        el("span", { class: "al-track", role: "img", "aria-label": ch != null ? `${Math.round(prog)}% of the way to the alert` : "No price yet" }, el("i", { style: `width:${prog}%` })),
+        fired),
+      el("div", { class: "al-acts" }, pctBtn, mute, remove)));
+  }
+  for (const l of d.levels) list.append(el("li", { class: "al-row" },
+    el("div", { class: "al-coin" }, el("b", { text: l.symbol || short(l.tokenAddress) }), el("span", { class: "muted small", text: `Price level: ${l.direction === "below" ? "below" : "above"} ${price(l.targetUsd)}` })),
+    el("div", { class: "al-move" }, el("span", { class: "muted small", text: l.priceNowUsd ? `Now ${price(l.priceNowUsd)}` : "No price yet" })),
+    el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": `Remove the ${l.symbol || ""} price level`, title: "Remove", onclick: async () => {
+      try { await api("DELETE", `/api/price-alerts/${l.id}`); loadPriceAlerts(); } catch (e) { toast(errText(e)); } } }, icon("x", 16)))));
+  box.append(list);
+  if (rows.length > 6) box.append(el("button", { type: "button", class: "link small al-more", onclick: () => { S.alertsAll = !S.alertsAll; renderPriceAlerts(); } }, S.alertsAll ? "Show fewer" : `Show all ${rows.length}`));
+}
+// History: calls in this chat that were unpinned or ended, last 30 days, until you clear them.
+function renderHistory() {
+  const box = $("alert-history"); if (!box) return;
+  const h = S.coins?.history || [];
+  box.hidden = !h.length; box.textContent = "";
+  if (!h.length) return;
+  const hide = async (callId) => {
+    try { await api("POST", "/api/coin-alerts/history/hide", { conversationId: S.convoId, callId }); loadPriceAlerts(); } catch (e) { toast(errText(e)); }
+  };
+  box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { text: "History" }), el("p", { class: "muted small", text: "Unpinned and ended calls from the last 30 days" })),
+    el("button", { type: "button", class: "link small", onclick: async () => { if (await confirmBox({ title: "Clear history?", body: "Clears these calls from your History in this chat. Nobody else's changes.", ok: "Clear history" })) hide(null); } }, "Clear history")));
+  const list = el("ul", { class: "al-rows" });
+  for (const x of h) list.append(el("li", { class: "al-row hist" },
+    el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openMarket(null, x.tokenAddress) },
+      el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
+    el("div", { class: "al-move" }, el("span", { class: "al-ch" }, x.resultPct != null ? pctEl(x.resultPct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: " result" })),
+      el("span", { class: "muted small", text: `Entry ${price(x.baseUsd)} · ${x.unpinned ? "unpinned at" : "now"} ${x.endPriceUsd ? price(x.endPriceUsd) : "no price"}` })),
+    el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": "Remove from History", title: "Remove from History", onclick: () => hide(x.callId) }, icon("x", 16)))));
+  box.append(list);
 }
 
 // ================= Drawers =================
@@ -1522,7 +1575,7 @@ async function openHoldings(m) {
     body.append(el("h3", { class: "pnl-h3", text: "Recent activity" }), list);
   }
   const row = el("div", { class: "row pnl-actions" },
-    el("button", { class: "btn", text: "Set alert on a position", onclick: () => openMarket(null, p.holdings[0]?.address || SOL_MINT, "alert") }));
+    el("button", { class: "btn", text: "Watch a position in price alerts", onclick: () => openMarket(null, p.holdings[0]?.address || SOL_MINT, "alert") }));
   if (m.isYou && S.me?.wallets?.[0]) {
     const w = S.me.wallets[0].id;
     row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
@@ -1617,7 +1670,7 @@ async function openMarket(query, address, focus) {
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: focus === "swap" && !address ? "Swap" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); } }, icon("x", 16)))), results, detail);
   let t = null;
@@ -1630,7 +1683,7 @@ async function openMarket(query, address, focus) {
       el("div", { class: "mk-chips" }, ...MAJOR_PICKS.map(([l, a]) => pick(l, a))),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
-      el("p", { class: "muted small", text: (focus === "swap" ? "Pick the coin you want to swap, or search" : "Search") + " by name, ticker or contract address. Verified tokens show first." })));
+      el("p", { class: "muted small", text: (focus === "swap" ? "Pick the coin you want to swap, or search" : focus === "alert" ? "Pick a coin to watch, or search" : "Search") + " by name, ticker or contract address. Verified tokens show first." })));
   };
   const run = async (q) => {
     results.textContent = "";
@@ -1730,54 +1783,57 @@ async function showToken(box, address, focus) {
   box.append(risk);
 
   // Forms that the action bar opens
-  let dir = "long";
-  const seg = el("div", { class: "seg" });
-  for (const d of ["long", "short"]) seg.append(el("button", { class: d === dir ? "on" : null, text: d === "long" ? "Long" : "Short", onclick: (ev) => { dir = d; seg.querySelectorAll("button").forEach((b) => b.classList.remove("on")); ev.target.classList.add("on"); } }));
+  // Call types: Buy and Long win when the price rises, Short and Sell when it falls.
+  let dir = "buy";
+  const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
+  for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
+    dir = d; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with SOL from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for SOL.` : "Long and Short are calls only. Nothing is bought or sold.";
+  } }));
+  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with SOL from your wallet.` });
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
   const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
     el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
     el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
   const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
     pinGo.disabled = true;
-    try { await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null }); toast(`Call pinned in ${chat.title}`); closeDrawer(); loadCalls(); }
+    try {
+      await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null });
+      toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
+      // Buy and Sell offer the real trade next; nothing happens unless you swap.
+      if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.form.querySelector(".sw-pin")?.setAttribute("hidden", ""); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+      else closeDrawer();
+    }
     catch (e) { toast(errText(e)); pinGo.disabled = false; }
   } });
   const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    el("div", { class: "row" }, seg, note, expiry, pinGo),
+    seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is sent to WhatsApp. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
-  // One or more levels at once, e.g. a stop below and a target above.
-  const guess = tk.priceUsd ? String(Number(Number(tk.priceUsd).toPrecision(3))) : "";
-  const levels = el("div", { class: "al-levels" });
-  const addLevel = (dir = "below", val = guess) => {
-    const side = el("select", { class: "field", "aria-label": "Direction" }, el("option", { value: "below", text: "falls below" }), el("option", { value: "above", text: "rises above" }));
-    side.value = dir;
-    const level = el("input", { class: "field", inputmode: "decimal", placeholder: "Price in $", "aria-label": "Price in dollars", style: "width:130px", value: val });
-    const row = el("div", { class: "row al-level" }, el("span", { class: "al-lead", text: `When ${tk.symbol || "it"}` }), side, level,
-      el("button", { type: "button", class: "al-x", "aria-label": "Remove this level", onclick: () => { row.remove(); syncLevels(); } }, icon("x", 14)));
-    levels.append(row); syncLevels(); return level;
+  // Price alerts: add this coin to your list with a move trigger (pinned coins are on it already).
+  const inList = [...(S.coins?.pins || []), ...(S.coins?.own || [])].find((x) => x.tokenAddress === tk.address);
+  let movePick = Number(inList?.movePct) || S.coins?.defaultMovePct || 10;
+  const steps = el("div", { class: "al-steps", role: "radiogroup", "aria-label": "Alert when it moves" }, ...MOVE_STEPS.map((v) =>
+    el("button", { type: "button", role: "radio", class: "mk-chip al-step" + (v === movePick ? " on" : ""), "aria-checked": String(v === movePick), onclick: (ev) => {
+      movePick = v; steps.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === ev.currentTarget); b.setAttribute("aria-checked", String(b === ev.currentTarget)); }); syncAl();
+    } }, `${v}%`)));
+  const alPreview = el("p", { class: "al-preview" });
+  const syncAl = () => {
+    const p = num(inList?.baseUsd) || num(tk.priceUsd);
+    alPreview.textContent = p ? `Maces messages your WhatsApp if ${tk.symbol || "it"} goes above ${price(String(p * (1 + movePick / 100)))} or below ${price(String(p * (1 - movePick / 100)))}.` : "Maces messages your WhatsApp when it moves this much.";
   };
-  const syncLevels = () => {
-    const rows = [...levels.children];
-    rows.forEach((r, i) => { r.querySelector(".al-x").hidden = rows.length < 2; r.querySelector(".al-lead").textContent = i ? "or when it" : `When ${tk.symbol || "it"}`; });
-    saveAl.textContent = rows.length > 1 ? `Save ${rows.length} alerts` : "Save alert";
-    moreAl.hidden = rows.length >= 4;
-  };
-  const share = el("input", { type: "checkbox", role: "switch", checked: !!chat });
-  const saveAl = el("button", { class: "btn primary", text: "Save alert", onclick: async () => {
-    const rows = [...levels.children].map((r) => ({ dir: r.querySelector("select").value, v: r.querySelector("input").value.trim().replace(/[$,\s]/g, ""), input: r.querySelector("input") }));
-    const bad = rows.find((r) => !/^\d+(\.\d+)?$/.test(r.v));
-    if (bad) { bad.input.focus(); return toast("Type a price, like 78 or 0.0001"); }
-    saveAl.disabled = true; let saved = 0;
+  const saveAl = el("button", { class: "btn primary", text: inList ? "Update alert" : "Add coin", onclick: async () => {
+    saveAl.disabled = true;
     try {
-      for (const r of rows) { await api("POST", "/api/price-alerts", { tokenAddress: tk.address, direction: r.dir, targetUsd: r.v, conversationId: chat && share.checked ? chat.id : null }); saved++; }
-      toast(`${saved === 1 ? "Price alert" : saved + " price alerts"} saved. Maces messages you on WhatsApp when a level is crossed.`); closeDrawer(); loadPriceAlerts();
-    } catch (e) { toast((saved ? `Saved ${saved}, then: ` : "") + errText(e)); saveAl.disabled = false; if (saved) loadPriceAlerts(); }
+      if (inList?.callId) await api("PUT", `/api/coin-alerts/pins/${inList.callId}`, { movePct: movePick });
+      else await api("POST", "/api/coin-alerts", { tokenAddress: tk.address, movePct: movePick });
+      toast(`${tk.symbol || "Coin"} added to price alerts at ±${movePick}%`); closeDrawer(); loadPriceAlerts();
+    } catch (e) { toast(errText(e)); saveAl.disabled = false; }
   } });
-  const moreAl = el("button", { type: "button", class: "link small al-more", onclick: () => { const cur = levels.lastElementChild?.querySelector("select").value; addLevel(cur === "below" ? "above" : "below").focus(); } }, icon("plus", 13), "Add another level");
-  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set price alerts" }),
-    levels, el("div", { class: "row al-foot" }, moreAl, chat ? el("label", { class: "small al-share" }, share, `Share with ${chat.title}`) : "", saveAl),
-    el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when a level is crossed. Up to 10 alerts at a time." }));
-  const level = addLevel();
+  syncAl();
+  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: inList ? `${tk.symbol || "This coin"} is in your price alerts` : `Add ${tk.symbol || "this coin"} to price alerts` }),
+    el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
+    steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
+    el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
   const swap = swapForm(tk, chat);
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
   const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
@@ -1787,7 +1843,7 @@ async function showToken(box, address, focus) {
   const show = (f) => {
     const open = f.hidden;
     for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
-    if (open) (f === alertForm ? level : f === pinForm ? note : swap.amount).focus({ preventScroll: true });
+    if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : swap.amount).focus({ preventScroll: true });
   };
 
   // Action bar, pinned to the bottom of the drawer
@@ -1871,7 +1927,7 @@ function swapForm(tk, chat) {
   const riskBox = lvl === "danger" ? el("label", { class: "sw-risk danger" }, riskOk, el("span", {}, el("b", { text: "Maces rates this token Danger. " }), riskWhy(lvl, tk.risk.reasons) + ". I understand and still want to buy."))
     : lvl === "caution" ? el("p", { class: "sw-risk caution" }, icon("warn", 14), el("span", {}, el("b", { text: "Caution: " }), riskWhy(lvl, tk.risk.reasons))) : "";
   const pinAfter = el("input", { type: "checkbox", role: "switch", "aria-label": `Pin as a Long call in ${chat?.title || "this chat"}` });
-  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, `Pin as a Long call in ${chat.title}`) : "";
+  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, el("span", { text: `Pin as a Buy call in ${chat.title}` })) : "";
   const go = el("button", { class: "btn primary sw-go", text: "Swap", disabled: true, onclick: () => doSwap() });
   const done = el("div", { class: "sw-done", hidden: true });
   const form = el("section", { class: "mk-form sw", hidden: true }, el("h3", { text: `Swap ${sym}` }), seg,
@@ -1886,6 +1942,7 @@ function swapForm(tk, chat) {
   function sync() {
     // Buy: pay [amount] [SOL v] for the token. Sell: sell [amount] TOKEN for [SOL v].
     lead.textContent = mode === "buy" ? "Pay" : "Sell";
+    if (pinRow) pinRow.lastChild.textContent = `Pin as a ${mode === "buy" ? "Buy" : "Sell"} call in ${chat.title}`;
     unit.textContent = mode === "buy" ? "" : sym; unit.hidden = mode === "buy";
     tail.textContent = mode === "buy" ? "" : "for"; tail.hidden = mode === "buy";
     baseSel.hidden = false;
@@ -1949,7 +2006,7 @@ function swapForm(tk, chat) {
         result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
       toast(`Swap done: ${fmtAmt(got, m === "buy" ? tk.decimals : b.decimals)} ${outSym}`);
       if (m === "buy" && chat && pinAfter.checked) {
-        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: "long", note: "Bought via Maces", expiresInHours: null }); toast(`Pinned as a Long call in ${chat.title}`); loadCalls(); }
+        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: mode === "buy" ? "buy" : "sell", note: mode === "buy" ? "Bought via Maces" : "Sold via Maces", expiresInHours: null }); toast(`Pinned as a Long call in ${chat.title}`); loadCalls(); }
         catch (e) { toast("Swap done, but the call wasn't pinned: " + errText(e)); }
       }
       amount.value = ""; quote = null; sync();
@@ -1961,7 +2018,9 @@ function swapForm(tk, chat) {
     }
   }
   sync();
-  return { form, amount };
+  // Buy or sell from outside, e.g. right after pinning a Buy or Sell call.
+  const setMode = (m) => { seg.querySelectorAll("button")[m === "sell" ? 1 : 0].click(); };
+  return { form, amount, setMode };
 }
 async function drawChart(box, tk, frame) {
   box.textContent = "";
@@ -1976,7 +2035,10 @@ async function drawChart(box, tk, frame) {
   const pins = S.calls.filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
     .map((c) => ({ c, t: new Date(c.calledAt).getTime() / 1000, p: Number(c.priceAtCallUsd) }));
   const inRange = pins.filter((x) => x.t >= t0 && x.t <= t1);
-  const lines = S.alerts.filter((a) => a.tokenAddress === tk.address && !a.crossedAt).map((a) => ({ a, p: Number(a.targetUsd) }));
+  // Alert triggers for this coin: its % band from the base price, and any old price levels.
+  const coinsHere = [...(S.coins?.pins || []), ...(S.coins?.own || [])].filter((x) => x.tokenAddress === tk.address && !x.firedAt && !x.muted);
+  const lines = [...new Map(coinsHere.flatMap((x) => [1, -1].map((sgn) => { const p = Number(x.baseUsd) * (1 + sgn * Number(x.movePct) / 100); return [p.toPrecision(6), { p, label: `Alert ${sgn > 0 ? "+" : "−"}${Number(x.movePct)}%` }]; }))).values(),
+    ...(S.coins?.levels || []).filter((l) => l.tokenAddress === tk.address).map((l) => ({ p: Number(l.targetUsd), label: `Alert ${l.direction === "below" ? "<" : ">"} ${price(l.targetUsd)}` }))];
 
   let hi = Math.max(...candles.map((c) => c.h)), lo = Math.min(...candles.map((c) => c.l));
   for (const x of inRange) { hi = Math.max(hi, x.p); lo = Math.min(lo, x.p); }
@@ -2018,18 +2080,18 @@ async function drawChart(box, tk, frame) {
   svg.append(svgEl("path", { d: `${line} L${pts[pts.length - 1][0].toFixed(1)} ${H} L${pts[0][0].toFixed(1)} ${H} Z`, fill: `url(#${gid})` }));
   svg.append(svgEl("path", { d: line, fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
   const overlay = el("div", { class: "chart-pins" });
-  for (const { a, p } of lines) {
+  for (const { p, label } of lines) {
     if (p > hi || p < lo) continue;
     svg.append(svgEl("line", { x1: 0, x2: W, y1: y(p), y2: y(p), stroke: "#ad832d", "stroke-width": 1, "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke" }));
-    overlay.append(el("span", { class: "chart-level", style: `top:${(y(p) / H * 100).toFixed(2)}%`, text: `Alert ${a.direction === "below" ? "<" : ">"} ${price(a.targetUsd)}` }));
+    overlay.append(el("span", { class: "chart-level", style: `top:${(y(p) / H * 100).toFixed(2)}%`, text: label }));
   }
   for (const { c, t, p } of inRange) {
     const left = (xt(t) / W * 100).toFixed(2), top = (y(p) / H * 100).toFixed(2);
-    svg.append(svgEl("line", { x1: xt(t), x2: xt(t), y1: 0, y2: H, stroke: c.direction === "short" ? "#a33c31" : "#173b56", "stroke-width": 1, "stroke-dasharray": "2 3", "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: xt(t), x2: xt(t), y1: 0, y2: H, stroke: bearish(c.direction) ? "#a33c31" : "#173b56", "stroke-width": 1, "stroke-dasharray": "2 3", "vector-effect": "non-scaling-stroke" }));
     const who = c.caller.isYou ? "You" : (c.caller.name || "Member");
-    const tip = `${c.direction === "short" ? "Short" : "Long"} by ${who} · ${price(c.priceAtCallUsd)} entry · ${ago(c.calledAt)}` + (c.note ? ` · “${c.note}”` : "");
-    overlay.append(el("span", { class: "chart-pin " + (c.direction === "short" ? "short" : "long") + (Number(left) > 70 ? " flip" : ""), style: `left:${left}%;top:${top}%`, title: tip, tabindex: "0", "aria-label": tip },
-      el("i"), el("b", {}, icon(c.direction === "short" ? "tri-down" : "tri-up", 9), ` ${who}`)));
+    const tip = `${dirLabel(c.direction || "long")} by ${who} · ${price(c.priceAtCallUsd)} entry · ${ago(c.calledAt)}` + (c.note ? ` · “${c.note}”` : "");
+    overlay.append(el("span", { class: "chart-pin " + (bearish(c.direction) ? "short" : "long") + (Number(left) > 70 ? " flip" : ""), style: `left:${left}%;top:${top}%`, title: tip, tabindex: "0", "aria-label": tip },
+      el("i"), el("b", {}, icon(bearish(c.direction) ? "tri-down" : "tri-up", 9), ` ${who}`)));
   }
   const fmt = (t) => { const d = new Date(t * 1000); return frame === "1w" ? d.toLocaleDateString([], { month: "short", day: "numeric" }) : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   // Hover (or drag on a phone) to read the price at any point.

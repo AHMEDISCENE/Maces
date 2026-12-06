@@ -107,4 +107,46 @@ run("personal alerts", () => {
     expect(recent.map((r) => r.kind)).toEqual(["risk_worse", "price_move"]);
     expect(recent[0]!.delivery).toBe("queued");
   });
+  it("price alert coins: every follower gets pinned coins with a % trigger, once; muted and removed stay quiet; History lists ended calls", async () => {
+    const coinMsgs = async (u: number) => (await db.query("SELECT body FROM alerts WHERE user_id = $1 AND kind = 'coin_move' ORDER BY id", [u])).rows.map((r) => r.body as string);
+    const u2 = (await db.query("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0].id;
+    const u3 = (await db.query("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0].id;
+    const conv = (await db.query("INSERT INTO conversations (external_id, kind, title) VALUES ('1203630001@g.us','group','Sample Degens') RETURNING id::int AS id")).rows[0].id;
+    await db.query("INSERT INTO follows (user_id, conversation_id) VALUES ($1,$3),($2,$3)", [u2, u3, conv]);
+    const call = (await db.query(
+      `INSERT INTO calls (conversation_id, token_address, symbol, called_at, risk_level_at_call, price_at_call_usd, direction, caller_name)
+       VALUES ($1,$2,'WIF',now(),'ok','1','sell','Sample Ade') RETURNING id::int AS id`, [conv, WIF])).rows[0].id;
+    await alerts.addCoin(u2, { tokenAddress: WIF, symbol: "WIF", priceNowUsd: "1.5", movePct: 50 });
+    await alerts.setPinPref(u3, call, { muted: true });
+
+    wifPrice = "1.05"; // +5% from the pin, -30% from the added base: nothing yet
+    await alerts.runOnce();
+    expect(await coinMsgs(u2)).toEqual([]);
+
+    wifPrice = "1.2"; // +20% from the pin
+    await alerts.runOnce();
+    expect(await coinMsgs(u2)).toEqual([expect.stringContaining("WIF is up 20.0% since Sample Ade's Sell call in Sample Degens")]);
+    expect(await coinMsgs(u3)).toEqual([]); // muted
+    await alerts.runOnce();
+    expect(await coinMsgs(u2)).toHaveLength(1); // once
+
+    wifPrice = "0.7"; // -53% from the coin added at 1.5
+    await alerts.runOnce();
+    expect((await coinMsgs(u2)).at(-1)).toContain("since you added it");
+    const list = await alerts.coinList(u2, conv);
+    expect(list.pins[0]!.firedAt).not.toBeNull();
+    expect(list.own[0]!.firedAt).not.toBeNull();
+
+    // A new % starts watching again; removing takes it off the list
+    await alerts.setPinPref(u2, call, { movePct: 25 });
+    expect((await alerts.coinList(u2, conv)).pins[0]!.firedAt).toBeNull();
+    await alerts.setPinPref(u2, call, { removed: true });
+    expect((await alerts.coinList(u2, conv)).pins).toEqual([]);
+
+    // Unpinned: into History until cleared
+    await db.query("UPDATE calls SET unpinned_at = now(), price_at_unpin_usd = '0.8' WHERE id = $1", [call]);
+    expect((await alerts.history(u3, conv)).map((h) => h.callId)).toEqual([call]);
+    await alerts.hideHistory(u3, conv, null);
+    expect(await alerts.history(u3, conv)).toEqual([]);
+  });
 });

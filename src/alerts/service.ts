@@ -8,6 +8,7 @@ import { isLikelySpam } from "../portfolio/engine.js";
 import { cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenRisk, type Level } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
+import { bearish, DIRECTION_LABEL, type CallDirection } from "../calls/service.js";
 import { MAX_ALERTS_PER_RUN, MIN_VALUE_USD, MOVE_WINDOW_MS, priceMove, priceMoveMessage, riskWorse, riskWorseMessage } from "./rules.js";
 
 type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
@@ -38,6 +39,13 @@ export const MAX_ACTIVE_TARGETS = 10;
 export const CALL_DRAWDOWN_PCT = 70;
 
 export class TargetLimitError extends Error {}
+/** Default trigger for a coin in price alerts: a move this far up or down from its base price. */
+export const DEFAULT_MOVE_PCT = 10;
+/** History shows unpinned and expired calls from the last 30 days. */
+export const HISTORY_DAYS = 30;
+
+/** Signed % move from base to now. */
+function movePct(base: string, now: string): Decimal { return new Decimal(now).div(base).minus(1).mul(100); }
 
 export function targetCrossed(direction: "below" | "above", target: string, price: string): boolean {
   return direction === "below" ? new Decimal(price).lt(target) : new Decimal(price).gt(target);
@@ -128,9 +136,10 @@ export class AlertService {
     const watched = await this.watchedHoldings();
     const targets = await this.activeTargets();
     const calls = await this.callsToWatch();
-    if (!watched.length && !targets.length && !calls.length) return 0;
+    const coins = await this.coinsToWatch();
+    if (!watched.length && !targets.length && !calls.length && !coins.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
-    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address)])]);
+    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address), ...coins.map((c) => c.token_address)])]);
     if (keys.length) await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
     const info = await this.latestInfo(keys);
     const now = this.now();
@@ -161,15 +170,41 @@ export class AlertService {
       const price = prices[c.token_address] ?? null;
       if (price == null) continue;
       const move = new Decimal(price).div(c.price).minus(1).mul(100);
-      const result = c.direction === "short" ? move.neg() : move;
+      const result = bearish(c.direction) ? move.neg() : move;
       if (result.gt(-CALL_DRAWDOWN_PCT)) continue;
       const done = await this.db.query("UPDATE calls SET drawdown_alerted_at = $2 WHERE id = $1 AND drawdown_alerted_at IS NULL RETURNING id", [c.id, now]);
       if (!done.rowCount) continue;
       changed(c.conversation_id, "calls");
       if (c.user_id == null || (perUser.get(c.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
-      const dir = c.direction === "short" ? "Short" : "Long";
+      const dir = DIRECTION_LABEL[(c.direction ?? "long") as CallDirection] ?? "Long";
       const body = `Maces alert: your ${dir} ${c.symbol || "call"} in ${c.title || "a chat"} is down ${result.abs().toFixed(0)}% since the call ($${fmtUsd(c.price)} to $${fmtUsd(price)}).` + "\n" + "Data by CoinGecko. Not financial advice.";
       await this.deliver(c.user_id, c.token_address, "call_drawdown", body);
+      created++;
+      perUser.set(c.user_id, (perUser.get(c.user_id) ?? 0) + 1);
+    }
+
+    // Coins in price alerts (pinned in a followed chat, or added yourself): once, when the price has
+    // moved the person's % up or down from the base. Each person gets their own message.
+    for (const c of coins) {
+      const price = prices[c.token_address] ?? null;
+      if (price == null) continue;
+      const pct = movePct(c.base, price);
+      if (pct.abs().lt(c.move_pct)) continue;
+      const done = c.call_id != null
+        ? await this.db.query(
+          `INSERT INTO call_alert_prefs (user_id, call_id, fired_at, fired_price_usd) VALUES ($1,$2,$3,$4)
+           ON CONFLICT (user_id, call_id) DO UPDATE SET fired_at = EXCLUDED.fired_at, fired_price_usd = EXCLUDED.fired_price_usd
+           WHERE call_alert_prefs.fired_at IS NULL RETURNING user_id`, [c.user_id, c.call_id, now, price])
+        : await this.db.query("UPDATE coin_alerts SET fired_at = $2, fired_price_usd = $3 WHERE id = $1 AND fired_at IS NULL RETURNING id", [c.coin_id, now, price]);
+      if (!done.rowCount) continue;
+      if ((perUser.get(c.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
+      const sym = c.symbol || "token";
+      const way = pct.gt(0) ? "up" : "down";
+      const from = c.call_id != null
+        ? `since ${c.caller ? c.caller + "'s" : "the"} ${DIRECTION_LABEL[(c.direction ?? "long") as CallDirection] ?? ""} call in ${c.title || "a chat"}`.replace("  ", " ")
+        : "since you added it";
+      const body = `Maces alert: ${sym} is ${way} ${pct.abs().toFixed(1)}% ${from} ($${fmtUsd(c.base)} to $${fmtUsd(price)}).` + "\n" + "Data by CoinGecko. Not financial advice.";
+      await this.deliver(c.user_id, c.token_address, "coin_move", body);
       created++;
       perUser.set(c.user_id, (perUser.get(c.user_id) ?? 0) + 1);
     }
@@ -225,7 +260,7 @@ export class AlertService {
     return created;
   }
 
-  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown", body: string): Promise<void> {
+  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
     const me = this.wa?.status(userId).me;
     if (this.wa && me?.pn) {
@@ -284,6 +319,133 @@ export class AlertService {
       crossedAt: r.crossed_at as Date | null,
       crossedPriceUsd: r.crossed_price_usd as string | null,
     }));
+  }
+
+  /** Coins waiting for their move: pinned coins for every follower who has not muted or removed them, and own coins. */
+  private async coinsToWatch() {
+    const { rows } = await this.db.query<{ user_id: number; call_id: number | null; coin_id: number | null; token_address: string; symbol: string | null;
+      base: string; move_pct: string; direction: string | null; caller: string | null; title: string | null }>(
+      `SELECT * FROM (
+         SELECT f.user_id::int AS user_id, c.id::int AS call_id, NULL::int AS coin_id, c.token_address, c.symbol, c.price_at_call_usd::text AS base,
+                COALESCE(p.move_pct, $1)::text AS move_pct, c.direction,
+                COALESCE(contact_name(f.user_id, c.caller_pn, c.caller_lid), c.caller_name) AS caller, v.title
+         FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id JOIN conversations v ON v.id = c.conversation_id
+         LEFT JOIN call_alert_prefs p ON p.user_id = f.user_id AND p.call_id = c.id
+         WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now()) AND c.price_at_call_usd > 0
+           AND (p.user_id IS NULL OR (NOT p.muted AND p.removed_at IS NULL AND p.fired_at IS NULL))
+         ORDER BY c.called_at DESC LIMIT 3000) pins
+       UNION ALL
+       SELECT user_id::int, NULL, id::int, token_address, symbol, base_price_usd::text, move_pct::text, NULL, NULL, NULL
+       FROM coin_alerts WHERE removed_at IS NULL AND fired_at IS NULL`,
+      [DEFAULT_MOVE_PCT],
+    );
+    return rows;
+  }
+
+  // ---- Price alerts as a list of coins ----
+
+  /** Your price alert coins: pins in this chat (or every followed chat), coins you added, and old price levels. */
+  async coinList(userId: number, conversationId: number | null) {
+    const pins = await this.db.query(
+      `SELECT c.id::int AS call_id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.direction, c.price_at_call_usd::text AS base,
+              COALESCE(p.move_pct, $3)::text AS move_pct, COALESCE(p.muted, false) AS muted, p.fired_at, p.fired_price_usd::text AS fired_price,
+              COALESCE(contact_name($1, c.caller_pn, c.caller_lid), c.caller_name) AS caller, c.pinned_by = $1 AS mine, c.called_at
+       FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       LEFT JOIN call_alert_prefs p ON p.user_id = $1 AND p.call_id = c.id
+       WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now()) AND c.price_at_call_usd > 0
+         AND p.removed_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2)
+       ORDER BY c.called_at DESC LIMIT 50`,
+      [userId, conversationId, DEFAULT_MOVE_PCT],
+    );
+    const own = await this.db.query(
+      `SELECT id::int AS id, token_address, symbol, base_price_usd::text AS base, move_pct::text AS move_pct, fired_at, fired_price_usd::text AS fired_price, created_at
+       FROM coin_alerts WHERE user_id = $1 AND removed_at IS NULL ORDER BY created_at DESC`,
+      [userId],
+    );
+    return {
+      pins: pins.rows.map((r) => ({ callId: r.call_id as number, tokenAddress: r.token_address as string, symbol: r.symbol as string | null,
+        direction: r.direction as CallDirection | null, caller: r.caller as string | null, mine: !!r.mine, baseUsd: r.base as string,
+        movePct: r.move_pct as string, muted: !!r.muted, firedAt: r.fired_at as Date | null, firedPriceUsd: r.fired_price as string | null, since: r.called_at as Date })),
+      own: own.rows.map((r) => ({ id: r.id as number, tokenAddress: r.token_address as string, symbol: r.symbol as string | null, baseUsd: r.base as string,
+        movePct: r.move_pct as string, firedAt: r.fired_at as Date | null, firedPriceUsd: r.fired_price as string | null, since: r.created_at as Date })),
+    };
+  }
+
+  /** Change your copy of a pinned coin: its %, muted, or removed from your list. Only for chats you follow. */
+  async setPinPref(userId: number, callId: number, patch: { movePct?: number; muted?: boolean; removed?: boolean }): Promise<boolean> {
+    const ok = await this.db.query("SELECT 1 FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1 WHERE c.id = $2", [userId, callId]);
+    if (!ok.rowCount) return false;
+    await this.db.query(
+      `INSERT INTO call_alert_prefs (user_id, call_id, move_pct, muted, removed_at) VALUES ($1, $2, $3, COALESCE($4, false), CASE WHEN $5 THEN now() END)
+       ON CONFLICT (user_id, call_id) DO UPDATE SET
+         move_pct = COALESCE($3, call_alert_prefs.move_pct),
+         muted = COALESCE($4, call_alert_prefs.muted),
+         removed_at = CASE WHEN $5 IS NULL THEN call_alert_prefs.removed_at WHEN $5 THEN now() END,
+         -- a new % starts watching again
+         fired_at = CASE WHEN $3 IS NOT NULL AND $3 IS DISTINCT FROM call_alert_prefs.move_pct THEN NULL ELSE call_alert_prefs.fired_at END,
+         fired_price_usd = CASE WHEN $3 IS NOT NULL AND $3 IS DISTINCT FROM call_alert_prefs.move_pct THEN NULL ELSE call_alert_prefs.fired_price_usd END`,
+      [userId, callId, patch.movePct ?? null, patch.muted ?? null, patch.removed ?? null],
+    );
+    return true;
+  }
+
+  /** Add a coin yourself. Pinned coins never count toward the limit. */
+  async addCoin(userId: number, c: { tokenAddress: string; symbol: string | null; priceNowUsd: string; movePct: number }): Promise<number> {
+    const n = await this.db.query<{ n: number }>(
+      `SELECT (SELECT count(*) FROM coin_alerts WHERE user_id = $1 AND removed_at IS NULL)
+            + (SELECT count(*) FROM price_targets WHERE user_id = $1 AND crossed_at IS NULL AND cleared_at IS NULL) AS n`, [userId]);
+    if (Number(n.rows[0]?.n ?? 0) >= MAX_ACTIVE_TARGETS) throw new TargetLimitError(`You can add ${MAX_ACTIVE_TARGETS} coins yourself. Remove one first. Pinned coins don't count.`);
+    const dup = await this.db.query<{ id: number }>("SELECT id::int AS id FROM coin_alerts WHERE user_id = $1 AND token_address = $2 AND removed_at IS NULL", [userId, c.tokenAddress]);
+    if (dup.rows[0]) {
+      await this.db.query("UPDATE coin_alerts SET move_pct = $2, base_price_usd = $3, fired_at = NULL, fired_price_usd = NULL WHERE id = $1", [dup.rows[0].id, c.movePct, c.priceNowUsd]);
+      return dup.rows[0].id;
+    }
+    const r = await this.db.query<{ id: number }>(
+      "INSERT INTO coin_alerts (user_id, token_address, symbol, base_price_usd, move_pct) VALUES ($1,$2,$3,$4,$5) RETURNING id::int AS id",
+      [userId, c.tokenAddress, c.symbol, c.priceNowUsd, c.movePct]);
+    return r.rows[0]!.id;
+  }
+
+  async updateCoin(userId: number, id: number, movePct: number): Promise<boolean> {
+    const r = await this.db.query(
+      `UPDATE coin_alerts SET move_pct = $3,
+         fired_at = CASE WHEN move_pct <> $3 THEN NULL ELSE fired_at END, fired_price_usd = CASE WHEN move_pct <> $3 THEN NULL ELSE fired_price_usd END
+       WHERE id = $1 AND user_id = $2 AND removed_at IS NULL`, [id, userId, movePct]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  async removeCoin(userId: number, id: number): Promise<boolean> {
+    const r = await this.db.query("UPDATE coin_alerts SET removed_at = now() WHERE id = $1 AND user_id = $2 AND removed_at IS NULL", [id, userId]);
+    return (r.rowCount ?? 0) > 0;
+  }
+
+  /** Unpinned and expired calls in this chat from the last 30 days, until you clear them. */
+  async history(userId: number, conversationId: number) {
+    const { rows } = await this.db.query(
+      `SELECT c.id::int AS call_id, c.token_address, c.symbol, c.direction, c.price_at_call_usd::text AS base, c.price_at_unpin_usd::text AS end_price,
+              COALESCE(c.unpinned_at, c.expires_at) AS ended_at, c.called_at, c.unpinned_at IS NOT NULL AS unpinned,
+              COALESCE(contact_name($1, c.caller_pn, c.caller_lid), c.caller_name) AS caller, c.pinned_by = $1 AS mine
+       FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       LEFT JOIN call_alert_prefs p ON p.user_id = $1 AND p.call_id = c.id
+       WHERE c.conversation_id = $2 AND c.price_at_call_usd > 0 AND c.called_at > now() - ($3 || ' days')::interval
+         AND (c.unpinned_at IS NOT NULL OR c.expires_at <= now()) AND p.history_hidden_at IS NULL
+       ORDER BY COALESCE(c.unpinned_at, c.expires_at) DESC LIMIT 50`,
+      [userId, conversationId, String(HISTORY_DAYS)],
+    );
+    return rows.map((r) => ({ callId: r.call_id as number, tokenAddress: r.token_address as string, symbol: r.symbol as string | null,
+      direction: r.direction as CallDirection | null, caller: r.caller as string | null, mine: !!r.mine, baseUsd: r.base as string,
+      endPriceUsd: r.end_price as string | null, unpinned: !!r.unpinned, endedAt: r.ended_at as Date, calledAt: r.called_at as Date }));
+  }
+
+  /** Hide calls from your History: one, or all of this chat's. */
+  async hideHistory(userId: number, conversationId: number, callId: number | null): Promise<number> {
+    const r = await this.db.query(
+      `INSERT INTO call_alert_prefs (user_id, call_id, history_hidden_at)
+       SELECT $1, c.id, now() FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       WHERE c.conversation_id = $2 AND ($3::bigint IS NULL OR c.id = $3) AND (c.unpinned_at IS NOT NULL OR c.expires_at <= now())
+       ON CONFLICT (user_id, call_id) DO UPDATE SET history_hidden_at = now()`,
+      [userId, conversationId, callId]);
+    return r.rowCount ?? 0;
   }
 
   /** Live calls not yet alerted for a big loss, with who made them (when they are on Maces). */
