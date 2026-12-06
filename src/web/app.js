@@ -437,8 +437,7 @@ function renderChatList() {
       oncontextmenu: (ev) => { ev.preventDefault(); chatMenu(c, more); },
       onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more); }, 480); },
       onpointerup: () => clearTimeout(press), onpointercancel: () => clearTimeout(press), onpointerleave: () => clearTimeout(press) },
-      chatStrip(c.id),
-      el("span", { class: "av-wrap" }, avatar(c.title, "", c.kind === "group"), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
+      el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group"), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       el("span", { class: "ci-meta" },
@@ -448,40 +447,25 @@ function renderChatList() {
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
           c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : "")));
     const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more); } }, icon("dots", 16));
-    nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : ""), "data-lvl": S.chatState[c.id]?.level || null }, row, more));
+    nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : "") }, row, more));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
-  fillChatStates();
 }
-// ---- Portfolio state per chat: a thin strip on the chat's edge ----
-// Green, orange or red is the worst risk among the portfolios shared in that chat (yours included).
-// Learned when a chat is opened, and filled in quietly for the rest, one chat at a time.
-S.chatState = (() => { try { return JSON.parse(localStorage.getItem("maces.chatState") || "{}"); } catch { return {}; } })();
-const STATE_TTL = 10 * 60_000; let stateBusy = false;
-function chatLevelOf(convo) {
-  const lv = (convo.members || []).filter((m) => m.visible && m.summary?.level).map((m) => m.summary.level);
-  return lv.includes("danger") ? "danger" : lv.includes("caution") ? "caution" : lv.length ? "ok" : null;
+// The ring around a chat's picture: the average result of its live calls. It fills part-way round
+// by size (+40% fills 40%, 100% or more closes it): green for profit, red for loss, orange when
+// within ±2%. No live calls, no ring.
+function callRing(pctStr) {
+  if (pctStr == null) return "";
+  const pct = Number(pctStr); if (!Number.isFinite(pct)) return "";
+  const cls = Math.abs(pct) < 2 ? "flat" : pct > 0 ? "up" : "down";
+  const frac = cls === "flat" ? 1 : Math.min(1, Math.abs(pct) / 100);
+  const R = 25, L = 2 * Math.PI * R;
+  const svg = svgEl("svg", { class: "cring " + cls, viewBox: "0 0 56 56", "aria-hidden": "true" });
+  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-track" }),
+    svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-arc", "stroke-dasharray": `${(L * frac).toFixed(2)} ${L.toFixed(2)}`, transform: "rotate(-90 28 28)" }));
+  const say = `Live calls here average ${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+  return el("span", { class: "cring-wrap", role: "img", title: say, "aria-label": say }, svg);
 }
-function rememberChatState(id, convo) {
-  S.chatState[id] = { level: chatLevelOf(convo), at: Date.now() };
-  try { localStorage.setItem("maces.chatState", JSON.stringify(S.chatState)); } catch { /* storage full or off */ }
-}
-function chatStrip(id) {
-  const lvl = S.chatState[id]?.level;
-  if (!lvl) return "";
-  const say = { ok: "Shared portfolios look OK", caution: "A shared portfolio needs caution", danger: "A shared portfolio is in danger" }[lvl];
-  return el("i", { class: "ci-strip " + lvl, role: "img", title: say, "aria-label": say });
-}
-async function fillChatStates() {
-  if (stateBusy || document.hidden) return;
-  const next = S.convos.find((c) => !S.chatState[c.id] || Date.now() - S.chatState[c.id].at > STATE_TTL);
-  if (!next) return;
-  stateBusy = true;
-  try { rememberChatState(next.id, await api("GET", `/api/conversations/${next.id}`)); } catch { S.chatState[next.id] = { level: null, at: Date.now() }; }
-  stateBusy = false;
-  setTimeout(() => { renderChatList(); }, 1500);
-}
-
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
 const phone = matchMedia("(max-width: 640px)");
 function setMView(v) {
@@ -654,7 +638,7 @@ async function loadConvo() {
     const c = await api("GET", `/api/conversations/${id}`);
     if (id !== S.convoId) return;
     S.convo = c; renderMembers(); renderMarketRow(); renderShareChip();
-    const before = S.chatState[id]?.level; rememberChatState(id, c); if (before !== S.chatState[id].level) renderChatList();
+
   } catch (e) { $("members").replaceChildren(el("p", { class: "err", text: errText(e) })); }
 }
 

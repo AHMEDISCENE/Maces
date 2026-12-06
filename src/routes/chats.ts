@@ -173,6 +173,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       [uid],
     );
     const waOnline = ctx.wa ? ctx.wa.onlineNow(uid, rows.filter((r) => r.kind === "direct").map((r) => r.external_id)) : new Set<string>();
+    const callAvg = ctx.calls ? await ctx.calls.liveAverages(rows.map((r) => r.id)).catch(() => new Map<number, number>()) : new Map<number, number>();
     const out = [];
     for (const r of rows) {
       out.push({
@@ -188,6 +189,8 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         unread: r.unread ?? 0,
         risk: r.risk ?? null,
         pinned: r.pinned_at != null,
+        // Average result of this chat's live calls, for the ring on the chat's picture.
+        callsPct: callAvg.has(r.id) ? callAvg.get(r.id)!.toFixed(1) : null,
         // Direct chats only: the other person has Maces open, or WhatsApp says they are online.
         online: r.kind === "direct" && (hasMacesOpen(r.other_user) || waOnline.has(r.external_id)),
       });

@@ -1611,14 +1611,16 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .cf-pick-row .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .cf-acts { margin-top: 16px; gap: 8px; align-items: center; }
 
-/* ---- P&L strip, option A: a capsule at the row's edge, not tied to row corners ---- */
-.ci-strip, .ci-strip.ok, .ci-strip.caution, .ci-strip.danger { inset: auto; right: 3px; top: 18px; bottom: 18px; width: 4px; border: 0; border-radius: 2px; background: currentColor; }
-@media (max-width: 640px) { .ci-strip, .ci-strip.ok, .ci-strip.caution, .ci-strip.danger { inset: auto; right: 3px; top: 18px; bottom: 18px; } }
-/* Option B (preview only until chosen): a ring around the picture */
-body.strip-ring .ci-strip { display: none; }
-body.strip-ring .ci-wrap[data-lvl] .av-wrap::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2.5px solid var(--lvl); }
-body.strip-ring .ci-wrap[data-lvl="ok"] { --lvl: #13a36b; } body.strip-ring .ci-wrap[data-lvl="caution"] { --lvl: #e08a1e; } body.strip-ring .ci-wrap[data-lvl="danger"] { --lvl: #d23a32; }
-
+/* ---- Ring on a chat's picture: average result of its live calls ---- */
+.cring-wrap { position: absolute; inset: -5px; pointer-events: none; }
+.cring { width: 100%; height: 100%; overflow: visible; }
+.cring circle { fill: none; stroke-width: 2.5; }
+.cring .cr-track { stroke: var(--divider, #e3eaef); }
+.cring .cr-arc { stroke-linecap: round; }
+.cring.up .cr-arc { stroke: #13a36b; } .cring.down .cr-arc { stroke: #d23a32; } .cring.flat .cr-arc { stroke: #e08a1e; }
+.chat-item.on .cring .cr-track { stroke: rgba(255, 255, 255, .18); }
+@media (max-width: 640px) { .cring .cr-track { stroke: var(--t-line); } .chat-item.on .cring .cr-track { stroke: var(--t-line); } }
+.ci-strip { display: none; }
 /* Desktop: the list reads as its own surface; tabs stay compact with + always in reach */
 @media (min-width: 1101px) {
   .chat-list { background: var(--card, #fff); border: 1px solid var(--divider, #e3eaef); }

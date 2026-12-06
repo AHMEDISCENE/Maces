@@ -260,6 +260,31 @@ export class CallService extends EventEmitter {
     }).sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls);
   }
 
+  /**
+   * Average result of the live calls in each chat (a short gains when the price falls), for the
+   * chat list ring. Live: not unpinned and not expired. Chats with no priced live call are left out.
+   */
+  async liveAverages(conversationIds: number[]): Promise<Map<number, number>> {
+    const out = new Map<number, number>();
+    if (!conversationIds.length) return out;
+    const { rows } = await this.db.query<{ cid: number; token_address: string; direction: string | null; price: string }>(
+      `SELECT conversation_id::int AS cid, token_address, direction, price_at_call_usd::text AS price FROM calls
+       WHERE conversation_id = ANY($1::bigint[]) AND unpinned_at IS NULL AND (expires_at IS NULL OR expires_at > now()) AND price_at_call_usd > 0`,
+      [conversationIds],
+    );
+    if (!rows.length) return out;
+    const now = await this.currentPrices(rows.map((r) => r.token_address)).catch(() => new Map<string, string | null>());
+    const sums = new Map<number, { t: number; n: number }>();
+    for (const r of rows) {
+      const move = changePct(r.price, now.get(r.token_address) ?? null);
+      if (move == null || !Number.isFinite(Number(move))) continue;
+      const pct = r.direction === "short" ? -Number(move) : Number(move);
+      const g = sums.get(r.cid) ?? { t: 0, n: 0 }; g.t += pct; g.n++; sums.set(r.cid, g);
+    }
+    for (const [cid, g] of sums) out.set(cid, g.t / g.n);
+    return out;
+  }
+
   async currentPrices(addresses: string[]): Promise<Map<string, string | null>> {
     const out = new Map<string, string | null>();
     const missing = [...new Set(addresses)].filter((a) => {
