@@ -2756,8 +2756,9 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
   border: 1px solid color-mix(in srgb, var(--t-line, #deeaf2) 70%, transparent);
 }
-/* The tools pill opens from the left edge of the chat field. */
-.cbox.tight .ctools { left: 6px; right: auto; transform-origin: bottom left; }
+/* The tools pill and the Send / Request panel open on the right, above the + they came from. */
+.cbox.tight .ctools { left: auto; right: 6px; transform-origin: bottom right; }
+.cpop.pay-form { left: auto !important; right: 0 !important; width: min(420px, calc(100vw - 24px)); transform-origin: bottom right; }
 /* On Overview the head button is a plain icon: no circle, no fill. */
 @media (max-width: 640px) {
   .m-bar-top .m-market[data-mode="scope"], [data-theme] .m-bar-top .m-market[data-mode="scope"] { background: transparent; color: var(--t-ink, var(--ink)); box-shadow: none; }
