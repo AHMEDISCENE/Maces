@@ -82,6 +82,19 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   function userId(req: FastifyRequest): number | null {
     return readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]) ?? judgeId(req);
   }
+  // A deleted account is signed out everywhere: a session for a user that no longer exists is refused
+  // and its cookie cleared. Accounts that exist are remembered for 5 minutes, so this rarely costs a query.
+  const liveUsers = new Map<number, number>();
+  app.addHook("preHandler", async (req, reply) => {
+    if (!req.url.startsWith("/api/")) return;
+    const id = readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]);
+    if (id == null || (liveUsers.get(id) ?? 0) > Date.now()) return;
+    const { rows } = await db.query("SELECT 1 FROM users WHERE id = $1", [id]);
+    if (rows.length) { liveUsers.set(id, Date.now() + 5 * 60_000); return; }
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    if (req.url.startsWith("/api/auth/")) { delete req.cookies[SESSION_COOKIE]; return; } // signing in again starts fresh
+    return reply.code(401).send({ error: "Sign in first" });
+  });
   // Read only: a judge can look, never change, send or link anything, and never see the demo phone's chat list.
   app.addHook("preHandler", async (req, reply) => {
     if (judgeId(req) == null) return;
@@ -285,6 +298,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     if (!b.success) return reply.code(400).send({ error: "Type DELETE to confirm" });
     if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "unlink before delete failed"));
     await db.query("DELETE FROM users WHERE id = $1", [uid]);
+    liveUsers.delete(uid);
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
     reply.clearCookie(JUDGE_COOKIE, { path: "/" });
     return { ok: true };

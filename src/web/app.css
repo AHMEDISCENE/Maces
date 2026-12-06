@@ -2563,6 +2563,26 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .del-card .del-l { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; font-weight: 600; }
 .del-card .field { letter-spacing: .08em; }
 /* Desktop: all section chips stay in view */
-@media (min-width: 641px) { .set-jump { flex-wrap: wrap; overflow: visible; } }
 @media (max-width: 640px) { .set-about { grid-template-columns: 1fr; gap: 2px; } .set-about dd { margin-bottom: 10px; } }
 .setting > .btn, .setting > button { flex: none; white-space: nowrap; }
+
+/* ---- Settings section selector: one quiet track, a pill that glides to the section you are in ---- */
+.set-jump { gap: 2px; padding-top: 10px; padding-bottom: 10px; border-bottom: 0; box-shadow: 0 1px 0 var(--divider, #e3eaef); }
+.set-jump { isolation: isolate; }
+.set-chip { position: relative; z-index: 1; min-height: 36px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--t-muted, var(--muted)); font-size: 13px; font-weight: 700; letter-spacing: .01em; transition: color .25s ease; }
+.set-chip:hover { color: var(--t-ink, var(--ink)); }
+.set-chip.on { background: none; color: #fff; }
+[data-theme="night"] .set-chip.on { color: #192f39; }
+.set-pill { position: absolute; left: 0; top: 10px; height: 36px; border-radius: 999px; background: var(--navy); z-index: 0; pointer-events: none;
+  box-shadow: 0 2px 6px rgba(20, 36, 59, .18); transition: transform .42s cubic-bezier(.22, 1, .36, 1), width .42s cubic-bezier(.22, 1, .36, 1); }
+.set-pill.still { transition: none; }
+@media (prefers-reduced-motion: reduce) { .set-pill { transition: none; } }
+/* Chats in Settings: switch to share, arrow for that chat's options */
+.set-lead { margin: 0 0 6px; }
+.set-chat-item + .set-chat-item { border-top: 1px solid var(--divider, #e3eaef); }
+.set-chat-item .set-chat { border-bottom: 0; }
+.set-more { flex: none; width: 36px; height: 36px; margin-left: 4px; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; color: var(--t-muted, var(--muted)); cursor: pointer; transition: transform .25s ease, background .15s; }
+.set-more:hover { background: rgba(100, 117, 126, .12); }
+.set-more[aria-expanded="true"] { transform: rotate(180deg); }
+.set-chat-x { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px 44px; }
+.set-credits { margin: 12px 0 0; }

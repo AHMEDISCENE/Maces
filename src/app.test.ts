@@ -196,5 +196,6 @@ run("API end to end", () => {
     expect((await call("DELETE", "/api/me", { confirm: "DELETE" })).statusCode).toBe(200);
     expect((await db.query("SELECT 1 FROM users WHERE id = $1", [uid])).rows).toHaveLength(0);
     expect((await db.query("SELECT 1 FROM wallets WHERE address = $1", [addr])).rows).toHaveLength(0);
+    expect((await call("GET", "/api/me/prefs")).statusCode).toBe(401); // the old login stops working everywhere
   });
 });
