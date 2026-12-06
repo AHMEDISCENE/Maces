@@ -1080,7 +1080,7 @@ function payCard(p) {
   if (p.kind === "send" && p.iPay && p.status === "choosing") hint = `Waiting for ${p.toName || "them"} to pick a wallet`;
   if (p.kind === "send" && p.iPay && p.status === "ready") acts.append(btn("Pay now", "primary", () => payNow(p)));
   if (p.kind === "request" && !p.iReceive && p.status === "ready") acts.append(btn("Pay", "primary", () => payNow(p)));
-  if (open && ((p.iPay && p.kind === "send") || p.iReceive)) acts.append(btn(p.kind === "send" && p.iReceive ? "Decline" : "Cancel", "ghost", async () => { await api("POST", `/api/pay/${p.id}/cancel`); loadMessages(); }));
+  if (open && ((p.iPay && p.kind === "send") || p.iReceive)) acts.append(btn(p.kind === "send" && p.iReceive ? "Decline" : "Cancel", "sec", async () => { await api("POST", `/api/pay/${p.id}/cancel`); loadMessages(); }));
   const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener", text: "Solscan ↗" }) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
     el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) })),
@@ -1104,9 +1104,12 @@ async function payNow(p, walletId) {
 // One sheet for both: Send or Request, who, which token (anything you hold, or search any Solana token), how much.
 async function openPay(mode = "send") {
   const convo = S.convoId; if (!convo) return;
-  const m = $("modal"); m.textContent = "";
-  const card = el("div", { class: "card pay-form" }, el("p", { class: "muted small", text: "Loading…" }));
-  m.append(card); showDialog(m);
+  const card = $("cpop");
+  if (!card.hidden && card.dataset.kind === "pay") { card.hidden = true; return; }
+  card.dataset.kind = "pay"; card.className = "cpop pay-form"; card.hidden = false;
+  card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
+  if (!card._payBound) { card._payBound = true; card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
+  const closeModal = () => { card.hidden = true; };
   const [people, pf] = await Promise.all([api("GET", `/api/pay/people?conversationId=${convo}`).catch((e) => ({ error: e })), api("GET", "/api/me/portfolio").catch(() => null)]);
   const held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
     .sort((p, q) => (num(q.amount) * num(q.priceUsd) || 0) - (num(p.amount) * num(p.priceUsd) || 0));
@@ -1118,7 +1121,8 @@ async function openPay(mode = "send") {
     err.textContent = "";
     const seg = el("div", { class: "seg pay-seg", role: "tablist" },
       ...[["send", "Send"], ["request", "Request"]].map(([k, l]) => el("button", { type: "button", role: "tab", "aria-selected": String(mode === k), class: mode === k ? "on" : null, text: l, onclick: () => { mode = k; draw(); } })));
-    const parts = [el("div", { class: "pay-h" }, el("h2", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))), seg];
+    const parts = [el("div", { class: "pay-h" }, el("b", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))), seg];
+    if (convo !== S.convoId) { closeModal(); return; }
     if (mode === "send") {
       const list = people?.people || [];
       parts.push(el("div", { class: "pf-l", text: "To" }));
@@ -1148,7 +1152,7 @@ async function openPay(mode = "send") {
     const usdv = el("span", { class: "muted small" });
     const upd = () => { const v = Number(amt.value.replace(/,/g, "")); usdv.textContent = v && num(tok?.priceUsd) ? `≈ ${usd(v * num(tok.priceUsd))}` : ""; };
     amt.addEventListener("input", upd);
-    const maxBtn = mode === "send" && num(tok?.amount) ? el("button", { type: "button", class: "btn small ghost", text: "Max", onclick: () => { amt.value = String(tok.address === SOL_MINT ? Math.max(0, num(tok.amount) - 0.003).toFixed(6).replace(/\.?0+$/, "") : tok.amount); upd(); } }) : "";
+    const maxBtn = mode === "send" && num(tok?.amount) ? el("button", { type: "button", class: "btn small sec", text: "Max", onclick: () => { amt.value = String(tok.address === SOL_MINT ? Math.max(0, num(tok.amount) - 0.003).toFixed(6).replace(/\.?0+$/, "") : tok.amount); upd(); } }) : "";
     parts.push(el("div", { class: "pf-l", text: "Amount" }), el("div", { class: "pay-amt-in" }, amt, el("b", { text: tok?.symbol || "" }), maxBtn), usdv);
     // Wallet: which of yours pays, or receives.
     const own = mode === "send" ? ws : ws.filter((w) => w.canReceive !== false);
@@ -1596,7 +1600,16 @@ if (window.visualViewport) {
   });
 }
 $("btn-emoji").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("emoji"); });
-$("btn-pay").addEventListener("click", () => openPay("send"));
+$("btn-pay").addEventListener("click", (ev) => { ev.stopPropagation(); openPay("send"); });
+// A narrow chat field folds attach, send-tokens and voice into one plus button that turns to reveal them.
+{
+  const cbox = $("btn-more").closest(".cbox"), more = $("btn-more");
+  const fold = (open) => { cbox.classList.toggle("tools-open", open); more.setAttribute("aria-expanded", String(open)); };
+  new ResizeObserver(() => { const tight = cbox.clientWidth < 420; cbox.classList.toggle("tight", tight); if (!tight) fold(false); }).observe(cbox);
+  more.addEventListener("click", (ev) => { ev.stopPropagation(); fold(!cbox.classList.contains("tools-open")); });
+  $("ctools").addEventListener("click", () => { if (cbox.classList.contains("tight")) fold(false); });
+  document.addEventListener("click", (ev) => { if (!ev.target.closest("#ctools,#btn-more")) fold(false); });
+}
 $("btn-attach").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("attach"); });
 // ---- Voice notes: tap the mic, talk (up to a minute), then send or bin it ----
 const VN_MAX = 60;

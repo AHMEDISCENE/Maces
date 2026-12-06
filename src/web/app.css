@@ -2670,56 +2670,76 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .composer textarea { line-height: 1.4; }
 
 /* ---- Send and request tokens ---- */
-.pay-card { align-self: flex-start; width: min(300px, 82%); padding: 12px 14px 14px; border-radius: 16px;
+/* Chat card: flat like a bubble. Amber and red stay for risk and errors; waiting is a plain tint. */
+.pay-card { align-self: flex-start; width: min(300px, 82%); padding: 12px 14px 14px; border-radius: 18px;
   background: var(--t-surface, var(--card)); border: 1px solid var(--t-line, var(--border)); color: var(--t-ink, var(--ink)); }
-.pay-card.me { align-self: flex-end; }
+.pay-card.me { align-self: flex-end; background: var(--t-tint, var(--card)); border-color: transparent; }
 .pay-row { display: flex; align-items: center; gap: 8px; font-size: 11px; }
 .pay-kind { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--t-muted, var(--muted)); }
-.pay-row time { margin-left: auto; color: var(--t-muted, var(--muted)); }
-.pay-pill { padding: 2px 8px; border-radius: 999px; font-weight: 600; background: var(--t-tint, #eef2f5); color: var(--t-ink, var(--ink)); }
-.pay-card.ready .pay-pill, .pay-card.choosing .pay-pill, .pay-card.sending .pay-pill { background: var(--t-caution-bg, #fbf0d7); color: var(--t-caution-ink, #7a5714); }
-.pay-card.paid .pay-pill { background: #dcf1e5; color: #1b6b45; }
+.pay-row time { margin-left: auto; color: var(--t-muted, var(--muted)); font-variant-numeric: tabular-nums; }
+.pay-pill { padding: 2px 8px; border-radius: 6px; font-weight: 600; background: var(--t-bg, #eef2f5); color: var(--t-ink, var(--ink)); }
+.pay-card.paid .pay-pill { background: var(--t-accent, #bfe4ea); color: var(--t-accent-ink, #192f39); }
 .pay-card.failed .pay-pill { background: var(--t-danger-bg, #fbe6e2); color: var(--t-danger-ink, #a33432); }
 .pay-card.cancelled, .pay-card.declined, .pay-card.expired { opacity: .6; }
-.pay-amt { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-.pay-amt .mk-icon { width: 28px; height: 28px; font-size: 13px; }
-.pay-amt b { font-size: 26px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
-.pay-amt span { font-size: 15px; font-weight: 600; color: var(--t-muted, var(--muted)); }
+.pay-amt { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+.pay-amt .mk-icon { width: 26px; height: 26px; font-size: 12px; align-self: center; }
+.pay-amt b { font-size: 24px; line-height: 1; font-variant-numeric: tabular-nums; }
+.pay-amt span { font-size: 14px; font-weight: 600; color: var(--t-muted, var(--muted)); }
 .pay-who { margin-top: 6px; font-size: 13px; font-weight: 600; }
 .pay-note { margin: 4px 0 0; font-size: 13px; color: var(--t-muted, var(--muted)); }
-.pay-meta { display: flex; gap: 10px; margin-top: 8px; font-size: 12px; color: var(--t-muted, var(--muted)); }
-.pay-link { margin-left: auto; color: var(--link, inherit); font-weight: 600; text-decoration: none; }
+.pay-meta { display: flex; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--t-muted, var(--muted)); }
+.pay-link { margin-left: auto; color: var(--link, var(--t-ink)); font-weight: 600; text-decoration: none; }
 .pay-hint, .pay-err { margin: 8px 0 0; font-size: 12px; color: var(--t-muted, var(--muted)); }
 .pay-err { color: var(--t-danger-ink, #a33432); }
 .pay-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pay-acts .btn { flex: 1; min-height: 36px; justify-content: center; }
-.pay-acts .btn.ghost { flex: 0 0 auto; }
+.pay-acts .btn.sec { flex: 0 0 auto; }
+.btn.sec { background: var(--t-surface, #fff); border: 1px solid var(--t-line, var(--border)); color: var(--t-ink, var(--ink)); }
 
-.pay-form { display: flex; flex-direction: column; gap: 6px; width: min(440px, 100%); max-height: min(86vh, 760px); overflow-y: auto; }
+/* The form opens above the chat field, like the emoji and attach panels: the rest of the app stays usable. */
+.cpop.pay-form { left: 0; right: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px 16px 16px;
+  max-height: min(62vh, 560px); overflow-y: auto; overscroll-behavior: contain; }
 .pay-h { display: flex; align-items: center; justify-content: space-between; }
-.pay-h h2 { margin: 0; }
-.pay-seg { margin: 6px 0 4px; }
-.pay-form .pf-l { font-size: 12px; font-weight: 600; color: var(--t-muted, var(--muted)); margin-top: 10px; }
-.pay-empty { margin: 4px 0; font-size: 13px; color: var(--t-muted, var(--muted)); }
-.pay-people { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
-.pay-person { flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 14px 5px 5px; border-radius: 999px;
-  border: 1px solid var(--t-line, var(--border)); background: var(--t-surface, var(--card)); color: inherit; font: inherit; font-size: 14px; cursor: pointer; }
-.pay-person[aria-checked="true"] { border-color: var(--t-ink, var(--ink)); box-shadow: inset 0 0 0 1px var(--t-ink, var(--ink)); }
+.pay-h b { font-size: 15px; }
+.pay-seg { align-self: flex-start; margin: 2px 0; background: var(--t-bg, #eef2f6); }
+.pay-seg button { color: var(--t-ink, var(--ink)); background: none; }
+.pay-seg button.on { background: var(--t-surface, #fff); color: var(--t-ink, var(--ink)); box-shadow: 0 1px 2px rgba(20,36,59,.08); }
+.pay-form .pf-l { font-size: 12px; font-weight: 600; color: var(--t-muted, var(--muted)); margin-top: 8px; }
+.pay-form .field { background: var(--t-surface, #fff); border-color: var(--t-line, var(--border)); color: var(--t-ink, var(--ink)); }
+.pay-empty { margin: 2px 0; font-size: 13px; color: var(--t-muted, var(--muted)); }
+.pay-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.pay-person { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%; padding: 4px 12px 4px 4px; border-radius: 999px;
+  border: 1px solid var(--t-line, var(--border)); background: var(--t-surface, #fff); color: var(--t-ink, var(--ink)); font: inherit; font-size: 13px; cursor: pointer; }
+.pay-person span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pay-person[aria-checked="true"] { background: var(--t-tint, #deeaf2); border-color: var(--t-ink, var(--ink)); }
 .pay-person:disabled { opacity: .45; cursor: not-allowed; }
-.pay-person small { font-size: 11px; }
-.pay-toks { display: flex; flex-direction: column; border: 1px solid var(--t-line, var(--border)); border-radius: 12px; overflow: hidden; max-height: 220px; overflow-y: auto; }
-.pay-tok { display: flex; align-items: center; gap: 10px; padding: 9px 12px; min-height: 48px; border: 0; border-bottom: 1px solid var(--t-line, var(--border));
-  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.pay-tok:last-child { border-bottom: 0; }
-.pay-tok[aria-selected="true"] { background: var(--t-tint, #eef2f5); }
+.pay-person small { font-size: 11px; color: var(--t-muted, var(--muted)); }
+.pay-toks { display: flex; flex-direction: column; gap: 2px; }
+.pay-tok { display: flex; align-items: center; gap: 10px; padding: 6px 8px; min-height: 44px; border: 0; border-radius: 9px;
+  background: none; color: var(--t-ink, var(--ink)); font: inherit; text-align: left; cursor: pointer; }
+.pay-tok:hover { background: var(--t-bg, #eef2f5); }
+.pay-tok[aria-selected="true"] { background: var(--t-tint, #deeaf2); }
+.pay-tok .mk-icon { width: 28px; height: 28px; font-size: 12px; }
 .pay-tok .pt-t { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.pay-tok small { color: var(--t-muted, var(--muted)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pay-risk { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.pay-tok small { color: var(--t-muted, var(--muted)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.pay-risk { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
 .pay-risk.caution { background: var(--t-caution-bg, #fbf0d7); color: var(--t-caution-ink, #7a5714); }
 .pay-risk.danger { background: var(--t-danger-bg, #fbe6e2); color: var(--t-danger-ink, #a33432); }
-.pay-amt-in { display: flex; align-items: center; gap: 10px; padding: 6px 12px; border: 1px solid var(--t-line, var(--border)); border-radius: 12px; }
-.pay-amount { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: inherit; font: inherit; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 4px 0; }
-.pay-amt-in:focus-within { border-color: var(--t-ink, var(--ink)); }
-.pay-go { margin-top: 14px; min-height: 46px; width: 100%; justify-content: center; }
+.pay-amt-in { display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 12px; border: 1px solid var(--t-line, var(--border)); border-radius: 12px; background: var(--t-surface, #fff); }
+.pay-amount { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--t-ink, var(--ink)); font: inherit; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 8px 0; }
+.pay-amt-in b { font-size: 13px; color: var(--t-muted, var(--muted)); }
+.pay-amt-in:focus-within { box-shadow: 0 0 0 2px var(--t-accent, #bfe4ea); }
+.pay-go { margin-top: 10px; min-height: 44px; width: 100%; justify-content: center; }
 .wl.rc { margin-top: 18px; }
 .wl.rc .btn.on { background: var(--t-accent, #bfe4ea); color: var(--t-accent-ink, #192f39); }
+
+/* Chat field: the plus only exists when the field is narrow; it turns 45deg and the tools rise above it. */
+.ctools { display: contents; }
+.c-more { display: none; }
+.cbox.tight .c-more { display: grid; transition: transform .22s cubic-bezier(.22,.9,.3,1), background-color .15s ease; }
+.cbox.tight.tools-open .c-more { transform: rotate(45deg); background: var(--t-tint, rgba(100,117,126,.12)); }
+.cbox.tight .ctools { display: flex; position: absolute; right: 6px; bottom: calc(100% + 8px); z-index: 6; gap: 2px; padding: 4px;
+  border-radius: 999px; background: var(--t-surface, #fff); box-shadow: 0 8px 24px rgba(20,36,59,.16);
+  opacity: 0; transform: translateY(6px) scale(.96); transform-origin: bottom right; pointer-events: none; transition: opacity .18s ease, transform .2s cubic-bezier(.22,.9,.3,1); }
+.cbox.tight.tools-open .ctools { opacity: 1; transform: none; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .cbox.tight .c-more, .cbox.tight .ctools { transition: none; } }
