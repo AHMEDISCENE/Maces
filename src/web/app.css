@@ -2586,3 +2586,17 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .set-more[aria-expanded="true"] { transform: rotate(180deg); }
 .set-chat-x { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 14px 44px; }
 .set-credits { margin: 12px 0 0; }
+
+/* ---- Section selector, contained: the bar is sticky and full width, the chips scroll inside a rounded
+   track that never runs under the sheet's corners; its ends fade so you can tell it scrolls. ---- */
+.set-jump { display: block; overflow: visible; }
+.set-jump-in { position: relative; display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  border-radius: 999px; background: rgba(100, 117, 126, .1); isolation: isolate; }
+.set-jump-in::-webkit-scrollbar { display: none; }
+.set-jump-in.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.set-jump-in.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px); mask-image: linear-gradient(90deg, transparent, #000 36px); }
+.set-jump-in.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.set-jump-in .set-chip { min-height: 34px; }
+.set-pill { top: 3px; height: 34px; }
+/* Nothing peeks above the sticky bar while you scroll: its background reaches up to the sheet's top edge. */
+.set-jump::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 48px; background: inherit; background-color: var(--t-surface, var(--card)); pointer-events: none; }

@@ -3628,8 +3628,10 @@ async function openSettings(goTo = null) {
   body.append(el("header", { class: "set-head" },
     el("button", { type: "button", class: "m-back set-x", "aria-label": "Back", onclick: closeDrawer }, icon("back", 22)),
     el("h2", { text: "Settings" })));
-  const jump = el("nav", { class: "set-jump", "aria-label": "Settings sections" });
-  body.append(jump);
+  // The sticky bar spans the sheet; the chips scroll inside a rounded track that stays within its edges.
+  const jump = el("nav", { class: "set-jump-in", "aria-label": "Settings sections" });
+  const jumpBar = el("div", { class: "set-jump" }, jump);
+  body.append(jumpBar);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
   const [sh, al, us, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null),
     api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null)]);
@@ -3818,7 +3820,7 @@ async function openSettings(goTo = null) {
   // Jump row: chips scroll to a section; the one in view is marked and remembered.
   const scroller = $("drawer");
   for (const [id, label] of SETTINGS_SECTIONS) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
-    const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jump.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
+    const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jumpBar.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
   } }, label));
   // One pill glides behind the chosen section; the row scrolls to keep it near the middle.
   const pill = el("span", { class: "set-pill", "aria-hidden": "true" });
@@ -3838,9 +3840,12 @@ async function openSettings(goTo = null) {
     place(jump.querySelector(".set-chip.on"), placed); placed = true;
   };
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => place(jump.querySelector(".set-chip.on"), false)).observe(jump);
+  // Fade whichever end has more chips past it.
+  const ends = () => { const max = jump.scrollWidth - jump.clientWidth; jump.classList.toggle("fade-l", jump.scrollLeft > 2); jump.classList.toggle("fade-r", jump.scrollLeft < max - 2); };
+  jump.addEventListener("scroll", ends, { passive: true }); requestAnimationFrame(ends);
   const onScroll = () => {
     if (!$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
-    const y = scroller.scrollTop + jump.offsetHeight + 24;
+    const y = scroller.scrollTop + jumpBar.offsetHeight + 24;
     let curId = SETTINGS_SECTIONS[0][0];
     for (const [id] of SETTINGS_SECTIONS) if ($("set-" + id).offsetTop <= y) curId = id;
     if (!jump.querySelector(`.set-chip.on[data-s="${curId}"]`)) mark(curId);
@@ -3849,7 +3854,7 @@ async function openSettings(goTo = null) {
   const start = goTo || localStorage.getItem("maces.settings") || "profile";
   const target = $("set-" + start);
   mark(target ? start : "profile");
-  if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jump.offsetHeight - 8;
+  if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jumpBar.offsetHeight - 8;
 }
 
 boot();
