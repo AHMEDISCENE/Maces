@@ -2325,3 +2325,22 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 @keyframes ci-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes ci-fade { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ci-menu.sheet, .ci-scrim { animation: none; } }
+
+/* ---- Ring hugs the picture: its inner edge meets the avatar's edge at any size ---- */
+.cring-wrap { inset: -8.6%; }
+/* ---- Photo over initials: initials while it loads, then the photo fades in ---- */
+.av { position: relative; }
+.av:not(:has(img)), .av:has(.av-ph) { background: color-mix(in oklab, var(--avh) 18%, var(--card)); color: color-mix(in oklab, var(--avh) 78%, var(--ink)); }
+[data-theme="night"] .av:not(:has(img)), [data-theme="night"] .av:has(.av-ph) { background: color-mix(in oklab, var(--avh) 34%, var(--card)); color: color-mix(in oklab, var(--avh) 30%, #fff); }
+.av .av-ph { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s ease-out; }
+.av .av-ph.in { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .av .av-ph { transition: none; } }
+
+/* ---- Folder colours: a dot on the folder tab, and the same colour on the edge of its chats ---- */
+.fc0 { --fc: #3f6fd8; } .fc1 { --fc: #8a5bd0; } .fc2 { --fc: #c4498f; }
+.fc3 { --fc: #1f97b0; } .fc4 { --fc: #9a7433; } .fc5 { --fc: #5b6b80; }
+[data-theme="night"] .fc0 { --fc: #7ea2ff; } [data-theme="night"] .fc1 { --fc: #b893f5; } [data-theme="night"] .fc2 { --fc: #f08ac2; }
+[data-theme="night"] .fc3 { --fc: #5fd0e6; } [data-theme="night"] .fc4 { --fc: #d9b072; } [data-theme="night"] .fc5 { --fc: #a9b8cc; }
+.cf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fc); flex: none; }
+.cf-tab.on .cf-dot { box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); }
+.ci-strip, .ci-strip[class*="fc"] { display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; background: none; border: 0; border-right: 4px solid var(--fc); color: var(--fc); pointer-events: none; }

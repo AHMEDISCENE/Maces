@@ -100,10 +100,12 @@ function avatar(name, size = "", group = false, pic = null) {
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const box = el("span", { class: `av ${size} av-t${h % 6}`, "aria-hidden": "true" });
   const ini = initials(n);
-  const plain = () => box.replaceChildren(ini ? el("span", { class: "av-ini", text: ini }) : icon(group ? "users" : "user", 16));
-  if (!pic) { plain(); return box; }
-  const img = el("img", { src: pic, alt: "", decoding: "async", loading: "lazy" });
-  img.addEventListener("error", plain, { once: true });
+  box.append(ini ? el("span", { class: "av-ini", text: ini }) : icon(group ? "users" : "user", 16));
+  if (!pic) return box;
+  // Initials show while the photo loads (it can take a few seconds), then the photo fades in over them.
+  const img = el("img", { class: "av-ph", src: pic, alt: "", decoding: "async", loading: "lazy" });
+  img.addEventListener("load", () => img.classList.add("in"), { once: true });
+  img.addEventListener("error", () => img.remove(), { once: true });
   box.append(img);
   return box;
 }
@@ -451,14 +453,18 @@ async function loadFolders() {
   renderChatList();
 }
 function setFolder(id) { S.folder = id; localStorage.setItem("maces.folder", String(id)); renderChatList(); }
+// Each folder has its own colour, by its place in the list; chats in a folder carry it on their edge.
+const FOLDER_COLORS = 6;
+const folderTone = (f) => "fc" + (S.folders.indexOf(f) % FOLDER_COLORS);
+function folderOf(c) { return S.folders.find((f) => f.chatIds.includes(c.id)) || null; }
 function folderTabs() {
   let bar = $("chat-folders");
   if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-list").before(bar); }
   bar.textContent = "";
-  const tab = (id, label, count) => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
-    label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
+  const tab = (id, label, count, tone = "") => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
+    tone ? el("i", { class: "cf-dot " + tone, "aria-hidden": "true" }) : "", label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
   const unread = (ids) => S.convos.filter((c) => (!ids || ids.includes(c.id)) && c.unread && c.id !== S.convoId).length;
-  bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(null)), ...S.folders.map((f) => tab(f.id, f.name, unread(f.chatIds)))));
+  bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(null)), ...S.folders.map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
   bar.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
   if (S.folder) bar.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
 }
@@ -564,6 +570,8 @@ function renderChatList() {
           c.needsSharingDecision ? el("span", { class: "dot red", title: "Asks if you want to share" }) : "",
           c.unread && c.id !== S.convoId ? el("b", { class: "ci-unread", "aria-label": `${c.unread} unread`, text: c.unread > 99 ? "99+" : String(c.unread) }) : "")));
     const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more, row); } }, icon("dots", 16));
+    const fo = folderOf(c);
+    if (fo) { row.append(el("span", { class: "ci-strip " + folderTone(fo), "aria-hidden": "true" })); row.title = `In ${fo.name}`; }
     nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : "") }, row, more));
   }
   $("m-count").textContent = `${S.convos.length} followed`;
