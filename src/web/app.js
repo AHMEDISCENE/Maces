@@ -888,6 +888,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  search: ["M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z", "m20 20-4.2-4.2"],
   share: ["M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7", "m16 6-4-4-4 4", "M12 2v13"],
   copy: ["M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z", "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"],
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
@@ -1400,8 +1401,6 @@ function drawShareCard(h, name) {
   g.fillStyle = paper; g.fillRect(0, 0, W, H);
   // grain
   for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(15,27,42,${Math.random() * 0.05})`; g.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4); }
-  // accent slab
-  g.fillStyle = accent; g.fillRect(0, 0, 22, H);
   const font = (w, s) => `${w} ${s}px Inter, "Helvetica Neue", Arial, sans-serif`;
   g.fillStyle = ink; g.font = font(700, 26); g.textBaseline = "alphabetic";
   g.fillText(`${(name || "MY").toUpperCase()} · SOLANA P&L · LAST ${RANGE_WORDS[h.range].toUpperCase()}`, 72, 92);
@@ -1469,6 +1468,10 @@ async function openShareCard(m, h) {
 }
 
 // ---- Market drawer ----
+// Same mints the server confirms for name searches; one tap opens the real contract.
+const MAJOR_PICKS = [["SOL", "So11111111111111111111111111111111111111112"], ["cbBTC", "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij"], ["ETH", "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs"],
+  ["USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], ["USDT", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"], ["JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"],
+  ["BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"], ["WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"]];
 let drawerToken = null;
 async function openMarket(query, address, focus) {
   const body = openDrawer(); $("drawer").classList.add("market");
@@ -1476,11 +1479,23 @@ async function openMarket(query, address, focus) {
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
     el("div", { class: "mk-title" }, el("h2", { text: "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
-    el("label", { class: "mk-search" }, input)), results, detail);
+    el("label", { class: "mk-search" }, icon("search", 17), input,
+      el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); } }, icon("x", 16)))), results, detail);
   let t = null;
+  const quick = () => {
+    if (address || detail.childElementCount) return;
+    const pick = (label, a) => el("button", { type: "button", class: "mk-chip", onclick: () => { input.value = label; body.querySelector(".mk-clear").hidden = false; showToken(detail, a, focus); } }, label);
+    const called = [...new Map(S.calls.map((c) => [c.token.address, c.token.symbol])).entries()].slice(0, 6);
+    results.append(el("div", { class: "mk-quick" },
+      el("h3", { text: "Major coins" }),
+      el("div", { class: "mk-chips" }, ...MAJOR_PICKS.map(([l, a]) => pick(l, a))),
+      called.length ? el("h3", { text: "Called in this chat" }) : "",
+      called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
+      el("p", { class: "muted small", text: "Search by name, ticker or paste a contract address. Verified tokens show first." })));
+  };
   const run = async (q) => {
     results.textContent = "";
-    if (q.length < 2) return;
+    if (q.length < 2) return quick();
     results.append(el("p", { class: "muted small", text: "Searching…" }));
     try {
       const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
@@ -1494,8 +1509,8 @@ async function openMarket(query, address, focus) {
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
     } catch (e) { results.replaceChildren(el("p", { class: "err", text: errText(e) })); }
   };
-  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
-  if (query) run(query);
+  input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
+  if (query) run(query); else quick();
   if (address) showToken(detail, address, focus);
   if (!address) input.focus();
 }
@@ -1564,7 +1579,8 @@ async function showToken(box, address, focus) {
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
     stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
-    el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract " }), el("span", { text: tk.address })),
+    el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract" }), el("span", { class: "mk-ca-v", text: tk.address }),
+      el("button", { type: "button", class: "mk-copy", "aria-label": "Copy contract address", onclick: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(tk.address); b.lastChild.textContent = "Copied"; setTimeout(() => { b.lastChild.textContent = "Copy"; }, 1600); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14), el("span", { text: "Copy" }))),
     tokenLinks(tk.address)));
 
   // Risk checks
@@ -1620,7 +1636,7 @@ async function showToken(box, address, focus) {
   } });
   const moreAl = el("button", { type: "button", class: "link small al-more", onclick: () => { const cur = levels.lastElementChild?.querySelector("select").value; addLevel(cur === "below" ? "above" : "below").focus(); } }, icon("plus", 13), "Add another level");
   const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: "Set price alerts" }),
-    levels, el("div", { class: "row al-foot" }, moreAl, chat ? el("label", { class: "small" }, share, ` share with ${chat.title}`) : "", saveAl),
+    levels, el("div", { class: "row al-foot" }, moreAl, chat ? el("label", { class: "small al-share" }, share, `Share with ${chat.title}`) : "", saveAl),
     el("p", { class: "mk-sub", text: "Maces messages your own WhatsApp when a level is crossed. Up to 10 alerts at a time." }));
   const level = addLevel();
   const swap = swapForm(tk, chat);
@@ -1715,7 +1731,7 @@ function swapForm(tk, chat) {
   const riskBox = lvl === "danger" ? el("label", { class: "sw-risk danger" }, riskOk, el("span", {}, el("b", { text: "Maces rates this token Danger. " }), riskWhy(lvl, tk.risk.reasons) + ". I understand and still want to buy."))
     : lvl === "caution" ? el("p", { class: "sw-risk caution" }, icon("warn", 14), el("span", {}, el("b", { text: "Caution: " }), riskWhy(lvl, tk.risk.reasons))) : "";
   const pinAfter = el("input", { type: "checkbox", role: "switch", "aria-label": `Pin as a Long call in ${chat?.title || "this chat"}` });
-  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, ` Pin as a Long call in ${chat.title}`) : "";
+  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, `Pin as a Long call in ${chat.title}`) : "";
   const go = el("button", { class: "btn primary sw-go", text: "Swap", disabled: true, onclick: () => doSwap() });
   const done = el("div", { class: "sw-done", hidden: true });
   const form = el("section", { class: "mk-form sw", hidden: true }, el("h3", { text: `Swap ${sym}` }), seg,
@@ -1847,7 +1863,7 @@ async function drawChart(box, tk, frame) {
   const digits = Math.min(10, Math.max(0, -Math.floor(Math.log10(gstep))));
   for (const v of [gmid + gstep, gmid, gmid - gstep]) {
     if (v > hi || v < lo || v < 0) continue;
-    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), style: "stroke:var(--mk-line)", "stroke-width": 1, "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(v), y2: y(v), class: "mk-gridline", "stroke-width": 1, "stroke-dasharray": "3 4", "vector-effect": "non-scaling-stroke" }));
     axis.append(el("span", { style: `top:${(y(v) / H * 100).toFixed(2)}%`, text: v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }) }));
   }
   // Closing prices as a line with a soft fill under it: green when the range ends up, red when down.
