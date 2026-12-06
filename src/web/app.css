@@ -2768,3 +2768,5 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .cpop.attach .at-h button { padding: 6px; }
 /* The overview picker hangs from the eye button's right edge on every screen. */
 .ci-menu.sc-menu { left: auto; }
+/* Grab handle on every phone sheet: the Market sheet's look (theme hairline colour, 8px from the top) in all themes. */
+@media (max-width: 640px) { .drawer:not(.market)::before { top: 8px; background: var(--mk-line, #c9d3da); } }
