@@ -49,12 +49,16 @@ export function isVerified(address: string, coingeckoCoinId: string | null | und
   return !!coingeckoCoinId || Object.values(KNOWN_TOKENS).includes(address);
 }
 
-export type Timeframe = "1h" | "4h" | "1d" | "1w";
+export type Timeframe = "1h" | "4h" | "1d" | "1w" | "1m" | "3m" | "1y";
 const FRAMES: Record<Timeframe, { tf: "minute" | "hour" | "day"; agg: number; limit: number }> = {
   "1h": { tf: "minute", agg: 1, limit: 60 },
   "4h": { tf: "minute", agg: 5, limit: 48 },
   "1d": { tf: "minute", agg: 15, limit: 96 },
   "1w": { tf: "hour", agg: 4, limit: 42 },
+  // Daily candles for P&L history
+  "1m": { tf: "day", agg: 1, limit: 31 },
+  "3m": { tf: "day", agg: 1, limit: 91 },
+  "1y": { tf: "day", agg: 1, limit: 365 },
 };
 
 export interface TokenDetail {
@@ -280,6 +284,13 @@ export class MarketService {
     const after = candles.filter((c) => c.t * 1000 >= sinceMs);
     const use = after.length >= 2 ? after : candles.slice(-Math.min(candles.length, 12));
     return [...use].sort((a, b) => a.t - b.t).map((c) => c.c).filter((n) => Number.isFinite(n) && n > 0);
+  }
+
+  /** Closes with times (ms) for P&L history; empty when the token has no pool. */
+  async history(address: string, frame: Timeframe): Promise<{ t: number; c: number }[]> {
+    const tk = await this.token(address);
+    if (!tk.chartPool) return [];
+    return (await this.candles(address, tk.chartPool, frame)).map((c) => ({ t: c.t * 1000, c: c.c }));
   }
 
   private limit(userId: number) {

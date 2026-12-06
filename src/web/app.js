@@ -888,6 +888,8 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  share: ["M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7", "m16 6-4-4-4 4", "M12 2v13"],
+  copy: ["M8 8h11a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1z", "M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"],
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
@@ -1232,16 +1234,62 @@ function hideDialog(d) {
   if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
 }
 function closeModal() { const m = $("modal"); const cb = m._onClose; m._onClose = null; hideDialog(m); cb?.(); }
-function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function openDrawer() { giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
 // Escape closes the top dialog only: the modal first, then the drawer.
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (!$("modal").hidden) closeModal(); else closeDrawer(); } });
 
-// ---- Member holdings ----
+// ---- Member holdings: P&L over a range, stats, holdings, share ----
+const PNL_RANGES = [["24h", "24H"], ["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["all", "All"]];
+const RANGE_WORDS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days", all: "year" };
+S.pnlRange = "30d";
+function mult(x) { if (x == null || !Number.isFinite(Number(x))) return "—"; const n = Number(x); return (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(2)).replace(/\.?0+$/, (m) => (m.startsWith(".") ? "" : m)) + "x"; }
+function multCls(x) { const n = Number(x); return !Number.isFinite(n) || x == null ? "" : n > 1.0005 ? "win" : n < 0.9995 ? "loss" : ""; }
+function signedUsd(v) { const n = Number(v); if (!Number.isFinite(n)) return "—"; return (n > 0 ? "+" : n < 0 ? "−" : "") + usd(Math.abs(n)); }
+
+// The value line with a hover readout. Green when the range ended up, red when down.
+function pnlChart(points) {
+  const wrap = el("div", { class: "pnl-chart" });
+  const vals = points.map((p) => Number(p.v));
+  if (vals.length < 2 || vals.every((v) => v === 0)) { wrap.append(el("p", { class: "muted small pnl-empty", text: "Not enough price history for this range yet." })); return wrap; }
+  const W = 600, H = 170, P = 8;
+  const hi = Math.max(...vals), lo = Math.min(...vals), span = hi - lo || hi || 1;
+  const x = (i) => (i / (vals.length - 1)) * W, y = (v) => P + (H - 2 * P) * (1 - (v - lo) / span);
+  const line = vals.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join(" ");
+  const up = vals.at(-1) >= vals[0];
+  wrap.classList.add(up ? "up" : "down");
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, preserveAspectRatio: "none", "aria-hidden": "true" });
+  const base = svgEl("line", { x1: 0, x2: W, y1: y(vals[0]).toFixed(1), y2: y(vals[0]).toFixed(1), class: "pc-base" });
+  const dot = svgEl("circle", { r: 4, class: "pc-dot", cx: -10, cy: -10 });
+  const cross = svgEl("line", { y1: 0, y2: H, x1: -10, x2: -10, class: "pc-cross" });
+  svg.append(svgEl("path", { d: `${line} L${W} ${H} L0 ${H} Z`, class: "pc-area" }), base, svgEl("path", { d: line, class: "pc-line" }), cross, dot);
+  const tip = el("div", { class: "pnl-tip", hidden: true });
+  wrap.append(svg, tip);
+  wrap.setAttribute("role", "img");
+  wrap.setAttribute("aria-label", `Portfolio value went from ${usd(vals[0])} to ${usd(vals.at(-1))}`);
+  const at = (ev) => {
+    const r = svg.getBoundingClientRect(); const fx = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+    const i = Math.round(fx * (vals.length - 1)); const p = points[i];
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(vals[i]));
+    const d = new Date(p.t); const ch = vals[i] - vals[0];
+    tip.hidden = false; tip.textContent = "";
+    tip.append(el("b", { text: usd(vals[i]) }), el("span", { class: ch >= 0 ? "win" : "loss", text: ` ${signedUsd(ch)}` }),
+      el("small", { text: d.toLocaleString([], S.pnlRange === "24h" || S.pnlRange === "7d" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", year: "numeric" }) }));
+    tip.style.left = Math.min(r.width - 150, Math.max(0, fx * r.width - 75)) + "px";
+  };
+  svg.addEventListener("pointermove", at); svg.addEventListener("pointerdown", at);
+  svg.addEventListener("pointerleave", () => { tip.hidden = true; dot.setAttribute("cx", -10); cross.setAttribute("x1", -10); cross.setAttribute("x2", -10); });
+  return wrap;
+}
+
+function statTile(k, v, sub, cls = "") {
+  return el("div", { class: "pnl-tile" }, el("span", { class: "pt-k", text: k }), el("b", { class: "pt-v " + cls, text: v }), sub ? el("span", { class: "pt-s", text: sub }) : "");
+}
+
 async function openHoldings(m) {
-  const body = openDrawer();
+  const body = openDrawer(); $("drawer").classList.add("pnl");
   body.append(el("p", { class: "muted", text: "Loading…" }));
   let p;
   try { p = await api("GET", `/api/conversations/${S.convoId}/members/${m.userId}/portfolio`); }
@@ -1250,44 +1298,174 @@ async function openHoldings(m) {
   const chat = S.convos.find((c) => c.id === S.convoId);
   body.append(el("div", { class: "head" }, avatar(m.name, "lg"), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
     el("div", { class: "muted small", text: m.isYou ? "What this chat sees of your portfolio · your wallet address is hidden from them" : `Shared with ${chat?.title || "this chat"} · wallet address hidden` }))));
-  body.append(el("div", { class: "stats" },
-    el("div", {}, el("div", { class: "lbl", text: "Value" }), el("div", { class: "v", text: usd(p.totalValueUsd, { whole: true }) })),
-    el("div", {}, el("div", { class: "lbl", text: "PnL" }), el("div", { class: "v" }, pctEl(p.unrealizedPnlPct, "unknown"))),
-    el("div", {}, el("div", { class: "lbl", text: "Holdings" }), el("div", { class: "v", text: p.holdings.length + (p.holdings.length === 1 ? " token" : " tokens") })),
-    el("div", {}, el("div", { class: "lbl", text: "Risk" }), badge(p.level, riskWhy(p.level, p.summary)))));
-  const t = el("table", {}, el("tr", {}, ...["Token", "Amount", "Value", "Entry", "PnL", "Risk", "Exit risk"].map((h) => el("th", { text: h }))));
-  const notes = [];
-  for (const h of p.holdings) {
-    const exit = h.risk.checks.find((c) => c.id === "exit_risk");
-    const exitPct = exit ? (exit.reason.match(/is (.+) of the pool/) || [])[1] : null;
-    t.append(el("tr", {},
-      el("td", {}, el("b", { text: h.symbol }), el("div", { class: "ca", text: short(h.address) })),
-      el("td", { text: compact(h.amount) }),
-      el("td", {}, el("b", { text: usd(h.valueUsd, { whole: num(h.valueUsd) >= 100 }) })),
-      el("td", {}, h.avgBuyUsd ? price(h.avgBuyUsd) : el("span", { class: "muted small", text: "entry unknown" }), h.entrySource === "maces" ? el("div", { class: "muted small", text: "from transactions" }) : null),
-      el("td", {}, el("b", {}, pctEl(h.unrealizedPnlPct, "—"))),
-      el("td", { title: riskWhy(h.risk.level, h.risk.reasons) }, badge(h.risk.level)),
-      el("td", {}, exit && exit.level !== "ok" ? el("span", { class: "pill " + exit.level, text: exitPct + " of pool" }) : el("span", { class: "muted small", text: exitPct || "—" }))));
-    if (h.risk.level === "danger" || h.risk.level === "caution") notes.push({ l: h.risk.level, t: `${h.symbol}: ${riskWhy(h.risk.level, h.risk.reasons)}` });
-  }
-  body.append(t);
-  for (const n of notes) body.append(el("p", { class: "small lvl-" + n.l, text: n.t }));
-  if (p.spam?.length) body.append(el("p", { class: "muted small", text: "Not counted (no price or dust): " + p.spam.map((s) => s.symbol).join(", ") }));
+
+  const hero = el("section", { class: "pnl-hero", "aria-label": "Profit and loss" });
+  const tiles = el("div", { class: "pnl-tiles" });
+  const hold = el("section", { class: "pnl-hold", "aria-label": "Holdings" });
+  body.append(hero, tiles, hold);
+  let h = null;
+  const draw = () => {
+    hero.textContent = "";
+    const seg = el("div", { class: "seg pnl-seg", role: "group", "aria-label": "Date range" },
+      ...PNL_RANGES.map(([r, label]) => el("button", { type: "button", class: S.pnlRange === r ? "on" : "", "aria-pressed": String(S.pnlRange === r), text: label,
+        onclick: () => { if (S.pnlRange === r) return; S.pnlRange = r; load(); } })));
+    const top = el("div", { class: "pnl-top" },
+      el("div", { class: "pnl-fig" },
+        el("span", { class: "pt-k", text: `P&L · last ${RANGE_WORDS[S.pnlRange]}` }),
+        h ? el("div", { class: "pnl-big " + multCls(h.multiple) }, el("b", { text: mult(h.multiple) }),
+          el("span", { text: h.changePct == null ? "" : `${signedUsd(h.changeUsd)} · ${Number(h.changePct) > 0 ? "+" : ""}${Number(h.changePct).toFixed(1)}%` }))
+          : el("div", { class: "pnl-big" }, el("b", { class: "muted", text: h === null ? "…" : "—" }))),
+      m.isYou && h && h.multiple != null ? el("button", { type: "button", class: "btn pnl-share", onclick: () => openShareCard(m, h) }, icon("share", 16), "Share") : "");
+    hero.append(top, seg, h ? pnlChart(h.points) : el("div", { class: "pnl-chart pnl-wait", "aria-hidden": "true" }),
+      el("div", { class: "pnl-sub" },
+        el("span", {}, "Value ", el("b", { text: usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }) })),
+        el("span", {}, "Unrealized ", el("b", { class: Number(p.unrealizedPnlUsd) >= 0 ? "win" : "loss", text: signedUsd(p.unrealizedPnlUsd) })),
+        el("span", {}, "Realized ", el("b", { class: Number(p.realizedPnlUsd) >= 0 ? "win" : "loss", text: signedUsd(p.realizedPnlUsd) })),
+        el("span", { class: "pnl-risk" }, badge(p.level, riskWhy(p.level, p.summary)))));
+    tiles.textContent = "";
+    if (h) {
+      const st = h.streak;
+      tiles.append(
+        statTile("Green-day streak", `${st.current} day${st.current === 1 ? "" : "s"}`, `Best ${st.best} · ${st.green} of last ${st.days} days green`, st.current > 0 ? "win" : ""),
+        statTile("Best coin", h.best ? `${h.best.symbol} ${mult(h.best.multiple)}` : "—", h.best ? "price now over your average buy" : "no buys recorded", multCls(h.best?.multiple)),
+        statTile("Worst coin", h.worst ? `${h.worst.symbol} ${mult(h.worst.multiple)}` : "—", h.worst ? "price now over your average buy" : "", multCls(h.worst?.multiple)),
+        statTile("Win rate", h.winRate ? `${h.winRate.pct}%` : "—", h.winRate ? `${h.winRate.wins} of ${h.winRate.closed} sold coins in profit` : "nothing sold yet"),
+        statTile("Biggest win", h.biggestWin ? h.biggestWin.symbol : "—", h.biggestWin ? signedUsd(h.biggestWin.pnlUsd) : "", h.biggestWin ? "win" : ""));
+    }
+  };
+  const load = async () => {
+    h = null; draw(); drawHoldings();
+    const want = S.pnlRange;
+    try { const r = await api("GET", `/api/conversations/${S.convoId}/members/${m.userId}/pnl?range=${want}`); if (want !== S.pnlRange) return; h = r; }
+    catch { if (want !== S.pnlRange) return; h = undefined; }
+    draw();
+  };
+  const since = () => new Date(Date.now() - { "24h": 1, "7d": 7, "30d": 30, "90d": 90, all: 365 }[S.pnlRange] * 86400_000).toISOString();
+  const drawHoldings = () => {
+    hold.textContent = "";
+    hold.append(el("div", { class: "pnl-h" }, el("h3", { text: "Holdings" }), el("span", { class: "muted small", text: `${p.holdings.length} token${p.holdings.length === 1 ? "" : "s"} · graphs over ${RANGE_WORDS[S.pnlRange]}` })));
+    const list = el("ul", { class: "hl" });
+    const total = num(p.totalValueUsd) || 1;
+    for (const x of p.holdings) {
+      const addr = x.isNative ? SOL_MINT : x.address;
+      const share = Math.max(0, Math.min(100, (num(x.valueUsd) / total) * 100));
+      const pnlPct = x.unrealizedPnlPct;
+      const xm = x.avgBuyUsd && x.priceUsd ? Number(x.priceUsd) / Number(x.avgBuyUsd) : null;
+      list.append(el("li", { class: "hl-row" },
+        el("button", { type: "button", class: "hl-tok", "aria-label": `Open ${x.symbol} in Market`, onclick: () => openMarket(null, addr) },
+          el("b", { text: x.symbol }),
+          el("span", { class: "muted small", text: `${compact(x.amount)} · ${share.toFixed(0)}% of portfolio` }),
+          el("i", { class: "hl-bar", "aria-hidden": "true" }, el("i", { style: `width:${share.toFixed(1)}%` }))),
+        sparkSlot({ token: { address: addr }, calledAt: since() }),
+        el("div", { class: "hl-fig" }, el("b", { text: usd(x.valueUsd, { whole: num(x.valueUsd) >= 100 }) }),
+          xm != null ? el("span", { class: "hl-pnl " + (Number(pnlPct) >= 0 ? "win" : "loss"), text: `${mult(xm)} · ${Number(pnlPct) > 0 ? "+" : ""}${Number(pnlPct).toFixed(1)}%` })
+            : el("span", { class: "muted small", title: "Received without a recorded buy, so there is no entry price to measure from", text: "No buy recorded" }),
+          x.avgBuyUsd ? el("span", { class: "muted small", text: `Entry ${price(x.avgBuyUsd)}${x.entrySource === "maces" ? " · from transactions" : ""}` }) : ""),
+        el("span", { class: "hl-risk", title: riskWhy(x.risk.level, x.risk.reasons) }, badge(x.risk.level)),
+        el("button", { type: "button", class: "mpin-q mpin-sw hl-sw", "aria-label": `Swap ${x.symbol}`, onclick: () => openMarket(null, addr, "swap") }, icon("swap", 15))));
+    }
+    hold.append(list);
+    const notes = p.holdings.filter((x) => x.risk.level === "danger" || x.risk.level === "caution");
+    if (notes.length) {
+      const d = el("details", { class: "hl-notes" }, el("summary", { text: `Why ${notes.length === 1 ? "1 holding is" : notes.length + " holdings are"} flagged` }));
+      for (const x of notes) d.append(el("p", { class: "small lvl-" + x.risk.level, text: `${x.symbol}: ${riskWhy(x.risk.level, x.risk.reasons)}` }));
+      hold.append(d);
+    }
+    if (p.spam?.length) hold.append(el("p", { class: "muted small", text: "Not counted (no price or dust): " + p.spam.map((s) => s.symbol).join(", ") }));
+  };
+  load();
+
   const acts = S.activity.filter((a) => (m.isYou ? a.isYou : a.who === m.name && !a.isYou));
   if (acts.length) {
-    body.append(el("h3", { text: "Recent activity" }));
-    const list = el("table");
-    for (const a of acts.slice(0, 6)) list.append(el("tr", {}, el("td", {}, el("i", { class: "ldot lvl-" + a.risk.level, "aria-hidden": "true" }), `${a.side === "bought" ? "Bought" : "Sold"} ${compact(a.amount)} ${a.token.symbol}`), el("td", {}, el("b", { text: usd(a.valueUsd) })), el("td", { class: "n muted small", text: ago(a.at) })));
-    body.append(list);
+    const list = el("ul", { class: "pnl-acts" });
+    for (const a of acts.slice(0, 6)) list.append(el("li", {}, el("i", { class: "ldot lvl-" + a.risk.level, "aria-hidden": "true" }), el("span", { text: `${a.side === "bought" ? "Bought" : "Sold"} ${compact(a.amount)} ${a.token.symbol}` }), el("b", { text: usd(a.valueUsd) }), el("span", { class: "muted small", text: ago(a.at) })));
+    body.append(el("h3", { class: "pnl-h3", text: "Recent activity" }), list);
   }
-  const row = el("div", { class: "row", style: "margin-top:18px" },
+  const row = el("div", { class: "row pnl-actions" },
     el("button", { class: "btn", text: "Set alert on a position", onclick: () => openMarket(null, p.holdings[0]?.address || SOL_MINT, "alert") }));
   if (m.isYou && S.me?.wallets?.[0]) {
     const w = S.me.wallets[0].id;
     row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
       el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { const r = await api("POST", `/api/wallets/${w}/backfill`); toast(r.added + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
   }
-  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by CoinGecko, fetched ${ago(p.fetchedAt)}` }));
+  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by CoinGecko, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
+}
+
+// ---- Share card: multiples only, never dollar amounts ----
+function drawShareCard(h, name) {
+  const W = 1200, H = 675, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d");
+  const up = Number(h.multiple) >= 1;
+  const ink = "#0f1b2a", paper = "#f3efe6", accent = up ? "#0a8f5a" : "#c8362e";
+  g.fillStyle = paper; g.fillRect(0, 0, W, H);
+  // grain
+  for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(15,27,42,${Math.random() * 0.05})`; g.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4); }
+  // accent slab
+  g.fillStyle = accent; g.fillRect(0, 0, 22, H);
+  const font = (w, s) => `${w} ${s}px Inter, "Helvetica Neue", Arial, sans-serif`;
+  g.fillStyle = ink; g.font = font(700, 26); g.textBaseline = "alphabetic";
+  g.fillText(`${(name || "MY").toUpperCase()} · SOLANA P&L · LAST ${RANGE_WORDS[h.range].toUpperCase()}`, 72, 92);
+  // The multiple, sized to leave room for the line on its right
+  let fs = 250; g.font = font(900, fs);
+  while (g.measureText(mult(h.multiple)).width > 560 && fs > 120) { fs -= 10; g.font = font(900, fs); }
+  const mw = g.measureText(mult(h.multiple)).width;
+  g.fillStyle = accent; g.fillText(mult(h.multiple), 62, 340);
+  // chart
+  const vals = h.points.map((p) => Number(p.v));
+  if (vals.length > 1) {
+    const x0 = Math.max(640, 62 + mw + 50), y0 = 150, cw = W - 72 - x0, ch = 220; const hi = Math.max(...vals), lo = Math.min(...vals), span = hi - lo || 1;
+    g.beginPath(); vals.forEach((v, i) => { const x = x0 + (i / (vals.length - 1)) * cw, y = y0 + ch * (1 - (v - lo) / span); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.lineWidth = 6; g.lineJoin = "round"; g.strokeStyle = accent; g.stroke();
+    g.lineTo(x0 + cw, y0 + ch + 30); g.lineTo(x0, y0 + ch + 30); g.closePath(); g.globalAlpha = 0.14; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
+  }
+  g.fillStyle = ink; g.fillRect(72, 420, W - 144, 3);
+  const cols = [
+    ["BEST COIN", h.best ? `${h.best.symbol} ${mult(h.best.multiple)}` : "—"],
+    ["GREEN DAYS IN A ROW", String(h.streak.current)],
+    ["WIN RATE", h.winRate ? `${h.winRate.pct}%` : "—"],
+  ];
+  cols.forEach(([k, v], i) => { const x = 72 + i * 360; g.font = font(700, 22); g.fillStyle = "rgba(15,27,42,.6)"; g.fillText(k, x, 478); g.font = font(800, 54); g.fillStyle = ink; g.fillText(v.length > 14 ? v.slice(0, 13) + "…" : v, x, 545); });
+  g.font = font(900, 34); g.fillStyle = ink; g.fillText("MACES", 72, 625);
+  const lw = g.measureText("MACES").width;
+  g.font = font(500, 22); g.fillStyle = "rgba(15,27,42,.6)"; g.fillText(location.host + " · not financial advice", 72 + lw + 18, 624);
+  return c;
+}
+function shareText(h) {
+  return `${mult(h.multiple)} on my Solana bag over the last ${RANGE_WORDS[h.range]}${h.best ? `. Best coin: ${h.best.symbol} ${mult(h.best.multiple)}` : ""}. Tracked with Maces ${location.origin}`;
+}
+async function openShareCard(m, h) {
+  const canvas = drawShareCard(h, (m.name || "").split(" ")[0]);
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+  const file = new File([blob], "maces-pnl.png", { type: "image/png" });
+  const text = shareText(h);
+  const url = URL.createObjectURL(blob);
+  const canFiles = !!navigator.canShare?.({ files: [file] });
+  const copyImage = async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]); return true; } catch { return false; }
+  };
+  const m2 = $("modal"); m2.textContent = "";
+  const box = el("div", { class: "card share-card" }); m2.append(box);
+  box.append(el("div", { class: "share-top" }, el("h2", { text: "Share your P&L" }), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
+    el("p", { class: "muted small", text: "Shows multiples only, like 1.35x. No dollar amounts, no wallet address." }),
+    el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} over the last ${RANGE_WORDS[h.range]}` }),
+    el("div", { class: "share-acts" },
+      el("button", { type: "button", class: "btn share-x", onclick: async () => {
+        if (canFiles) { try { await navigator.share({ files: [file], text }); return; } catch { /* cancelled */ } }
+        const ok = await copyImage(); if (ok) toast("Image copied: paste it into your post");
+        window.open("https://twitter.com/intent/tweet?text=" + encodeURIComponent(text), "_blank", "noopener");
+      } }, "Post on X"),
+      el("button", { type: "button", class: "btn share-wa", onclick: async () => {
+        if (canFiles) { try { await navigator.share({ files: [file], text }); return; } catch { /* cancelled */ } }
+        const ok = await copyImage(); if (ok) toast("Image copied: paste it into the chat");
+        window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+      } }, "WhatsApp"),
+      el("button", { type: "button", class: "btn", onclick: async () => {
+        if (await copyImage()) toast("Image copied");
+        else { try { await navigator.clipboard.writeText(text); toast("Copied the text (this browser can't copy images)"); } catch { toast("Couldn't copy, use Download"); } }
+      } }, icon("copy", 15), "Copy"),
+      el("a", { class: "btn", href: url, download: "maces-pnl.png" }, "Download")));
+  m2._onClose = () => URL.revokeObjectURL(url);
+  showDialog(m2);
 }
 
 // ---- Market drawer ----

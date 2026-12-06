@@ -148,7 +148,7 @@ export class SharingService {
    * What `viewerId` may see of `ownerId`'s portfolio inside one chat. Hidden tokens are removed
    * before any number is calculated. The owner sees everything.
    */
-  async portfolioFor(viewerId: number, ownerId: number, conversationId: number): Promise<{ vis: Visibility; portfolio: PortfolioView | null }> {
+  async portfolioFor(viewerId: number, ownerId: number, conversationId: number): Promise<{ vis: Visibility; portfolio: PortfolioView | null; wallet?: WalletRef; exclude?: Set<string> }> {
     const convo = await this.conversation(conversationId);
     if (!convo) return { vis: { visible: false, why: "not_member" }, portfolio: null };
     const members = await this.members(conversationId);
@@ -161,7 +161,12 @@ export class SharingService {
     const portfolio = await this.sync.portfolio(wallet, { exclude });
     // Friends never see wallet addresses.
     if (portfolio && viewerId !== ownerId) portfolio.walletAddress = "";
-    return { vis, portfolio };
+    return { vis, portfolio, wallet, exclude };
+  }
+
+  /** Per-token P&L stats for an owner's wallet, with that viewer's hidden tokens already left out. */
+  pnlStats(wallet: WalletRef, exclude: Set<string>) {
+    return this.sync.pnlStats(wallet, exclude);
   }
 
   async needsPrompt(userId: number, conversationId: number): Promise<boolean> {

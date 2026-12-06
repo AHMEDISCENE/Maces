@@ -144,13 +144,7 @@ export class WalletSync extends EventEmitter {
     if (!bal) return null;
     const ex = opts.exclude ?? new Set<string>();
     const balances: CgBalance[] = (bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address));
-    const cgStats = (pnl?.payload.data.attributes.token_stats ?? []) as CgPnlTokenStat[];
-    const own = await this.db.query<TradeRow>(
-      `SELECT from_token, to_token, from_amount::text, to_amount::text, price_from_usd::text, price_to_usd::text, block_time
-       FROM trades WHERE wallet_id = $1 ORDER BY block_time`,
-      [w.id],
-    );
-    const stats = mergeStats(cgStats, statsFromTrades(own.rows, w.network)).filter((t) => !ex.has(t.address));
+    const stats = await this.pnlStats(w, ex, pnl?.payload);
     const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
       `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
        WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,
@@ -163,6 +157,21 @@ export class WalletSync extends EventEmitter {
       tokenInfo: new Map(risk.rows.map((r) => [r.token_address, r.payload])),
       fetchedAt: bal.fetched_at,
     });
+  }
+
+  /** Per-token buys, sells and P&L: CoinGecko's, filled in from the wallet's own swaps. Hidden tokens left out. */
+  async pnlStats(w: WalletRef, ex: Set<string> = new Set(), pnlPayload?: any): Promise<CgPnlTokenStat[]> {
+    if (pnlPayload === undefined) {
+      const r = await this.db.query<{ payload: any }>("SELECT payload FROM wallet_snapshots WHERE wallet_id = $1 AND kind = 'pnl' ORDER BY fetched_at DESC LIMIT 1", [w.id]);
+      pnlPayload = r.rows[0]?.payload;
+    }
+    const cgStats = (pnlPayload?.data?.attributes?.token_stats ?? []) as CgPnlTokenStat[];
+    const own = await this.db.query<TradeRow>(
+      `SELECT from_token, to_token, from_amount::text, to_amount::text, price_from_usd::text, price_to_usd::text, block_time
+       FROM trades WHERE wallet_id = $1 ORDER BY block_time`,
+      [w.id],
+    );
+    return mergeStats(cgStats, statsFromTrades(own.rows, w.network)).filter((t) => !ex.has(t.address));
   }
 
   /** Full refresh: trades, then balances, PnL and risk. */

@@ -6,6 +6,7 @@ import type { CallService } from "../calls/service.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { MarketService, RateLimited, type Timeframe } from "../market/service.js";
+import { PnlHistory } from "../portfolio/history.js";
 import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, type RiskResult } from "../risk/rules.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
@@ -41,6 +42,25 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     return true;
   }
+  const history = ctx.market ? new PnlHistory(db, ctx.market) : null;
+
+  // P&L over a range, day streaks and coin stats, under the same sharing rules as the portfolio.
+  app.get<{ Params: { id: string; userId: string }; Querystring: { range?: string } }>("/api/conversations/:id/members/:userId/pnl", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }).safeParse(req.params);
+    const q = z.object({ range: z.enum(["24h", "7d", "30d", "90d", "all"]).default("30d") }).safeParse(req.query);
+    if (!p.success || !q.success) return reply.code(400).send({ error: "Bad request" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!history) return reply.code(503).send({ error: "Market data is not available on this server" });
+    const { vis, portfolio, wallet, exclude } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
+    if (!vis.visible) return reply.code(403).send({ error: "Not shared with this chat" });
+    if (!portfolio || !wallet) return reply.code(404).send({ error: "No portfolio yet" });
+    const ex = exclude ?? new Set<string>();
+    const stats = await sharing.pnlStats(wallet, ex);
+    return { ...(await history.forWallet(wallet.id, q.data.range, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
+  });
+
   function marketOr503(reply: FastifyReply): MarketService | null {
     if (!ctx.market) void reply.code(503).send({ error: "Market data is not available on this server" });
     return ctx.market;
