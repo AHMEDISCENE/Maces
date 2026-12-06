@@ -911,6 +911,7 @@ async function openConvo(id) {
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
   S.msgPins = []; msgPinIdx = 0; renderMsgPin();
+  if (vn) vn.finish(false); // a recording never carries over to another chat
   // Opening a chat shows that chat's overview (on a phone the bottom nav keeps General).
   if (!phone.matches || document.body.dataset.mview !== "overview") document.body.dataset.ov = "chat";
   S.scopeShown = ovAll() ? "all" : "chat"; scopeLabels();
@@ -1043,7 +1044,8 @@ function renderMessages(messages) {
     const who = m.isYou ? "You" : (m.senderName || "Member");
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
-    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
+    const voice = m.media?.mime?.startsWith("audio/");
+    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     row.append(el("div", { class: "m-act" },
@@ -1154,7 +1156,30 @@ function quoteCard(q, extra = null) {
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
 }
 // A sticker or GIF kept from the chat: a sticker shows on its own, a GIF loops silently like on WhatsApp.
+// A voice note: play button, a bar you can tap to jump, and the time. One plays at a time.
+let voicePlaying = null;
+function voiceBody(m) {
+  const audio = new Audio(); audio.preload = "metadata"; audio.src = m.media.url;
+  const btn = el("button", { type: "button", class: "vn-play", "aria-label": "Play voice note" }, icon("play", 18));
+  const fill = el("i"); const bar = el("span", { class: "vn-bar", role: "slider", tabindex: "0", "aria-label": "Voice note position", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": "0" }, fill);
+  const time = el("span", { class: "vn-t", text: "0:00" });
+  const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const total = () => (Number.isFinite(audio.duration) ? audio.duration : 0);
+  const draw = () => { const d = total(), p = d ? (audio.currentTime / d) * 100 : 0; fill.style.width = p + "%"; bar.setAttribute("aria-valuenow", String(Math.round(p))); time.textContent = audio.paused && !audio.currentTime ? mmss(d) : mmss(audio.currentTime); };
+  audio.addEventListener("loadedmetadata", draw); audio.addEventListener("timeupdate", draw);
+  audio.addEventListener("play", () => { if (voicePlaying && voicePlaying !== audio) voicePlaying.pause(); voicePlaying = audio; btn.replaceChildren(icon("pause", 18)); btn.setAttribute("aria-label", "Pause voice note"); });
+  audio.addEventListener("pause", () => { btn.replaceChildren(icon("play", 18)); btn.setAttribute("aria-label", "Play voice note"); });
+  audio.addEventListener("ended", () => { audio.currentTime = 0; draw(); });
+  audio.addEventListener("error", () => wrap.replaceWith(el("div", { class: "body placeholder", text: "[voice note]" })), { once: true });
+  btn.addEventListener("click", (ev) => { ev.stopPropagation(); if (audio.paused) audio.play().catch(() => {}); else audio.pause(); });
+  const seek = (x) => { const r = bar.getBoundingClientRect(); if (total()) { audio.currentTime = Math.max(0, Math.min(1, (x - r.left) / r.width)) * total(); draw(); } };
+  bar.addEventListener("click", (ev) => { ev.stopPropagation(); seek(ev.clientX); });
+  bar.addEventListener("keydown", (ev) => { if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") { ev.preventDefault(); audio.currentTime = Math.max(0, Math.min(total(), audio.currentTime + (ev.key === "ArrowRight" ? 5 : -5))); draw(); } });
+  const wrap = el("div", { class: "body vn" }, btn, bar, time);
+  return wrap;
+}
 function mediaBody(m) {
+  if (m.media.mime?.startsWith("audio/")) return voiceBody(m);
   const sticker = /^\[sticker\]/.test(m.body || "");
   const caption = (m.body || "").replace(/^\[(sticker|gif)\]\s*/, "");
   const media = m.media.mime === "video/mp4"
@@ -1437,6 +1462,59 @@ if (window.visualViewport) {
 }
 $("btn-emoji").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("emoji"); });
 $("btn-attach").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("attach"); });
+// ---- Voice notes: tap the mic, talk (up to a minute), then send or bin it ----
+const VN_MAX = 60;
+let vn = null;
+function vnPickType() {
+  for (const t of ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/mp4", "audio/webm"]) if (window.MediaRecorder?.isTypeSupported?.(t)) return t;
+  return "";
+}
+async function startVoice() {
+  if (vn) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("This browser can't record voice notes.");
+  if (S.wa?.status !== "connected") return toast("Link WhatsApp first to send voice notes.");
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch { return toast("Maces needs your microphone. Allow it in your browser's site settings, then try again."); }
+  const type = vnPickType();
+  const rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : undefined);
+  const chunks = []; const convo = S.convoId; const started = Date.now();
+  rec.addEventListener("dataavailable", (e) => { if (e.data.size) chunks.push(e.data); });
+  const time = el("span", { class: "vn-rec-t", text: "0:00" });
+  const cap = el("span", { class: "vn-rec-cap", text: "/ 1:00" });
+  const stop = () => { clearInterval(vn?.tick); stream.getTracks().forEach((t) => t.stop()); };
+  const finish = (send) => new Promise((res) => {
+    rec.addEventListener("stop", () => res(), { once: true });
+    if (rec.state !== "inactive") rec.stop(); else res();
+  }).then(async () => {
+    stop(); const bar = vn?.bar; vn = null; bar?.remove(); $("composer").classList.remove("recording");
+    if (!send) return;
+    const blob = new Blob(chunks, { type: rec.mimeType || type || "audio/webm" });
+    if (Date.now() - started < 700 || blob.size < 200) return toast("Too short. Hold on a little longer.");
+    toast("Sending voice note…");
+    try {
+      const r = await fetch(`/api/conversations/${convo}/voice`, { method: "POST", headers: { "content-type": (blob.type || "audio/webm").split(";")[0] }, body: blob, credentials: "same-origin" });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || "Could not send that voice note");
+      toast("Voice note sent"); if (convo === S.convoId) setTimeout(loadMessages, 1500);
+    } catch (e) { toast(errText(e)); }
+  });
+  const bar = el("div", { class: "vn-rec", role: "group", "aria-label": "Recording a voice note" },
+    el("button", { type: "button", class: "vn-rec-x", "aria-label": "Delete recording", onclick: () => finish(false) }, icon("trash", 18)),
+    el("span", { class: "vn-dot", "aria-hidden": "true" }), time, cap,
+    el("span", { class: "vn-rec-hint", text: "Recording" }),
+    el("button", { type: "button", class: "vn-rec-send", "aria-label": "Send voice note", onclick: () => finish(true) }, icon("send", 18)));
+  vn = { rec, bar, finish, tick: setInterval(() => {
+    const s = Math.floor((Date.now() - started) / 1000);
+    time.textContent = `0:${String(Math.min(VN_MAX, s)).padStart(2, "0")}`.replace("0:60", "1:00");
+    if (s >= VN_MAX) { clearInterval(vn.tick); if (rec.state === "recording") rec.pause?.(); bar.classList.add("full"); bar.querySelector(".vn-rec-hint").textContent = "1 minute reached"; }
+  }, 250) };
+  $("composer").classList.add("recording");
+  $("composer").querySelector(".cbox").append(bar);
+  rec.start(250);
+  bar.querySelector(".vn-rec-send").focus();
+}
+$("btn-mic").addEventListener("click", (ev) => { ev.stopPropagation(); startVoice(); });
 document.addEventListener("click", (ev) => { if (!ev.target.closest("#cpop")) $("cpop").hidden = true; });
 $("composer").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -1659,7 +1737,7 @@ const ICONS = {
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],
   layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
-  pause: ["M9 5v14", "M15 5v14"], play: ["M7 4.5v15l12-7.5z"],
+  pause: ["M9 5v14", "M15 5v14"], play: ["M7 4.5v15l12-7.5z"], mic: ["M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z", "M5 11a7 7 0 0 0 14 0", "M12 18v3"], send: ["M3.5 3 20.5 11.5 3.5 20 6 11.5z", "M6 11.5h14"],
   whatsapp: ["M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3z", "M9 8.8c0 3.3 2.9 6.2 6.2 6.2l1.1-1.6-2-1-1 .8a4.6 4.6 0 0 1-2.4-2.4l.8-1-1-2z"],
   // Theme icons: beach for Blue Hour, cocktail for Pistachio, night for After Hours.
   beach: ["M3.5 12a8.5 8.5 0 0 1 17 0z", "M12 12v6", "M12 3.5V2", "M3 21c1.5 0 1.5-1.2 3-1.2s1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2 1.5-1.2 3-1.2 1.5 1.2 3 1.2"],

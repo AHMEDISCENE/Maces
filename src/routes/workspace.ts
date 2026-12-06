@@ -1,3 +1,4 @@
+import { toVoiceNote } from "../whatsapp/audio.js";
 import { Giphy } from "../gifs/giphy.js";
 import { CALL_DIRECTIONS } from "../calls/service.js";
 import { Decimal } from "decimal.js";
@@ -580,6 +581,30 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     } catch (e) {
       req.log.warn({ err: String(e) }, "sticker send refused");
       return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" });
+    }
+  });
+
+  // ---- Voice note: the browser's recording (WebM, MP4 or OGG), up to a minute, sent as a WhatsApp voice note ----
+  app.addContentTypeParser(/^audio\//, { parseAs: "buffer", bodyLimit: 2_000_000 }, (_req, body, done) => done(null, body));
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/voice", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    const audio = req.body;
+    if (!Buffer.isBuffer(audio) || audio.length < 200) return reply.code(400).send({ error: "That recording is empty. Hold the mic a little longer." });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return reply.code(404).send({ error: "Chat not found" });
+    let voice;
+    try { voice = await toVoiceNote(audio); }
+    catch (e) { req.log.warn({ err: String(e) }, "voice note convert failed"); return reply.code(400).send({ error: "Maces couldn't read that recording. Try again." }); }
+    try {
+      return { sent: await ctx.wa.sendVoice(uid, to, voice), seconds: voice.seconds };
+    } catch (e) {
+      req.log.warn({ err: String(e) }, "voice note send refused");
+      return reply.code(502).send({ error: (e as Error).message || "Could not send that voice note" });
     }
   });
 

@@ -58,10 +58,12 @@ export function extractText(message: Msg): ExtractedText | null {
   return null;
 }
 
-/** A sticker or GIF in this message that Maces may keep a copy of, with its size when WhatsApp says. */
-export function mediaOf(message: Msg): { kind: "sticker" | "gif"; mime: string; size: number } | null {
+/** A sticker, GIF or voice note in this message that Maces may keep a copy of, with its size when WhatsApp says. */
+export function mediaOf(message: Msg): { kind: "sticker" | "gif" | "voice"; mime: string; size: number } | null {
   const m = unwrap(message);
   if (!m) return null;
+  // Voice notes (and short audio) up to a minute play in Maces.
+  if (m.audioMessage && Number(m.audioMessage.seconds ?? 0) <= 60) return { kind: "voice", mime: String(m.audioMessage.mimetype || "audio/ogg"), size: Number(m.audioMessage.fileLength ?? 0) };
   if (m.stickerMessage) return { kind: "sticker", mime: "image/webp", size: Number(m.stickerMessage.fileLength ?? 0) };
   if (m.videoMessage?.gifPlayback) return { kind: "gif", mime: "video/mp4", size: Number(m.videoMessage.fileLength ?? 0) };
   return null;

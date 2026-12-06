@@ -1,3 +1,4 @@
+import { toPlayable } from "./audio.js";
 import { EventEmitter } from "node:events";
 import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, makeCacheableSignalKeyStore, type WASocket } from "baileys";
 import pino from "pino";
@@ -30,7 +31,7 @@ export interface DiscoveredChat {
 export const SEND_DAILY_CAP = 20;
 export const SEND_MIN_GAP_MS = 5_000;
 /** Largest sticker and GIF Maces keeps from chats, and largest GIF it sends. */
-export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, send: 3_000_000 };
+export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, voice: 1_500_000, send: 3_000_000 };
 
 type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
 
@@ -57,6 +58,8 @@ interface Session {
   sentGifs?: Map<string, string>;
   /** Stickers sent from Maces: WhatsApp message id to the WebP, so the chat shows it without a download. */
   sentStickers?: Map<string, Buffer>;
+  /** Voice notes sent from Maces: WhatsApp message id to the MP3 copy that plays in Maces. */
+  sentVoices?: Map<string, Buffer>;
   /** Group list from WhatsApp, kept 5 minutes so the chat picker opens at once. */
   groups?: { at: number; list: DiscoveredChat[] } | null;
   groupsLoading?: Promise<DiscoveredChat[]> | null;
@@ -342,14 +345,21 @@ export class WhatsAppManager extends EventEmitter {
         await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, 'image/webp', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, own]);
         return;
       }
-      const cap = med.kind === "sticker" ? MEDIA_MAX.sticker : MEDIA_MAX.gif;
+      const mine = m.key?.fromMe ? s.sentVoices?.get(String(m.key.id)) : undefined;
+      if (med.kind === "voice" && mine) {
+        await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, 'audio/mpeg', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, mine]);
+        return;
+      }
+      const cap = med.kind === "sticker" ? MEDIA_MAX.sticker : med.kind === "voice" ? MEDIA_MAX.voice : MEDIA_MAX.gif;
       if (med.size > cap) return;
       const buf = await Promise.race([
         downloadMediaMessage(m as any, "buffer", {}, { logger: pino({ level: "error" }) as any, reuploadRequest: s.sock!.updateMediaMessage }) as Promise<Buffer>,
         new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 15_000)),
       ]);
       if (!buf?.length || buf.length > cap) return;
-      await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, $2, $3, ${keep}) ON CONFLICT DO NOTHING`, [messageId, med.mime, buf]);
+      // Voice notes arrive as OGG Opus, which some browsers cannot play: keep an MP3 copy instead.
+      const data = med.kind === "voice" ? await toPlayable(buf) : buf;
+      await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, $2, $3, ${keep}) ON CONFLICT DO NOTHING`, [messageId, med.kind === "voice" ? "audio/mpeg" : med.mime, data]);
     } catch (err) {
       this.log.warn({ err: String(err) }, "could not keep sticker or GIF");
     }
@@ -439,6 +449,27 @@ export class WhatsAppManager extends EventEmitter {
     const send = sock.sendMessage(toJid, { pin: key, type: seconds > 0 ? 1 : 2, time: seconds > 0 ? (seconds as 86400 | 604800 | 2592000) : undefined } as any);
     await Promise.race([send, new Promise((_, no) => setTimeout(() => no(new Error("WhatsApp did not answer in time")), 10_000))]);
     await this.applyPin(conversationId, msg.waId, seconds, seconds > 0 ? userId : null);
+  }
+
+  /** Send a voice note recorded in Maces (already converted to OGG Opus, at most a minute). */
+  async sendVoice(userId: number, toJid: string, voice: { ogg: Buffer; mp3: Buffer; seconds: number }): Promise<"sent"> {
+    const { s } = this.requireSocket(userId);
+    const ins = await this.db.query<{ id: number }>(
+      "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,'chat','queued') RETURNING id::int AS id",
+      [userId, toJid, `[voice note] ${voice.seconds}s`],
+    );
+    await this.sendAndWait(userId, s, ins.rows[0]!.id, "voice note", async (sock) => {
+      const sent = await sock.sendMessage(toJid, { audio: voice.ogg, mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: voice.seconds } as any);
+      const waId = sent?.key?.id;
+      if (!waId) return;
+      s.sentVoices ??= new Map();
+      s.sentVoices.set(waId, voice.mp3);
+      if (s.sentVoices.size > 30) s.sentVoices.delete(s.sentVoices.keys().next().value!);
+      await this.db.query(
+        `INSERT INTO wa_media (message_id, mime, data, expires_at)
+         SELECT id, 'audio/mpeg', $2, now() + interval '3 days' FROM messages WHERE wa_id = $1 ON CONFLICT DO NOTHING`, [waId, voice.mp3]);
+    });
+    return "sent";
   }
 
   /** Send a sticker (a WebP Maces kept from one of your chats) as a real WhatsApp sticker. */

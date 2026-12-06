@@ -582,7 +582,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null })) };
   });
 
-  // A sticker or GIF kept from a chat you follow (see wa_media).
+  // A sticker, GIF or voice note kept from a chat you follow (see wa_media).
   app.get<{ Params: { id: string } }>("/api/media/:id", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -593,7 +593,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.expires_at > now()`, [p.data.id, uid]);
     const r = rows[0];
-    if (!r || !/^(image\/webp|video\/mp4)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
+    if (!r || !/^(image\/webp|video\/mp4|audio\/mpeg)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
     return reply.header("content-type", r.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, max-age=86400")
       .header("content-security-policy", "default-src 'none'").send(r.data);
   });
