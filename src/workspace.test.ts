@@ -240,13 +240,20 @@ run("workspace", () => {
     expect(text).toContain(`{"c":${convoId},"k":"messages"}`);
     expect(text).not.toContain(`"c":${other}`);
   });
-  it("keeps each person's chat note private to them", async () => {
-    expect((await req("Ada", "PUT", `/api/conversations/${convoId}/note`, { body: "test note" })).statusCode).toBe(200);
-    expect((await req("Ada", "GET", `/api/conversations/${convoId}/note`)).json().body).toBe("test note");
-    expect((await req("Tobi", "GET", `/api/conversations/${convoId}/note`)).json().body).toBe("");
-    expect((await req("Ada", "PUT", "/api/conversations/999999/note", { body: "x" })).statusCode).toBe(404);
-    await req("Ada", "PUT", `/api/conversations/${convoId}/note`, { body: "  " });
-    expect((await req("Ada", "GET", `/api/conversations/${convoId}/note`)).json().updatedAt).toBeNull();
+  it("keeps each person's notes private to them", async () => {
+    const made = await req("Ada", "POST", `/api/conversations/${convoId}/notes`, { body: "[ ] sell half at 2x", tag: "exit", tokenAddress: BONK, tokenSymbol: "BONK" });
+    expect(made.statusCode).toBe(200);
+    const id = made.json().note.id;
+    expect(made.json().note).toMatchObject({ body: "[ ] sell half at 2x", tag: "exit", token: { address: BONK, symbol: "BONK" } });
+    expect((await req("Ada", "GET", `/api/notes?conversationId=${convoId}`)).json().notes).toHaveLength(1);
+    expect((await req("Ada", "GET", "/api/notes?q=half")).json().notes).toHaveLength(1);
+    expect((await req("Tobi", "GET", "/api/notes")).json().notes).toHaveLength(0);
+    expect((await req("Tobi", "PUT", `/api/notes/${id}`, { body: "x" })).statusCode).toBe(404);
+    expect((await req("Tobi", "DELETE", `/api/notes/${id}`)).statusCode).toBe(404);
+    expect((await req("Ada", "POST", "/api/conversations/999999/notes", { body: "x" })).statusCode).toBe(404);
+    expect((await req("Ada", "POST", `/api/conversations/${convoId}/notes`, { body: "  " })).statusCode).toBe(400);
+    expect((await req("Ada", "PUT", `/api/notes/${id}`, { body: "[x] sell half at 2x", tag: null })).json().note).toMatchObject({ body: "[x] sell half at 2x", tag: null });
+    expect((await req("Ada", "DELETE", `/api/notes/${id}`)).statusCode).toBe(200);
   });
   it("scores callers in a chat, only for people who follow it", async () => {
     const r = await req("Ada", "GET", `/api/conversations/${convoId}/scoreboard`);

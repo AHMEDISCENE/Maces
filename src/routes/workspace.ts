@@ -125,33 +125,87 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- Chat activity: members' recent buys and sells, with the token's risk ----
-  // ---- Private notes: one per person per chat, read and written only by that person ----
-  app.get<{ Params: { id: string } }>("/api/conversations/:id/note", async (req, reply) => {
+  // ---- Private notes: a dated list per person per chat, read and written only by that person ----
+  const NOTE_TAGS = ["idea", "entry", "exit", "watch"] as const;
+  const noteFields = {
+    body: z.string().max(4000),
+    tag: z.enum(NOTE_TAGS).nullable(),
+    tokenAddress: SOLANA_KEY.nullable(),
+    tokenSymbol: z.string().trim().max(24).nullable(),
+    quote: z.string().max(600).nullable(),
+  };
+  type NoteRow = { id: string; conversation_id: string; chat_title: string | null; body: string; tag: string | null; token_address: string | null; token_symbol: string | null; price_at_usd: string | null; quote: string | null; created_at: Date; updated_at: Date };
+  const NOTE_SELECT = `SELECT n.id, n.conversation_id, c.title AS chat_title, n.body, n.tag, n.token_address, n.token_symbol, n.price_at_usd, n.quote, n.created_at, n.updated_at
+    FROM notes n JOIN conversations c ON c.id = n.conversation_id`;
+  async function shapeNotes(rows: NoteRow[]) {
+    const addrs = [...new Set(rows.map((r) => r.token_address).filter((a): a is string => !!a))];
+    const now = addrs.length && ctx.calls ? await ctx.calls.currentPrices(addrs).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    return rows.map((r) => ({
+      id: Number(r.id), conversationId: Number(r.conversation_id), chatTitle: r.chat_title, body: r.body, tag: r.tag,
+      token: r.token_address ? { address: r.token_address, symbol: r.token_symbol, priceAtUsd: r.price_at_usd, priceNowUsd: now.get(r.token_address) ?? null } : null,
+      quote: r.quote, createdAt: r.created_at, updatedAt: r.updated_at,
+    }));
+  }
+  async function priceNow(address: string | null | undefined): Promise<string | null> {
+    if (!address || !ctx.calls) return null;
+    return (await ctx.calls.currentPrices([address]).catch(() => new Map<string, string | null>())).get(address) ?? null;
+  }
+  // One chat's notes, or with no chat every note you wrote, newest first. q searches the text.
+  app.get<{ Querystring: { conversationId?: string; q?: string } }>("/api/notes", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const q = z.object({ conversationId: z.coerce.number().int().positive().optional(), q: z.string().trim().max(100).optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Bad query" });
+    const args: unknown[] = [uid];
+    let where = "n.user_id = $1";
+    if (q.data.conversationId) { args.push(q.data.conversationId); where += ` AND n.conversation_id = $${args.length}`; }
+    if (q.data.q) { args.push("%" + q.data.q.replace(/[\\%_]/g, (m) => "\\" + m) + "%"); where += ` AND (n.body ILIKE $${args.length} OR n.token_symbol ILIKE $${args.length} OR n.quote ILIKE $${args.length})`; }
+    const { rows } = await db.query<NoteRow>(`${NOTE_SELECT} WHERE ${where} ORDER BY n.created_at DESC LIMIT 300`, args);
+    return { notes: await shapeNotes(rows), tags: NOTE_TAGS };
+  });
+  app.post<{ Params: { id: string } }>("/api/conversations/:id/notes", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const b = z.object(noteFields).partial().strict().safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Notes can be up to 4000 characters" });
+    const d = b.data;
+    if (!d.body?.trim() && !d.tokenAddress && !d.quote?.trim()) return reply.code(400).send({ error: "Write something, or link a token or a quote" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO notes (user_id, conversation_id, body, tag, token_address, token_symbol, price_at_usd, quote) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [uid, p.data.id, d.body ?? "", d.tag ?? null, d.tokenAddress ?? null, d.tokenAddress ? d.tokenSymbol ?? null : null, await priceNow(d.tokenAddress), d.quote?.trim() || null]);
+    const out = await db.query<NoteRow>(`${NOTE_SELECT} WHERE n.id = $1`, [rows[0]!.id]);
+    return { note: (await shapeNotes(out.rows))[0] };
+  });
+  app.put<{ Params: { id: string } }>("/api/notes/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const b = z.object(noteFields).partial().strict().safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Notes can be up to 4000 characters" });
+    const cur = await db.query<{ token_address: string | null }>("SELECT token_address FROM notes WHERE id = $1 AND user_id = $2", [p.data.id, uid]);
+    if (!cur.rows.length) return reply.code(404).send({ error: "Note not found" });
+    const d = b.data; const sets: string[] = []; const args: unknown[] = [p.data.id, uid];
+    const set = (col: string, v: unknown) => { args.push(v); sets.push(`${col} = $${args.length}`); };
+    if (d.body !== undefined) set("body", d.body);
+    if (d.tag !== undefined) set("tag", d.tag);
+    if (d.quote !== undefined) set("quote", d.quote?.trim() || null);
+    if (d.tokenAddress !== undefined && d.tokenAddress !== cur.rows[0]!.token_address) {
+      set("token_address", d.tokenAddress); set("token_symbol", d.tokenAddress ? d.tokenSymbol ?? null : null); set("price_at_usd", await priceNow(d.tokenAddress));
+    }
+    if (sets.length) await db.query(`UPDATE notes SET ${sets.join(", ")}, updated_at = now() WHERE id = $1 AND user_id = $2`, args);
+    const out = await db.query<NoteRow>(`${NOTE_SELECT} WHERE n.id = $1`, [p.data.id]);
+    return { note: (await shapeNotes(out.rows))[0] };
+  });
+  app.delete<{ Params: { id: string } }>("/api/notes/:id", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
-    if (!(await followedOr404(uid, p.data.id, reply))) return;
-    const { rows } = await db.query<{ body: string; updated_at: Date }>(
-      "SELECT body, updated_at FROM chat_notes WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
-    return { body: rows[0]?.body ?? "", updatedAt: rows[0]?.updated_at ?? null };
-  });
-  app.put<{ Params: { id: string } }>("/api/conversations/:id/note", async (req, reply) => {
-    const uid = requireUser(req, reply);
-    if (uid == null) return;
-    const p = idParam.safeParse(req.params);
-    const b = z.object({ body: z.string().max(4000) }).safeParse(req.body);
-    if (!p.success || !b.success) return reply.code(400).send({ error: "Notes can be up to 4000 characters" });
-    if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!b.data.body.trim()) {
-      await db.query("DELETE FROM chat_notes WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
-      return { body: "", updatedAt: null };
-    }
-    const { rows } = await db.query<{ updated_at: Date }>(
-      `INSERT INTO chat_notes (user_id, conversation_id, body) VALUES ($1, $2, $3)
-       ON CONFLICT (user_id, conversation_id) DO UPDATE SET body = EXCLUDED.body, updated_at = now() RETURNING updated_at`,
-      [uid, p.data.id, b.data.body]);
-    return { body: b.data.body, updatedAt: rows[0]!.updated_at };
+    const r = await db.query("DELETE FROM notes WHERE id = $1 AND user_id = $2", [p.data.id, uid]);
+    if (!r.rowCount) return reply.code(404).send({ error: "Note not found" });
+    return { ok: true };
   });
 
   app.get<{ Params: { id: string } }>("/api/conversations/:id/activity", async (req, reply) => {

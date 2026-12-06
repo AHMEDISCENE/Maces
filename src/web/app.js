@@ -1152,7 +1152,7 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
-  out: ["M7 17 17 7", "M7 7h10v10"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  out: ["M7 17 17 7", "M7 7h10v10"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -1381,38 +1381,185 @@ function renderBoard() {
 }
 
 // ---- Price alerts ----
-// ---- Private note for this chat: autosaves as you type, only you can see it ----
+// ---- Private notes for this chat: a dated list, only you can see it ----
+// Each note can carry a tag, tick-box lines ("[ ] " and "[x] "), a linked token with its
+// price when linked, and a quoted call or message. Unsent typing is kept per chat.
 const NOTE_MAX = 4000;
-let noteTimer = null, notePending = null;
+const NOTE_TAGS = [["idea", "Idea"], ["entry", "Entry"], ["exit", "Exit"], ["watch", "Watch"]];
+const TAG_NAME = Object.fromEntries(NOTE_TAGS);
+S.noteDrafts = {}; S.notes = []; S.noteFilter = null;
 async function loadNote() {
   const id = S.convoId; const box = $("note");
   if (!id) { box.hidden = true; return; }
   box.hidden = false;
-  let n = { body: "", updatedAt: null };
-  try { n = await api("GET", `/api/conversations/${id}/note`); } catch { /* show it empty */ }
+  let r = { notes: [] };
+  try { r = await api("GET", `/api/notes?conversationId=${id}`); } catch { /* show it empty */ }
   if (id !== S.convoId) return;
-  renderNote(n);
+  S.notes = r.notes;
+  renderNotes();
 }
-function renderNote(n) {
-  const box = $("note"); const id = S.convoId;
-  const status = el("span", { class: "note-st", role: "status", "aria-live": "polite", text: n.updatedAt ? "Saved " + ago(n.updatedAt) : "" });
-  const ta = el("textarea", { class: "note-in", id: "note-in", rows: "4", maxlength: String(NOTE_MAX), "aria-labelledby": "note-h",
-    placeholder: "Anything you want to remember about this chat. Who calls well, your rules, what to watch." });
-  ta.value = n.body;
-  const save = async () => {
-    clearTimeout(noteTimer); const body = ta.value; notePending = null;
-    status.textContent = "Saving…";
-    try { await api("PUT", `/api/conversations/${id}/note`, { body }); if (ta.isConnected) status.textContent = body.trim() ? "Saved" : ""; }
-    catch (e) { if (ta.isConnected) status.textContent = "Not saved: " + errText(e); }
-  };
-  ta.addEventListener("input", () => { status.textContent = "Editing…"; notePending = save; clearTimeout(noteTimer); noteTimer = setTimeout(save, 800); });
-  ta.addEventListener("blur", () => { if (notePending) notePending(); });
+function noteWhen(t) {
+  const d = new Date(t); const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === new Date().toDateString()) return "Today " + time;
+  if (d.toDateString() === new Date(Date.now() - 86400_000).toDateString()) return "Yesterday " + time;
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) + ", " + time;
+}
+function draftFor(id) { return (S.noteDrafts[id] ||= { body: "", tag: null, token: null, quote: null, editing: null }); }
+function renderNotes() {
+  const box = $("note"); const id = S.convoId; const d = draftFor(id);
+  const list = el("div", { class: "nt-list" });
+  const shown = S.notes.filter((n) => !S.noteFilter || n.tag === S.noteFilter);
+  const used = new Set(S.notes.map((n) => n.tag).filter(Boolean));
   box.replaceChildren(
-    el("div", { class: "note-head" }, el("h3", { id: "note-h" }, icon("note", 16), "Notes"), el("span", { class: "note-priv" }, icon("lock", 12), "Only you can see this")),
-    ta, el("div", { class: "note-foot" }, status));
+    el("div", { class: "note-head" }, el("h3", { id: "note-h" }, icon("note", 16), "Notes"),
+      el("span", { class: "note-priv" }, icon("lock", 12), "Only you can see these"),
+      el("button", { type: "button", class: "link small nt-all", onclick: openAllNotes }, "All notes", icon("out", 13))),
+    noteComposer(id, d, false),
+    used.size ? el("div", { class: "nt-filter", role: "group", "aria-label": "Show notes tagged" },
+      el("button", { type: "button", class: "nt-chip" + (!S.noteFilter ? " on" : ""), "aria-pressed": String(!S.noteFilter), onclick: () => { S.noteFilter = null; renderNotes(); } }, `All ${S.notes.length}`),
+      ...NOTE_TAGS.filter(([k]) => used.has(k)).map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (S.noteFilter === k ? " on" : ""), "aria-pressed": String(S.noteFilter === k), onclick: () => { S.noteFilter = S.noteFilter === k ? null : k; renderNotes(); } }, l))) : "",
+    list);
+  if (!S.notes.length) list.append(el("p", { class: "nt-empty", text: "Your notes on this chat show here, newest first. Who calls well, your rules, coins to watch." }));
+  for (const n of shown) list.append(d.editing === n.id ? noteComposer(id, d, true) : noteItem(n, false));
 }
-// Leaving a chat with unsaved typing saves it first, against the chat it was written in.
-function flushNote() { if (notePending) notePending(); }
+// The writing box: text, then a row to tag it, add a tick box, link a token or a quote.
+function noteComposer(convoId, d, editing) {
+  const ta = el("textarea", { class: "note-in", rows: editing ? "3" : "2", maxlength: String(NOTE_MAX), "aria-label": editing ? "Edit note" : "New note",
+    placeholder: "Write a note…" });
+  ta.value = editing ? d.editBody : d.body;
+  ta.addEventListener("input", () => { if (editing) d.editBody = ta.value; else d.body = ta.value; });
+  const cur = editing ? d.edit : d;
+  const save = async () => {
+    const body = ta.value;
+    if (!body.trim() && !cur.token && !cur.quote) { ta.focus(); return; }
+    btn.disabled = true;
+    const payload = { body, tag: cur.tag, tokenAddress: cur.token?.address ?? null, tokenSymbol: cur.token?.symbol ?? null, quote: cur.quote };
+    try {
+      if (editing) {
+        const r = await api("PUT", `/api/notes/${d.editing}`, payload);
+        S.notes = S.notes.map((n) => (n.id === r.note.id ? r.note : n)); d.editing = null;
+      } else {
+        const r = await api("POST", `/api/conversations/${convoId}/notes`, payload);
+        S.notes.unshift(r.note); Object.assign(d, { body: "", tag: null, token: null, quote: null });
+      }
+      if (convoId === S.convoId) renderNotes();
+    } catch (e) { btn.disabled = false; toast(errText(e)); }
+  };
+  ta.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); save(); } });
+  const btn = el("button", { type: "button", class: "btn primary small nt-save", onclick: save }, editing ? "Save" : "Add note");
+  const redraw = () => renderNotes();
+  const attached = el("div", { class: "nt-attached" },
+    cur.token ? el("span", { class: "nt-att" }, icon("coin", 14), el("b", { text: cur.token.symbol || short(cur.token.address) }),
+      el("button", { type: "button", class: "x", "aria-label": "Unlink token", onclick: () => { cur.token = null; redraw(); } }, icon("x", 13))) : "",
+    cur.quote ? el("span", { class: "nt-att q" }, el("span", { class: "qc" }, ...quoteCard(parseQuote(cur.quote))),
+      el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: () => { cur.quote = null; redraw(); } }, icon("x", 13))) : "");
+  const tool = (ic, label, fn) => el("button", { type: "button", class: "nt-tool", "aria-label": label, title: label, onclick: fn }, icon(ic, 16));
+  return el("div", { class: "nt-comp" + (editing ? " editing" : "") }, ta, attached,
+    el("div", { class: "nt-bar" },
+      el("div", { class: "nt-tags", role: "group", "aria-label": "Tag" }, ...NOTE_TAGS.map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (cur.tag === k ? " on" : ""), "aria-pressed": String(cur.tag === k),
+        onclick: () => { if (editing) d.editBody = ta.value; else d.body = ta.value; cur.tag = cur.tag === k ? null : k; redraw(); } }, l))),
+      el("div", { class: "nt-tools" },
+        tool("check", "Add a tick box", () => { const a = ta.selectionStart; const start = ta.value.lastIndexOf("\n", a - 1) + 1; ta.value = ta.value.slice(0, start) + "[ ] " + ta.value.slice(start); ta.focus(); ta.selectionStart = ta.selectionEnd = a + 4; ta.dispatchEvent(new Event("input")); }),
+        tool("coin", "Link a token", () => { if (editing) d.editBody = ta.value; pickNoteToken((t) => { cur.token = t; redraw(); }); }),
+        tool("quote", "Link a call or message", () => { if (editing) d.editBody = ta.value; pickNoteQuote((q) => { cur.quote = q; redraw(); }); }),
+        editing ? el("button", { type: "button", class: "btn small", onclick: () => { d.editing = null; redraw(); } }, "Cancel") : "", btn)));
+}
+function noteItem(n, all) {
+  const body = el("div", { class: "nt-body" });
+  n.body.split("\n").forEach((line, i, lines) => {
+    const m = line.match(/^\[( |x)\] (.*)$/i);
+    if (!m) { body.append(el("div", { class: "nt-line", text: line || " " })); return; }
+    const cb = el("input", { type: "checkbox" }); cb.checked = m[1].toLowerCase() === "x";
+    cb.addEventListener("change", async () => {
+      const next = lines.slice(); next[i] = `[${cb.checked ? "x" : " "}] ${m[2]}`;
+      try { const r = await api("PUT", `/api/notes/${n.id}`, { body: next.join("\n") }); Object.assign(n, r.note); all ? null : renderNotes(); }
+      catch (e) { cb.checked = !cb.checked; toast(errText(e)); }
+    });
+    body.append(el("label", { class: "nt-check" + (cb.checked ? " done" : "") }, cb, el("span", { text: m[2] })));
+  });
+  const t = n.token;
+  const chg = t && t.priceAtUsd != null && t.priceNowUsd != null && Number(t.priceAtUsd) ? String((Number(t.priceNowUsd) / Number(t.priceAtUsd) - 1) * 100) : null;
+  const q = n.quote ? parseQuote(n.quote) : null;
+  return el("article", { class: "nt-item" },
+    el("header", { class: "nt-meta" },
+      n.tag ? el("span", { class: `nt-chip tag-${n.tag} on static` }, TAG_NAME[n.tag]) : "",
+      all ? el("b", { class: "nt-chat", text: n.chatTitle || "Chat" }) : "",
+      el("time", { datetime: n.createdAt, title: n.updatedAt !== n.createdAt ? "Edited " + noteWhen(n.updatedAt) : "", text: noteWhen(n.createdAt) + (new Date(n.updatedAt) - new Date(n.createdAt) > 60_000 ? " · edited" : "") }),
+      all ? "" : el("span", { class: "nt-acts" },
+        el("button", { type: "button", "aria-label": "Edit note", title: "Edit", onclick: () => { const d = draftFor(S.convoId); d.editing = n.id; d.editBody = n.body; d.edit = { tag: n.tag, token: n.token, quote: n.quote }; renderNotes(); } }, icon("note", 15)),
+        el("button", { type: "button", "aria-label": "Delete note", title: "Delete", onclick: async () => {
+          if (!(await confirmBox({ title: "Delete this note?", body: "It can't be brought back.", ok: "Delete" }))) return;
+          try { await api("DELETE", `/api/notes/${n.id}`); S.notes = S.notes.filter((x) => x.id !== n.id); renderNotes(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)))),
+    n.body.trim() ? body : "",
+    t ? el("button", { type: "button", class: "nt-tok", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol || "token"} in Market` },
+      el("span", { class: "qc-ic" }, icon("coin", 14)), el("b", { text: t.symbol || short(t.address) }),
+      el("span", { class: "muted small", text: t.priceAtUsd != null ? `${price(t.priceAtUsd)} then · ${t.priceNowUsd != null ? price(t.priceNowUsd) + " now" : "no price now"}` : "No price when linked" }),
+      chg != null ? el("span", { class: "nt-chg" }, pctEl(chg)) : "") : "",
+    q ? (q.address || callFromQuote(n.quote) ? el("button", { type: "button", class: "quote qc " + q.kind, onclick: () => openMarket(null, q.address || callFromQuote(n.quote).token.address) }, ...quoteCard(q)) : el("div", { class: "quote qc " + q.kind }, ...quoteCard(q))) : "");
+}
+// Pickers open as a small dialog, so they work the same in the side column and on a phone.
+function pickerDialog(title, fill) {
+  const md = $("modal"); md.textContent = "";
+  const card = el("div", { class: "card nt-pick" }, el("div", { class: "nt-pick-h" }, el("h2", { text: title }), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))));
+  md.append(card); fill(card, (v) => closeModal() || v); showDialog(md);
+}
+function pickNoteToken(done) {
+  pickerDialog("Link a token", (card, close) => {
+    const input = el("input", { type: "search", placeholder: "Search tokens", autocomplete: "off", "aria-label": "Search tokens" });
+    const list = el("div", { class: "at-list" });
+    card.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
+    const row = (x, why) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done({ address: x.address, symbol: x.symbol || null }); } },
+      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why })));
+    let t = null, seq = 0;
+    const draw = async (q) => {
+      const my = ++seq; list.textContent = "";
+      const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(q.toLowerCase()));
+      if (mine.length) list.append(el("div", { class: "cpop-h", text: "In this chat" }), ...mine.slice(0, 6).map((x) => row(x, x.why)));
+      if (q.length < 2) { if (!mine.length) list.append(el("p", { class: "at-hint", text: "Type a name, ticker or contract address." })); return; }
+      const box = el("div", {}, el("p", { class: "at-hint", text: "Searching…" })); list.append(box);
+      try { const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q)); if (my !== seq) return;
+        box.replaceChildren(el("div", { class: "cpop-h", text: "All tokens" }), ...r.results.slice(0, 6).map((x) => row(x, (x.name || "") + (x.possibleCopy ? " · possible copy" : "")))); }
+      catch (e) { if (my === seq) box.replaceChildren(el("p", { class: "at-hint err", text: errText(e) })); }
+    };
+    input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => draw(input.value.trim()), 300); });
+    draw(""); setTimeout(() => input.focus(), 50);
+  });
+}
+function pickNoteQuote(done) {
+  pickerDialog("Link a call or message", (card, close) => {
+    const list = el("div", { class: "at-list" }); card.append(list);
+    if (S.calls.length) list.append(el("div", { class: "cpop-h", text: "Pinned calls" }), ...S.calls.slice(0, 6).map((c) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done(quoteLine(c)); } },
+      el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
+    const msgs = (S.messages || []).filter((m) => msgText(m)).slice(-8).reverse();
+    if (msgs.length) list.append(el("div", { class: "cpop-h", text: "Recent messages" }), ...msgs.map((m) => el("button", { type: "button", class: "at-msg", onclick: () => { close(); done(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); } },
+      el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) })))));
+    if (!S.calls.length && !msgs.length) list.append(el("p", { class: "at-hint", text: "No pinned calls or messages in this chat yet." }));
+  });
+}
+// Every note from every chat, newest first, with search and tag filters.
+async function openAllNotes() {
+  const body = openDrawer(); $("drawer").classList.add("notes-all");
+  let tag = null, q = "", notes = [], t = null;
+  const input = el("input", { type: "search", placeholder: "Search your notes", autocomplete: "off", "aria-label": "Search your notes" });
+  const chips = el("div", { class: "nt-filter", role: "group", "aria-label": "Show notes tagged" });
+  const list = el("div", { class: "nt-list" });
+  body.append(el("header", { class: "mk-head" },
+    el("div", { class: "mk-title" }, el("h2", { text: "All notes" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("p", { class: "note-priv", style: "margin:0 0 8px" }, icon("lock", 12), "Only you can see these"),
+    el("label", { class: "mk-search" }, icon("search", 17), input)), chips, list);
+  const draw = () => {
+    chips.replaceChildren(el("button", { type: "button", class: "nt-chip" + (!tag ? " on" : ""), onclick: () => { tag = null; draw(); } }, "All"),
+      ...NOTE_TAGS.map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (tag === k ? " on" : ""), "aria-pressed": String(tag === k), onclick: () => { tag = tag === k ? null : k; draw(); } }, l)));
+    const shown = notes.filter((n) => !tag || n.tag === tag);
+    list.replaceChildren(...(shown.length ? shown.map((n) => noteItem(n, true)) : [el("p", { class: "nt-empty", text: q || tag ? "No notes match." : "No notes yet. Write one from any chat's Notes card." })]));
+  };
+  const load = async () => { try { notes = (await api("GET", "/api/notes" + (q ? "?q=" + encodeURIComponent(q) : ""))).notes; } catch (e) { list.replaceChildren(el("p", { class: "err", text: errText(e) })); return; } draw(); };
+  input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { q = input.value.trim(); load(); }, 300); });
+  list.append(el("p", { class: "muted", text: "Loading…" }));
+  load(); if (!phone.matches) input.focus();
+}
+// Unsent typing stays in memory per chat, so switching chats never loses it.
+function flushNote() {}
 window.addEventListener("pagehide", flushNote);
 async function loadPriceAlerts() {
   const id = S.convoId;
@@ -1580,7 +1727,7 @@ addEventListener("resize", () => {
 });
 // The column moves when you drag the divider or swap columns: keep Market on top of it.
 new ResizeObserver(() => { const d = $("drawer"); if (d.classList.contains("docked") && !d.hidden && wide.matches) { $("workspace").classList.remove("mk-docked"); dockDrawer(); } }).observe($("data-panel"));
-function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
+function openDrawer() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
 function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 $("dim").addEventListener("click", closeDrawer);
 $("drawer-x").addEventListener("click", closeDrawer);
