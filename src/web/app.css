@@ -2372,9 +2372,8 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .pp-opt[open] summary svg { transform: rotate(180deg); }
 .pp-opt-b { margin-top: 12px; }
 
-/* ---- Wordmark: the traced MACES. logo, in brand blue (a lighter blue at night) ---- */
-.logo { line-height: 0; color: var(--logo, #10499c); }
-[data-theme="night"] { --logo: #9cb8f2; }
+/* ---- Wordmark: the traced MACES. logo, in the same ink as the old title ---- */
+.logo { line-height: 0; color: var(--ink); }
 .logo-mark { display: block; height: 30px; width: auto; aspect-ratio: 680 / 165; fill: currentColor; }
 .onb-top .logo-mark, .judge-signin .logo-mark { height: 32px; }
 @media (max-width: 640px) { .left .logo-mark, .m-top .logo-mark { height: 24px; } }
@@ -2387,6 +2386,7 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .stk-grid > p { grid-column: 1 / -1; }
 .cpop.emoji .stk { width: 100%; height: auto; aspect-ratio: 1; padding: 6px; border-radius: 10px; }
 .stk img { width: 100%; height: 100%; object-fit: contain; display: block; }
-.left .logo, .m-top .logo, .onb-top .logo { color: var(--logo, #10499c); }
+.left .logo, .m-top .logo, .onb-top .logo { color: var(--ink); }
+@media (max-width: 640px) { .left .logo, .m-top .logo { color: var(--t-ink, var(--ink)); } }
 .logo-mark { height: 34px; }
 @media (max-width: 640px) { .left .logo-mark, .m-top .logo-mark { height: 26px; } }
