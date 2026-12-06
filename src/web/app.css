@@ -2645,8 +2645,11 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   [data-theme="night"] .ci-wrap .chat-item:not(.on) { background: var(--t-surface, var(--card)); }
   [data-theme="night"] .ci-wrap .chat-item:not(.on):hover { background: color-mix(in srgb, var(--t-surface, var(--card)) 88%, #fff); }
 }
-/* The folder colour is a short pill inside the card's own edge, not a band wrapped round its corner */
-.ci-strip, .ci-strip[class*="fc"], .ci-strip.ok, .ci-strip.caution, .ci-strip.danger {
-  inset: auto; position: absolute; left: 5px; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 22px; border: 0; border-radius: 3px; background: var(--fc, currentColor);
+
+/* ---- Chat list on phones: every chat is its own card too ---- */
+@media (max-width: 640px) {
+  .chat-list { background: none; padding: 0; gap: 6px; border-radius: 0; }
+  .ci-wrap .chat-item, .ci-wrap .chat-item:hover, .ci-wrap .chat-item.on { background: var(--t-surface); border-radius: var(--r-m); }
+  .ci-wrap .chat-item:active { background: var(--t-tint); }
+  .ci-wrap::after, .ci-wrap:not(:last-child)::after { content: none; }
 }
