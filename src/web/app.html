@@ -141,7 +141,7 @@
     <div class="m-bar-top">
       <button class="m-back" id="m-back" aria-label="Back to chats"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
       <span id="m-av"></span>
-      <div class="m-names"><b id="m-name"></b><span id="m-sub"></span><div class="share-chip" id="m-share" role="status" aria-live="polite" hidden></div></div>
+      <div class="m-names"><b id="m-name"></b><span id="m-sub" hidden></span></div>
       <button class="m-market" id="m-market" aria-label="Open Market"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6"/></svg></button>
       <button class="m-more" id="m-more" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false"></button>
     </div>
@@ -159,7 +159,6 @@
       <div>
         <h2 id="chat-title">Pick a chat</h2>
         <div class="muted" id="chat-sub"></div>
-        <div class="share-chip" id="share-chip" role="status" aria-live="polite" hidden></div>
       </div>
       <div class="menu-wrap">
         <button class="icon-btn menu-btn" id="btn-menu" aria-label="More" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
@@ -229,6 +228,7 @@
   <div class="menu" id="chat-menu" role="menu" hidden>
     <div class="menu-h" aria-hidden="true"></div>
     <a id="open-wa" role="menuitem" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer"><i class="mi-ic" data-icon="whatsapp"></i><span class="mi-t"><b>Open in WhatsApp</b><small>Opens WhatsApp Web in a new tab</small></span></a>
+    <button id="btn-share-here" role="menuitem" hidden><i class="mi-ic" data-icon="share"></i><span class="mi-t"><b></b><small></small></span></button>
     <button id="btn-swap" role="menuitem"><i class="mi-ic" data-icon="layout"></i><span class="mi-t"><b><span>Put group data in the middle</span></b><small>Switch where the chat and the numbers sit</small></span></button>
     <button id="btn-share-toggle" role="menuitem" hidden><i class="mi-ic" data-icon="pause"></i><span class="mi-t"><b><span>Pause sharing</span></b><small>Nobody sees your portfolio while paused</small></span></button>
   </div>

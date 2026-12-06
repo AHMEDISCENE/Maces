@@ -637,7 +637,9 @@ function callRing(pctStr) {
   return el("span", { class: "cring-wrap", role: "img", title: say, "aria-label": say }, svg);
 }
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
-const phone = matchMedia("(max-width: 640px)");
+// Phone layout up to 1100px wide: a small or half-screen window gets the same list, chat and overview
+// screens as a phone, centred, instead of three squeezed columns.
+const phone = matchMedia("(max-width: 1100px)");
 // Overview has two scopes: "all" from the bottom nav (your portfolio, your trades, Market; no chat),
 // and "chat" from the Chat / Overview tabs inside a chat (that chat's calls, members and notes).
 function setMView(v, scope) {
@@ -873,31 +875,28 @@ async function loadSharing() {
   b.querySelector(".mi-ic").replaceChildren(icon(paused ? "play" : "pause", 18));
   renderShareChip();
 }
-// Always say, under the chat title, whether this chat can see your portfolio, with the one action that changes it.
+// The kebab menu says whether this chat can see your portfolio, with the one action that changes it.
 function renderShareChip() {
-  const boxes = [$("share-chip"), $("m-share")];
+  const b = $("btn-share-here");
   const c = S.convo; const me = c?.members?.find((m) => m.isYou);
-  if (!c || !me || S.me?.judge) { boxes.forEach((b) => { b.hidden = true; }); return; }
+  if (!c || !me || S.me?.judge) { b.hidden = true; return; }
   const paused = !!S.sharing?.settings.paused;
   const state = paused ? "paused" : me.summary ? "on" : "off";
-  const text = { on: "Sharing your portfolio here", paused: "Sharing paused in every chat", off: "Not sharing your portfolio here" }[state];
-  const act = { on: "Stop", paused: "Resume", off: "Share" }[state];
-  const go = async (ev) => {
-    const btn = ev.currentTarget;
-    if (state === "off") return askToShare(S.convos.find((x) => x.id === c.id) || c);
-    btn.disabled = true;
-    try {
-      if (state === "on") { await api("POST", "/api/sharing/decision", { conversationId: c.id, status: "stopped" }); toast(`Stopped sharing with ${c.title || "this chat"}. Other chats are unchanged.`); }
-      else { await api("PATCH", "/api/sharing/settings", { paused: false }); toast("Sharing is on again."); }
-      await loadSharing(); loadConvo();
-    } catch (e) { toast(errText(e)); btn.disabled = false; }
-  };
-  for (const b of boxes) {
-    b.hidden = false; b.className = "share-chip " + state;
-    const short = { on: "Sharing here", paused: "Paused everywhere", off: "Not sharing here" }[state];
-    b.replaceChildren(el("i", { class: "dot", "aria-hidden": "true" }), el("span", { class: "sc-long", text }), el("span", { class: "sc-short", text: short, "aria-hidden": "true" }), el("button", { type: "button", text: act, "aria-label": state === "on" ? "Stop sharing in this chat" : `${act} sharing`, onclick: go }));
-  }
+  b.hidden = false; b.dataset.state = state;
+  b.querySelector("b").textContent = { on: "Stop sharing here", paused: "Resume sharing", off: "Share here" }[state];
+  b.querySelector("small").textContent = { on: "This chat sees your portfolio now", paused: "Sharing is paused in every chat", off: "This chat can't see your portfolio" }[state];
 }
+$("btn-share-here").addEventListener("click", async () => {
+  closeMenu();
+  const c = S.convo; const state = $("btn-share-here").dataset.state;
+  if (!c) return;
+  if (state === "off") return askToShare(S.convos.find((x) => x.id === c.id) || c);
+  try {
+    if (state === "on") { await api("POST", "/api/sharing/decision", { conversationId: c.id, status: "stopped" }); toast(`Stopped sharing with ${c.title || "this chat"}. Other chats are unchanged.`); }
+    else { await api("PATCH", "/api/sharing/settings", { paused: false }); toast("Sharing is on again."); }
+    await loadSharing(); loadConvo();
+  } catch (e) { toast(errText(e)); }
+});
 $("btn-share-toggle").addEventListener("click", async () => {
   closeMenu();
   const paused = !S.sharing?.settings.paused;
@@ -920,10 +919,11 @@ async function openConvo(id) {
   $("chat-title").textContent = meta?.title || "Pick a chat";
   clearQuote(); pinIdx = 0; renderShareChip();
   $("m-name").textContent = meta?.title || "Chat";
-  $("m-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp` : "WhatsApp chat") : "";
+  const sub = meta?.kind === "group" ? `${meta.memberCount} members` : "";
+  $("m-sub").textContent = sub; $("m-sub").hidden = !sub;
   $("m-tab-ov").textContent = "Overview";
   $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group", meta.pic) : "");
-  $("chat-sub").textContent = meta ? (meta.kind === "group" ? `${meta.memberCount} members · WhatsApp group` : "WhatsApp chat") : "";
+  $("chat-sub").textContent = sub;
   $("messages").replaceChildren(el("div", { class: "empty", text: id ? "Loading…" : "Follow a chat to start." }));
   $("members").replaceChildren(el("p", { class: "muted", text: id ? "Loading portfolios…" : "" }));
   renderWaWarn();
