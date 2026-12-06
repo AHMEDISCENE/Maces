@@ -27,3 +27,13 @@ describe("voice notes", () => {
     expect(mediaOf({ audioMessage: { seconds: 300, mimetype: "audio/mpeg", fileLength: 2_000_000 } } as any)).toBeNull();
   });
 });
+
+describe("photos and videos", () => {
+  it("keeps photos and short videos, never view-once ones", async () => {
+    const { mediaOf } = await import("./whatsapp/text.js");
+    expect(mediaOf({ imageMessage: { mimetype: "image/jpeg", fileLength: 1000 } } as any)?.kind).toBe("image");
+    expect(mediaOf({ videoMessage: { mimetype: "video/mp4", seconds: 20 } } as any)?.kind).toBe("video");
+    expect(mediaOf({ videoMessage: { mimetype: "video/mp4", seconds: 200 } } as any)).toBeNull();
+    expect(mediaOf({ viewOnceMessageV2: { message: { imageMessage: { mimetype: "image/jpeg" } } } } as any)).toBeNull();
+  });
+});

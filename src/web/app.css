@@ -2657,3 +2657,11 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 /* Chart price column sized to its labels (set in drawChart) */
 .mk-chart { padding-left: var(--yw, 56px); }
 .mk-y { width: calc(var(--yw, 56px) - 6px); }
+
+/* Received photos and videos */
+.m-media.m-photo { cursor: zoom-in; }
+.m-media.m-video { max-width: 100%; border-radius: 10px; background: #000; }
+.photo-view { position: relative; display: grid; place-items: center; gap: 10px; max-width: min(92vw, 1000px); max-height: 92vh; }
+.photo-view img { max-width: 100%; max-height: 82vh; border-radius: 12px; object-fit: contain; background: #000; }
+.photo-view p { margin: 0; color: #fff; text-align: center; }
+.photo-view .pv-x { position: absolute; top: 8px; right: 8px; z-index: 1; }

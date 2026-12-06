@@ -593,7 +593,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.expires_at > now()`, [p.data.id, uid]);
     const r = rows[0];
-    if (!r || !/^(image\/webp|video\/mp4|audio\/mpeg)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
+    if (!r || !/^(image\/(webp|jpeg|png)|video\/mp4|audio\/mpeg)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
     return reply.header("content-type", r.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, max-age=86400")
       .header("content-security-policy", "default-src 'none'").send(r.data);
   });

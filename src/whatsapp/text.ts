@@ -59,13 +59,21 @@ export function extractText(message: Msg): ExtractedText | null {
 }
 
 /** A sticker, GIF or voice note in this message that Maces may keep a copy of, with its size when WhatsApp says. */
-export function mediaOf(message: Msg): { kind: "sticker" | "gif" | "voice"; mime: string; size: number } | null {
+export function mediaOf(message: Msg): { kind: "sticker" | "gif" | "voice" | "image" | "video"; mime: string; size: number } | null {
   const m = unwrap(message);
   if (!m) return null;
+  // "View once" photos and videos are never kept or shown in Maces.
+  const viewOnce = !!(message?.viewOnceMessage || message?.viewOnceMessageV2 || message?.viewOnceMessageV2Extension || m.imageMessage?.viewOnce || m.videoMessage?.viewOnce);
   // Voice notes (and short audio) up to a minute play in Maces.
   if (m.audioMessage && Number(m.audioMessage.seconds ?? 0) <= 60) return { kind: "voice", mime: String(m.audioMessage.mimetype || "audio/ogg"), size: Number(m.audioMessage.fileLength ?? 0) };
   if (m.stickerMessage) return { kind: "sticker", mime: "image/webp", size: Number(m.stickerMessage.fileLength ?? 0) };
   if (m.videoMessage?.gifPlayback) return { kind: "gif", mime: "video/mp4", size: Number(m.videoMessage.fileLength ?? 0) };
+  // Photos and short videos (up to 60 seconds) can be viewed in Maces. Maces does not send them.
+  if (viewOnce) return null;
+  const im = m.imageMessage;
+  if (im && /^image\/(jpeg|png|webp)$/.test(String(im.mimetype || "image/jpeg"))) return { kind: "image", mime: String(im.mimetype || "image/jpeg"), size: Number(im.fileLength ?? 0) };
+  const vd = m.videoMessage;
+  if (vd && Number(vd.seconds ?? 0) <= 60 && String(vd.mimetype || "video/mp4").startsWith("video/mp4")) return { kind: "video", mime: "video/mp4", size: Number(vd.fileLength ?? 0) };
   return null;
 }
 

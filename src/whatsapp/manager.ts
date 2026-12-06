@@ -31,7 +31,7 @@ export interface DiscoveredChat {
 export const SEND_DAILY_CAP = 20;
 export const SEND_MIN_GAP_MS = 5_000;
 /** Largest sticker and GIF Maces keeps from chats, and largest GIF it sends. */
-export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, voice: 1_500_000, send: 3_000_000 };
+export const MEDIA_MAX = { sticker: 500_000, gif: 2_000_000, voice: 1_500_000, image: 3_000_000, video: 8_000_000, send: 3_000_000 };
 
 type Logger = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
 
@@ -352,7 +352,7 @@ export class WhatsAppManager extends EventEmitter {
         await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, 'audio/mpeg', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, mine]);
         return;
       }
-      const cap = med.kind === "sticker" ? MEDIA_MAX.sticker : med.kind === "voice" ? MEDIA_MAX.voice : MEDIA_MAX.gif;
+      const cap = MEDIA_MAX[med.kind];
       if (med.size > cap) return;
       const buf = await Promise.race([
         downloadMediaMessage(m as any, "buffer", {}, { logger: pino({ level: "error" }) as any, reuploadRequest: s.sock!.updateMediaMessage }) as Promise<Buffer>,

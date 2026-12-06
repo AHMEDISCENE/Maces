@@ -1179,13 +1179,24 @@ function voiceBody(m) {
 function mediaBody(m) {
   if (m.media.mime?.startsWith("audio/")) return voiceBody(m);
   const sticker = /^\[sticker\]/.test(m.body || "");
-  const caption = (m.body || "").replace(/^\[(sticker|gif)\]\s*/, "");
-  const media = m.media.mime === "video/mp4"
+  const kind = (/^\[(sticker|gif|image|video)\]/.exec(m.body || "") || [])[1] || "gif";
+  const caption = (m.body || "").replace(/^\[(sticker|gif|image|video)\]\s*/, "");
+  // Received photos and videos can be viewed (tap a photo to see it full size); Maces doesn't send them.
+  const media = kind === "video"
+    ? el("video", { class: "m-media m-video", src: m.media.url, controls: true, playsinline: true, preload: "metadata", "aria-label": "Video" })
+    : m.media.mime === "video/mp4"
     ? el("video", { class: "m-media", src: m.media.url, autoplay: true, loop: true, muted: true, playsinline: true, preload: "metadata", "aria-label": "GIF" })
-    : el("img", { class: "m-media", src: m.media.url, alt: sticker ? "Sticker" : "GIF", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
-  if (media.tagName === "VIDEO") media.muted = true;
-  media.addEventListener("error", () => media.replaceWith(el("span", { class: "placeholder", text: sticker ? "[sticker]" : "[gif]" })), { once: true });
+    : el("img", { class: "m-media" + (kind === "image" ? " m-photo" : ""), src: m.media.url, alt: sticker ? "Sticker" : kind === "image" ? "Photo" : "GIF", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer" });
+  if (media.tagName === "VIDEO" && kind !== "video") media.muted = true;
+  if (kind === "image") { media.tabIndex = 0; media.addEventListener("click", () => viewPhoto(m.media.url, caption)); media.addEventListener("keydown", (e) => { if (e.key === "Enter") viewPhoto(m.media.url, caption); }); }
+  media.addEventListener("error", () => media.replaceWith(el("span", { class: "placeholder", text: "[" + kind + "]" })), { once: true });
   return el("div", { class: "body media" }, media, caption ? el("div", { class: "m-cap", text: caption }) : "");
+}
+function viewPhoto(url, caption) {
+  const m = $("modal"); m.textContent = ""; showDialog(m);
+  m.append(el("div", { class: "photo-view", onclick: (e) => { if (e.target === e.currentTarget) closeModal(); } },
+    el("button", { type: "button", class: "mk-close pv-x", "aria-label": "Close", onclick: closeModal }, icon("x", 18)),
+    el("img", { src: url, alt: caption || "Photo" }), caption ? el("p", { text: caption }) : ""));
 }
 function msgBody(text) {
   const lines = text.split("\n"); const q = [];
@@ -3623,7 +3634,15 @@ async function drawChart(box, tk, frame) {
 // ---- Sharing prompt ----
 function askToShare(c) {
   const m = $("modal"); m.textContent = ""; showDialog(m);
-  const decide = (status) => async () => { try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status }); closeModal(); S.convos = (await api("GET", "/api/conversations")).conversations; renderChatList(); loadConvo(); } catch (e) { toast(errText(e)); } };
+  // The box closes at once; if saving fails, the message shows on the screen behind it.
+  const decide = (status) => async () => {
+    closeModal();
+    try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status }); }
+    catch (e) { toast((status === "approved" ? "Couldn't turn sharing on: " : "Couldn't save that: ") + errText(e)); return; }
+    const meta = S.convos.find((x) => x.id === c.id); if (meta) meta.needsSharingDecision = false;
+    api("GET", "/api/conversations").then((r) => { S.convos = r.conversations; renderChatList(); }).catch(() => {});
+    if (S.convoId === c.id) loadConvo();
+  };
   m.append(el("div", { class: "card" },
     el("h2", { text: `Share your portfolio with ${c.title}?` }),
     el("p", { class: "muted", text: c.kind === "group" ? `${c.memberCount} members` : "Direct chat" }),

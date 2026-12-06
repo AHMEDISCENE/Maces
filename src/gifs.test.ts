@@ -21,7 +21,7 @@ describe("stickers and GIFs in messages", () => {
     expect(extractText({ videoMessage: {} })).toEqual({ body: "[video]", kind: "placeholder" });
     expect(mediaOf({ stickerMessage: { fileLength: 30000 } })).toEqual({ kind: "sticker", mime: "image/webp", size: 30000 });
     expect(mediaOf({ ephemeralMessage: { message: { videoMessage: { gifPlayback: true, fileLength: 900000 } } } })?.kind).toBe("gif");
-    expect(mediaOf({ imageMessage: {} })).toBeNull();
+    expect(mediaOf({ imageMessage: {} })?.kind).toBe("image"); // photos can now be viewed
   });
   it("reads pins made in WhatsApp", () => {
     expect(pinOf({ pinInChatMessage: { key: { id: "SAMPLEPIN" }, type: 1 }, messageContextInfo: { messageAddOnDurationInSecs: 86400 } })).toEqual({ waId: "SAMPLEPIN", seconds: 86400 });
