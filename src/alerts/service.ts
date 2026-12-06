@@ -327,7 +327,7 @@ export class AlertService {
       base: string; move_pct: string; direction: string | null; caller: string | null; title: string | null }>(
       `SELECT * FROM (
          SELECT f.user_id::int AS user_id, c.id::int AS call_id, NULL::int AS coin_id, c.token_address, c.symbol, c.price_at_call_usd::text AS base,
-                COALESCE(p.move_pct, $1)::text AS move_pct, c.direction,
+                COALESCE(p.move_pct, (SELECT alert_move_pct FROM users WHERE id = f.user_id), $1)::text AS move_pct, c.direction,
                 COALESCE(contact_name(f.user_id, c.caller_pn, c.caller_lid), c.caller_name) AS caller, v.title
          FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id JOIN conversations v ON v.id = c.conversation_id
          LEFT JOIN call_alert_prefs p ON p.user_id = f.user_id AND p.call_id = c.id
@@ -348,7 +348,7 @@ export class AlertService {
   async coinList(userId: number, conversationId: number | null) {
     const pins = await this.db.query(
       `SELECT c.id::int AS call_id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.direction, c.price_at_call_usd::text AS base,
-              COALESCE(p.move_pct, $3)::text AS move_pct, COALESCE(p.muted, false) AS muted, p.fired_at, p.fired_price_usd::text AS fired_price,
+              COALESCE(p.move_pct, (SELECT alert_move_pct FROM users WHERE id = $1), $3)::text AS move_pct, COALESCE(p.muted, false) AS muted, p.fired_at, p.fired_price_usd::text AS fired_price,
               COALESCE(contact_name($1, c.caller_pn, c.caller_lid), c.caller_name) AS caller, c.pinned_by = $1 AS mine, c.called_at
        FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
        LEFT JOIN call_alert_prefs p ON p.user_id = $1 AND p.call_id = c.id

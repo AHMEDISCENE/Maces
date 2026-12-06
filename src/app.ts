@@ -258,6 +258,38 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     };
   });
 
+  // ---- Your defaults from Settings ----
+  app.get("/api/me/prefs", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const { rows } = await db.query<{ m: string; s: number }>("SELECT alert_move_pct::text AS m, perp_slippage_bps AS s FROM users WHERE id = $1", [uid]);
+    return { alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100 };
+  });
+  app.patch("/api/me/prefs", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't change settings" });
+    const b = z.object({ alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Alerts can be 1% to 500%, slippage 0.1% to 10%" });
+    await db.query("UPDATE users SET alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps) WHERE id = $1",
+      [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null]);
+    return { ok: true };
+  });
+
+  // ---- Delete my account: unlinks WhatsApp, then removes the user and everything that belongs to them ----
+  app.delete("/api/me", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't be deleted" });
+    const b = z.object({ confirm: z.literal("DELETE") }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Type DELETE to confirm" });
+    if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "unlink before delete failed"));
+    await db.query("DELETE FROM users WHERE id = $1", [uid]);
+    reply.clearCookie(SESSION_COOKIE, { path: "/" });
+    reply.clearCookie(JUDGE_COOKIE, { path: "/" });
+    return { ok: true };
+  });
+
   // ---- Your wallets: name one, switch one out of your portfolio, or unlink it ----
   app.put<{ Params: { id: string } }>("/api/wallets/:id", async (req, reply) => {
     const uid = requireUser(req, reply);

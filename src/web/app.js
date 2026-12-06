@@ -733,6 +733,8 @@ $("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
 $("m-scope").addEventListener("click", (ev) => scopeMenu(ev.currentTarget));
 $("ov-scope").addEventListener("click", (ev) => scopeMenu(ev.currentTarget));
 $("m-me").addEventListener("click", () => openSettings("profile"));
+// Your saved defaults (slippage on leveraged trades), ready before you open a trade.
+api("GET", "/api/me/prefs").then((p) => { S.prefs = p; }).catch(() => {});
 $("me-open").addEventListener("click", () => openSettings("profile"));
 setMView("list");
 
@@ -3117,7 +3119,7 @@ function perpForm(tk, chat) {
     const my = ++seq;
     timer = setTimeout(async () => {
       try {
-        const r = await api("POST", "/api/perps/open", { asset, side, inputToken: pay, amount: amt, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id, ...(tpv ? { tp: tpv } : {}), ...(slv ? { sl: slv } : {}) });
+        const r = await api("POST", "/api/perps/open", { asset, side, inputToken: pay, amount: amt, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id, ...(S.prefs?.perpSlippageBps ? { slippageBps: S.prefs.perpSlippageBps } : {}), ...(tpv ? { tp: tpv } : {}), ...(slv ? { sl: slv } : {}) });
         if (my !== seq) return;
         q = r; qAt = Date.now();
         const k = r.quote || {};
@@ -3377,7 +3379,7 @@ function openPosition(p) {
     if (built && Date.now() - built.at < 50_000) { if (await perpSign(built, closeBtn, closeOut, frac === 1 ? "Trade closed" : `Closed ${frac * 100}%`)) { built = null; closeBtn.textContent = "Get closing price"; } return; }
     closeBtn.disabled = true; closeOut.textContent = "Getting a price…";
     try {
-      const r = await api("POST", "/api/perps/close", { positionPubkey: p.positionPubkey, receiveToken: recv.value, ...(frac < 1 ? { sizeUsd: Math.round((u6(p.sizeUsd) || 0) * frac * 100) / 100 } : {}) });
+      const r = await api("POST", "/api/perps/close", { positionPubkey: p.positionPubkey, receiveToken: recv.value, ...(S.prefs?.perpSlippageBps ? { slippageBps: S.prefs.perpSlippageBps } : {}), ...(frac < 1 ? { sizeUsd: Math.round((u6(p.sizeUsd) || 0) * frac * 100) / 100 } : {}) });
       if (!r.id) throw new Error("Jupiter did not send a transaction to sign. Try again.");
       built = { ...r, at: Date.now() };
       const k = r.quote || {}, g = u6(k.pnlAfterFeesUsd);
@@ -3580,7 +3582,45 @@ function openRiskHelp() {
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["appearance", "Appearance"], ["privacy", "Privacy & sharing"], ["alerts", "Alerts"], ["accounts", "Accounts"], ["chat", "This chat"], ["help", "Help & advanced"]];
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Appearance"], ["accounts", "Accounts"], ["chat", "This chat"], ["help", "Help"], ["about", "About"]];
+// A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
+function savedTick(row) {
+  if (!row) return;
+  row.querySelector(".set-ok")?.remove();
+  const t = el("span", { class: "set-ok", role: "status" }, icon("check", 13), "Saved");
+  (row.querySelector(":scope > div:first-child") || row).append(t);
+  setTimeout(() => t.remove(), 1800);
+}
+// A number box with its unit, its allowed range, and the error shown right under it.
+function numField({ value, min, max, unit, label, step = "1", onSave }) {
+  const input = el("input", { class: "field set-num", type: "number", inputmode: "decimal", min: String(min), max: String(max), step, value: String(value), "aria-label": label });
+  const err = el("div", { class: "set-err", role: "alert" });
+  const wrap = el("span", { class: "set-numw" }, el("span", { class: "set-numrow" }, input, el("span", { class: "set-unit", text: unit })), err);
+  input.addEventListener("change", async () => {
+    const v = Number(input.value);
+    if (!input.value.trim() || !Number.isFinite(v) || v < min || v > max) { err.textContent = `Pick ${min} to ${max}`; input.setAttribute("aria-invalid", "true"); return; }
+    err.textContent = ""; input.removeAttribute("aria-invalid");
+    try { await onSave(v); savedTick(wrap.closest(".setting")); } catch (e) { err.textContent = errText(e); }
+  });
+  return wrap;
+}
+// Delete my account: type DELETE to confirm. Unlinks WhatsApp and removes everything Maces keeps for you.
+function deleteAccount() {
+  const m = $("modal"); m.textContent = "";
+  const input = el("input", { class: "field", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", "aria-label": "Type DELETE to confirm" });
+  const err = el("p", { class: "set-err", role: "alert" });
+  const go = el("button", { class: "btn danger", text: "Delete my account", disabled: true, onclick: async () => {
+    go.disabled = true; err.textContent = "";
+    try { await api("DELETE", "/api/me", { confirm: "DELETE" }); localStorage.clear(); location.href = "/"; }
+    catch (e) { err.textContent = errText(e); go.disabled = false; }
+  } });
+  input.addEventListener("input", () => { go.disabled = input.value.trim().toUpperCase() !== "DELETE"; });
+  m.append(el("div", { class: "card del-card" }, el("h2", { text: "Delete your account?" }),
+    el("p", { class: "muted", text: "This unlinks WhatsApp and removes your wallets, calls, notes, alerts and settings from Maces. It can't be undone. Your WhatsApp chats and your wallets themselves are not touched." }),
+    el("label", { class: "del-l" }, el("span", { text: "Type DELETE to confirm" }), input), err,
+    el("div", { class: "row", style: "margin-top:16px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
+  showDialog(m); setTimeout(() => input.focus(), 50);
+}
 async function openSettings(goTo = null) {
   const body = openDrawer();
   $("drawer").classList.add("settings");
@@ -3591,15 +3631,18 @@ async function openSettings(goTo = null) {
   const jump = el("nav", { class: "set-jump", "aria-label": "Settings sections" });
   body.append(jump);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
-  const [sh, al, us, wa, packs] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null), api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null)]);
+  const [sh, al, us, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null),
+    api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null)]);
   if (!$("drawer").classList.contains("settings")) return; // closed while loading
-  const patch = (b) => api("PATCH", "/api/sharing/settings", b).then(() => { loadSharing(); toast("Saved"); }).catch((e) => toast(errText(e)));
-  const row = (label, desc, control) => el("div", { class: "setting" }, el("div", {}, el("b", { text: label }), desc ? el("div", { class: "d", text: desc }) : ""), control);
+  if (prefs) S.prefs = prefs;
+  const judge = !!S.me?.judge;
+  const row = (label, desc, control, cls = "") => el("div", { class: "setting" + (cls ? " " + cls : "") }, el("div", {}, el("b", { text: label }), desc ? el("div", { class: "d", text: desc }) : ""), control);
+  const patch = (b, rowEl) => api("PATCH", "/api/sharing/settings", b).then(() => { loadSharing(); savedTick(rowEl); }).catch((e) => toast(errText(e)));
 
-  // Profile: your picture and name. Only you can change your picture; names come from WhatsApp.
+  // ---- Profile: your picture and name. The picker opens on demand, so settings start near the top. ----
   const name = S.me?.displayName || "You";
   const preview = el("span", { class: "set-av" }, avatar(name, "xl", false, S.me?.pic));
-  const picker = el("div", { class: "av-picker" });
+  const picker = el("div", { class: "av-picker", hidden: true });
   const choose = async (id) => {
     try {
       await api("PUT", "/api/me/avatar", { avatar: id });
@@ -3619,16 +3662,102 @@ async function openSettings(goTo = null) {
       el("button", { type: "button", role: "radio", class: "av-opt" + (S.me?.avatar === id ? " on" : ""), "aria-checked": String(S.me?.avatar === id), "aria-label": `${cur.name} ${i + 1}`, onclick: () => choose(id) },
         el("img", { src: `/assets/av/${id}.webp`, alt: "", loading: "lazy", decoding: "async" }))));
     picker.append(tabs, grid,
-      el("div", { class: "av-foot" }, el("button", { type: "button", class: "btn small", disabled: !S.me?.avatar, onclick: () => choose(null) }, "Use my WhatsApp picture"),
-        el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here. Nobody else can change it." })));
+      el("div", { class: "av-foot" }, S.me?.avatar ? el("button", { type: "button", class: "btn small", onclick: () => choose(null) }, "Use my WhatsApp picture") : el("span", { class: "muted small", text: "Using your WhatsApp picture." }),
+        el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here." })));
   };
   fillPicker();
+  const pickBtn = el("button", { type: "button", class: "btn small", "aria-expanded": "false", onclick: () => {
+    picker.hidden = !picker.hidden; pickBtn.setAttribute("aria-expanded", String(!picker.hidden)); pickBtn.textContent = picker.hidden ? "Change picture" : "Done";
+  } }, "Change picture");
   body.append(sec("profile", "Profile",
-    el("div", { class: "set-me" }, preview, el("div", {}, el("b", { class: "set-name", text: name }),
-      el("div", { class: "d small muted", text: "Your WhatsApp name. Others see you under the name they saved you as in their phone." }))),
-    el("h4", { class: "set-sub", text: "Picture" }), picker));
+    el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("b", { class: "set-name", text: name }),
+      el("div", { class: "d small muted", text: "Your WhatsApp name. Others see you under the name they saved you as." }), judge ? "" : pickBtn)),
+    picker));
 
-  // Appearance
+  // ---- Sharing: the rules, then every chat with its own switch, then coins you keep to yourself ----
+  const privacy = sec("privacy", "Sharing");
+  if (sh) {
+    const st = sh.settings;
+    const sw = (checked, label, onchange) => el("input", { type: "checkbox", role: "switch", "aria-label": label, checked, disabled: judge, onchange });
+    const toggle = (key, label, desc, warn) => { const r = row(label, desc, sw(st[key], label, async (ev) => {
+      const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; }
+      st[key] = box.checked; await patch({ [key]: box.checked }, r); drawChats(); })); return r; };
+    privacy.append(
+      toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused, in any chat."),
+      toggle("shareWithAll", "Share with every chat I follow", "Skip the question for each chat. Big groups still ask first.", "Every chat you follow will see your portfolio, including chats you follow later."),
+      row("Big group limit", "Groups bigger than this always ask before you share.",
+        numField({ value: st.largeGroupLimit, min: 2, max: 1024, unit: "members", label: "Big group limit in members", onSave: async (v) => { await api("PATCH", "/api/sharing/settings", { largeGroupLimit: v }); st.largeGroupLimit = v; loadSharing(); drawChats(); } })));
+    // Each chat: on when you approved it, or when "share with every chat" covers it.
+    const decision = new Map(sh.shares.map((x) => [x.conversationId, x.status]));
+    const excluded = new Set(sh.excludedConversationIds);
+    const isOn = (c) => { const d = decision.get(c.id); if (d === "approved") return true; if (d === "stopped" || d === "not_now") return false;
+      return st.shareWithAll && !excluded.has(c.id) && (c.memberCount || 2) <= st.largeGroupLimit; };
+    const list = el("div", { class: "set-chats", role: "list", "aria-label": "Chats you share with" });
+    const drawChats = () => {
+      list.replaceChildren(...(S.convos || []).map((c) => {
+        const on = isOn(c);
+        const box = sw(on, `Share with ${c.title}`, async () => {
+          box.disabled = true;
+          try { await api("POST", "/api/sharing/decision", { conversationId: c.id, status: box.checked ? "approved" : "stopped" }); decision.set(c.id, box.checked ? "approved" : "stopped"); savedTick(r); loadSharing(); if (c.id === S.convoId) loadConvo(); drawChats(); }
+          catch (e) { box.checked = !box.checked; toast(errText(e)); box.disabled = false; }
+        });
+        const r = el("div", { class: "setting set-chat", role: "listitem" }, avatar(c.title, "sm", c.kind === "group", c.pic),
+          el("div", {}, el("b", { text: c.title }), el("div", { class: "d", text: st.paused ? "Paused" : on ? "Sees your portfolio" : decision.has(c.id) || !st.shareWithAll ? "Not sharing" : "Asks first: big group" })), box);
+        return r;
+      }));
+      if (!S.convos?.length) list.append(el("p", { class: "muted small", text: "Follow a chat to choose who sees your portfolio." }));
+    };
+    drawChats();
+    privacy.append(el("h4", { class: "set-sub", text: "Chats" }), list);
+  } else privacy.append(el("p", { class: "muted small", text: "Couldn't load your sharing settings." }));
+  // Coins you keep to yourself: pick from what you hold; hidden coins never show to others.
+  const hidden = new Set((sh?.hiddenTokens || []).filter((h) => h.conversationId == null).map((h) => h.tokenAddress));
+  const held = (pf?.portfolio?.holdings || []).filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
+  const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Coins others can see" });
+  for (const x of held) {
+    const r = el("div", { class: "setting set-chat", role: "listitem" }, tokenIcon({ symbol: x.symbol, address: x.address }),
+      el("div", {}, el("b", { text: x.symbol || short(x.address) }), el("div", { class: "d", text: hidden.has(x.address) ? "Hidden from everyone" : "Shown in chats you share with" })));
+    const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(x.address), disabled: judge, onchange: async () => {
+      box.disabled = true;
+      try { await api(box.checked ? "DELETE" : "POST", "/api/sharing/hidden", { tokenAddress: x.address }); if (box.checked) hidden.delete(x.address); else hidden.add(x.address);
+        r.querySelector(".d").textContent = box.checked ? "Shown in chats you share with" : "Hidden from everyone"; savedTick(r); }
+      catch (e) { box.checked = !box.checked; toast(errText(e)); } box.disabled = false; } });
+    r.append(box); coins.append(r);
+  }
+  for (const h of sh?.hiddenTokens || []) if (!held.some((x) => x.address === h.tokenAddress)) coins.append(el("div", { class: "setting set-chat", role: "listitem" },
+    el("div", {}, el("b", { class: "ca", text: short(h.tokenAddress) }), el("div", { class: "d", text: h.conversationId ? "Hidden in one chat" : "Hidden from everyone · not in your wallets now" })),
+    el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
+  if (!coins.childElementCount) coins.append(el("p", { class: "muted small", text: "Coins in your wallets show here. Switch one off to keep it to yourself." }));
+  privacy.append(el("h4", { class: "set-sub", text: "Coins others can see" }), coins);
+  body.append(privacy);
+
+  // ---- Alerts ----
+  const alerts = sec("alerts", "Alerts");
+  if (al) {
+    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "WhatsApp alerts to yourself", checked: al.settings.enabled, disabled: judge });
+    const r1 = row("WhatsApp alerts to yourself", "Messages your own chat when a coin you hold moves a lot within a day, or its risk gets worse.", on);
+    on.addEventListener("change", () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: al.settings.movePct }).then(() => savedTick(r1)).catch((e) => { on.checked = !on.checked; toast(errText(e)); }));
+    alerts.append(r1, row("What counts as a big move", "For the coins you hold, within a day.",
+      numField({ value: al.settings.movePct, min: 5, max: 90, unit: "%", label: "Big move in percent", onSave: async (v) => { await api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: v }); al.settings.movePct = v; } })));
+  } else alerts.append(el("p", { class: "muted small", text: "Couldn't load your alert settings." }));
+  if (prefs) alerts.append(row("New price alerts", "How far a coin moves, up or down, before a new alert fires. Pinned calls and coins you add start here; change any one from its card.",
+    numField({ value: prefs.alertMovePct, min: 1, max: 500, unit: "%", label: "Default price alert in percent", onSave: async (v) => { await api("PATCH", "/api/me/prefs", { alertMovePct: v }); S.prefs.alertMovePct = v; } })));
+  body.append(alerts);
+
+  // ---- Trading ----
+  const trading = sec("trading", "Trading");
+  if (prefs) {
+    const steps = [50, 100, 200, 300];
+    const seg = el("div", { class: "set-seg", role: "radiogroup", "aria-label": "Slippage for leveraged trades" });
+    const r = row("Slippage on leveraged trades", "How far the price may move while your trade goes through. Lower is safer; higher fails less in fast markets.", seg, "set-col");
+    const draw = () => seg.replaceChildren(...steps.map((bps) => el("button", { type: "button", role: "radio", class: "set-seg-o" + (S.prefs.perpSlippageBps === bps ? " on" : ""), "aria-checked": String(S.prefs.perpSlippageBps === bps), disabled: judge,
+      onclick: async () => { try { await api("PATCH", "/api/me/prefs", { perpSlippageBps: bps }); S.prefs.perpSlippageBps = bps; draw(); savedTick(r); } catch (e) { toast(errText(e)); } } }, `${bps / 100}%`)));
+    draw();
+    trading.append(r, row("Slippage on swaps", "Set by Jupiter for each swap, from the coin and the market at that moment. The quote shows it before you sign.", el("span", { class: "set-tag", text: "Automatic" })));
+  } else trading.append(el("p", { class: "muted small", text: "Couldn't load your trading settings." }));
+  body.append(trading);
+
+  // ---- Appearance ----
   const cur = document.documentElement.dataset.theme;
   const themeSeg = el("div", { class: "theme-pick", role: "radiogroup", "aria-label": "Theme" });
   for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { type: "button", role: "radio", class: "theme-opt" + (k === cur ? " on" : ""), "aria-checked": String(k === cur), onclick: (ev) => {
@@ -3636,69 +3765,51 @@ async function openSettings(goTo = null) {
   } }, icon(THEME_ICON[k], 18), el("span", { text: label })));
   body.append(sec("appearance", "Appearance", themeSeg));
 
-  // Privacy & sharing
-  const privacy = sec("privacy", "Privacy & sharing");
-  if (sh) {
-    const s = sh.settings;
-    const toggle = (key, label, desc, warn) => row(label, desc,
-      el("input", { type: "checkbox", role: "switch", "aria-label": label, checked: s[key], onchange: async (ev) => { const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; } patch({ [key]: box.checked }); } }));
-    privacy.append(
-      toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused."),
-      toggle("shareWithAll", "Share with all followed chats", "Skip the question for each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
-      row("Large group limit", "Groups bigger than this always ask first.",
-        el("input", { class: "field", type: "number", min: "2", max: "1024", value: String(s.largeGroupLimit), style: "width:90px", "aria-label": "Large group limit", onchange: (ev) => patch({ largeGroupLimit: Number(ev.target.value) }) })));
-  }
-  const hideIn = el("input", { class: "field", placeholder: "Token contract address", "aria-label": "Token contract address" });
-  privacy.append(el("h4", { class: "set-sub", text: "Hidden tokens" }),
-    el("p", { class: "d small muted", text: "Tokens you hide never show in what others see of your portfolio." }),
-    el("div", { class: "row set-hide" }, hideIn, el("button", { class: "btn", text: "Hide", onclick: async () => { try { await api("POST", "/api/sharing/hidden", { tokenAddress: hideIn.value.trim() }); openSettings("privacy"); } catch (e) { toast(errText(e)); } } })));
-  for (const h of sh?.hiddenTokens || []) privacy.append(el("div", { class: "setting" }, el("span", { class: "ca", text: h.tokenAddress }), el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
-  body.append(privacy);
-
-  // Alerts
-  const alerts = sec("alerts", "Alerts");
-  if (al) {
-    const pctIn = el("input", { class: "field", type: "number", min: "5", max: "90", value: String(al.settings.movePct), style: "width:70px", "aria-label": "Big move size in percent" });
-    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Price move alerts", checked: al.settings.enabled });
-    const save = () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: Number(pctIn.value) }).then(() => toast("Saved")).catch((e) => toast(errText(e)));
-    on.addEventListener("change", save); pctIn.addEventListener("change", save);
-    alerts.append(row("WhatsApp alerts to yourself", "Messages your own chat when a token you hold moves a lot within a day, or its risk gets worse.", on),
-      row("What counts as a big move", "Price change within a day.", el("span", { class: "row nowrap", style: "gap:6px" }, pctIn, "%")));
-  } else alerts.append(el("p", { class: "muted small", text: "Couldn't load your alert settings." }));
-  body.append(alerts);
-
-  // Accounts
+  // ---- Accounts ----
   body.append(sec("accounts", "Accounts",
     walletList(),
-    row("WhatsApp", wa?.status === "connected" ? "Linked" : "Not linked",
+    row("WhatsApp", wa?.status === "connected" ? "Linked. Maces reads only the chats you follow." : "Not linked",
       wa?.status === "connected"
-        ? el("button", { class: "btn small", text: "Unlink", onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
-        : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })),
-    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } }))));
+        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
+        : el("button", { class: "btn small", text: "Link", onclick: openLinkWa }))));
 
-  // This chat
+  // ---- This chat ----
   const chat = sec("chat", "This chat");
   if (S.convoId) {
     const c = S.convos.find((x) => x.id === S.convoId);
-    chat.append(el("p", { class: "d small muted", text: c?.title || "The open chat" }), el("div", { class: "row set-acts" },
-      unpinAllBtn(S.convoId, "Unpin my calls here"),
-      el("button", { class: "btn small", text: "Stop sharing here", onclick: async () => { await api("POST", "/api/sharing/decision", { conversationId: S.convoId, status: "stopped" }); toast("Stopped sharing with " + (c?.title || "this chat")); loadConvo(); } }),
-      el("button", { class: "btn small", text: "Unfollow chat", onclick: async () => { if (!(await confirmBox({ title: `Unfollow ${c?.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
+    chat.append(el("p", { class: "d small muted set-chatname", text: c?.title || "The open chat" }),
+      row("Unpin my calls here", "Removes your calls in this chat from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(S.convoId, "Unpin")),
+      row("Unfollow this chat", "It leaves your chat list and stops seeing your portfolio. You can follow it again any time.",
+        el("button", { class: "btn small danger-ghost", text: "Unfollow", onclick: async () => { if (!(await confirmBox({ title: `Unfollow ${c?.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return; await api("DELETE", `/api/conversations/${S.convoId}/follow`); closeDrawer(); S.convoId = null; boot(); } })));
   } else chat.append(el("p", { class: "muted small", text: "Open a chat to see its options here." }));
-  chat.append(row("Unpin all my calls", "Removes every call you made from Maces in every chat. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
+  chat.append(row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   body.append(chat);
 
-  // Help & advanced
-  body.append(sec("help", "Help & advanced",
-    row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Open", onclick: openRiskHelp })),
-    us ? row("CoinGecko credits", `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : ""), el("span")) : "",
+  // ---- Help ----
+  body.append(sec("help", "Help",
+    row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
+    row("Follow more chats", "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: openAddChats })),
     el("h4", { class: "set-sub", text: "Advanced" }),
-    row("Link WhatsApp again", "Show a new QR code or phone-number code, for example after unlinking or on a new phone.", el("button", { class: "btn small", text: "Open", onclick: openLinkWa })),
-    row("Follow more chats", "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Open", onclick: openAddChats })),
-    row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next automatic check.", el("button", { class: "btn small", text: "Sync", onclick: async (ev) => {
+    row("Link WhatsApp again", "A new QR code or phone-number code, for example on a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa })),
+    row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next check.", el("button", { class: "btn small", text: "Sync now", onclick: async (ev) => {
       ev.target.disabled = true; try { for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) await api("POST", `/api/wallets/${w.id}/sync`); toast("Wallets synced"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } })),
-    row("Read past swaps", "Look back through older transactions for swaps made before you joined.", el("button", { class: "btn small", text: "Read", onclick: async (ev) => {
+    row("Read past swaps", "Look back through older transactions for swaps made before you joined.", el("button", { class: "btn small", text: "Look back", onclick: async (ev) => {
       ev.target.disabled = true; try { let n = 0; for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) n += (await api("POST", `/api/wallets/${w.id}/backfill`)).added; toast(n + " past swaps added"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } })),
+    us ? row("CoinGecko credits", `Today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : ""), "") : ""));
+
+  // ---- About ----
+  body.append(sec("about", "About",
+    el("dl", { class: "set-about" },
+      el("dt", { text: "Prices and token data" }), el("dd", { text: "CoinGecko" }),
+      el("dt", { text: "Swaps" }), el("dd", { text: "Jupiter" }),
+      el("dt", { text: "Leveraged trades" }), el("dd", { text: "Jupiter Perps, signed by your own wallet" }),
+      el("dt", { text: "Your privacy" }), el("dd", { text: "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show." })),
+    el("p", { class: "set-nfa" }, el("b", { text: "Not financial advice." }), " Maces shows prices, risk checks and what your chats trade. It does not tell you what to buy.")));
+
+  // ---- Leaving: sign out, or delete everything ----
+  body.append(el("section", { class: "set-sec set-leave", "aria-label": "Sign out or delete your account" },
+    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } })),
+    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: deleteAccount })),
     el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.

@@ -369,6 +369,11 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
 
   // ---- Price alerts as a list of coins: pinned coins (automatic), coins you added, and History ----
   const pctBody = z.number().min(1).max(500);
+  // Your default from Settings for a new coin alert (10% until you change it).
+  async function userMovePct(uid: number): Promise<number> {
+    const { rows } = await db.query<{ p: string }>("SELECT alert_move_pct::text AS p FROM users WHERE id = $1", [uid]);
+    return Number(rows[0]?.p ?? DEFAULT_MOVE_PCT);
+  }
   app.get<{ Querystring: { conversationId?: string } }>("/api/coin-alerts", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -395,7 +400,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
         const move = end != null ? new Decimal(end).div(h.baseUsd).minus(1).mul(100) : null;
         return { ...h, endPriceUsd: end, resultPct: move ? (h.direction === "short" || h.direction === "sell" ? move.neg() : move).toFixed(1) : null };
       }),
-      defaultMovePct: DEFAULT_MOVE_PCT, ownLimit: MAX_ACTIVE_TARGETS,
+      defaultMovePct: await userMovePct(uid), ownLimit: MAX_ACTIVE_TARGETS,
       attribution: "Data by CoinGecko",
     };
   });
@@ -413,12 +418,12 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
-    const b = z.object({ tokenAddress: SOLANA_KEY, movePct: pctBody.default(DEFAULT_MOVE_PCT) }).strict().safeParse(req.body);
+    const b = z.object({ tokenAddress: SOLANA_KEY, movePct: pctBody.optional() }).strict().safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
     const t = ctx.market ? await ctx.market.token(b.data.tokenAddress).catch(() => null) : null;
     if (!t?.priceUsd || !(Number(t.priceUsd) > 0)) return reply.code(404).send({ error: "CoinGecko has no price for this token yet" });
     try {
-      return { id: await ctx.alerts.addCoin(uid, { tokenAddress: b.data.tokenAddress, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct }) };
+      return { id: await ctx.alerts.addCoin(uid, { tokenAddress: b.data.tokenAddress, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct ?? (await userMovePct(uid)) }) };
     } catch (e) {
       if (e instanceof TargetLimitError) return reply.code(409).send({ error: e.message });
       throw e;
