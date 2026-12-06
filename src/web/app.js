@@ -1013,9 +1013,9 @@ setInterval(renderFetched, 5000);
 async function loadMessages() {
   const id = S.convoId;
   try {
-    const { messages, pins } = await api("GET", `/api/conversations/${id}/messages`);
+    const [{ messages, pins }, pay] = await Promise.all([api("GET", `/api/conversations/${id}/messages`), api("GET", `/api/pay?conversationId=${id}`).catch(() => null)]);
     if (id !== S.convoId) return;
-    S.msgPins = pins || [];
+    S.msgPins = pins || []; S.payments = pay?.payments || [];
     renderMessages(messages); renderMsgPin();
   } catch (e) { $("messages").replaceChildren(el("div", { class: "empty err", text: errText(e) })); }
 }
@@ -1026,12 +1026,14 @@ function renderMessages(messages) {
   box.textContent = ""; S.messages = messages;
   // Maces notices (danger and caution trades by others) are shown in the flow, only to you.
   const notices = S.activity.filter((a) => !a.isYou && (a.risk.level === "danger" || a.risk.level === "caution")).map((a) => ({ notice: a, sentAt: a.at }));
-  const items = [...messages, ...notices].sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt));
+  const pays = (S.payments || []).map((p) => ({ pay: p, sentAt: p.createdAt }));
+  const items = [...messages, ...notices, ...pays].sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt));
   if (!items.length) { box.append(el("div", { class: "empty", text: "Messages since you followed this chat will appear here." })); return; }
   let day = "";
   for (const m of items) {
     const d = new Date(m.sentAt).toDateString();
     if (d !== day) { day = d; box.append(el("div", { class: "day", text: d === new Date().toDateString() ? "Today" : new Date(m.sentAt).toLocaleDateString() })); }
+    if (m.pay) { box.append(payCard(m.pay)); continue; }
     if (m.notice) {
       const a = m.notice;
       box.append(el("div", { class: "msg notice " + a.risk.level }, el("div", { class: "who" }, el("span", { class: "mark", "aria-hidden": "true", text: "m." }), "Maces · only visible to you", el("time", { text: hhmm(a.at) })),
@@ -1056,6 +1058,107 @@ function renderMessages(messages) {
     box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+}
+// ---- Send and request tokens ----
+// Nobody types or sees an address. The person receiving decides which of their wallets gets the money:
+// one receiving wallet (or a default) and a send goes straight there; several, and they pick first.
+const PAY_STATUS = { choosing: "Waiting for them to pick a wallet", ready: "Ready to pay", sending: "Sending…", paid: "Paid", failed: "Failed", cancelled: "Cancelled", declined: "Declined", expired: "Expired" };
+function payCard(p) {
+  const amt = `${p.amount} ${p.symbol || "tokens"}`;
+  const from = p.iPay ? "You" : p.fromName || "Someone", to = p.iReceive ? "you" : p.toName || "someone";
+  const title = p.kind === "request"
+    ? (p.iReceive ? `You asked for ${amt}` : `${p.toName || "Someone"} asked for ${amt}`)
+    : `${from} ${p.status === "paid" ? "sent" : "is sending"} ${to} ${amt}`;
+  const acts = el("div", { class: "pay-acts" });
+  const btn = (label, cls, fn) => el("button", { type: "button", class: "btn small " + (cls || ""), text: label, onclick: async (ev) => { const b = ev.currentTarget; b.disabled = true; try { await fn(); } catch (e) { toast(errText(e)); } finally { b.disabled = false; } } });
+  const reload = () => loadMessages();
+  const open = p.status === "choosing" || p.status === "ready";
+  if (p.kind === "send" && p.iReceive && p.status === "choosing") {
+    acts.append(el("span", { class: "muted small", text: "Choose where to receive:" }));
+    for (const c of p.choices || []) acts.append(btn(c.label, "primary", async () => { await api("POST", `/api/pay/${p.id}/choose`, { walletId: c.id }); toast("Done. They can pay now."); reload(); }));
+  }
+  if (p.kind === "send" && p.iPay && p.status === "ready") acts.append(btn("Pay now", "primary", () => payNow(p)));
+  if (p.kind === "request" && !p.iReceive && p.status === "ready") acts.append(btn(`Pay ${amt}`, "primary", () => payNow(p)));
+  if (open && (p.iPay && p.kind === "send" || p.iReceive)) acts.append(btn(p.kind === "send" && p.iReceive ? "Decline" : "Cancel", "", async () => { await api("POST", `/api/pay/${p.id}/cancel`); reload(); }));
+  const sig = p.signature ? el("a", { class: "link small", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener", text: "View on Solscan" }) : "";
+  return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
+    el("div", { class: "pay-top" }, el("span", { class: "pay-ic", "aria-hidden": "true" }, icon("wallet", 16)), el("b", { text: title }), el("time", { text: hhmm(p.createdAt) })),
+    p.note ? el("p", { class: "pay-note", text: p.note }) : "",
+    el("div", { class: "pay-st" }, el("span", { class: "pay-dot" }), el("span", { text: PAY_STATUS[p.status] || p.status }),
+      p.toWallet ? el("span", { class: "muted small", text: ` · into ${p.toWallet}` }) : "", sig),
+    p.error && p.status !== "paid" ? el("p", { class: "muted small", text: p.error }) : "",
+    acts.childNodes.length ? acts : "");
+}
+async function payNow(p, walletId) {
+  const ws = S.me?.wallets || [];
+  const w = walletId ? ws.find((x) => x.id === walletId) : swapWallet();
+  const b = await api("POST", `/api/pay/${p.id}/build`, { walletId: w?.id });
+  const signed = await signWithWallet(b.tx, b.wallet);
+  await api("POST", "/api/pay/execute", { hold: b.hold, signedTransaction: signed });
+  toast(`Sent ${p.amount} ${p.symbol || ""}. Confirming on Solana…`);
+  loadMessages();
+}
+async function openPay(mode) {
+  const convo = S.convoId; if (!convo) return;
+  const m = $("modal"); m.textContent = "";
+  const card = el("div", { class: "card pay-form" }, el("h2", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("p", { class: "muted small", text: "Loading…" }));
+  m.append(card); showDialog(m);
+  const [people, pf] = await Promise.all([mode === "send" ? api("GET", `/api/pay/people?conversationId=${convo}`).catch((e) => ({ error: e })) : null, api("GET", "/api/me/portfolio").catch(() => null)]);
+  const err = el("p", { class: "err small", role: "alert" });
+  // Tokens: what you hold (with its risk), plus SOL and USDC.
+  const held = (pf?.portfolio?.holdings || []).map((x) => ({ mint: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, amount: x.amount, risk: x.risk?.level }));
+  for (const b of BASES) if (!held.some((h) => h.mint === b.mint)) held.push({ mint: b.mint, symbol: b.symbol, amount: null, risk: "ok" });
+  const tok = el("select", { class: "field", "aria-label": "Token" }, ...held.map((h, i) => el("option", { value: String(i), text: `${h.symbol || short(h.mint)}${h.amount != null && mode === "send" ? ` · you have ${compact(h.amount)}` : ""}${h.risk === "danger" ? " · Danger" : h.risk === "caution" ? " · Caution" : ""}` })));
+  const amount = el("input", { class: "field", inputmode: "decimal", placeholder: "Amount, e.g. 20", autocomplete: "off", "aria-label": "Amount" });
+  const note = el("input", { class: "field", maxlength: "80", placeholder: "What's it for? (optional)", "aria-label": "Note" });
+  const body = [el("label", { class: "pf-l", text: "Token" }), tok, el("label", { class: "pf-l", text: "Amount" }), amount];
+  let who = null;
+  const ws = S.me?.wallets || [];
+  if (mode === "send") {
+    if (people?.error) { card.replaceChildren(el("h2", { text: "Send tokens" }), el("p", { class: "err small", text: errText(people.error) })); return; }
+    const list = people.people || [];
+    if (!list.length) { card.replaceChildren(el("h2", { text: "Send tokens" }), el("p", { class: "muted", text: "Nobody else in this chat uses Maces yet. Invite them, or ask them to send you a request instead." }), el("button", { class: "btn", text: "Close", onclick: () => closeModal() })); return; }
+    const pick = el("div", { class: "pay-people", role: "radiogroup", "aria-label": "Send to" });
+    for (const pp of list) {
+      const b = el("button", { type: "button", role: "radio", "aria-checked": "false", class: "pay-person", disabled: !pp.canReceive, title: pp.canReceive ? "" : "Not receiving payments right now",
+        onclick: () => { who = pp; pick.querySelectorAll(".pay-person").forEach((x) => x.setAttribute("aria-checked", String(x === b))); } },
+        avatar(pp.name, "sm", false, pp.pic), el("span", { text: pp.name }), pp.canReceive ? "" : el("small", { class: "muted", text: "not receiving" }));
+      pick.append(b);
+    }
+    body.unshift(el("label", { class: "pf-l", text: "Send to" }), pick);
+  }
+  // Which of your wallets pays (send) or receives (request).
+  const own = mode === "send" ? ws : ws.filter((w) => w.canReceive !== false);
+  const wsel = el("select", { class: "field", "aria-label": mode === "send" ? "Pay from" : "Receive into" },
+    ...own.map((w) => el("option", { value: String(w.id), text: `${walletName(w, ws.indexOf(w))} ··${w.address.slice(-4)}`, selected: mode === "send" ? w.id === swapWallet()?.id : !!w.isDefault })));
+  if (mode === "request" && !own.length) { card.replaceChildren(el("h2", { text: "Request tokens" }), el("p", { class: "muted", text: "All your wallets are switched off for receiving. Turn one on in Settings, under your wallets." }), el("button", { class: "btn", text: "Close", onclick: () => closeModal() })); return; }
+  if (own.length > 1 || mode === "request") body.push(el("label", { class: "pf-l", text: mode === "send" ? "Pay from" : "Receive into" }), wsel);
+  body.push(el("label", { class: "pf-l", text: "Note" }), note);
+  const go = el("button", { class: "btn primary", text: mode === "send" ? "Review" : "Post request" });
+  go.onclick = async () => {
+    err.textContent = "";
+    const h = held[Number(tok.value)], a = amount.value.trim().replace(/,/g, "");
+    if (mode === "send" && !who) { err.textContent = "Pick who to send to."; return; }
+    if (!/^\d+(\.\d+)?$/.test(a) || Number(a) <= 0) { err.textContent = "Type an amount above zero."; return; }
+    if (mode === "send" && h.amount != null && Number(a) > Number(h.amount)) { err.textContent = `You have ${compact(h.amount)} ${h.symbol}.`; return; }
+    go.disabled = true;
+    try {
+      if (mode === "request") {
+        await api("POST", "/api/pay/request", { conversationId: convo, walletId: Number(wsel.value), mint: h.mint, symbol: h.symbol, amount: a, note: note.value.trim() || undefined });
+        closeModal(); toast("Request posted in this chat."); loadMessages(); return;
+      }
+      // Check the name, the amount and the token's risk before anything moves.
+      const warn = h.risk === "danger" ? "This token is rated Danger. Make sure it is the real one." : h.risk === "caution" ? "This token is rated Caution." : "";
+      const ok = await confirmBox({ title: `Send ${a} ${h.symbol} to ${who.name}?`, body: `${warn ? warn + " " : ""}Maces sends it to the wallet ${who.name} chose. You won't see their address, and this can't be undone once it's on Solana.`, ok: "Send" });
+      if (!ok) { go.disabled = false; return; }
+      const r = await api("POST", "/api/pay/send", { conversationId: convo, toUserId: who.userId, mint: h.mint, symbol: h.symbol, amount: a, note: note.value.trim() || undefined });
+      if (r.status === "choosing") { toast(`${who.name} has a few wallets. They'll pick one, then you tap Pay now.`); loadMessages(); return; }
+      await payNow({ id: r.id, amount: a, symbol: h.symbol }, Number(wsel.value) || undefined);
+    } catch (e) { toast(errText(e)); loadMessages(); } finally { go.disabled = false; }
+  };
+  card.replaceChildren(el("h2", { text: mode === "send" ? "Send tokens" : "Request tokens" }),
+    el("p", { class: "muted small", text: mode === "send" ? "No addresses: it goes to the wallet they chose for receiving." : "Anyone in this chat on Maces can pay it. Expires in 24 hours." }),
+    ...body, err, el("div", { class: "row", style: "margin-top:16px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() })));
 }
 // ---- Pinned messages: pinned in the real WhatsApp chat too, like WhatsApp's own "Pin" ----
 function pinMenu(m, anchor) {
@@ -1404,6 +1507,9 @@ function drawAttach(pop) {
   input.addEventListener("click", (ev) => ev.stopPropagation());
   pop.addEventListener("click", (ev) => ev.stopPropagation());
   draw("");
+  if (!S.me?.judge) pop.prepend(el("div", { class: "at-pay" },
+    el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; openPay("send"); } }, icon("swap", 14), "Send tokens"),
+    el("button", { type: "button", class: "at-b", onclick: () => { pop.hidden = true; openPay("request"); } }, "Request")));
   pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Open Market to pin a call…"));
   if (!phone.matches) input.focus();
 }
@@ -2932,6 +3038,21 @@ function walletList() {
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)) : ""));
   });
   box.append(el("button", { type: "button", class: "btn small wl-add", onclick: openAddWallet }, icon("plus", 15), "Add a wallet"));
+  // Receiving payments: only you choose which wallets friends can pay. They never see an address.
+  const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
+    el("span", { class: "muted small", text: ws.length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
+  const put = async (w, body) => { try { await api("PUT", "/api/pay/receiving", { walletId: w.id, ...body }); await reload(); } catch (e) { toast(errText(e)); await reload(); } };
+  ws.forEach((w, i) => {
+    const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `${walletName(w, i)} can receive payments`, checked: w.canReceive !== false, disabled: !!S.me?.judge,
+      onchange: () => put(w, { canReceive: sw.checked }) });
+    rc.append(el("div", { class: "wl-row" }, el("span", { class: "wl-ic" }, icon("wallet", 16)),
+      el("div", { class: "wl-t" }, el("b", { text: walletName(w, i) }), el("span", { class: "muted small", text: w.canReceive === false ? "Can't receive" : w.isDefault ? "Default for payments" : "Can receive" })),
+      ws.length > 1 && w.canReceive !== false ? el("button", { type: "button", class: "btn small" + (w.isDefault ? " on" : ""), "aria-pressed": String(!!w.isDefault), disabled: !!S.me?.judge,
+        text: w.isDefault ? "Default" : "Make default", onclick: () => put(w, { isDefault: !w.isDefault }) }) : "",
+      el("label", { class: "wl-sw", title: "Can receive payments" }, sw)));
+  });
+  rc.append(el("p", { class: "muted small", text: "Wallet compromised? Unlink it above, so nothing is paid into it and its trades leave your portfolio." }));
+  box.append(rc);
   return box;
 }
 function openAddWallet() {

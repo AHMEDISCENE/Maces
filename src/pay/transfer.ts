@@ -1,0 +1,92 @@
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import {
+  createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync,
+  TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
+
+/**
+ * Plain Solana transfers between two people's own wallets. Maces builds the transaction, the
+ * payer's wallet signs it in the browser, and Maces sends it only if it is byte for byte the one
+ * it built. Maces never holds keys or funds.
+ */
+export const SOL_MINT = "So11111111111111111111111111111111111111112";
+
+export class TransferError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+
+export interface MintInfo { decimals: number; program: PublicKey }
+
+export class Transfers {
+  readonly conn: Connection;
+  private mints = new Map<string, MintInfo>();
+  constructor(rpcUrl: string) { this.conn = new Connection(rpcUrl, "confirmed"); }
+
+  async mintInfo(mint: string): Promise<MintInfo> {
+    if (mint === SOL_MINT) return { decimals: 9, program: SystemProgram.programId };
+    const hit = this.mints.get(mint);
+    if (hit) return hit;
+    const acc = await this.conn.getParsedAccountInfo(new PublicKey(mint)).catch(() => null);
+    const v = acc?.value;
+    const data = v && "parsed" in (v.data as object) ? (v.data as { parsed: { type: string; info: { decimals: number } } }).parsed : null;
+    if (!v || !data || data.type !== "mint") throw new TransferError("That is not a token Maces can send");
+    const program = v.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+    const info = { decimals: data.info.decimals, program };
+    this.mints.set(mint, info);
+    return info;
+  }
+
+  /** An unsigned transfer, base64, and its message bytes for the later check. */
+  async build(o: { from: string; to: string; mint: string; amount: bigint }): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number }> {
+    const from = new PublicKey(o.from), to = new PublicKey(o.to);
+    if (from.equals(to)) throw new TransferError("That is the same wallet");
+    const t = new Transaction();
+    t.add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 20_000 }));
+    if (o.mint === SOL_MINT) {
+      t.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_000 + 450 }));
+      t.add(SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports: o.amount }));
+    } else {
+      const mint = new PublicKey(o.mint);
+      const { decimals, program } = await this.mintInfo(o.mint);
+      const src = getAssociatedTokenAddressSync(mint, from, true, program);
+      const dst = getAssociatedTokenAddressSync(mint, to, true, program);
+      t.add(ComputeBudgetProgram.setComputeUnitLimit({ units: 60_000 }));
+      // Creates the friend's token account if they never held this token (the payer covers the small rent).
+      t.add(createAssociatedTokenAccountIdempotentInstruction(from, dst, to, mint, program));
+      t.add(createTransferCheckedInstruction(src, mint, dst, from, o.amount, decimals, [], program));
+    }
+    const { blockhash, lastValidBlockHeight } = await this.conn.getLatestBlockhash("confirmed");
+    t.recentBlockhash = blockhash;
+    t.feePayer = from;
+    const message = t.serializeMessage();
+    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight };
+  }
+
+  /** The message bytes inside a signed transaction, or null if it is not one Maces can read. */
+  static messageOf(b64: string): Buffer | null {
+    try { return Transaction.from(Buffer.from(b64, "base64")).serializeMessage(); } catch { return null; }
+  }
+
+  async send(b64: string): Promise<string> {
+    try { return await this.conn.sendRawTransaction(Buffer.from(b64, "base64"), { skipPreflight: false, maxRetries: 3 }); }
+    catch (e) {
+      const m = String((e as Error).message || e);
+      if (/insufficient|0x1\b/i.test(m)) throw new TransferError("Not enough in that wallet for this payment and its fee");
+      throw new TransferError("Solana refused the payment: " + m.slice(0, 140), 502);
+    }
+  }
+
+  /** Waits up to about 90 seconds for Solana to confirm: "paid", "failed", or null if still unknown. */
+  async confirm(signature: string, lastValidBlockHeight: number): Promise<"paid" | "failed" | null> {
+    for (let i = 0; i < 45; i++) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      const st = await this.conn.getSignatureStatuses([signature]).catch(() => null);
+      const v = st?.value[0];
+      if (v?.err) return "failed";
+      if (v && (v.confirmationStatus === "confirmed" || v.confirmationStatus === "finalized")) return "paid";
+      const h = await this.conn.getBlockHeight("confirmed").catch(() => 0);
+      if (h > lastValidBlockHeight) return "failed";
+    }
+    return null;
+  }
+}

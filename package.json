@@ -19,6 +19,8 @@
   "license": "MIT",
   "dependencies": {
     "@fastify/cookie": "^11.1.5",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",

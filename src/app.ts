@@ -13,6 +13,8 @@ import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
+import { registerPayRoutes } from "./routes/pay.js";
+import { Transfers } from "./pay/transfer.js";
 import { Giphy } from "./gifs/giphy.js";
 import { JupiterPerps } from "./perps/jupiter-perps.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
@@ -42,9 +44,11 @@ export interface AppDeps {
   perps?: JupiterPerps | null;
   /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
   giphy?: Giphy | null;
+  /** Sending and requesting tokens. Omitted: built from config (PAYMENTS=off turns it off). */
+  transfers?: Transfers | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy, transfers }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -257,7 +261,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const wallets = await db.query(
-      "SELECT id::int AS id, network, address, label, enabled, linked_at, last_synced_at FROM wallets WHERE user_id = $1 ORDER BY id",
+      "SELECT w.id::int AS id, w.network, w.address, w.label, w.enabled, w.can_receive AS \"canReceive\", (u.receive_wallet_id = w.id) IS TRUE AS \"isDefault\", w.linked_at, w.last_synced_at FROM wallets w JOIN users u ON u.id = w.user_id WHERE w.user_id = $1 ORDER BY w.id",
       [uid],
     );
     const u = await db.query<{ display_name: string | null; avatar: string | null; pn_jid: string | null; lid_jid: string | null }>(
@@ -453,6 +457,9 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
+  const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
+  const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
+  await registerPayRoutes(app, { db, transfers: payApi, requireUser });
   if (market && jup) market.jupiter = jup;
 
   return app;
