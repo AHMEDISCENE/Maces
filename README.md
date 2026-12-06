@@ -172,3 +172,5 @@ Data by CoinGecko.
 ## License
 
 MIT
+
+Emoji names and categories come from [emojibase](https://emojibase.dev) (MIT).

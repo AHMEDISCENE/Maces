@@ -348,7 +348,7 @@ export class WhatsAppManager extends EventEmitter {
     };
     for (const r of saved.rows) add(r.jid, r.title);
     for (const [jid, title] of s.directChats) add(jid, title);
-    for (const [jid, title] of direct) if (jid !== s.me.pn && jid !== s.me.lid) out.push({ jid, kind: "direct", title: title || s.names.get(jid) || "+" + jid.split("@")[0]!, memberCount: 2, lastActiveAt: s.active?.get(jid) ?? null });
+    for (const [jid, title] of direct) if (jid !== s.me.pn && jid !== s.me.lid) out.push({ jid, kind: "direct", title: (title && !/^\+?[0-9]+$/.test(title) ? title : null) || this.nameOf(userId, jid) || "+" + jid.split("@")[0]!, memberCount: 2, lastActiveAt: s.active?.get(jid) ?? null });
     // Most recent first; chats with no known activity after, by name.
     return out.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0) || a.title.localeCompare(b.title));
   }
@@ -398,6 +398,16 @@ export class WhatsAppManager extends EventEmitter {
       ).catch((err) => this.log.warn({ err, userId }, "saving contact names failed"));
     }, 3000);
     s.savedNamesTimer.unref?.();
+  }
+
+  /** The name this person's WhatsApp knows for a chat id (saved contact name first, else the name they set). */
+  nameOf(userId: number, jid: string): string | null {
+    const s = this.sessions.get(userId);
+    if (!s) return null;
+    const direct = s.names.get(jid);
+    if (direct) return direct;
+    for (const [lid, pn] of s.lidPn) if (pn === jid && s.names.get(lid)) return s.names.get(lid)!;
+    return null;
   }
 
   /** Whether this chat is in the person's own WhatsApp chat list (so they may see its picture). */

@@ -102,17 +102,23 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const chats = await wa.listChats(uid);
     // Everything you follow is listed as followed, groups and direct chats alike, even when
     // WhatsApp has not sent that chat again since the last restart.
-    const followed = await db.query<{ external_id: string; kind: string; title: string | null; member_count: number | null }>(
-      `SELECT c.external_id, c.kind, c.title, c.member_count FROM conversations c JOIN follows f ON f.conversation_id = c.id
+    const followed = await db.query<{ id: number; external_id: string; kind: string; title: string | null; member_count: number | null }>(
+      `SELECT c.id::int AS id, c.external_id, c.kind, c.title, c.member_count FROM conversations c JOIN follows f ON f.conversation_id = c.id
        WHERE f.user_id = $1 AND c.platform = 'whatsapp'`,
       [uid],
     );
-    const set = new Set(followed.rows.map((r) => r.external_id));
+    const set = new Map(followed.rows.map((r) => [r.external_id, r.id]));
     const listed = new Set(chats.map((c) => c.jid));
     const extra = followed.rows.filter((r) => !listed.has(r.external_id)).map((r) => ({
       jid: r.external_id, kind: r.kind === "group" ? "group" : "direct", title: r.title || "+" + r.external_id.split("@")[0], memberCount: r.member_count, lastActiveAt: null,
     }));
-    return { chats: [...chats, ...extra].map((c) => ({ ...c, followed: set.has(c.jid) })) };
+    const all = [...chats, ...extra];
+    // Direct chats show the name you saved them as (or the name they set), not just their number.
+    const bare = (t: string | null | undefined) => !t || /^\+?[0-9 ]+$/.test(t);
+    const need = all.filter((c) => c.kind === "direct" && bare(c.title)).map((c) => c.jid);
+    const saved = need.length ? await contactNames(uid, need) : new Map<string, string>();
+    for (const c of all) if (c.kind === "direct" && bare(c.title)) c.title = saved.get(c.jid) ?? wa.nameOf(uid, c.jid) ?? c.title;
+    return { chats: all.map((c) => ({ ...c, followed: set.has(c.jid), conversationId: set.get(c.jid) ?? null })) };
   });
 
   // Find a WhatsApp chat by phone number (for direct chats WhatsApp has not listed yet).

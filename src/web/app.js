@@ -88,14 +88,24 @@ const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] 
 const NO_DATA = "Not enough data to check this token";
 const riskWhy = (level, reasons, sep = " · ") => level === "ok" ? "Checks clear" : (Array.isArray(reasons) ? reasons.filter(Boolean).join(sep) : reasons) || NO_DATA;
 // Pictures: the Maces avatar someone picked, else their WhatsApp picture (pic, from the server),
-// else an illustrated default (emblems for groups, portraits for people, picked by name).
+// else their initials on a tint picked by name (a person icon when all we have is a number).
+function initials(name) {
+  const words = (name || "").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  if (!words.length) return "";
+  const a = [...words[0]][0], b = words.length > 1 ? [...words[words.length - 1]][0] : "";
+  return (a + b).toUpperCase();
+}
 function avatar(name, size = "", group = false, pic = null) {
   const n = (name || "?").trim();
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const fallback = `/assets/img/av-${group ? "g" : "p"}${(h % 4) + 1}.jpg`;
-  const img = el("img", { src: pic || fallback, alt: "", decoding: "async", loading: "lazy" });
-  if (pic) img.addEventListener("error", () => { img.src = fallback; }, { once: true });
-  return el("span", { class: "av " + size, "aria-hidden": "true" }, img);
+  const box = el("span", { class: `av ${size} av-t${h % 6}`, "aria-hidden": "true" });
+  const ini = initials(n);
+  const plain = () => box.replaceChildren(ini ? el("span", { class: "av-ini", text: ini }) : icon(group ? "users" : "user", 16));
+  if (!pic) { plain(); return box; }
+  const img = el("img", { src: pic, alt: "", decoding: "async", loading: "lazy" });
+  img.addEventListener("error", plain, { once: true });
+  box.append(img);
+  return box;
 }
 
 // ---- State ----
@@ -311,8 +321,24 @@ async function loadObChats() {
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
 }
 function obChatRow(c, checked = false) {
-  const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || checked, disabled: c.followed, onchange: updateContinue });
-  return el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group", "/api/wa-pic/" + encodeURIComponent(c.jid)), el("span", {}, el("b", { text: c.title || "Chat" }), el("div", { class: "muted small", text: c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` + (c.followed ? " · following" : "") : "Direct chat" + (c.followed ? " · following" : "") })));
+  const sub = el("div", { class: "muted small" });
+  const setSub = () => { sub.textContent = (c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` : "Direct chat") + (c.followed ? " · following" : ""); };
+  setSub();
+  // A followed chat's switch unfollows it (after a confirm); the others are picked to follow.
+  const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, "data-followed": c.followed ? "1" : "0", checked: c.followed || checked, onchange: async () => {
+    if (!c.followed || cb.checked) { updateContinue(); return; }
+    cb.checked = true;
+    if (!c.conversationId) { $("ob-3-err").textContent = "Open this chat's settings to unfollow it."; return; }
+    if (!(await confirmBox({ title: `Unfollow ${c.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return;
+    try {
+      await api("DELETE", `/api/conversations/${c.conversationId}/follow`);
+      c.followed = false; cb.checked = false; cb.dataset.followed = "0"; row.dataset.followed = "0"; setSub();
+      if (S.convoId === c.conversationId) S.convoId = null;
+      refreshList(); toast(`Unfollowed ${c.title || "chat"}`);
+    } catch (e) { $("ob-3-err").textContent = errText(e); }
+  } });
+  const row = el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group", "/api/wa-pic/" + encodeURIComponent(c.jid)), el("span", {}, el("b", { text: c.title || "Chat" }), sub));
+  return row;
 }
 // Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
 function filterObChats() {
@@ -337,10 +363,11 @@ function filterObChats() {
   } }));
 }
 $("ob-find").addEventListener("input", filterObChats);
-function updateContinue() { $("ob-continue").disabled = !document.querySelector("#ob-chats input[data-jid]:checked:not(:disabled)") && !S.convos.length; }
+const NEW_PICKS = '#ob-chats input[data-jid][data-followed="0"]:checked';
+function updateContinue() { $("ob-continue").disabled = !document.querySelector(NEW_PICKS) && !S.convos.length; }
 $("ob-continue").addEventListener("click", async () => {
   $("ob-3-err").textContent = "";
-  const jids = [...document.querySelectorAll("#ob-chats input[data-jid]:checked:not(:disabled)")].map((i) => i.dataset.jid);
+  const jids = [...document.querySelectorAll(NEW_PICKS)].map((i) => i.dataset.jid);
   try {
     if (jids.length) { const r = await api("POST", "/api/conversations/follow", { jids }); if (r.conversationIds?.[0]) S.convoId = r.conversationIds[0]; }
     S.convos = (await api("GET", "/api/conversations")).conversations;
@@ -933,10 +960,39 @@ function renderMessages(messages) {
       el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)),
       el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16))));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
+    if (msgText(m)) swipeReply(row, () => replyTo(m));
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+}
+// Swipe a message to the right to quote it, as in WhatsApp. Vertical scrolling wins when the
+// finger moves more up or down than sideways; the bubble springs back either way.
+function swipeReply(row, go) {
+  let x0 = 0, y0 = 0, dx = 0, mode = null, hint = null;
+  const LIMIT = 72, FIRE = 56;
+  row.addEventListener("touchstart", (ev) => {
+    if (ev.touches.length !== 1 || ev.target.closest("button,a,input")) { mode = "no"; return; }
+    x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; dx = 0; mode = null;
+  }, { passive: true });
+  row.addEventListener("touchmove", (ev) => {
+    if (mode === "no") return;
+    const mx = ev.touches[0].clientX - x0, my = ev.touches[0].clientY - y0;
+    if (!mode) { if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; mode = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.3 ? "x" : "no"; if (mode === "no") return; }
+    ev.preventDefault();
+    dx = Math.min(LIMIT, Math.max(0, mx * 0.75));
+    if (!hint) { hint = el("span", { class: "sw-hint", "aria-hidden": "true" }, icon("reply", 16)); row.prepend(hint); row.classList.add("swiping"); }
+    row.style.transform = `translateX(${dx}px)`;
+    hint.style.opacity = String(Math.min(1, dx / FIRE));
+    const armed = dx >= FIRE;
+    if (armed && !hint.classList.contains("armed")) navigator.vibrate?.(8);
+    hint.classList.toggle("armed", armed);
+  }, { passive: false });
+  const end = () => {
+    if (mode === "x") { if (dx >= FIRE) go(); row.classList.remove("swiping"); row.style.transform = ""; const h = hint; setTimeout(() => h?.remove(), 220); }
+    hint = null; mode = null; dx = 0;
+  };
+  row.addEventListener("touchend", end); row.addEventListener("touchcancel", end);
 }
 // WhatsApp quote lines ("> text") show as a quote card. The text that goes to WhatsApp starts
 // with a marker (📌 call, 📊 portfolio, 💬 reply, ↪ forward) so friends there can read it too;
@@ -969,13 +1025,69 @@ function msgBody(text) {
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
 const EMOJI = ["🔥", "🚀", "👀", "😭", "💀", "😂", "🙏", "✅", "❌", "📈", "📉", "💎", "🫡", "🤝", "⚠️", "🎯"];
+// Full emoji picker: a Recent row (starts with the trading favourites), every category, and search.
+// The list (about 110 KB) loads the first time the picker opens.
+let emojiData = null;
+const EMOJI_TABS = { Recent: "🕘", Smileys: "😀", People: "👋", "Animals & nature": "🐻", "Food & drink": "🍔", "Travel & places": "✈️", Activities: "⚽", Objects: "💡", Symbols: "🔣", Flags: "🏳️" };
+function recentEmoji() { try { const r = JSON.parse(localStorage.getItem("maces.emoji") || "null"); if (Array.isArray(r) && r.length) return r; } catch {} return EMOJI; }
+function useEmoji(e) {
+  insertText(e);
+  const r = [e, ...recentEmoji().filter((x) => x !== e)].slice(0, 24);
+  localStorage.setItem("maces.emoji", JSON.stringify(r));
+}
+async function drawEmoji(pop) {
+  const find = el("input", { type: "search", class: "em-find", placeholder: "Search emoji", "aria-label": "Search emoji", autocomplete: "off" });
+  const tabs = el("div", { class: "em-tabs", role: "tablist", "aria-label": "Emoji categories" });
+  const grid = el("div", { class: "em-grid" });
+  pop.append(find, tabs, grid);
+  const btn = (e, label) => el("button", { type: "button", class: "em", text: e, title: label || "", "aria-label": label || e, onclick: (ev) => { ev.stopPropagation(); useEmoji(e); } });
+  const section = (name, items) => {
+    const sec = el("section", { class: "em-sec", "data-name": name }, el("h4", { class: "em-h", text: name }), el("div", { class: "em-row" }, ...items.map(([e, l]) => btn(e, l))));
+    return sec;
+  };
+  grid.append(section("Recent", recentEmoji().map((e) => [e, ""])));
+  grid.append(el("p", { class: "em-load muted small", text: "Loading emoji…" }));
+  if (!emojiData) {
+    try { const r = await fetch("/assets/emoji.json"); emojiData = (await r.json()).map((g) => ({ n: g.n, e: g.e.map((x) => { const i = x.indexOf("|"); return [x.slice(0, i), x.slice(i + 1)]; }) })); }
+    catch { grid.querySelector(".em-load").textContent = "Could not load more emoji."; return; }
+  }
+  if (pop.hidden || pop.dataset.kind !== "emoji") return;
+  grid.querySelector(".em-load")?.remove();
+  for (const g of emojiData) grid.append(section(g.n, g.e.map(([e, l]) => [e, l.split(" ").slice(0, 4).join(" ")])));
+  const names = ["Recent", ...emojiData.map((g) => g.n)];
+  for (const n of names) tabs.append(el("button", { type: "button", role: "tab", class: "em-tab", "data-name": n, title: n, "aria-label": n, text: EMOJI_TABS[n] || "•", onclick: (ev) => {
+    ev.stopPropagation(); find.value = ""; showAll();
+    const sec = grid.querySelector(`.em-sec[data-name="${CSS.escape(n)}"]`); if (sec) grid.scrollTop = sec.offsetTop - grid.offsetTop;
+  } }));
+  const mark = () => {
+    let cur = names[0];
+    for (const sec of grid.querySelectorAll(".em-sec")) if (sec.offsetTop - grid.offsetTop <= grid.scrollTop + 8) cur = sec.dataset.name;
+    for (const t of tabs.children) { const on = t.dataset.name === cur; t.classList.toggle("on", on); t.setAttribute("aria-selected", String(on)); }
+  };
+  grid.addEventListener("scroll", () => requestAnimationFrame(mark), { passive: true }); mark();
+  const results = el("section", { class: "em-sec em-results" });
+  const showAll = () => { results.remove(); for (const s2 of grid.querySelectorAll(".em-sec")) s2.hidden = false; tabs.hidden = false; };
+  find.addEventListener("click", (ev) => ev.stopPropagation());
+  find.addEventListener("input", () => {
+    const q = find.value.trim().toLowerCase();
+    if (!q) { showAll(); return; }
+    const words = q.split(/\s+/);
+    const hits = [];
+    for (const g of emojiData) for (const [e, l] of g.e) if (words.every((w) => l.includes(w))) { hits.push([e, l.split(" ").slice(0, 4).join(" ")]); if (hits.length >= 120) break; }
+    for (const s2 of grid.querySelectorAll(".em-sec")) s2.hidden = true;
+    tabs.hidden = true;
+    results.replaceChildren(hits.length ? el("div", { class: "em-row" }, ...hits.map(([e, l]) => btn(e, l))) : el("p", { class: "muted small em-none", text: "No emoji found" }));
+    results.hidden = false; grid.prepend(results); grid.scrollTop = 0;
+  });
+  if (!phone.matches) find.focus({ preventScroll: true });
+}
 function openCpop(kind) {
   const pop = $("cpop");
   if (!pop.hidden && pop.dataset.kind === kind) { pop.hidden = true; return; }
   pop.dataset.kind = kind; pop.replaceChildren(); pop.hidden = false;
   if (kind === "emoji") {
     pop.className = "cpop emoji";
-    for (const e of EMOJI) pop.append(el("button", { type: "button", text: e, onclick: () => insertText(e) }));
+    drawEmoji(pop);
   } else {
     pop.className = "cpop attach";
     drawAttach(pop);
@@ -1303,6 +1415,8 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
+  users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],
   layout: ["M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z", "M9.5 5v14", "M14.5 5v14"],
   pause: ["M9 5v14", "M15 5v14"], play: ["M7 4.5v15l12-7.5z"],
   whatsapp: ["M3.5 20.5l1.3-4.2A8.5 8.5 0 1 1 8 19.3z", "M9 8.8c0 3.3 2.9 6.2 6.2 6.2l1.1-1.6-2-1-1 .8a4.6 4.6 0 0 1-2.4-2.4l.8-1-1-2z"],
