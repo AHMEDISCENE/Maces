@@ -178,6 +178,17 @@ run("calls end to end", () => {
     expect(tobiLate).toEqual([]);
   });
 
+  it("General overview: your own calls and record from every chat, and nobody else's", async () => {
+    const mine = (await get("Kunle", "/api/me/calls")).json();
+    expect(mine.calls.length).toBeGreaterThan(0);
+    expect(mine.calls[0]).toMatchObject({ caller: { isYou: true }, chat: { id: convoId, title: "Calls test" } });
+    expect((await get("Ada", "/api/me/calls")).json().calls).toHaveLength(0);
+    const rec = (await get("Kunle", "/api/me/record")).json();
+    expect(rec.total.calls).toBeGreaterThan(0);
+    expect(rec.byChat[0]).toMatchObject({ conversationId: convoId, title: "Calls test" });
+    expect((await get("Ada", "/api/me/activity")).json()).toHaveProperty("activity");
+  });
+
   it("people who do not follow the chat cannot read its calls", async () => {
     await app.inject({ method: "DELETE", url: `/api/conversations/${convoId}/follow`, headers: { cookie: cookies.Tobi! } });
     expect((await get("Tobi", `/api/conversations/${convoId}/calls`)).statusCode).toBe(404);

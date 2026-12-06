@@ -2421,29 +2421,90 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 @media (max-width: 640px) { .msg-pin { margin: 8px 12px 0; } }
 @media (prefers-reduced-motion: reduce) { .msg.flash { animation: none; outline: 3px solid rgba(8,127,118,.45); } }
 
-/* ---- General Overview (phone bottom nav): yours only, no chat ---- */
-.my-pf { display: none; }
-@media (max-width: 640px) {
-  body[data-mview="overview"][data-ov="all"] .m-bar,
-  body[data-mview="overview"][data-ov="all"] #risk-strip,
-  body[data-mview="overview"][data-ov="all"] .data .section-head,
-  body[data-mview="overview"][data-ov="all"] #members,
-  body[data-mview="overview"][data-ov="all"] .data .pair,
-  body[data-mview="overview"][data-ov="all"] .data .card.market,
-  body[data-mview="overview"][data-ov="all"] #alert-history,
-  body[data-mview="overview"][data-ov="all"] #note { display: none !important; }
-  body[data-mview="overview"][data-ov="all"] .my-pf { display: block; }
-  body[data-mview="overview"][data-ov="all"] .data .m-ov-title { display: block !important; margin: 0; padding: 20px 6px 4px; font-size: 38px; font-weight: 700; color: var(--t-ink); }
-  .pf-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
-  .pf-h h3 { margin: 0; }
-  .pf-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-  .pf-big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .pf-chg { font-size: 14px; }
-  .pf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .pf-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 4px; border: 0; background: none; font: inherit; color: inherit; text-align: left; border-radius: var(--r-s, 10px); cursor: pointer; }
-  .pf-row:active { background: rgba(100,117,126,.1); }
-  .pf-sym, .pf-val { display: flex; flex-direction: column; min-width: 0; }
-  .pf-sym { flex: 1; }
-  .pf-val { align-items: flex-end; font-variant-numeric: tabular-nums; }
-  .pf-sym small, .pf-val small { font-size: 12px; }
+/* ---- Overview scope: one chat, or General (your own data from every chat) ---- */
+.my-pf, .ov-chips:empty { display: none; }
+body[data-ov="all"] .my-pf { display: block; }
+body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display: none; }
+.pf-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.pf-h h3 { margin: 0; }
+.pf-total { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.pf-big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pf-chg { font-size: 14px; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.pf-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 4px; border: 0; background: none; font: inherit; color: inherit; text-align: left; border-radius: var(--r-s, 10px); cursor: pointer; }
+.pf-row:active { background: rgba(100,117,126,.1); }
+.pf-sym, .pf-val { display: flex; flex-direction: column; min-width: 0; }
+.pf-sym { flex: 1; }
+.pf-val { align-items: flex-end; font-variant-numeric: tabular-nums; }
+.pf-sym small, .pf-val small { font-size: 12px; }
+.ov-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ov-head .m-ov-title { display: block; margin: 0; font-size: 22px; font-weight: 700; color: var(--t-ink, var(--ink)); }
+.ov-scope { display: inline-flex; align-items: center; gap: 8px; max-width: 60%; min-height: 40px; padding: 4px 10px 4px 6px; border: 0; border-radius: 999px;
+  background: var(--t-surface, var(--card, #fff)); color: var(--t-ink, var(--ink)); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ov-scope:hover { background: rgba(100, 117, 126, .12); }
+.ov-scope .av { width: 28px; height: 28px; font-size: 11px; flex: none; }
+.ov-scope-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-scope > svg:last-child, .m-scope > svg:last-child { flex: none; opacity: .7; }
+.data > .ov-head, .data > .ov-chips { flex: none; }
+.sc-gen { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--t-accent, #0d3b2e); color: var(--t-accent-ink, #fff); }
+.sc-gen.sm { width: 28px; height: 28px; }
+.ov-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+.ov-chips::-webkit-scrollbar { display: none; }
+.ov-chip { flex: none; }
+.sc-menu { width: min(340px, calc(100vw - 16px)); }
+.sc-list { max-height: min(52vh, 420px); overflow-y: auto; overscroll-behavior: contain; }
+.sc-mi { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+.sc-mi .av { flex: none; }
+.sc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.sc-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-t small { color: var(--t-muted, var(--muted)); font-size: 12px; font-weight: 400; }
+/* Section chips: show only one kind of card */
+.data[data-sec="portfolio"] [data-sec]:not([data-sec~="portfolio"]),
+.data[data-sec="calls"] [data-sec]:not([data-sec~="calls"]),
+.data[data-sec="trades"] [data-sec]:not([data-sec~="trades"]),
+.data[data-sec="alerts"] [data-sec]:not([data-sec~="alerts"]),
+.data[data-sec="notes"] [data-sec]:not([data-sec~="notes"]) { display: none !important; }
+.data[data-sec]:not([data-sec="all"]) .pair { grid-template-columns: 1fr; }
+/* General: your record and your earlier trades */
+.rec-sum { display: flex; align-items: center; gap: 14px; padding: 4px 6px 10px; border-bottom: 1px solid var(--t-line, var(--divider, #e3eaef)); }
+.rec-sum .board-avg { font-size: 26px; }
+.rec-k { display: flex; flex-direction: column; gap: 2px; }
+.rec-row { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.rec-row:hover { background: rgba(100, 117, 126, .08); }
+.board li { list-style: none; }
+.tr-list { list-style: none; margin: 8px 0 0; padding: 4px; }
+.tr-row { width: 100%; display: grid; grid-template-columns: 10px 1fr auto auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; border-radius: var(--r-s, 10px); cursor: pointer; }
+.tr-row:hover { background: rgba(100, 117, 126, .08); }
+.tr-row .ldot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.tr-row .ldot.lvl-caution { background: var(--caution); } .tr-row .ldot.lvl-danger { background: var(--danger-tag, #d4463e); }
+.tr-what { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-val { font-variant-numeric: tabular-nums; font-weight: 700; }
+/* Activity card: the contract warning and Open in Market sit on one tidy line */
+.strip .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.strip .meta-t { flex: 1 1 220px; min-width: 0; }
+.strip .meta-go { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+/* Desktop: bigger wordmark, no outline around the chat list; the list keeps its old gap under the logo */
+@media (min-width: 641px) {
+  .left .logo-mark { height: 44px; }
+  .left .cf-tabs { margin-top: 36px; }
+  .data > .ov-head { padding: 2px 2px 0; }
 }
+@media (min-width: 1101px) { .chat-list { border: 0; } }
+@media (max-width: 640px) {
+  /* The chat list starts right under the logo */
+  .m-title { display: none !important; }
+  .m-tabrow { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
+  .m-tabrow .m-tabs { flex: 1; margin-top: 0; }
+  .m-scope { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: 56px; height: 46px; border: 0; border-radius: var(--r-m);
+    background: var(--t-surface); color: var(--t-ink); cursor: pointer; }
+  .data > .ov-head, .data > .ov-chips { order: 0 !important; }
+  /* In a chat, the switcher sits by the tabs; the title row shows only in General */
+  body:not([data-ov="all"]) .data > .ov-head { display: none; }
+  body[data-mview="overview"][data-ov="all"] .m-bar { display: none !important; }
+  body[data-mview="overview"][data-ov="all"] .data > .ov-head { padding: 20px 2px 4px; }
+  body[data-mview="overview"][data-ov="all"] .data .m-ov-title { display: block !important; font-size: 34px; }
+  body[data-mview="overview"][data-ov="all"] .m-nav { transform: translateX(-50%); opacity: 1; pointer-events: auto; }
+  body[data-mview="overview"][data-ov="all"] .data { padding-bottom: 120px; }
+  body[data-mview="overview"] .data > .ov-chips { margin: 0 -14px; padding: 2px 14px; }
+}
+

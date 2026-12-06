@@ -645,8 +645,7 @@ function setMView(v, scope) {
   const general = v === "overview" && document.body.dataset.ov === "all";
   if (v !== "list" && !S.convoId && !general) v = "list";
   document.body.dataset.mview = v;
-  $("data-panel").querySelector(".m-ov-title").textContent = general ? "Overview" : "Group overview";
-  if (general) { scrollTo(0, 0); loadMyPortfolio(); loadPerps(); }
+  if (v === "overview") { if (general) scrollTo(0, 0); applyScope(); }
   const btns = [...$("m-nav").querySelectorAll("button")];
   btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
@@ -731,6 +730,8 @@ queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade
 $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
+$("m-scope").addEventListener("click", (ev) => scopeMenu(ev.currentTarget));
+$("ov-scope").addEventListener("click", (ev) => scopeMenu(ev.currentTarget));
 $("m-me").addEventListener("click", () => openSettings("profile"));
 $("me-open").addEventListener("click", () => openSettings("profile"));
 setMView("list");
@@ -908,6 +909,9 @@ async function openConvo(id) {
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
   S.msgPins = []; msgPinIdx = 0; renderMsgPin();
+  // Opening a chat shows that chat's overview (on a phone the bottom nav keeps General).
+  if (!phone.matches || document.body.dataset.mview !== "overview") document.body.dataset.ov = "chat";
+  S.scopeShown = ovAll() ? "all" : "chat"; scopeLabels();
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
@@ -1450,16 +1454,21 @@ async function loadActivity() {
   renderStrip(); renderMarketRow();
 }
 function renderStrip() {
+  if (ovAll()) return renderMyTrades();
   const box = $("risk-strip"); box.textContent = "";
   const a = S.activity[0];
   if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from members in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
+  box.append(stripCard(a));
+}
+function stripCard(a) {
   const lvl = a.risk.level;
   const why = riskWhy(lvl, a.risk.reasons);
-  box.append(el("div", { class: "strip " + lvl },
+  return el("div", { class: "strip " + lvl },
     el("div", { class: "tag lvl-" + lvl }, el("i", { class: "ldot", "aria-hidden": "true" }), LEVEL[lvl]), el("div", { class: "muted small", style: "text-align:right", text: ago(a.at) }),
     el("h4", { text: `${a.isYou ? "You" : a.who || "Someone"} ${a.side} ${compact(a.amount)} ${a.token.symbol}` }), el("div", { class: "val", text: usd(a.valueUsd, { whole: num(a.valueUsd) >= 100 }) }),
     el("div", { class: "why", text: why }),
-    el("div", { class: "meta" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · always check the contract, names can be copied · ", el("button", { class: "link small", text: "Open in Market", onclick: () => openMarket(null, a.token.address) }))));
+    el("div", { class: "meta" }, el("span", { class: "meta-t" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · always check the contract, names can be copied"),
+      el("button", { type: "button", class: "link small meta-go", onclick: () => openMarket(null, a.token.address) }, "Open in Market", icon("out", 12))));
 }
 
 // ---- Market card ----
@@ -1476,6 +1485,7 @@ async function loadRiskNow(address) {
   setTimeout(() => { riskLoading.delete(address); delete S.riskNow[address]; }, 5 * 60_000);
 }
 function renderMarketRow() {
+  if (ovAll()) return renderMyCalls();
   const box = $("market-row"); box.textContent = "";
   // No standalone SOL price here: the card is about what this chat is trading.
   // Every pinned call in this chat, newest first, each with its result, risk and a Quote button.
@@ -1488,13 +1498,28 @@ function renderMarketRow() {
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
       el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
-    for (const c of pinned) {
-      if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
-      const r = num(callResult(c));
-      list.append(el("div", { class: "mpin", role: "listitem" },
+    for (const c of pinned) list.append(callRow(c, false));
+    box.append(list);
+  } else if (!act) {
+    box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
+  } else if (act) {
+    // No calls yet: the token most recently traded here, with its risk said as of the trade.
+    const now = S.riskNow[act.token.address];
+    if (!now) loadRiskNow(act.token.address);
+    const level = now ? now.level : act.risk.level;
+    const note = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at trade · ${ago(act.at)}`;
+    box.append(el("div", {}, el("div", { class: "lbl", text: `${act.token.symbol || short(act.token.address)} · traded here` }),
+      el("div", { class: "row" }, badge(level, note))));
+  }
+}
+// One pinned call row: in a chat it can be quoted or unpinned; in General it says which chat.
+function callRow(c, all) {
+  if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
+  const r = num(callResult(c));
+  return el("div", { class: "mpin", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
           el("b", { text: callTitle(c) }),
-          el("span", { class: "mpin-sub", text: `${c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
+          el("span", { class: "mpin-sub", text: `${all ? c.chat?.title || "A chat" : c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
           // Entry and expiry share one line, so every row has the same three lines.
           c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
             c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
@@ -1509,20 +1534,8 @@ function renderMarketRow() {
         pinRisk(c),
         el("span", { class: "mpin-end" },
           el("button", { type: "button", class: "mpin-q mpin-sw", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: () => openMarket(null, c.token.address, "swap") }, icon("swap", 15), el("span", { text: "Swap" })),
-          el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), unpinBtn(c, "mpin-x"))));
-    }
-    box.append(list);
-  } else if (!act) {
-    box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
-  } else if (act) {
-    // No calls yet: the token most recently traded here, with its risk said as of the trade.
-    const now = S.riskNow[act.token.address];
-    if (!now) loadRiskNow(act.token.address);
-    const level = now ? now.level : act.risk.level;
-    const note = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at trade · ${ago(act.at)}`;
-    box.append(el("div", {}, el("div", { class: "lbl", text: `${act.token.symbol || short(act.token.address)} · traded here` }),
-      el("div", { class: "row" }, badge(level, note))));
-  }
+          all ? el("button", { type: "button", class: "mpin-q", "aria-label": `Open ${c.chat?.title || "the chat"}`, onclick: () => pickChat(c.chat.id) }, icon("out", 15), el("span", { text: "Chat" }))
+            : el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), all ? "" : unpinBtn(c, "mpin-x")));
 }
 let qTimer = null;
 $("market-q").addEventListener("input", (ev) => { clearTimeout(qTimer); const q = ev.target.value.trim(); if (q.length >= 2) qTimer = setTimeout(() => openMarket(q), 400); });
@@ -1868,6 +1881,7 @@ async function loadBoard(force = false) {
   renderBoard();
 }
 function renderBoard() {
+  if (ovAll()) return renderRecord();
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const b = S.board;
   box.append(el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Top callers · ${b?.days || 30} days` }),
@@ -1897,6 +1911,7 @@ const NOTE_TAGS = [["idea", "Idea"], ["entry", "Entry"], ["exit", "Exit"], ["wat
 const TAG_NAME = Object.fromEntries(NOTE_TAGS);
 S.noteDrafts = {}; S.notes = []; S.noteFilter = null;
 async function loadNote() {
+  if (ovAll()) return renderNotesAll();
   const id = S.convoId; const box = $("note");
   if (!id) { box.hidden = true; return; }
   box.hidden = false;
@@ -1914,6 +1929,7 @@ function noteWhen(t) {
 }
 function draftFor(id) { return (S.noteDrafts[id] ||= { body: "", tag: null, token: null, quote: null, editing: null }); }
 function renderNotes() {
+  if (ovAll()) return renderNotesAll();
   const box = $("note"); const id = S.convoId; const d = draftFor(id);
   const list = el("div", { class: "nt-list" });
   const shown = S.notes.filter((n) => !S.noteFilter || n.tag === S.noteFilter);
@@ -2070,8 +2086,8 @@ async function openAllNotes() {
 function flushNote() {}
 window.addEventListener("pagehide", flushNote);
 async function loadPriceAlerts() {
-  const id = S.convoId;
-  try { const r = await api("GET", `/api/coin-alerts?conversationId=${id}`); if (id !== S.convoId) return; S.coins = r; }
+  const key = () => (ovAll() ? "all" : S.convoId), k = key();
+  try { const r = await api("GET", k === "all" ? "/api/coin-alerts" : `/api/coin-alerts?conversationId=${k}`); if (k !== key()) return; S.coins = r; }
   catch { S.coins = { pins: [], own: [], levels: [], history: [], defaultMovePct: 10, ownLimit: 10 }; }
   renderPriceAlerts(); renderHistory();
 }
@@ -2102,7 +2118,7 @@ function renderPriceAlerts() {
   const addBtn = el("button", { type: "button", class: "btn small al-add", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins");
   box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { text: "Price alerts" }), el("p", { class: "muted small", text: total ? `${total} coin${total === 1 ? "" : "s"} · alerts on WhatsApp` : "Alerts on WhatsApp" })), addBtn));
   if (!total) {
-    box.append(el("p", { class: "muted al-empty", text: "Coins pinned in this chat show up here on their own. Add any other coin to watch it too." }));
+    box.append(el("p", { class: "muted al-empty", text: ovAll() ? "Coins pinned in your chats show up here on their own. Add any other coin to watch it too." : "Coins pinned in this chat show up here on their own. Add any other coin to watch it too." }));
     return;
   }
   const list = el("ul", { class: "al-rows", "aria-label": "Price alert coins" });
@@ -2145,7 +2161,7 @@ function renderPriceAlerts() {
 // History: calls in this chat that were unpinned or ended, last 30 days, until you clear them.
 function renderHistory() {
   const box = $("alert-history"); if (!box) return;
-  const h = S.coins?.history || [];
+  const h = ovAll() ? [] : S.coins?.history || [];
   box.hidden = !h.length; box.textContent = "";
   if (!h.length) return;
   const hide = async (callId) => {
@@ -3145,7 +3161,143 @@ function perpForm(tk, chat) {
   return { form, amount };
 }
 
-// Your own portfolio across your wallets, for the general Overview on phone. Only you see it.
+// ================= Overview scope: one chat, or General =================
+// General shows the same cards as a chat's overview, filled with your own data from every chat.
+// The switcher (next to the Chat / Overview tabs on a phone, at the top of the right column on a
+// computer) picks General or any chat; picking a chat opens that chat.
+function ovAll() { return document.body.dataset.ov === "all" && (!phone.matches || document.body.dataset.mview === "overview"); }
+S.gen = { calls: null, record: null, activity: null, notes: null }; S.scopeShown = "chat"; S.ovSec = "all";
+const OV_SECS = [["all", "All"], ["portfolio", "Portfolio"], ["calls", "Calls"], ["trades", "Trades"], ["alerts", "Alerts"], ["notes", "Notes"]];
+function setOvSec(k) { S.ovSec = k; $("data-panel").dataset.sec = k; renderOvChips(); }
+function renderOvChips() {
+  $("ov-chips").replaceChildren(...OV_SECS.map(([k, l]) => el("button", { type: "button", class: "nt-chip ov-chip" + (S.ovSec === k ? " on" : ""), "aria-pressed": String(S.ovSec === k), onclick: () => setOvSec(k) }, l)));
+}
+function scopeLabels() {
+  const all = ovAll(); const meta = S.convos?.find((c) => c.id === S.convoId);
+  const name = all ? "General" : meta?.title || "Pick a chat";
+  $("data-panel").querySelector(".m-ov-title").textContent = "Overview";
+  $("data-panel").setAttribute("aria-label", all ? "Your overview, from every chat" : "Group data");
+  $("ov-scope").replaceChildren(all ? el("span", { class: "sc-gen sm" }, icon("layout", 14)) : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
+  $("ov-scope").setAttribute("aria-label", `Showing ${name}. Switch chat, or see General`);
+  $("m-scope").replaceChildren(icon("layout", 18), icon("chev", 12));
+  renderOvChips();
+}
+function applyScope() {
+  scopeLabels();
+  const all = ovAll(), was = S.scopeShown;
+  S.scopeShown = all ? "all" : "chat";
+  if (all) return loadGeneral();
+  if (was === "all") { renderMarketRow(); renderStrip(); renderBoard(); loadPriceAlerts(); loadNote(); }
+}
+function setScope(all) {
+  if (phone.matches) return setMView("overview", all ? "all" : "chat");
+  document.body.dataset.ov = all ? "all" : "chat"; applyScope();
+}
+// Pick a chat from the switcher or a General card: open it, staying on its overview.
+function pickChat(id) {
+  document.body.dataset.ov = "chat";
+  if (id !== S.convoId) openConvo(id);
+  if (phone.matches) setMView("overview", "chat"); else applyScope();
+}
+async function loadGeneral() {
+  loadMyPortfolio(); loadPerps(); loadPriceAlerts();
+  renderMyCalls(); renderMyTrades(); renderRecord(); renderNotesAll();
+  const get = (url, pick, keep) => api("GET", url).then(pick).catch(() => keep || []);
+  const [calls, record, activity, notes] = await Promise.all([
+    get("/api/me/calls", (r) => r.calls, S.gen.calls), get("/api/me/record", (r) => r, S.gen.record || { total: null, byChat: [], days: 30 }),
+    get("/api/me/activity", (r) => r.activity, S.gen.activity), get("/api/notes", (r) => r.notes, S.gen.notes)]);
+  Object.assign(S.gen, { calls, record, activity, notes });
+  if (!ovAll()) return;
+  renderMyCalls(); renderMyTrades(); renderRecord(); renderNotesAll();
+}
+function scopeMenu(anchor) {
+  document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
+  const sheet = phone.matches;
+  const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
+  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
+  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
+  const cur = ovAll() ? "all" : S.convoId;
+  const item = (key, label, sub, av, pick) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(cur === key), class: "ci-mi sc-mi" + (cur === key ? " on" : ""), onclick: () => { close(); pick(); } },
+    av, el("span", { class: "sc-t" }, el("b", { text: label }), el("small", { text: sub })), cur === key ? icon("check", 16) : el("i", { class: "ci-mi-sp" }));
+  const menu = el("div", { class: "ci-menu sc-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "Show the overview for" },
+    el("div", { class: "ci-hint" }, el("b", { text: "Show the overview for" })),
+    item("all", "General", "Your calls, trades and alerts from every chat", el("span", { class: "sc-gen" }, icon("layout", 18)), () => setScope(true)),
+    el("div", { class: "sc-list" }, ...(S.convos || []).map((c) => item(c.id, c.title, c.kind === "group" ? `${c.memberCount} members` : "Direct chat", avatar(c.title, "sm", c.kind === "group", c.pic), () => pickChat(c.id)))));
+  if (scrim) document.body.append(scrim);
+  document.body.append(menu);
+  if (!sheet) {
+    const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw)) + "px";
+    menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 6) + "px";
+  }
+  menu.querySelector(".sc-mi.on, button")?.focus();
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+}
+// Market card in General: your live calls in every chat, each saying which chat.
+function renderMyCalls() {
+  const box = $("market-row"); box.textContent = "";
+  const calls = S.gen.calls;
+  box.append(el("div", { class: "acts" }, el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins")));
+  if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
+  if (!calls.length) { box.append(el("p", { class: "muted small mk-none", text: "You have no live calls. Pin a long or short from Market inside any chat." })); return; }
+  const list = el("div", { class: "mpins", role: "list", "aria-label": "Your live calls" },
+    el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Your live calls · ${calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
+  for (const c of calls.slice(0, 8)) list.append(callRow(c, true));
+  box.append(list);
+}
+// Trades card in General: your newest trade with its risk check, then the next few.
+function renderMyTrades() {
+  const box = $("risk-strip"); box.textContent = "";
+  const a = S.gen.activity;
+  if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "Loading your trades…" }))); return; }
+  if (!a.length) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from your wallets in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
+  box.append(stripCard(a[0]));
+  if (a.length > 1) box.append(el("ul", { class: "card tr-list", "aria-label": "Your earlier trades" }, ...a.slice(1, 6).map((t) => el("li", {},
+    el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
+      el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
+      el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
+      el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
+      el("span", { class: "muted small tr-at", text: ago(t.at) }))))));
+}
+// Calls card in General: your own record over 30 days, in total and per chat.
+function renderRecord() {
+  const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
+  const r = S.gen.record;
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Your record · ${r?.days || 30} days` })));
+  if (!r) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
+  if (!r.total) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short in any chat. Your results from every chat add up here." })); return; }
+  const t = r.total, avg = Number(t.avgPct);
+  box.append(el("div", { class: "rec-sum" },
+    el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : "") }, `${avg > 0 ? "+" : ""}${t.avgPct}%`, el("small", { text: "avg per call" })),
+    el("span", { class: "rec-k" }, el("b", { text: `${t.calls} call${t.calls === 1 ? "" : "s"} · ${t.winRatePct}% wins` }),
+      t.best ? el("span", { class: "muted small", text: `Best: ${t.best.symbol || "?"} ${Number(t.best.pct) > 0 ? "+" : ""}${t.best.pct}%` }) : "")));
+  const list = el("ol", { class: "board", "aria-label": "Your record per chat" });
+  r.byChat.slice(0, 6).forEach((c, i) => {
+    const a = Number(c.avgPct); const meta = S.convos?.find((x) => x.id === c.conversationId);
+    list.append(el("li", {}, el("button", { type: "button", class: "board-row rec-row", onclick: () => pickChat(c.conversationId) },
+      el("span", { class: "board-n", text: String(i + 1) }),
+      avatar(c.title, "sm", meta?.kind === "group", meta?.pic),
+      el("span", { class: "board-who" }, el("b", { text: c.title }),
+        el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` })),
+      el("span", { class: "board-avg " + (a > 0 ? "win" : a < 0 ? "loss" : "") }, `${a > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" })))));
+  });
+  box.append(list, el("p", { class: "muted small board-note", text: "Tap a chat to open it. Short and Sell calls win when the price falls." }));
+}
+// Notes card in General: your newest notes from every chat.
+function renderNotesAll() {
+  const box = $("note"); box.hidden = false;
+  const ns = S.gen.notes;
+  const list = el("div", { class: "nt-list" });
+  box.replaceChildren(el("div", { class: "note-head" }, el("h3", { id: "note-h" }, icon("note", 16), "Notes"),
+    el("span", { class: "note-priv" }, icon("lock", 12), "Only you can see these"),
+    el("button", { type: "button", class: "link small nt-all", onclick: openAllNotes }, "All notes", icon("out", 13))), list);
+  if (!ns) list.append(el("p", { class: "nt-empty", text: "Loading…" }));
+  else if (!ns.length) list.append(el("p", { class: "nt-empty", text: "Notes you write in any chat show here, newest first." }));
+  else list.append(...ns.slice(0, 5).map((n) => noteItem(n, true)));
+}
+
+// Your own portfolio across your wallets, for the General overview. Only you see it.
 async function loadMyPortfolio() {
   const box = $("my-pf");
   if (!box.childElementCount) box.replaceChildren(el("p", { class: "muted small", text: "Loading your portfolio…" }));

@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { changePct, type CallService } from "../calls/service.js";
+import { changePct, type CallRow, type CallService } from "../calls/service.js";
 import * as store from "../chats/store.js";
 import type { Db } from "../db/pool.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
@@ -418,6 +418,43 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { portfolio, attribution: "Data by CoinGecko" };
   });
 
+  // General Overview: your live calls in every chat you follow, each tagged with its chat.
+  app.get("/api/me/calls", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    const mine = await ctx.calls.forCaller(uid);
+    const byConvo = new Map<number, CallRow[]>();
+    for (const c of mine) byConvo.set(c.conversationId, [...(byConvo.get(c.conversationId) ?? []), c]);
+    const titles = await chatTitles(uid, [...byConvo.keys()]);
+    const out = [];
+    for (const [cid, calls] of byConvo) for (const c of await shapeCalls(uid, cid, calls)) out.push({ ...c, chat: { id: cid, title: titles.get(cid) ?? "Chat" } });
+    out.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
+    return { calls: out, attribution: "Data by CoinGecko" };
+  });
+
+  // General Overview: your call record over 30 days, in total and per chat.
+  app.get("/api/me/record", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.calls) return { total: null, byChat: [], days: 30 };
+    const r = await ctx.calls.myRecord(uid, 30);
+    const titles = await chatTitles(uid, r.byChat.map((x) => x.conversationId));
+    return { total: r.total, byChat: r.byChat.map((x) => ({ ...x, title: titles.get(x.conversationId) ?? "Chat" })), days: 30, attribution: "Data by CoinGecko" };
+  });
+
+  /** Chat names as the viewer sees them: the group title, or the other person's saved name. */
+  async function chatTitles(uid: number, ids: number[]): Promise<Map<number, string>> {
+    if (!ids.length) return new Map();
+    const { rows } = await db.query<{ id: number; title: string | null }>(
+      `SELECT c.id::int AS id, CASE WHEN c.kind = 'direct' THEN
+         (SELECT COALESCE(contact_name($1, m.pn_jid, m.lid_jid), m.display_name) FROM conversation_members m
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) ELSE c.title END AS title
+       FROM conversations c WHERE c.id = ANY($2)`, [uid, ids]);
+    return new Map(rows.map((r) => [r.id, r.title ?? "Chat"]));
+  }
+
   // ---- Messages: text only, since the viewer followed the chat ----
   // Calls: tokens posted in this chat, how they did since, and who followed them.
   // Who calls well here: results of every call in the last 30 days, by caller.
@@ -431,20 +468,13 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { callers: await ctx.calls.scoreboard(p.data.id, uid, 30), days: 30, attribution: "Data by CoinGecko" };
   });
 
-  app.get<{ Params: { id: string } }>("/api/conversations/:id/calls", async (req, reply) => {
-    const uid = requireUser(req, reply);
-    if (uid == null) return;
-    const p = idParam.safeParse(req.params);
-    if (!p.success) return reply.code(400).send({ error: "Bad id" });
-    if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
-    const convoId = p.data.id;
+  /** One chat's calls as the viewer sees them: prices now, and follows only where that person shares. */
+  async function shapeCalls(uid: number, convoId: number, calls: CallRow[]) {
     const convo = (await sharing.conversation(convoId))!;
-    const calls = await ctx.calls.forConversation(p.data.id);
     const [prices, follows, members] = await Promise.all([
-      ctx.calls.currentPrices(calls.map((c) => c.tokenAddress)),
-      ctx.calls.followsFor(calls.map((c) => c.id)),
-      sharing.members(p.data.id, uid),
+      ctx.calls!.currentPrices(calls.map((c) => c.tokenAddress)),
+      ctx.calls!.followsFor(calls.map((c) => c.id)),
+      sharing.members(convoId, uid),
     ]);
     const callerNames = await contactNames(uid, calls.flatMap((c) => [c.callerPn, c.callerLid]));
     const viewerIsMember = members.some((m) => m.userId === uid);
@@ -458,7 +488,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       let v = canSee.get(ownerId);
       if (!v) {
         const facts = await sharing.ownerFacts(ownerId, convoId, members);
-        const vis = visibility(facts, uid!, viewerIsMember, { id: convo.id, memberCount: convo.memberCount });
+        const vis = visibility(facts, uid, viewerIsMember, { id: convo.id, memberCount: convo.memberCount });
         v = { visible: vis.visible, hidden: hiddenFor(await sharing.hiddenTokens(ownerId), convoId) };
         canSee.set(ownerId, v);
       }
@@ -498,6 +528,17 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         followers,
       });
     }
+    return out;
+  }
+
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/calls", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    const out = await shapeCalls(uid, p.data.id, await ctx.calls.forConversation(p.data.id));
     return { calls: out, attribution: "Data by CoinGecko" };
   });
 

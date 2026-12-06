@@ -230,6 +230,18 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       }
       visible.set(m.userId, { name: m.displayName, hidden: hiddenFor(await sharing.hiddenTokens(m.userId), convo.id) });
     }
+    return shapeActivity(uid, visible);
+  });
+
+  // General Overview: your own trades, from every wallet you switched on.
+  app.get("/api/me/activity", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    return shapeActivity(uid, new Map([[uid, { name: null, hidden: new Set<string>() }]]));
+  });
+
+  /** Recent trades of the people in `visible`, newest first, each with the token's risk at the time. */
+  async function shapeActivity(uid: number, visible: Map<number, { name: string | null; hidden: Set<string> }>) {
     if (!visible.size) return { activity: [], attribution: "Data by CoinGecko" };
 
     const { rows } = await db.query(
@@ -280,7 +292,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       }),
       attribution: "Data by CoinGecko",
     };
-  });
+  }
 
   async function latestInfo(addresses: string[]): Promise<Map<string, CgTokenInfo>> {
     if (!addresses.length) return new Map();

@@ -217,6 +217,64 @@ export class CallService extends EventEmitter {
     return this.byIds(rows.map((r) => r.id));
   }
 
+  /** Live calls this person made, in every chat they follow (the general Overview). */
+  async forCaller(userId: number, limit = 50): Promise<CallRow[]> {
+    const { rows } = await this.db.query<{ id: number }>(
+      `SELECT c.id::int AS id FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > $3)
+         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1 AND i.platform = 'whatsapp'
+           AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))
+       ORDER BY c.called_at DESC LIMIT $2`,
+      [userId, limit, new Date(this.now())],
+    );
+    return this.byIds(rows.map((r) => r.id));
+  }
+
+  /**
+   * This person's call record over `days`, per chat they follow, scored like the chat scoreboard
+   * (a short gains when the price falls; ended calls at the price when unpinned).
+   */
+  async myRecord(userId: number, days = 30) {
+    const { rows } = await this.db.query<{ conversation_id: number; symbol: string | null; token_address: string; direction: string | null;
+      price: string; end_price: string | null; unpinned: boolean }>(
+      `SELECT c.conversation_id::int AS conversation_id, c.symbol, c.token_address, c.direction, c.price_at_call_usd::text AS price,
+              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned
+       FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       WHERE c.called_at > $2 AND c.price_at_call_usd > 0
+         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1 AND i.platform = 'whatsapp'
+           AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))
+       ORDER BY c.called_at DESC LIMIT 1000`,
+      [userId, new Date(this.now() - days * 86400_000)],
+    );
+    const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
+    const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    const by = new Map<number, { results: number[]; best: { symbol: string | null; pct: number } | null }>();
+    for (const r of rows) {
+      const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
+      const move = changePct(r.price, end);
+      if (move == null) continue;
+      const pct = bearish(r.direction) ? -Number(move) : Number(move);
+      if (!Number.isFinite(pct)) continue;
+      const g = by.get(r.conversation_id) ?? { results: [], best: null };
+      g.results.push(pct);
+      if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
+      by.set(r.conversation_id, g);
+    }
+    const shape = (results: number[], best: { symbol: string | null; pct: number } | null) => {
+      const wins = results.filter((x) => x > 0).length;
+      return { calls: results.length, wins, winRatePct: Math.round((wins / results.length) * 100),
+        avgPct: (results.reduce((a, b) => a + b, 0) / results.length).toFixed(1), best: best ? { symbol: best.symbol, pct: best.pct.toFixed(1) } : null };
+    };
+    const all = [...by.values()];
+    const allResults = all.flatMap((g) => g.results);
+    const allBest = all.reduce<{ symbol: string | null; pct: number } | null>((b, g) => (g.best && (!b || g.best.pct > b.pct) ? g.best : b), null);
+    return {
+      total: allResults.length ? shape(allResults, allBest) : null,
+      byChat: [...by.entries()].map(([conversationId, g]) => ({ conversationId, ...shape(g.results, g.best) }))
+        .sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls),
+    };
+  }
+
   async followsFor(callIds: number[]): Promise<FollowRow[]> {
     if (!callIds.length) return [];
     const { rows } = await this.db.query(

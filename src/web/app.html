@@ -130,7 +130,6 @@
     <button type="button" class="left-grip" id="left-grip" aria-label="Resize the chat list. Arrow keys change its width, double-click resets."></button>
     <div class="m-top"><h1 class="logo"><svg class="logo-mark" viewBox="0 0 680 165" role="img" aria-label="Maces"><use href="#maces-logo"/></svg></h1><span class="m-top-r"><button class="icon-btn theme-btn" id="m-theme" type="button"></button><button class="m-me" id="m-me" type="button" aria-label="Your profile and settings"></button></span></div>
     <div class="m-title"><h2>Chats</h2><span id="m-count"></span></div>
-    <div class="label">Followed chats</div>
     <nav id="chat-list" class="chat-list"></nav>
     <button class="link add-chats no-judge" id="btn-add-chats"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg> Follow more chats</button>
     <div class="grow"></div>
@@ -146,9 +145,12 @@
       <button class="m-market" id="m-market" aria-label="Open Market"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.6-4.6"/></svg></button>
       <button class="m-more" id="m-more" type="button" aria-label="More" aria-haspopup="true" aria-expanded="false"></button>
     </div>
-    <div class="m-tabs" role="tablist">
-      <button role="tab" id="m-tab-chat" aria-controls="chat-panel" aria-selected="true">Chat</button>
-      <button role="tab" id="m-tab-ov" aria-controls="data-panel" aria-selected="false">Overview</button>
+    <div class="m-tabrow">
+      <div class="m-tabs" role="tablist">
+        <button role="tab" id="m-tab-chat" aria-controls="chat-panel" aria-selected="true">Chat</button>
+        <button role="tab" id="m-tab-ov" aria-controls="data-panel" aria-selected="false">Overview</button>
+      </div>
+      <button type="button" class="m-scope" id="m-scope" aria-haspopup="menu" aria-label="Switch chat, or see General"></button>
     </div>
   </header>
 
@@ -184,25 +186,29 @@
   <div class="split" id="split" role="separator" aria-orientation="vertical" aria-label="Drag to resize the chat" tabindex="0"></div>
 
   <section class="data" id="data-panel" aria-label="Group data">
-    <h2 class="m-ov-title">Group overview</h2>
-    <div class="card market">
+    <div class="ov-head">
+      <h2 class="m-ov-title">Overview</h2>
+      <button type="button" class="ov-scope" id="ov-scope" aria-haspopup="menu"></button>
+    </div>
+    <div class="ov-chips" id="ov-chips" role="group" aria-label="Show only"></div>
+    <div class="card market" data-sec="calls">
       <div class="market-top">
         <h3>Market</h3>
         <label class="search"><img class="i" src="/assets/img/icon-search.svg" alt=""><input id="market-q" aria-label="Search tokens" type="search" placeholder="Search token, ticker or contract address" autocomplete="off"></label>
       </div>
       <div class="market-row" id="market-row"></div>
     </div>
-    <section class="card my-pf" id="my-pf" aria-label="Your portfolio"></section>
-    <div id="risk-strip"></div>
-    <div class="section-head"><h3>Shared portfolios</h3><span class="muted small" id="sharing-count"></span></div>
-    <div class="portfolios" id="members"></div>
-    <div class="pair">
-      <div class="card call-card" id="calls"></div>
-      <div class="card alert-card" id="price-alerts"></div>
+    <section class="card my-pf" data-sec="portfolio" id="my-pf" aria-label="Your portfolio"></section>
+    <div id="risk-strip" data-sec="trades"></div>
+    <div class="section-head" data-sec="portfolio"><h3>Shared portfolios</h3><span class="muted small" id="sharing-count"></span></div>
+    <div class="portfolios" data-sec="portfolio" id="members"></div>
+    <div class="pair" data-sec="calls alerts">
+      <div class="card call-card" data-sec="calls" id="calls"></div>
+      <div class="card alert-card" data-sec="alerts" id="price-alerts"></div>
     </div>
-    <section class="card perp-card" id="perps" aria-label="Leveraged trades" hidden></section>
-    <section class="card alert-card al-list hist-card" id="alert-history" aria-label="History" hidden></section>
-    <section class="card note-card" id="note" aria-labelledby="note-h"></section>
+    <section class="card perp-card" id="perps" data-sec="trades" aria-label="Leveraged trades" hidden></section>
+    <section class="card alert-card al-list hist-card" id="alert-history" data-sec="alerts" aria-label="History" hidden></section>
+    <section class="card note-card" data-sec="notes" id="note" aria-labelledby="note-h"></section>
     <div class="data-foot"><span id="fetched" class="muted small">Data by CoinGecko</span><span class="muted small caps">Not financial advice</span></div>
   </section>
 </section>

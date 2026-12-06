@@ -55,6 +55,8 @@ interface Session {
   stopping: boolean;
   /** GIFs sent from Maces: WhatsApp message id to the Giphy preview, so the chat shows the GIF. */
   sentGifs?: Map<string, string>;
+  /** Stickers sent from Maces: WhatsApp message id to the WebP, so the chat shows it without a download. */
+  sentStickers?: Map<string, Buffer>;
   /** Group list from WhatsApp, kept 5 minutes so the chat picker opens at once. */
   groups?: { at: number; list: DiscoveredChat[] } | null;
   groupsLoading?: Promise<DiscoveredChat[]> | null;
@@ -335,6 +337,11 @@ export class WhatsAppManager extends EventEmitter {
         await this.db.query(`INSERT INTO wa_media (message_id, mime, url, expires_at) VALUES ($1, 'image/webp', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, sent]);
         return;
       }
+      const own = m.key?.fromMe ? s.sentStickers?.get(String(m.key.id)) : undefined;
+      if (med.kind === "sticker" && own) {
+        await this.db.query(`INSERT INTO wa_media (message_id, mime, data, expires_at) VALUES ($1, 'image/webp', $2, ${keep}) ON CONFLICT DO NOTHING`, [messageId, own]);
+        return;
+      }
       const cap = med.kind === "sticker" ? MEDIA_MAX.sticker : MEDIA_MAX.gif;
       if (med.size > cap) return;
       const buf = await Promise.race([
@@ -443,7 +450,19 @@ export class WhatsAppManager extends EventEmitter {
       [userId, toJid, `[sticker] from message ${sourceMessageId}`],
     );
     const id = ins.rows[0]!.id;
-    await this.sendAndWait(userId, s, id, "sticker", async (sock) => { await sock.sendMessage(toJid, { sticker }); });
+    await this.sendAndWait(userId, s, id, "sticker", async (sock) => {
+      const sent = await sock.sendMessage(toJid, { sticker });
+      const waId = sent?.key?.id;
+      if (!waId) return;
+      // Our own copy shows in Maces: WhatsApp's echo of a sent sticker often cannot be downloaded,
+      // which left the chat showing the word [sticker] instead of the picture.
+      s.sentStickers ??= new Map();
+      s.sentStickers.set(waId, sticker);
+      if (s.sentStickers.size > 50) s.sentStickers.delete(s.sentStickers.keys().next().value!);
+      await this.db.query(
+        `INSERT INTO wa_media (message_id, mime, data, expires_at)
+         SELECT id, 'image/webp', $2, now() + interval '3 days' FROM messages WHERE wa_id = $1 ON CONFLICT DO NOTHING`, [waId, sticker]);
+    });
     return "sent";
   }
 
