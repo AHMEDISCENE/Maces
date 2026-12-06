@@ -2513,3 +2513,11 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .msg.sticker { width: fit-content !important; max-width: 220px; min-width: 160px; }
 .msg.sticker .who { gap: 8px; }
 .msg.me.sticker .m-media { margin-left: auto; }
+
+/* ---- Message actions on desktop: moving the mouse from the message to its buttons no longer hides them.
+   An invisible bridge covers the gap, and the buttons wait a moment before fading out. ---- */
+@media (hover: hover) and (min-width: 641px) {
+  .m-act { visibility: hidden; pointer-events: auto; transition: opacity .15s ease .4s, visibility 0s linear .55s; }
+  .msg:hover .m-act, .msg:focus-within .m-act, .msg.act-on .m-act { visibility: visible; opacity: 1; transition-delay: 0s, 0s; }
+  .m-act::before { content: ""; position: absolute; top: -10px; bottom: -10px; left: -12px; right: -12px; z-index: -1; }
+}
