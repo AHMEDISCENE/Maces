@@ -1084,13 +1084,24 @@ function payCard(p) {
   const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener", text: "Solscan ↗" }) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
     el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) })),
-    el("div", { class: "pay-amt" }, tokenIcon(tk), el("b", { text: p.amount }), el("span", { text: p.symbol || short(p.mint) })),
+    el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.amount }), el("span", { text: p.symbol || short(p.mint) })),
     el("div", { class: "pay-who", text: head }),
     p.note ? el("p", { class: "pay-note", text: `“${p.note}”` }) : "",
     p.toWallet || sig ? el("div", { class: "pay-meta" }, p.toWallet ? el("span", { text: `Into ${p.toWallet}` }) : "", sig) : "",
     p.error && p.status !== "paid" ? el("p", { class: "pay-err", text: p.error }) : "",
     hint ? el("p", { class: "pay-hint", text: hint }) : "",
     acts.childNodes.length ? acts : "");
+}
+// Token logos: holdings don't carry one, so ask Market once per token and remember it.
+const PAY_LOGOS = new Map();
+function payIcon(x) {
+  if (x.imageUrl || PAY_LOGOS.get(x.address)) return tokenIcon({ ...x, imageUrl: x.imageUrl || PAY_LOGOS.get(x.address) });
+  const ic = tokenIcon(x);
+  if (!PAY_LOGOS.has(x.address)) {
+    PAY_LOGOS.set(x.address, null);
+    api("GET", "/api/market/tokens/" + x.address).then((r) => { const u = r?.token?.imageUrl; if (u) { PAY_LOGOS.set(x.address, u); x.imageUrl = u; ic.replaceWith(tokenIcon(x)); } }).catch(() => {});
+  }
+  return ic;
 }
 async function payNow(p, walletId) {
   const ws = S.me?.wallets || [];
@@ -1108,7 +1119,7 @@ async function openPay(mode = "send") {
   if (!card.hidden && card.dataset.kind === "pay") { card.hidden = true; return; }
   card.dataset.kind = "pay"; card.className = "cpop pay-form"; card.hidden = false;
   card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
-  if (!card._payBound) { card._payBound = true; card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
+  if (!card._payBound) { card._payBound = true; fastThumb(card, () => !card.hidden && card.dataset.kind === "pay"); card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
   const closeModal = () => { card.hidden = true; };
   const [people, pf] = await Promise.all([api("GET", `/api/pay/people?conversationId=${convo}`).catch((e) => ({ error: e })), api("GET", "/api/me/portfolio").catch(() => null)]);
   const held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
@@ -1121,7 +1132,7 @@ async function openPay(mode = "send") {
     err.textContent = "";
     const seg = el("div", { class: "seg pay-seg", role: "tablist" },
       ...[["send", "Send"], ["request", "Request"]].map(([k, l]) => el("button", { type: "button", role: "tab", "aria-selected": String(mode === k), class: mode === k ? "on" : null, text: l, onclick: () => { mode = k; draw(); } })));
-    const parts = [el("div", { class: "pay-h" }, el("b", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))), seg];
+    const parts = [el("div", { class: "pay-h" }, el("b", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", onclick: () => closeModal() }, icon("chev", 20))), seg];
     if (convo !== S.convoId) { closeModal(); return; }
     if (mode === "send") {
       const list = people?.people || [];
@@ -1135,7 +1146,7 @@ async function openPay(mode = "send") {
     const qIn = el("input", { type: "search", class: "field", placeholder: mode === "send" ? "Search your tokens" : "Search any token, ticker or address", value: q, autocomplete: "off", "aria-label": "Search tokens" });
     const tl = el("div", { class: "pay-toks", role: "listbox", "aria-label": "Token" });
     const row = (x) => el("button", { type: "button", role: "option", "aria-selected": String(tok?.address === x.address), class: "pay-tok", onclick: () => { tok = x; draw(); } },
-      tokenIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
+      payIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
       x.risk === "danger" || x.risk === "caution" ? el("span", { class: "pay-risk " + x.risk, text: x.risk === "danger" ? "Danger" : "Caution" }) : "");
     const fill = (extra = []) => {
       const ql = q.toLowerCase();
@@ -1607,7 +1618,7 @@ $("btn-pay").addEventListener("click", (ev) => { ev.stopPropagation(); openPay("
   const fold = (open) => { cbox.classList.toggle("tools-open", open); more.setAttribute("aria-expanded", String(open)); };
   new ResizeObserver(() => { const tight = cbox.clientWidth < 420; cbox.classList.toggle("tight", tight); if (!tight) fold(false); }).observe(cbox);
   more.addEventListener("click", (ev) => { ev.stopPropagation(); fold(!cbox.classList.contains("tools-open")); });
-  $("ctools").addEventListener("click", () => { if (cbox.classList.contains("tight")) fold(false); });
+  $("ctools").addEventListener("click", () => { if (cbox.classList.contains("tight")) fold(false); }, true);
   document.addEventListener("click", (ev) => { if (!ev.target.closest("#ctools,#btn-more")) fold(false); });
 }
 $("btn-attach").addEventListener("click", (ev) => { ev.stopPropagation(); openCpop("attach"); });
