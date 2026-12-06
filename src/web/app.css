@@ -2260,3 +2260,10 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
     box-shadow: 0 4px 14px rgba(20,36,59,.16), inset 0 1px 0 rgba(255,255,255,.18); transition: transform .15s ease; }
   .m-dock > .m-search:active { transform: scale(.94); }
 }
+
+/* Phone Overview: breathing room between the Chat / Overview tabs and the first card */
+@media (max-width: 640px) {
+  .data, .ws.swapped .data { padding-top: 10px; }
+  /* the sticky header keeps 10px under the tabs, so cards never touch them while scrolling */
+  body[data-mview="overview"] .m-bar { padding-bottom: 10px; }
+}

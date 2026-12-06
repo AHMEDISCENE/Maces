@@ -2332,13 +2332,15 @@ async function showToken(box, address, focus) {
 
   // Forms that the action bar opens
   // Call types: Buy and Long win when the price rises, Short and Sell when it falls.
+  // SOL itself is bought and sold with USDC; everything else with SOL (same as the swap box).
+  const payWith = tk.address === SOL_MINT ? "USDC" : "SOL";
   let dir = "buy";
   const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
   for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
     dir = d; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
-    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with SOL from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for SOL.` : "Long and Short are calls only. Nothing is bought or sold.";
+    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls only. Nothing is bought or sold.";
   } }));
-  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with SOL from your wallet.` });
+  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
   const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
     el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
