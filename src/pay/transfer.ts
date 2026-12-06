@@ -1,4 +1,4 @@
-import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync,
   TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
@@ -37,7 +37,7 @@ export class Transfers {
   }
 
   /** An unsigned transfer, base64, and its message bytes for the later check. */
-  async build(o: { from: string; to: string; mint: string; amount: bigint }): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number }> {
+  async build(o: { from: string; to: string; mint: string; amount: bigint }): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number; payer: string; moves: string[] }> {
     const from = new PublicKey(o.from), to = new PublicKey(o.to);
     if (from.equals(to)) throw new TransferError("That is the same wallet");
     const t = new Transaction();
@@ -59,7 +59,34 @@ export class Transfers {
     t.recentBlockhash = blockhash;
     t.feePayer = from;
     const message = t.serializeMessage();
-    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight };
+    const moves = t.instructions.filter((i) => !i.programId.equals(ComputeBudgetProgram.programId)).map(ixKey);
+    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight, payer: o.from, moves };
+  }
+
+  /**
+   * Wallets such as Phantom may change the network-fee settings (compute budget) before signing, so
+   * the bytes can differ. What must not change: who pays, and every instruction that moves money,
+   * exactly as built. Anything else added is refused. The payer's signature must be valid.
+   */
+  static matches(b64: string, payer: string, moves: string[]): boolean {
+    try {
+      const raw = Buffer.from(b64, "base64");
+      let ixs: TransactionInstruction[], feePayer: PublicKey | undefined, ok = false;
+      try {
+        const t = Transaction.from(raw);
+        ixs = t.instructions; feePayer = t.feePayer; ok = t.verifySignatures(true);
+      } catch {
+        const v = VersionedTransaction.deserialize(raw);
+        if (v.message.addressTableLookups.length) return false;
+        const m = TransactionMessage.decompile(v.message);
+        ixs = m.instructions; feePayer = m.payerKey;
+        const i = v.message.staticAccountKeys.findIndex((k) => k.toBase58() === payer);
+        ok = i === 0 && !!v.signatures[0] && v.signatures[0].some((b) => b !== 0);
+      }
+      if (!ok || feePayer?.toBase58() !== payer) return false;
+      const got = ixs.filter((i) => !i.programId.equals(ComputeBudgetProgram.programId)).map(ixKey);
+      return got.length === moves.length && got.every((k, i) => k === moves[i]);
+    } catch { return false; }
   }
 
   /** The message bytes inside a signed transaction, or null if it is not one Maces can read. */
@@ -89,4 +116,9 @@ export class Transfers {
     }
     return null;
   }
+}
+
+/** One instruction as text: program, every account with its roles, and the data. */
+function ixKey(i: TransactionInstruction): string {
+  return [i.programId.toBase58(), ...i.keys.map((k) => `${k.pubkey.toBase58()}:${k.isSigner ? 1 : 0}${k.isWritable ? 1 : 0}`), i.data.toString("hex")].join("|");
 }

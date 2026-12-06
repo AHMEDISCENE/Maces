@@ -48,7 +48,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, requireUser } = ctx;
   const now = ctx.now ?? Date.now;
   const perUser = new Map<number, number[]>();
-  const held = new Map<string, { uid: number; payId: number; fromWallet: string; message: Buffer; lastValid: number; at: number }>();
+  const held = new Map<string, { uid: number; payId: number; fromWallet: string; moves: string[]; lastValid: number; at: number }>();
 
   function limited(uid: number): boolean {
     const ago = now() - 60_000;
@@ -256,7 +256,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
       const built = await t.build({ from: from.address, to: dest.address, mint: p.mint, amount: BigInt(p.amount) });
       for (const [k, h] of held) if (now() - h.at > HOLD_MS) held.delete(k);
       const hold = randomUUID();
-      held.set(hold, { uid, payId: Number(p.id), fromWallet: from.address, message: built.message, lastValid: built.lastValidBlockHeight, at: now() });
+      held.set(hold, { uid, payId: Number(p.id), fromWallet: from.address, moves: built.moves, lastValid: built.lastValidBlockHeight, at: now() });
       return { hold, tx: built.tx, wallet: from.address };
     } catch (e) { return fail(reply, e); }
   });
@@ -272,8 +272,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const h = held.get(b.data.hold);
     if (!h || h.uid !== uid || now() - h.at > HOLD_MS) return reply.code(409).send({ error: "This expired. Tap Pay again." });
     held.delete(b.data.hold);
-    const signed = Transfers.messageOf(b.data.signedTransaction);
-    if (!signed || !signed.equals(h.message)) return reply.code(400).send({ error: "That is not the payment Maces built. Nothing was sent." });
+    if (!Transfers.matches(b.data.signedTransaction, h.fromWallet, h.moves)) return reply.code(400).send({ error: "That is not the payment Maces built. Nothing was sent." });
     const p = await load(h.payId);
     if (!p) return reply.code(404).send({ error: "Payment not found" });
     // Claim it, so two people can't pay one request at the same time.
