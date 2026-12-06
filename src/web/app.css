@@ -2784,3 +2784,6 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 }
 /* The All / chat picker pill: even padding when there is no picture in front of the name. */
 .ov-scope:not(:has(.av)) { padding: 6px 12px 6px 16px; gap: 6px; }
+/* The overview picker: header stays, the chat list scrolls inside it however long it is. */
+.ci-menu.sc-menu:not(.sheet) { display: flex; flex-direction: column; }
+.ci-menu.sc-menu:not(.sheet) .sc-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }

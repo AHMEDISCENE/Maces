@@ -3488,7 +3488,9 @@ function scopeMenu(anchor) {
   document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
   const sheet = false; // opens right under the button that asked for it, on every screen
   const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
-  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); document.removeEventListener("touchstart", away, { capture: true }); document.removeEventListener("scroll", onScroll, true); };
+  // Any scroll outside the menu closes it (scrolling the chat list inside it does not).
+  const onScroll = (ev) => { if (!(ev.target instanceof Node && menu.contains(ev.target))) close(); };
   const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
   const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
   const cur = ovAll() ? "all" : S.convoId;
@@ -3508,9 +3510,11 @@ function scopeMenu(anchor) {
     menu.style.right = (phone.matches ? 16 : Math.max(8, document.documentElement.clientWidth - r.right)) + "px";
     menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 4) + "px";
     menu.style.transformOrigin = "top right";
+    // Long chat lists scroll inside the menu; the menu itself never runs off the screen.
+    menu.style.maxHeight = Math.max(200, innerHeight - parseFloat(menu.style.top) - 16) + "px";
   }
   menu.querySelector(".sc-mi.on, button")?.focus();
-  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); document.addEventListener("touchstart", away, { capture: true, passive: true }); document.addEventListener("scroll", onScroll, true); }, 0);
 }
 // Market card in General: your live calls in every chat, each saying which chat.
 function renderMyCalls() {
