@@ -95,6 +95,16 @@ function initials(name) {
   const a = [...words[0]][0], b = words.length > 1 ? [...words[words.length - 1]][0] : "";
   return (a + b).toUpperCase();
 }
+const picWait = []; let picBusy = 0;
+const picSeen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { picSeen.unobserve(e.target); picWait.push(e.target); } pumpPics(); }, { rootMargin: "200px" });
+function pumpPics() {
+  while (picBusy < 4 && picWait.length) {
+    const img = picWait.shift(); if (!img.isConnected) continue;
+    picBusy++; const done = () => { picBusy--; pumpPics(); };
+    img.addEventListener("load", done, { once: true }); img.addEventListener("error", done, { once: true });
+    img.src = img.dataset.src;
+  }
+}
 function avatar(name, size = "", group = false, pic = null) {
   const n = (name || "?").trim();
   let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -103,10 +113,13 @@ function avatar(name, size = "", group = false, pic = null) {
   box.append(ini ? el("span", { class: "av-ini", text: ini }) : icon(group ? "users" : "user", 16));
   if (!pic) return box;
   // Initials show while the photo loads (it can take a few seconds), then the photo fades in over them.
-  const img = el("img", { class: "av-ph", src: pic, alt: "", decoding: "async", loading: "lazy" });
+  const img = el("img", { class: "av-ph", alt: "", decoding: "async" });
   img.addEventListener("load", () => img.classList.add("in"), { once: true });
   img.addEventListener("error", () => img.remove(), { once: true });
   box.append(img);
+  // WhatsApp pictures can take seconds each: load them only on screen, a few at a time, so they
+  // never hold up the rest of the app. Our own avatar files load at once.
+  if (pic.startsWith("/api/wa-pic/")) { img.dataset.src = pic; picSeen.observe(img); } else { img.loading = "lazy"; img.src = pic; }
   return box;
 }
 
@@ -302,74 +315,99 @@ async function startWa(body) {
   $("ob-2-err").textContent = "";
   try { await api("POST", "/api/whatsapp/connect", body); await renderObWa(); } catch (e) { $("ob-2-err").textContent = errText(e); }
 }
+// The list can hold thousands of chats (every saved contact). Rows are drawn in batches as you
+// scroll, and search runs over the data, so opening it stays quick on any computer.
+let obAll = [], obPicked = new Set(), obDraw = null;
+const OB_BATCH = 60;
 async function loadObChats() {
-  const box = $("ob-chats"); box.textContent = "";
+  const box = $("ob-chats"); box.textContent = ""; obAll = []; obPicked = new Set();
   box.append(el("p", { class: "muted small", text: "Loading your chats…" }));
   try {
     const { chats } = await api("GET", "/api/whatsapp/chats");
-    box.textContent = "";
-    if (!chats.length) { box.append(el("p", { class: "muted small", text: "No chats found yet. WhatsApp can take a minute to send them after linking." }), el("button", { class: "btn small", text: "Try again", onclick: loadObChats })); return; }
-    const followed = chats.filter((c) => c.followed), rest = chats.filter((c) => !c.followed);
-    if (followed.length) {
-      const sw = el("input", { type: "checkbox", role: "switch", id: "ob-show-followed", checked: localStorage.getItem("maces.hideFollowed") !== "1",
-        onchange: (ev) => { localStorage.setItem("maces.hideFollowed", ev.target.checked ? "0" : "1"); filterObChats(); } });
-      box.append(el("div", { class: "ob-group-h" }, el("span", { text: `Already following · ${followed.length}` }), el("label", { class: "ob-sw", for: "ob-show-followed" }, el("span", { text: "Show" }), sw)));
-      for (const c of followed) box.append(obChatRow(c));
-      if (rest.length) box.append(el("div", { class: "ob-group-h ob-rest", text: "Other chats" }));
-    }
-    for (const c of rest) box.append(obChatRow(c));
-    filterObChats();
+    obAll = chats;
+    if (!chats.length) { box.textContent = ""; box.append(el("p", { class: "muted small", text: "No chats found yet. WhatsApp can take a minute to send them after linking." }), el("button", { class: "btn small", text: "Try again", onclick: loadObChats })); return; }
+    renderObList();
     updateContinue();
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
 }
-function obChatRow(c, checked = false) {
+function obQuery() {
+  const q = $("ob-find").value.trim().toLowerCase(), digits = q.replace(/\D/g, "");
+  return { q, digits, isNum: /^\+?[0-9 ()-]{7,}$/.test(q) && digits.length >= 7 };
+}
+function renderObList() {
+  const box = $("ob-chats"); box.textContent = ""; obDraw?.disconnect(); obDraw = null;
+  const { q, digits, isNum } = obQuery();
+  const hit = (c) => {
+    if (!q) return true;
+    const find = c._find ??= ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase();
+    return find.includes(q) || (isNum && find.replace(/\D/g, "").includes(digits));
+  };
+  const followedAll = obAll.filter((c) => c.followed);
+  const showFollowed = localStorage.getItem("maces.hideFollowed") !== "1";
+  const items = [];
+  // Typing a name or number shows just the matches; otherwise the followed chats can be folded away.
+  if (!q && followedAll.length) {
+    const sw = el("input", { type: "checkbox", role: "switch", id: "ob-show-followed", checked: showFollowed,
+      onchange: (ev) => { localStorage.setItem("maces.hideFollowed", ev.target.checked ? "0" : "1"); renderObList(); } });
+    box.append(el("div", { class: "ob-group-h" }, el("span", { text: `Already following · ${followedAll.length}` }), el("label", { class: "ob-sw", for: "ob-show-followed" }, el("span", { text: "Show" }), sw)));
+    if (showFollowed) items.push(...followedAll);
+    items.push("rest");
+  } else if (q) items.push(...followedAll.filter(hit));
+  for (const c of obAll) if (!c.followed && hit(c)) items.push(c);
+  if (items.at(-1) === "rest") items.pop();
+  let at = 0;
+  const more = el("div", { class: "ob-more", "aria-hidden": "true" });
+  const drawBatch = () => {
+    const frag = document.createDocumentFragment();
+    for (const end = Math.min(items.length, at + OB_BATCH); at < end; at++) {
+      const it = items[at];
+      frag.append(it === "rest" ? el("div", { class: "ob-group-h ob-rest", text: "Other chats" }) : obChatRow(it));
+    }
+    more.before(frag);
+    if (at >= items.length) { obDraw?.disconnect(); more.remove(); }
+  };
+  box.append(more);
+  drawBatch();
+  if (at < items.length) { obDraw = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) drawBatch(); }, { rootMargin: "400px" }); obDraw.observe(more); }
+  const shown = items.filter((x) => x !== "rest").length;
+  const look = $("ob-lookup"); look.textContent = "";
+  if (isNum && !shown) look.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
+    ev.target.disabled = true; $("ob-3-err").textContent = "";
+    try {
+      const { chat } = await api("POST", "/api/whatsapp/lookup", { phone: digits });
+      if (!obAll.some((c) => c.jid === chat.jid)) obAll.unshift(chat);
+      if (!chat.followed) obPicked.add(chat.jid);
+      $("ob-find").value = ""; renderObList(); updateContinue();
+    } catch (e) { $("ob-3-err").textContent = errText(e); ev.target.disabled = false; }
+  } }));
+  if (q && !shown && !isNum) box.append(el("p", { class: "muted small", text: "No chats match. Try a name or a phone number." }));
+}
+function obChatRow(c) {
   const sub = el("div", { class: "muted small" });
   const setSub = () => { sub.textContent = (c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` : "Direct chat") + (c.followed ? " · following" : ""); };
   setSub();
   // A followed chat's switch unfollows it (after a confirm); the others are picked to follow.
-  const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, "data-followed": c.followed ? "1" : "0", checked: c.followed || checked, onchange: async () => {
-    if (!c.followed || cb.checked) { updateContinue(); return; }
+  const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || obPicked.has(c.jid), onchange: async () => {
+    if (!c.followed) { if (cb.checked) obPicked.add(c.jid); else obPicked.delete(c.jid); updateContinue(); return; }
+    if (cb.checked) return;
     cb.checked = true;
     if (!c.conversationId) { $("ob-3-err").textContent = "Open this chat's settings to unfollow it."; return; }
     if (!(await confirmBox({ title: `Unfollow ${c.title || "this chat"}?`, body: "It leaves your chat list. You can follow it again any time.", ok: "Unfollow" }))) return;
     try {
       await api("DELETE", `/api/conversations/${c.conversationId}/follow`);
-      c.followed = false; cb.checked = false; cb.dataset.followed = "0"; row.dataset.followed = "0"; setSub();
       if (S.convoId === c.conversationId) S.convoId = null;
+      c.followed = false; c.conversationId = null; cb.checked = false; setSub();
       refreshList(); toast(`Unfollowed ${c.title || "chat"}`);
     } catch (e) { $("ob-3-err").textContent = errText(e); }
   } });
-  const row = el("label", { "data-find": ((c.title || "") + " " + c.jid.split("@")[0]).toLowerCase(), "data-followed": c.followed ? "1" : "0" }, cb, avatar(c.title, "", c.kind === "group", "/api/wa-pic/" + encodeURIComponent(c.jid)), el("span", {}, el("b", { text: c.title || "Chat" }), sub));
-  return row;
+  return el("label", {}, cb, avatar(c.title, "", c.kind === "group", "/api/wa-pic/" + encodeURIComponent(c.jid)), el("span", {}, el("b", { text: c.title || "Chat" }), sub));
 }
-// Search the list by name or number; a number that is not listed can be looked up on WhatsApp.
-function filterObChats() {
-  const q = $("ob-find").value.trim().toLowerCase(), digits = q.replace(/\D/g, "");
-  const isNum = /^\+?[0-9 ()-]{7,}$/.test(q) && digits.length >= 7;
-  let shown = 0;
-  // Typing a name or number shows just the matches; otherwise the followed chats can be folded away.
-  const hideFollowed = !q && $("ob-show-followed") && !$("ob-show-followed").checked;
-  for (const l of document.querySelectorAll("#ob-chats label[data-find]")) {
-    const hit = !q || l.dataset.find.includes(q) || (isNum && l.dataset.find.replace(/\D/g, "").includes(digits));
-    l.hidden = !hit || (hideFollowed && l.dataset.followed === "1"); if (hit) shown++;
-  }
-  for (const h of document.querySelectorAll("#ob-chats .ob-group-h")) h.hidden = !!q;
-  const box = $("ob-lookup"); box.textContent = "";
-  if (isNum && !shown) box.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
-    ev.target.disabled = true; $("ob-3-err").textContent = "";
-    try {
-      const { chat } = await api("POST", "/api/whatsapp/lookup", { phone: digits });
-      if (!document.querySelector(`#ob-chats input[data-jid="${CSS.escape(chat.jid)}"]`)) $("ob-chats").prepend(obChatRow(chat, true));
-      $("ob-find").value = ""; filterObChats(); updateContinue();
-    } catch (e) { $("ob-3-err").textContent = errText(e); ev.target.disabled = false; }
-  } }));
-}
-$("ob-find").addEventListener("input", filterObChats);
-const NEW_PICKS = '#ob-chats input[data-jid][data-followed="0"]:checked';
-function updateContinue() { $("ob-continue").disabled = !document.querySelector(NEW_PICKS) && !S.convos.length; }
+let obFindT = null;
+$("ob-find").addEventListener("input", () => { clearTimeout(obFindT); obFindT = setTimeout(renderObList, 120); });
+function updateContinue() { $("ob-continue").disabled = !obPicked.size && !S.convos.length; }
 $("ob-continue").addEventListener("click", async () => {
   $("ob-3-err").textContent = "";
-  const jids = [...document.querySelectorAll(NEW_PICKS)].map((i) => i.dataset.jid);
+  const jids = [...obPicked];
   try {
     if (jids.length) { const r = await api("POST", "/api/conversations/follow", { jids }); if (r.conversationIds?.[0]) S.convoId = r.conversationIds[0]; }
     S.convos = (await api("GET", "/api/conversations")).conversations;
@@ -949,7 +987,7 @@ async function invite(m) {
 function renderFetched() {
   const f = $("fetched"); f.textContent = "";
   const t = S.lastFetch; if (!t) { f.textContent = "Data by CoinGecko"; return; }
-  const stale = Date.now() - new Date(t).getTime() > 5 * 60_000;
+  const stale = Date.now() - new Date(t).getTime() > 6 * 60_000;
   f.append("Data by CoinGecko · Prices fetched ", el("span", { class: stale ? "stale" : null, text: ago(t) + (stale ? " (stale)" : "") }));
 }
 setInterval(renderFetched, 5000);

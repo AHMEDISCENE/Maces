@@ -174,7 +174,7 @@ export class SharingService {
     // Old prices: refresh them, waiting up to 5 seconds; a slower refresh shows on the next open.
     if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
       let done = false;
-      await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
+      await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt, 60_000))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
       if (done) portfolio = (await this.sync.portfolioMany(wallets, { exclude })) ?? portfolio;
     }
     // Friends never see wallet addresses.

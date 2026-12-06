@@ -2344,3 +2344,5 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 .cf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--fc); flex: none; }
 .cf-tab.on .cf-dot { box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); }
 .ci-strip, .ci-strip[class*="fc"] { display: block; position: absolute; inset: 0; width: auto; height: auto; border-radius: inherit; background: none; border: 0; border-right: 4px solid var(--fc); color: var(--fc); pointer-events: none; }
+
+.ob-more { height: 1px; }
