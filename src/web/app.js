@@ -3442,11 +3442,11 @@ function renderOvChips() {
 }
 function scopeLabels() {
   const all = ovAll(); const meta = S.convos?.find((c) => c.id === S.convoId);
-  const name = all ? "General" : meta?.title || "Pick a chat";
+  const name = all ? "All" : meta?.title || "Pick a chat";
   $("data-panel").querySelector(".m-ov-title").textContent = "Overview";
   $("data-panel").setAttribute("aria-label", all ? "Your overview, from every chat" : "Group data");
-  $("ov-scope").replaceChildren(all ? icon("eye", 16) : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
-  $("ov-scope").setAttribute("aria-label", `Showing ${name}. Switch chat, or see General`);
+  $("ov-scope").replaceChildren(all ? "" : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
+  $("ov-scope").setAttribute("aria-label", `Showing ${name}. Switch chat, or see all chats together`);
   $("m-scope").replaceChildren(icon("eye", 18), icon("chev", 12));
   renderOvChips();
 }
@@ -3497,7 +3497,9 @@ function scopeMenu(anchor) {
   if (!sheet) {
     const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
     // Right edge lines up with the button's right edge, so it drops straight down from it.
-    menu.style.left = "auto"; menu.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + "px";
+    menu.style.left = "auto";
+    // Phones: hang from the right side of the screen, like the All picker; desktop: from the button's right edge.
+    menu.style.right = (phone.matches ? 16 : Math.max(8, document.documentElement.clientWidth - r.right)) + "px";
     menu.style.top = (r.bottom + mh + 8 > innerHeight ? Math.max(8, r.top - mh - 6) : r.bottom + 4) + "px";
     menu.style.transformOrigin = "top right";
   }
