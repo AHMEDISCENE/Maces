@@ -1129,6 +1129,8 @@ async function openPay(mode = "send") {
   const card = $("cpop");
   if (!card.hidden && card.dataset.kind === "pay") { card.hidden = true; return; }
   card.dataset.kind = "pay"; card.className = "cpop pay-form"; card.hidden = false;
+  // Its right edge lines up with the send button, the far right of the chat bar.
+  { const box = card.parentElement.getBoundingClientRect(), bar = $("composer").getBoundingClientRect(); card.style.setProperty("--pay-r", Math.max(0, bar.right - box.right - 8) + "px"); }
   card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   if (!card._payBound) { card._payBound = true; fastThumb(card, () => !card.hidden && card.dataset.kind === "pay"); card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
   const closeModal = () => { card.hidden = true; };
@@ -3443,9 +3445,9 @@ function scopeLabels() {
   const name = all ? "General" : meta?.title || "Pick a chat";
   $("data-panel").querySelector(".m-ov-title").textContent = "Overview";
   $("data-panel").setAttribute("aria-label", all ? "Your overview, from every chat" : "Group data");
-  $("ov-scope").replaceChildren(all ? el("span", { class: "sc-gen sm" }, icon("layout", 14)) : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
+  $("ov-scope").replaceChildren(all ? icon("eye", 16) : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
   $("ov-scope").setAttribute("aria-label", `Showing ${name}. Switch chat, or see General`);
-  $("m-scope").replaceChildren(icon("layout", 18), icon("chev", 12));
+  $("m-scope").replaceChildren(icon("eye", 18), icon("chev", 12));
   renderOvChips();
 }
 function applyScope() {
