@@ -728,7 +728,7 @@ function syncHeadBtn(v) {
   const b = $("m-market"), ov = v === "overview";
   if (b.dataset.mode === (ov ? "scope" : "search")) return;
   b.dataset.mode = ov ? "scope" : "search";
-  if (ov) b.replaceChildren(icon("updown", 22)); else b.innerHTML = M_SEARCH;
+  if (ov) b.replaceChildren(icon("layout", 24)); else b.innerHTML = M_SEARCH;
   b.setAttribute("aria-label", ov ? "Show the overview for this chat, General or another chat" : "Open Market");
   b.setAttribute("aria-haspopup", ov ? "menu" : "false");
 }

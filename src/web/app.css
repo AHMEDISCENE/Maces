@@ -2749,3 +2749,16 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .m-scope { display: none !important; } /* phones use the round head button instead */
 /* Paperclip pinned calls: the pin icon alone, no circle behind it */
 .at-pin { flex: none; width: 28px; display: grid; place-items: center; color: var(--t-muted, var(--muted)); }
+
+/* Pop-outs above the chat field (attach, emoji, send tokens, the tools pill) are frosted glass. */
+.cpop, .cbox.tight .ctools {
+  background: color-mix(in srgb, var(--t-surface, #fff) 72%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
+  border: 1px solid color-mix(in srgb, var(--t-line, #deeaf2) 70%, transparent);
+}
+/* The tools pill opens from the left edge of the chat field. */
+.cbox.tight .ctools { left: 6px; right: auto; transform-origin: bottom left; }
+/* On Overview the head button is a plain icon: no circle, no fill. */
+@media (max-width: 640px) {
+  .m-bar-top .m-market[data-mode="scope"], [data-theme] .m-bar-top .m-market[data-mode="scope"] { background: transparent; color: var(--t-ink, var(--ink)); box-shadow: none; }
+}
