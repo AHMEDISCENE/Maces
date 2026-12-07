@@ -3002,3 +3002,14 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 /* Phones hide the Risk column header, so its info dot moves up next to the list title. */
 .rk-m { display: none; }
 @media (max-width: 640px) { .mpins-h .c-main { display: inline-flex; align-items: center; gap: 12px; } .rk-m { display: inline-flex; align-items: center; gap: 4px; } }
+/* Desktop: the larger card floats over the Overview column only. */
+.xc-layer { position: fixed; z-index: 15; display: grid; place-items: center; padding: 16px; }
+.xc-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg, #e8eef3) 70%, transparent); animation: xc-fade .2s var(--ease-out, ease-out); }
+.xc-layer .card.xcard { position: relative; width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; padding: 24px; border-radius: var(--mr-panel, 18px);
+  border: 1px solid var(--border); box-shadow: 0 18px 40px -12px rgba(20,36,59,.28), 0 4px 10px rgba(20,36,59,.08); animation: xc-in .25s var(--ease-out, ease-out); }
+[data-theme="night"] .xc-layer .card.xcard { box-shadow: 0 18px 44px -10px rgba(0,0,0,.6); }
+@keyframes xc-fade { from { opacity: 0; } }
+@keyframes xc-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .xc-scrim, .xc-layer .card.xcard { animation: none; } }
+.xc-layer .card.xcard:focus { outline: none; }
+.al-top h4 { white-space: nowrap; }

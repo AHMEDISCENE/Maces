@@ -2368,14 +2368,35 @@ function expandable(box, label, open) {
   box.onclick = (ev) => { if (ev.target.closest("button, a, input, select, textarea, label, .ci-menu")) return; open(); };
   return el("button", { type: "button", class: "x-btn", "aria-label": `Open ${label} larger`, title: "Open larger", onclick: open }, icon("expand", 15));
 }
+// Desktop: the larger card floats over the Overview column only, so the chat beside it stays as it is.
+// Phones: it slides up as a sheet over the screen.
+let bigLayer = null;
+function closeBig() {
+  if (bigLayer) { const { layer, opener, onKey, onSize } = bigLayer; bigLayer = null; layer.remove(); removeEventListener("keydown", onKey, true); removeEventListener("resize", onSize); opener?.focus?.(); return; }
+  closeModal();
+}
 function bigCard(cls, title, sub, fill, action) {
   document.querySelector(".rk-pop")?.remove();
-  const m = $("modal"); m.textContent = "";
+  if (bigLayer) closeBig();
   const body = el("div", { class: "xc-body" });
-  m.append(el("div", { class: "card xcard " + cls },
+  const card = el("div", { class: "card xcard " + cls, role: "dialog", "aria-modal": "false", "aria-label": title },
     el("div", { class: "xc-top" }, el("div", {}, el("h2", { text: title }), sub ? el("p", { class: "muted small", text: sub }) : null),
-      el("span", { class: "card-acts" }, action || null, el("button", { type: "button", class: "x-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18)))), body));
-  fill(body); showDialog(m); return body;
+      el("span", { class: "card-acts" }, action || null, el("button", { type: "button", class: "x-close", "aria-label": "Close", onclick: closeBig }, icon("x", 18)))), body);
+  fill(body);
+  const panel = $("data-panel"); const r = panel?.getBoundingClientRect();
+  if (innerWidth > 640 && r && r.width > 0) {
+    const layer = el("div", { class: "xc-layer" }, el("div", { class: "xc-scrim", onclick: closeBig }), card);
+    const place = () => { const q = panel.getBoundingClientRect(); Object.assign(layer.style, { left: q.left + "px", top: q.top + "px", width: q.width + "px", height: q.height + "px" }); };
+    place(); document.body.append(layer);
+    const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); closeBig(); } };
+    const onSize = () => (innerWidth <= 640 ? closeBig() : place());
+    bigLayer = { layer, opener: document.activeElement, onKey, onSize };
+    addEventListener("keydown", onKey, true); addEventListener("resize", onSize);
+    card.tabIndex = -1; card.focus({ preventScroll: true });
+    return body;
+  }
+  const m = $("modal"); m.textContent = ""; card.setAttribute("aria-modal", "true");
+  m.append(card); showDialog(m); return body;
 }
 function openBoardBig() {
   const b = S.board; if (!b || b.failed || !b.callers.length) return;
@@ -2404,7 +2425,7 @@ function openAlertsBig() {
   const d = S.coins || { pins: [], own: [], levels: [] };
   const total = d.pins.length + d.own.length + d.levels.length;
   alertsBig = bigCard("xc-alerts", "Price alerts", total ? `${total} coin${total === 1 ? "" : "s"} · alerts on ${platformLabel()}` : `Alerts on ${platformLabel()}`, (body) => renderPriceAlerts(body),
-    el("button", { type: "button", class: "btn small al-add", onclick: () => { closeModal(); openMarket(null, null, "alert"); } }, icon("plus", 14), "Add coins"));
+    el("button", { type: "button", class: "btn small al-add", onclick: () => { closeBig(); openMarket(null, null, "alert"); } }, icon("plus", 14), "Add coins"));
 }
 function platformLabel() { return S.app === "telegram" ? "Telegram" : "WhatsApp"; }
 
@@ -2634,7 +2655,7 @@ async function loadPriceAlerts() {
   try { const r = await api("GET", k === "all" ? "/api/coin-alerts" : `/api/coin-alerts?conversationId=${k}`); if (k !== key()) return; S.coins = r; }
   catch { S.coins = { pins: [], own: [], levels: [], history: [], defaultMovePct: 10, ownLimit: 10 }; }
   renderPriceAlerts(); renderHistory();
-  if (alertsBig?.isConnected && !$("modal").hidden) renderPriceAlerts(alertsBig);
+  if (alertsBig?.isConnected) renderPriceAlerts(alertsBig);
 }
 const MOVE_STEPS = [5, 10, 15, 20, 25, 50, 100];
 const dirLabel = (d) => ({ buy: "Buy", long: "Long", short: "Short", sell: "Sell" }[d] || "Call");
@@ -2711,7 +2732,7 @@ function renderPriceAlerts(big) {
   if (full) {
     const h = ovAll() ? [] : S.coins?.history || [];
     if (h.length) box.append(el("h3", { class: "xa-h", text: "History" }), el("ul", { class: "al-rows" }, ...h.map((x) => el("li", { class: "al-row hist" },
-      el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => { closeModal(); openMarket(null, x.tokenAddress); } },
+      el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => { closeBig(); openMarket(null, x.tokenAddress); } },
         el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
       el("div", { class: "al-move" }, el("span", { class: "al-ch" }, x.resultPct != null ? pctEl(x.resultPct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: " result" })))))));
     return;
