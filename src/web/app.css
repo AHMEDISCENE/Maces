@@ -2787,3 +2787,13 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 /* The overview picker: header stays, the chat list scrolls inside it however long it is. */
 .ci-menu.sc-menu:not(.sheet) { display: flex; flex-direction: column; }
 .ci-menu.sc-menu:not(.sheet) .sc-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* WhatsApp or Telegram: a two-way switch over the chat list and in Add chats (only when Telegram is set up) */
+.app-seg { display: flex; width: 100%; }
+.app-seg button { flex: 1; }
+.chat-apps { margin: 6px 0 0; }
+.ob-app { margin: 4px 0 2px; }
+.ob-app[hidden] { display: none; }
+.tg-link { display: flex; flex-direction: column; gap: 12px; }
+.tg-link .tg-err:empty, .tg-link .tg-hint:empty { display: none; }
+#ob-use-tg { align-self: flex-start; }

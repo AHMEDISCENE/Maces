@@ -7,6 +7,7 @@ export function normalizeJid(jid: string | null | undefined): string | null {
   if (!jid) return null;
   const at = jid.indexOf("@");
   if (at < 0) return null;
+  if (/@tgg?$/.test(jid)) return /^-?[0-9]+@tgg?$/.test(jid) ? jid : null; // Telegram ids are kept as they are
   const user = jid.slice(0, at).split(":")[0]!;
   let server = jid.slice(at + 1);
   if (server === "c.us") server = "s.whatsapp.net";
@@ -14,9 +15,11 @@ export function normalizeJid(jid: string | null | undefined): string | null {
   return `${user}@${server}`;
 }
 
-export const isGroupJid = (jid: string) => jid.endsWith("@g.us");
+/** Telegram: people are "<id>@tg", groups and channels "<id>@tgg". They follow the same rules as WhatsApp ids. */
+export const isGroupJid = (jid: string) => jid.endsWith("@g.us") || jid.endsWith("@tgg");
 export const isLidJid = (jid: string) => jid.endsWith("@lid");
-export const isPnJid = (jid: string) => jid.endsWith("@s.whatsapp.net");
+export const isPnJid = (jid: string) => jid.endsWith("@s.whatsapp.net") || jid.endsWith("@tg");
+export const isTelegramJid = (jid: string | null | undefined) => !!jid && /@tgg?$/.test(jid);
 
 /** Chats Maces never follows: status updates, broadcast lists, channels. */
 export function isIgnoredJid(jid: string): boolean {

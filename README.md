@@ -119,6 +119,10 @@ When CoinGecko answers "unknown", the check shows **not checked**: unknown is ne
 - **Nothing is shared until the owner approves a chat.** "Share with all" covers every chat except excluded ones and groups over 50 members, which still ask first. "Pause" hides you everywhere. Hidden tokens are removed before totals are calculated, so they leave no trace. Friends never see wallet addresses. The rules live in `src/sharing/permissions.ts`.
 - Maces sends WhatsApp messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.
 
+### Telegram
+
+Telegram works the same way as WhatsApp. Each user signs in with their **own Telegram account** from Maces (scan a QR code from Settings, Devices in Telegram, or type their number and the login code Telegram sends), like Telegram Desktop. No bots. A two-step password, if they have one, is passed to Telegram once and never kept. The login is stored encrypted with the same key as WhatsApp's. Groups, channels and direct chats can be followed; only followed chats are stored, as text, and calls, sharing, members, sending, pins, GIFs, stickers and voice notes work as they do for WhatsApp. A WhatsApp / Telegram switch sits over the chat list and in Add chats. To turn it on, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (from my.telegram.org, API development tools); without them the switch stays hidden.
+
 ### Calls
 
 When someone posts a Solana token in a followed chat (an address, a DEX Screener, Birdeye, pump.fun or GeckoTerminal link, or a well-known ticker like `$BONK`), Maces records a **call**: the token, who posted it, and its price and risk grade at that moment. Wallet addresses are not calls: Maces checks each address with CoinGecko and ignores anything that is not a token or a pool. At most 3 tokens per message and 20 lookups per chat per hour, so a busy group cannot burn the API budget.

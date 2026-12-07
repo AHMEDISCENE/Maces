@@ -115,7 +115,7 @@ export class SharingService {
       `SELECT m.member_key, ${viewerId != null ? "COALESCE(contact_name($2, m.pn_jid, m.lid_jid), m.display_name)" : "m.display_name"} AS display_name,
               ci.user_id::int AS user_id, m.pn_jid, m.lid_jid, u.avatar
        FROM conversation_members m
-       LEFT JOIN chat_identities ci ON ci.platform = 'whatsapp'
+       LEFT JOIN chat_identities ci ON TRUE
          AND ((m.pn_jid IS NOT NULL AND ci.pn_jid = m.pn_jid) OR (m.lid_jid IS NOT NULL AND ci.lid_jid = m.lid_jid))
        LEFT JOIN users u ON u.id = ci.user_id
        WHERE m.conversation_id = $1 ORDER BY 2 NULLS LAST, m.member_key`,

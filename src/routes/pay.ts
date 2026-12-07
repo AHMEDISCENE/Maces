@@ -109,7 +109,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
               COALESCE(ci.pn_jid, ci.lid_jid) AS jid,
               (SELECT count(*)::int FROM wallets w WHERE w.user_id = u.id AND w.network = 'solana' AND w.can_receive) AS n
          FROM follows f JOIN users u ON u.id = f.user_id
-         LEFT JOIN chat_identities ci ON ci.user_id = u.id AND ci.platform = 'whatsapp'
+         LEFT JOIN chat_identities ci ON ci.user_id = u.id AND ci.platform = (SELECT platform FROM conversations WHERE id = f.conversation_id)
          LEFT JOIN conversation_members cm ON cm.conversation_id = f.conversation_id AND (cm.pn_jid = ci.pn_jid OR cm.lid_jid = ci.lid_jid)
         WHERE f.conversation_id = $1 AND u.id <> $2 ORDER BY u.id`, [c.data, uid]);
     return { people: rows.map((r) => ({ userId: r.id, name: r.name || "Maces user", pic: picFor(r.avatar, r.jid), canReceive: r.n > 0 })) };

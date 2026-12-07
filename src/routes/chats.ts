@@ -10,6 +10,8 @@ import type { Db } from "../db/pool.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
+import type { TelegramManager } from "../telegram/manager.js";
+import { linkFor } from "../chats/link.js";
 import type { JupiterPerps } from "../perps/jupiter-perps.js";
 import { perpsSummary } from "./perps.js";
 
@@ -19,6 +21,7 @@ interface Ctx {
   db: Db;
   sharing: SharingService;
   wa: WhatsAppManager | null;
+  tg?: TelegramManager | null;
   calls: CallService | null;
   /** Leveraged positions shown in shared portfolios, as percent and leverage only. */
   perps?: JupiterPerps | null;
@@ -144,11 +147,75 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.post("/api/conversations/follow", async (req, reply) => {
     const uid = requireUser(req, reply);
-    const wa = uid != null && waOr503(reply);
-    if (uid == null || !wa) return;
+    if (uid == null) return;
     const body = z.object({ jids: z.array(z.string()).min(1).max(50) }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Choose at least one chat" });
-    return { conversationIds: await wa.followChats(uid, body.data.jids) };
+    // WhatsApp and Telegram chats can be followed together; each goes to its own app.
+    const tgJids = body.data.jids.filter((j) => store.platformOf(j) === "telegram");
+    const waJids = body.data.jids.filter((j) => store.platformOf(j) !== "telegram");
+    if (tgJids.length && !ctx.tg) return reply.code(503).send({ error: "Telegram is not configured on this server" });
+    const wa = waJids.length ? waOr503(reply) : null;
+    if (waJids.length && !wa) return;
+    const ids = [...(wa ? await wa.followChats(uid, waJids) : []), ...(tgJids.length ? await ctx.tg!.followChats(uid, tgJids) : [])];
+    return { conversationIds: ids };
+  });
+
+  // ---- Telegram connection: the person's own account, like WhatsApp (QR, or phone number and code) ----
+  function tgOr503(reply: FastifyReply): TelegramManager | null {
+    if (!ctx.tg) void reply.code(503).send({ error: "Telegram is not configured on this server" });
+    return ctx.tg ?? null;
+  }
+  app.post("/api/telegram/connect", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const tg = uid != null && tgOr503(reply);
+    if (uid == null || !tg) return;
+    const body = z.object({ phone: z.string().regex(/^\+?[0-9 ]{8,20}$/).optional() }).safeParse(req.body ?? {});
+    if (!body.success) return reply.code(400).send({ error: "Phone number should be digits with country code, e.g. 2348012345678" });
+    try { await tg.connect(uid, { phone: body.data.phone }); }
+    catch (e) { req.log.warn({ err: String(e) }, "telegram connect failed"); return reply.code(502).send({ error: "Telegram is not answering right now. Try again." }); }
+    return { status: tg.status(uid).status };
+  });
+
+  app.get("/api/telegram/status", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    if (!ctx.tg) return { status: "off" };
+    const s = ctx.tg.status(uid);
+    return { status: s.status, qrDataUrl: s.qr ? await QRCode.toDataURL(s.qr, { margin: 1, width: 280 }) : null, qrExpiresInMs: s.qrExpiresInMs, hint: s.hint, error: s.error };
+  });
+
+  /** The code Telegram sent, or the two-step password. Passed straight to Telegram, never stored or logged. */
+  app.post("/api/telegram/answer", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const tg = uid != null && tgOr503(reply);
+    if (uid == null || !tg) return;
+    const body = z.object({ kind: z.enum(["code", "password"]), value: z.string().trim().min(1).max(256) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Type the code first" });
+    if (!tg.answer(uid, body.data.kind, body.data.value)) return reply.code(409).send({ error: "Telegram is not waiting for that. Start again." });
+    return { ok: true };
+  });
+
+  app.post("/api/telegram/disconnect", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const tg = uid != null && tgOr503(reply);
+    if (uid == null || !tg) return;
+    await tg.disconnect(uid);
+    return { status: "logged_out" };
+  });
+
+  app.get("/api/telegram/chats", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    const tg = uid != null && tgOr503(reply);
+    if (uid == null || !tg) return;
+    if (tg.status(uid).status !== "connected") return reply.code(409).send({ error: "Telegram is not linked. Link it first." });
+    const chats = await tg.listChats(uid);
+    const me = tg.status(uid).me?.pn ?? "";
+    const followed = await db.query<{ id: number; external_id: string }>(
+      `SELECT c.id::int AS id, c.external_id FROM conversations c JOIN follows f ON f.conversation_id = c.id
+       WHERE f.user_id = $1 AND c.platform = 'telegram'`, [uid]);
+    // Direct chats are stored under both people's ids ("a|b"); the picker lists the other person's id.
+    const set = new Map(followed.rows.map((r) => [r.external_id.includes("|") ? r.external_id.split("|").find((x) => x !== me) ?? r.external_id : r.external_id, r.id]));
+    return { chats: chats.map((c) => ({ ...c, followed: set.has(c.jid), conversationId: set.get(c.jid) ?? null })) };
   });
 
   app.delete<{ Params: { id: string } }>("/api/conversations/:id/follow", async (req, reply) => {
@@ -165,15 +232,15 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const { rows } = await db.query(
-      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, f.pinned_at, me.pn_jid AS my_pn,
-         (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = 'whatsapp'
+      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, c.platform, f.pinned_at, me.pn_jid AS my_pn,
+         (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = c.platform
             AND ((m2.pn_jid IS NOT NULL AND ci2.pn_jid = m2.pn_jid) OR (m2.lid_jid IS NOT NULL AND ci2.lid_jid = m2.lid_jid))
             WHERE m2.conversation_id = c.id AND ci2.user_id <> $1 LIMIT 1) AS other_user,
          (SELECT COALESCE(contact_name($1, m.pn_jid, m.lid_jid), m.display_name) FROM conversation_members m
-            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = c.platform
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_name,
          (SELECT maces_avatar(m.pn_jid, m.lid_jid) FROM conversation_members m
-            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = c.platform
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_avatar,
          last.body AS last_body, last.kind AS last_kind, last.sent_at AS last_at, last.sender AS last_sender, last.mine AS last_mine,
          (SELECT count(*)::int FROM messages msg
@@ -183,7 +250,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
             FROM calls k WHERE k.conversation_id = c.id AND k.called_at > now() - interval '24 hours' AND k.unpinned_at IS NULL
               AND (k.expires_at IS NULL OR k.expires_at > now())) AS risk
        FROM conversations c JOIN follows f ON f.conversation_id = c.id
-       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = c.platform
        LEFT JOIN LATERAL (
          SELECT msg.body, msg.kind, msg.sent_at, COALESCE(contact_name($1, msg.sender_pn, msg.sender_lid), mm.display_name, msg.sender_name) AS sender,
                 ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid)) AS mine
@@ -200,13 +267,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       const parts = String(r.external_id ?? "").split("|").filter(Boolean);
       return parts.find((pn) => pn !== r.my_pn) ?? parts[0] ?? null;
     };
-    const waOnline = ctx.wa ? ctx.wa.onlineNow(uid, rows.filter((r) => r.kind === "direct").map((r) => otherJid(r)!).filter(Boolean)) : new Set<string>();
+    const directJids = rows.filter((r) => r.kind === "direct").map((r) => otherJid(r)!).filter(Boolean);
+    const waOnline = new Set<string>([
+      ...(ctx.wa ? ctx.wa.onlineNow(uid, directJids.filter((j) => store.platformOf(j) === "whatsapp")) : []),
+      ...(ctx.tg ? ctx.tg.onlineNow(uid, directJids.filter((j) => store.platformOf(j) === "telegram")) : []),
+    ]);
     const callAvg = ctx.calls ? await ctx.calls.liveAverages(rows.map((r) => r.id)).catch(() => new Map<number, number>()) : new Map<number, number>();
     const out = [];
     for (const r of rows) {
       out.push({
         id: r.id,
         kind: r.kind,
+        platform: r.platform,
         title: r.kind === "direct" ? (r.other_name ?? "Direct chat") : r.title,
         pic: r.kind === "direct" ? picFor(r.other_avatar, otherJid(r)) : picFor(null, r.external_id),
         memberCount: r.member_count,
@@ -251,7 +323,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       const mine = new Set(me.rows.flatMap((r) => [r.pn_jid, r.lid_jid]).filter(Boolean));
       jid = parts.find((p) => !mine.has(p)) ?? parts[0] ?? "";
     }
-    if (!/^[0-9a-zA-Z.:_-]{3,80}@(s\.whatsapp\.net|lid|g\.us)$/.test(jid)) return reply.code(400).send({ error: "Bad id" });
+    if (!/^[0-9a-zA-Z.:_-]{3,80}@(s\.whatsapp\.net|lid|g\.us)$|^-?[0-9]{3,24}@tgg?$/.test(jid)) return reply.code(400).send({ error: "Bad id" });
     const ok = await db.query(
       `SELECT 1 FROM follows f JOIN conversations c ON c.id = f.conversation_id
        WHERE f.user_id = $1 AND (c.external_id = $2 OR EXISTS (
@@ -260,16 +332,17 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        UNION ALL SELECT 1 FROM wa_known_chats k WHERE k.user_id = $1 AND k.jid = $2
        LIMIT 1`, [uid, jid]);
     // Chats in your own WhatsApp list (the Add chats picker) show their picture too, before you follow them.
-    if (!ok.rowCount && !ctx.wa?.inChatList(uid, jid)) return reply.code(404).send({ error: "Not found" });
+    const link = linkFor(ctx.wa, ctx.tg, jid);
+    if (!ok.rowCount && !link?.inChatList(uid, jid)) return reply.code(404).send({ error: "Not found" });
     const read = () => db.query<{ image: Buffer | null; mime: string | null; fetched_at: Date }>(
       "SELECT image, mime, fetched_at FROM wa_photos WHERE user_id = $1 AND jid = $2", [uid, jid]);
     let row = (await read()).rows[0];
-    if ((!row || Date.now() - row.fetched_at.getTime() > WEEK) && ctx.wa) {
+    if ((!row || Date.now() - row.fetched_at.getTime() > WEEK) && link) {
       // One lookup per picture at a time; a cached copy is served at once while it refreshes.
       const key = uid + "|" + jid;
       let load = picLoads.get(key);
       if (!load) {
-        load = ctx.wa.profilePicture(uid, jid).then(async (got) => {
+        load = link.profilePicture(uid, jid).then(async (got) => {
           if (got === undefined) return; // not available right now: keep what we have, try later
           await db.query(
             `INSERT INTO wa_photos (user_id, jid, image, mime, fetched_at) VALUES ($1,$2,$3,$4,now())
@@ -457,7 +530,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query<{ id: number; title: string | null }>(
       `SELECT c.id::int AS id, CASE WHEN c.kind = 'direct' THEN
          (SELECT COALESCE(contact_name($1, m.pn_jid, m.lid_jid), m.display_name) FROM conversation_members m
-            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = 'whatsapp'
+            LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = c.platform
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) ELSE c.title END AS title
        FROM conversations c WHERE c.id = ANY($2)`, [uid, ids]);
     return new Map(rows.map((r) => [r.id, r.title ?? "Chat"]));
@@ -567,7 +640,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
          AND ((msg.sender_pn IS NOT NULL AND m.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND m.lid_jid = msg.sender_lid))
-       LEFT JOIN chat_identities ci ON ci.platform = 'whatsapp'
+       LEFT JOIN chat_identities ci ON TRUE
          AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))
        WHERE msg.conversation_id = $1 AND msg.sent_at >= f.created_at AND msg.sent_at < $3
        ORDER BY msg.sent_at DESC LIMIT 100`,
@@ -578,7 +651,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const pins = (await db.query(
       `SELECT mp.message_id::int AS id, mp.expires_at, msg.body, msg.kind, msg.sent_at,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
-              EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2 AND ci.platform = 'whatsapp'
+              EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2
                 AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))) AS is_you
        FROM message_pins mp JOIN messages msg ON msg.id = mp.message_id
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
@@ -698,9 +771,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       // The invite goes to a private chat with that person, never into the group.
       const member = (await sharing.members(body.data.conversationId)).find((m) => m.memberKey === body.data.sendToMemberKey);
       if (!member) return reply.code(404).send({ error: "Member not found" });
-      if (!ctx.wa) return reply.code(503).send({ error: "WhatsApp is not configured on this server" });
+      const link = linkFor(ctx.wa, ctx.tg, member.memberKey);
+      if (!link) return reply.code(503).send({ error: "That chat app is not configured on this server" });
       const convo = await sharing.conversation(body.data.conversationId);
-      sent = await ctx.wa.sendText(uid, member.memberKey, `Join me on Maces to see each other's Solana trades in ${convo?.title ?? "our chat"}, with a risk check on every token: ${link}`, "invite");
+      sent = await link.sendText(uid, member.memberKey, `Join me on Maces to see each other's Solana trades in ${convo?.title ?? "our chat"}, with a risk check on every token: ${link}`, "invite");
     }
     return { token, link, sent };
   });

@@ -138,6 +138,7 @@ async function boot() {
     const w = S.me.wallets?.[0]; if (w) { $("judge-solscan").href = "https://solscan.io/account/" + encodeURIComponent(w.address); $("judge-solscan").hidden = false; }
   }
   S.wa = await api("GET", "/api/whatsapp/status").catch(() => null);
+  await loadTg();
   S.convos = (await api("GET", "/api/conversations").catch(() => ({ conversations: [] }))).conversations;
   if (!S.convos.length) return showOnboarding(S.wa?.status === "connected" ? 3 : 2);
   showWorkspace();
@@ -159,6 +160,7 @@ function showOnboarding(step, fromWorkspace = false) {
   $("onb-bar").style.width = (Math.min(step, 3) / 3) * 100 + "%";
   $("onb-prog").setAttribute("aria-valuenow", String(Math.min(step, 3)));
   if (step === 2) { waAuto = false; delete $("ob-wa").dataset.mode; }
+  $("ob-use-tg").hidden = !(step === 2 && tgOn());
   renderObWallet();
   renderObWa();
   if (step === 3) loadObChats();
@@ -315,17 +317,127 @@ async function startWa(body) {
   $("ob-2-err").textContent = "";
   try { await api("POST", "/api/whatsapp/connect", body); await renderObWa(); } catch (e) { $("ob-2-err").textContent = errText(e); }
 }
+
+// ---- Telegram: linked like WhatsApp, your own account (QR code, or phone number and code) ----
+S.tg = null; S.app = localStorage.getItem("maces.app") === "telegram" ? "telegram" : "whatsapp";
+const tgOn = () => !!S.tg && S.tg.status !== "off";
+const TG_STEPS = {
+  qr: [["phone", "Open Telegram on your phone"], ["more", "Go to Settings, then Devices"], ["link", "Tap Link Desktop Device"], ["scan", "Point your phone at this code"]],
+  phone: [["phone", "Type your Telegram number, with country code"], ["bell", "Telegram sends a login code to your Telegram app"], ["key", "Type that code here"]],
+};
+let tgMode = "qr", tgSeq = 0, tgExpires = 0, tgAuto = false;
+async function loadTg() { S.tg = await api("GET", "/api/telegram/status").catch(() => S.tg); return S.tg; }
+function setApp(app) { S.app = app; localStorage.setItem("maces.app", app); }
+// WhatsApp or Telegram: shown only when this server has Telegram set up.
+function appSeg(onPick) {
+  return el("div", { class: "seg app-seg", role: "tablist", "aria-label": "Chat app" }, ...[["whatsapp", "WhatsApp"], ["telegram", "Telegram"]].map(([k, label]) =>
+    el("button", { type: "button", role: "tab", "aria-selected": String(S.app === k), class: S.app === k ? "on" : "", onclick: () => { if (S.app === k) return; setApp(k); onPick(k); } }, label)));
+}
+async function startTg(box, body, onLinked) {
+  const err = box.querySelector(".tg-err"); if (err) err.textContent = "";
+  try { await api("POST", "/api/telegram/connect", body); } catch (e) { if (err) err.textContent = errText(e); return; }
+  drawTg(box, onLinked);
+}
+async function answerTg(box, kind, value, onLinked) {
+  const err = box.querySelector(".tg-err"); if (err) err.textContent = "";
+  try { await api("POST", "/api/telegram/answer", { kind, value }); } catch (e) { if (err) err.textContent = errText(e); return; }
+  delete box.dataset.mode; drawTg(box, onLinked);
+}
+function tickTg() {
+  const left = Math.max(0, Math.ceil((tgExpires - Date.now()) / 1000));
+  const bar = $("tg-bar"), txt = $("tg-left");
+  if (!bar || !txt) { clearInterval(timers.tgTick); return; }
+  bar.style.width = Math.min(100, (left / 30) * 100) + "%";
+  txt.replaceChildren(el("i", { class: "ldot live", "aria-hidden": "true" }), left > 0 ? `Waiting for scan · new code in ${left}s` : "Refreshing the code…");
+}
+// The same steps and look as linking WhatsApp. Polls Telegram while it waits for you.
+async function drawTg(box, onLinked) {
+  const my = ++tgSeq; clearTimeout(timers.tg);
+  const s = await loadTg();
+  if (my !== tgSeq || !box.isConnected) return;
+  if (!s || s.status === "off") { box.replaceChildren(el("p", { class: "muted small", text: "Telegram is not set up on this server yet." })); return; }
+  if (s.status === "connected") {
+    clearInterval(timers.tgTick); delete box.dataset.mode;
+    box.replaceChildren(el("div", { class: "wa-ok", role: "status" }, el("span", { class: "wa-ok-ic" }, icon("check", 28)),
+      el("div", {}, el("b", { text: "Telegram linked" }), el("p", { class: "muted small", text: "Maces now shows up under Devices in Telegram." }))));
+    onLinked?.(); return;
+  }
+  if (tgMode === "qr" && ["idle", "logged_out"].includes(s.status) && !tgAuto) { tgAuto = true; return startTg(box, {}, onLinked); }
+  const stage = s.status === "password" ? "password" : s.status === "code" ? "code" : tgMode;
+  if (box.dataset.mode !== stage) {
+    box.dataset.mode = stage; clearInterval(timers.tgTick);
+    const tab = (m, label) => el("button", { type: "button", role: "tab", "aria-selected": String(tgMode === m), class: tgMode === m ? "on" : "",
+      onclick: () => { if (tgMode === m) return; tgMode = m; delete box.dataset.mode; if (m === "qr") startTg(box, {}, onLinked); else drawTg(box, onLinked); } }, label);
+    const steps = el("ol", { class: "wa-steps" }, ...TG_STEPS[stage === "qr" ? "qr" : "phone"].map(([ic, t], i) => el("li", {}, el("span", { class: "wa-n", text: String(i + 1) }), el("span", { class: "wa-si" }, icon(ic, 16)), el("span", { text: t }))));
+    const st = el("div", { class: "wa-stage tg-stage" });
+    const input = (id, label, attrs, btn, send) => {
+      const f = el("input", { class: "field", id, "aria-label": label, ...attrs });
+      const go = el("button", { class: "btn primary", text: btn, onclick: () => send(f.value.trim()) });
+      f.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); go.click(); } });
+      return el("div", { class: "wa-phone" }, el("label", { class: "small muted", for: id, text: label }), el("div", { class: "row" }, f, go));
+    };
+    if (stage === "phone") st.append(input("tg-num", "Your Telegram number", { placeholder: "2348012345678", inputmode: "tel", autocomplete: "tel" }, "Get code", (v) => {
+      if (!/^\+?[0-9 ]{8,20}$/.test(v)) { box.querySelector(".tg-err").textContent = "Type your number with country code, digits only, for example 2348012345678."; return; }
+      startTg(box, { phone: v }, onLinked);
+    }));
+    if (stage === "code") st.append(input("tg-code", "Login code from Telegram", { placeholder: "12345", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 8 }, "Sign in", (v) => v && answerTg(box, "code", v, onLinked)));
+    if (stage === "password") st.append(input("tg-pw", "Your Telegram two-step password", { type: "password", autocomplete: "current-password" }, "Sign in", (v) => v && answerTg(box, "password", v, onLinked)),
+      el("p", { class: "muted small tg-hint" }), el("p", { class: "muted small", text: "Maces passes it to Telegram once and never keeps it." }));
+    box.replaceChildren(stage === "qr" || stage === "phone" ? el("div", { class: "seg wa-tabs", role: "tablist", "aria-label": "How to link" }, tab("qr", "Scan QR code"), tab("phone", "Use phone number")) : "",
+      el("div", { class: "wa-grid" }, st, steps),
+      el("p", { class: "wa-status tg-status", role: "status", "aria-live": "polite" }), el("p", { class: "err tg-err", role: "alert" }));
+    st.querySelector("input")?.focus();
+  }
+  const st = box.querySelector(".tg-stage"), status = box.querySelector(".tg-status");
+  const waiting = ["connecting", "qr", "code", "password"].includes(s.status);
+  if (s.error) box.querySelector(".tg-err").textContent = s.error;
+  const hint = box.querySelector(".tg-hint"); if (hint) hint.textContent = s.hint ? `Hint: ${s.hint}` : "";
+  if (stage === "qr") {
+    if (s.qrDataUrl) {
+      let img = st.querySelector("img");
+      if (!img) { st.replaceChildren(el("div", { class: "qr" }, el("img", { alt: "Telegram login code. Scan it from Settings, Devices in Telegram." })), el("div", { class: "wa-timer" }, el("i", { id: "tg-bar" })), el("span", { class: "wa-left", id: "tg-left" })); img = st.querySelector("img"); }
+      if (img.getAttribute("src") !== s.qrDataUrl) img.src = s.qrDataUrl;
+      if (s.qrExpiresInMs != null) tgExpires = Date.now() + s.qrExpiresInMs;
+      tickTg(); clearInterval(timers.tgTick); timers.tgTick = setInterval(tickTg, 1000);
+    } else if (waiting) st.replaceChildren(el("div", { class: "qr wa-wait" }, el("span", { class: "spin", "aria-hidden": "true" }), el("span", { class: "muted small", text: "Getting a code from Telegram…" })));
+    else st.replaceChildren(el("div", { class: "qr wa-wait" }, el("button", { class: "btn primary", text: "Show QR code", onclick: () => startTg(box, {}, onLinked) })));
+    status.replaceChildren(waiting && !s.qrDataUrl ? el("span", {}, el("i", { class: "ldot live", "aria-hidden": "true" }), "Waiting for Telegram") : "");
+  } else status.replaceChildren(s.status === "connecting" ? el("span", {}, el("i", { class: "ldot live", "aria-hidden": "true" }), "Signing in to Telegram") : "");
+  if (waiting) timers.tg = setTimeout(() => drawTg(box, onLinked), 2500);
+}
+function openLinkTg() {
+  const body = openDrawer(); $("drawer").classList.add("wa-link");
+  const box = el("div", { class: "tg-link" });
+  body.append(el("h2", { text: "Link Telegram" }), box,
+    el("div", { class: "note", text: "Maces only reads the Telegram chats you choose. Everything else is ignored and never stored. Unlink any time." }));
+  tgMode = "qr"; tgAuto = false;
+  drawTg(box, () => {
+    renderChatList(); renderWaWarn();
+    box.append(el("button", { class: "btn primary", text: "Choose Telegram chats", onclick: () => { setApp("telegram"); openAddChats(); } }));
+  });
+}
 // The list can hold thousands of chats (every saved contact). Rows are drawn in batches as you
 // scroll, and search runs over the data, so opening it stays quick on any computer.
 let obAll = [], obPicked = new Set(), obDraw = null;
 const OB_BATCH = 60;
-async function loadObChats() {
-  const box = $("ob-chats"); box.textContent = ""; obAll = []; obPicked = new Set();
+async function loadObChats(keep = false) {
+  const box = $("ob-chats"); box.textContent = ""; obAll = []; if (keep !== true) obPicked = new Set();
+  if (!S.tg) await loadTg();
+  // WhatsApp or Telegram; chats picked in one stay picked while you look at the other.
+  const slot = $("ob-app"); slot.hidden = !tgOn();
+  slot.replaceChildren(tgOn() ? appSeg(() => { $("ob-find").value = ""; $("ob-lookup").textContent = ""; $("ob-3-err").textContent = ""; loadObChats(true); }) : "");
+  const tg = tgOn() && S.app === "telegram";
+  if (tg && S.tg.status !== "connected") {
+    const link = el("div", { class: "tg-link" }); box.append(link); tgMode = "qr"; tgAuto = false;
+    drawTg(link, () => setTimeout(() => { if (link.isConnected) loadObChats(true); }, 900));
+    return;
+  }
   box.append(el("p", { class: "muted small", text: "Loading your chats…" }));
+  const app = tg ? "Telegram" : "WhatsApp";
   try {
-    const { chats } = await api("GET", "/api/whatsapp/chats");
+    const { chats } = await api("GET", tg ? "/api/telegram/chats" : "/api/whatsapp/chats");
     obAll = chats;
-    if (!chats.length) { box.textContent = ""; box.append(el("p", { class: "muted small", text: "No chats found yet. WhatsApp can take a minute to send them after linking." }), el("button", { class: "btn small", text: "Try again", onclick: loadObChats })); return; }
+    if (!chats.length) { box.textContent = ""; box.append(el("p", { class: "muted small", text: `No chats found yet. ${app} can take a minute to send them after linking.` }), el("button", { class: "btn small", text: "Try again", onclick: () => loadObChats(true) })); return; }
     renderObList();
     updateContinue();
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
@@ -339,7 +451,7 @@ function renderObList() {
   const { q, digits, isNum } = obQuery();
   const hit = (c) => {
     if (!q) return true;
-    const find = c._find ??= ((c.title || "") + " " + (c.phone || (c.jid.endsWith("@lid") ? "" : c.jid.split("@")[0]))).toLowerCase();
+    const find = c._find ??= ((c.title || "") + " " + (c.phone || (/@(lid|tgg?)$/.test(c.jid) ? "" : c.jid.split("@")[0]))).toLowerCase();
     return find.includes(q) || (isNum && find.replace(/\D/g, "").includes(digits));
   };
   const followedAll = obAll.filter((c) => c.followed);
@@ -371,7 +483,7 @@ function renderObList() {
   if (at < items.length) { obDraw = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) drawBatch(); }, { rootMargin: "400px" }); obDraw.observe(more); }
   const shown = items.filter((x) => x !== "rest").length;
   const look = $("ob-lookup"); look.textContent = "";
-  if (isNum && !shown) look.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
+  if (isNum && !shown && !(tgOn() && S.app === "telegram")) look.append(el("button", { class: "btn small", text: `Find +${digits} on WhatsApp`, onclick: async (ev) => {
     ev.target.disabled = true; $("ob-3-err").textContent = "";
     try {
       const { chat } = await api("POST", "/api/whatsapp/lookup", { phone: digits });
@@ -419,6 +531,7 @@ $("ob-continue").addEventListener("click", async () => {
   } catch (e) { $("ob-3-err").textContent = errText(e); }
 });
 $("ob-skip").addEventListener("click", showWorkspace);
+$("ob-use-tg").addEventListener("click", () => { setApp("telegram"); showOnboarding(3); });
 
 // ================= Workspace =================
 function showWorkspace() {
@@ -464,7 +577,7 @@ async function slowPoll() {
   loadSol();
   if (S.convoId) { loadConvo(); loadActivity(); loadCalls(); loadPriceAlerts(); }
   loadPerps();
-  S.wa = await api("GET", "/api/whatsapp/status").catch(() => S.wa); renderWaWarn();
+  S.wa = await api("GET", "/api/whatsapp/status").catch(() => S.wa); await loadTg(); renderWaWarn();
   const c = await api("GET", "/api/conversations").catch(() => null); if (c) { S.convos = c.conversations; renderChatList(); }
 }
 
@@ -591,9 +704,21 @@ function chatMenu(c, anchor, row = null) {
 }
 function renderChatList() {
   folderTabs();
+  // WhatsApp or Telegram, when this server has Telegram set up.
+  let apps = $("chat-apps");
+  if (tgOn()) {
+    if (!apps) { apps = el("div", { id: "chat-apps", class: "chat-apps" }); $("chat-folders").before(apps); }
+    apps.replaceChildren(appSeg(() => renderChatList()));
+  } else apps?.remove();
   const nav = $("chat-list"); nav.textContent = "";
   const f = S.folders.find((x) => x.id === S.folder);
-  const shown = f ? S.convos.filter((c) => f.chatIds.includes(c.id)) : S.convos;
+  const inApp = tgOn() ? S.convos.filter((c) => (c.platform || "whatsapp") === S.app) : S.convos;
+  const shown = f ? inApp.filter((c) => f.chatIds.includes(c.id)) : inApp;
+  if (tgOn() && !f && !shown.length) {
+    const tg = S.app === "telegram", linked = (tg ? S.tg : S.wa)?.status === "connected";
+    nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: linked ? `No ${tg ? "Telegram" : "WhatsApp"} chats followed yet.` : `Link ${tg ? "Telegram" : "WhatsApp"} to follow those chats here.` }),
+      el("button", { class: "link small", text: linked ? "Add chats" : `Link ${tg ? "Telegram" : "WhatsApp"}`, onclick: linked ? openAddChats : tg ? openLinkTg : openLinkWa })));
+  }
   if (f && !shown.length) nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: `No chats in ${f.name} yet.` }), el("button", { class: "link small", text: "Add chats", onclick: () => editFolder(f) })));
   for (const c of shown) {
     let press = null;
@@ -950,6 +1075,15 @@ $("judge-out").addEventListener("click", async () => { await api("POST", "/api/a
 
 function renderWaWarn() {
   const box = $("wa-warn"); box.textContent = "";
+  // The open chat's own app decides the warning and whether you can type.
+  if (S.convos.find((c) => c.id === S.convoId)?.platform === "telegram") {
+    const t = S.tg?.status;
+    if (t && t !== "connected" && t !== "off") box.append(el("div", { class: "warn" }, el("span", { text: "Telegram is not linked. New Telegram messages and calls won't arrive." }), el("button", { class: "btn small", text: "Reconnect", onclick: openLinkTg })));
+    if (S.me?.judge) { box.textContent = ""; $("msg-input").disabled = true; $("msg-input").placeholder = "Read only. Judges can't send messages."; return; }
+    $("msg-input").disabled = t !== "connected";
+    $("msg-input").placeholder = t === "connected" ? "Write a message..." : "Link Telegram to send messages";
+    return;
+  }
   const s = S.wa?.status;
   // A dropped link retries by itself; only warn once it has stayed down for a while.
   if (s === "disconnected") S.waDownSince ??= Date.now(); else S.waDownSince = null;
@@ -2518,7 +2652,7 @@ function openDrawer() {
   return body;
 }
 function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
-function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
+function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); clearTimeout(timers.tg); clearInterval(timers.tgTick); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
 // ---- Phone sheets: pull down to close ----
 // Drag from the handle area, or pull down when the sheet is already scrolled to the top. The
 // sheet follows your finger and the dim fades with it. Let go past a quarter of its height, or
@@ -3925,7 +4059,7 @@ async function openSettings(goTo = null) {
   body.append(jumpBar);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
   const [sh, al, us, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null),
-    api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null)]);
+    api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null), loadTg()]);
   if (!$("drawer").classList.contains("settings")) return; // closed while loading
   if (prefs) S.prefs = prefs;
   const judge = !!S.me?.judge;
@@ -4089,6 +4223,10 @@ async function openSettings(goTo = null) {
       wa?.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })),
+    tgOn() ? row("Telegram", S.tg.status === "connected" ? "Linked. Maces reads only the chats you follow." : "Not linked",
+      S.tg.status === "connected"
+        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/telegram/disconnect"); S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
+        : el("button", { class: "btn small", text: "Link", disabled: judge, onclick: openLinkTg })) : "",
     judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))));
 
   // ---- About ----

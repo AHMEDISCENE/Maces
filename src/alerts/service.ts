@@ -454,7 +454,7 @@ export class AlertService {
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.direction, c.price_at_call_usd::text AS price,
               COALESCE(c.pinned_by, ci.user_id)::int AS user_id, v.title
        FROM calls c JOIN conversations v ON v.id = c.conversation_id
-       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
        WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now())
          AND c.drawdown_alerted_at IS NULL AND c.price_at_call_usd > 0

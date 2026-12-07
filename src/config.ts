@@ -34,6 +34,9 @@ const schema = z.object({
   SOLANA_RPC_URL: z.string().default(""),
   /** PAYMENTS=off turns sending and requesting tokens off. */
   PAYMENTS: z.enum(["on", "off"]).default("on"),
+  /** From my.telegram.org (API development tools). Both set turns Telegram linking on. */
+  TELEGRAM_API_ID: z.coerce.number().int().default(0),
+  TELEGRAM_API_HASH: z.string().default(""),
   /** Giphy API key for the GIF picker. Empty turns GIFs off (stickers people send still show). */
   GIPHY_API_KEY: z.string().default(""),
   NODE_ENV: z.string().default("development"),

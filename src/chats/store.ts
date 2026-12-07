@@ -2,6 +2,11 @@ import { changed } from "../lib/live.js";
 import type { Db } from "../db/pool.js";
 import type { PersonIds } from "../whatsapp/identity.js";
 
+/** Telegram ids end in "@tg" (people) or "@tgg" (groups); everything else is WhatsApp. */
+export function platformOf(id: string | null | undefined): "telegram" | "whatsapp" {
+  return id && /@tgg?$|@tgg?\|/.test(id) ? "telegram" : "whatsapp";
+}
+
 export interface MemberInput {
   ids: PersonIds;
   key: string;
@@ -14,11 +19,11 @@ export async function upsertConversation(
   c: { externalId: string; kind: "group" | "direct"; title: string | null; memberCount: number },
 ): Promise<number> {
   const { rows } = await db.query<{ id: number }>(
-    `INSERT INTO conversations (platform, external_id, kind, title, member_count) VALUES ('whatsapp', $1, $2, $3, $4)
+    `INSERT INTO conversations (platform, external_id, kind, title, member_count) VALUES ($5, $1, $2, $3, $4)
      ON CONFLICT (platform, external_id) DO UPDATE SET title = COALESCE(EXCLUDED.title, conversations.title),
        member_count = EXCLUDED.member_count, updated_at = now()
      RETURNING id::int AS id`,
-    [c.externalId, c.kind, c.title, c.memberCount],
+    [c.externalId, c.kind, c.title, c.memberCount, platformOf(c.externalId)],
   );
   return rows[0]!.id;
 }
@@ -58,8 +63,8 @@ export async function unfollow(db: Db, userId: number, conversationId: number): 
 export async function followedConversationId(db: Db, userId: number, externalId: string): Promise<number | null> {
   const { rows } = await db.query<{ id: number }>(
     `SELECT c.id::int AS id FROM conversations c JOIN follows f ON f.conversation_id = c.id
-     WHERE c.platform = 'whatsapp' AND c.external_id = $1 AND f.user_id = $2`,
-    [externalId, userId],
+     WHERE c.platform = $3 AND c.external_id = $1 AND f.user_id = $2`,
+    [externalId, userId, platformOf(externalId)],
   );
   return rows[0]?.id ?? null;
 }
@@ -81,10 +86,10 @@ export async function saveMessage(
 
 export async function saveIdentity(db: Db, userId: number, ids: PersonIds, name: string | null): Promise<void> {
   await db.query(
-    `INSERT INTO chat_identities (user_id, platform, pn_jid, lid_jid, display_name) VALUES ($1, 'whatsapp', $2, $3, $4)
+    `INSERT INTO chat_identities (user_id, platform, pn_jid, lid_jid, display_name) VALUES ($1, $5, $2, $3, $4)
      ON CONFLICT (user_id, platform) DO UPDATE SET pn_jid = EXCLUDED.pn_jid, lid_jid = COALESCE(EXCLUDED.lid_jid, chat_identities.lid_jid),
        display_name = COALESCE(EXCLUDED.display_name, chat_identities.display_name), linked_at = now()`,
-    [userId, ids.pn, ids.lid, name],
+    [userId, ids.pn, ids.lid, name, platformOf(ids.pn ?? ids.lid)],
   );
   if (name) await db.query("UPDATE users SET display_name = COALESCE(display_name, $2) WHERE id = $1", [userId, name]);
 }

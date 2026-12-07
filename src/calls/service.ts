@@ -106,8 +106,8 @@ export class CallService extends EventEmitter {
     const risk = tokenRisk({ address: token.address, symbol: token.info.symbol, name: token.info.name, info: token.info,
       totalReserveUsd: reserve, priceUsd: price, priceFetchedAt: now, now });
     const ident = await this.db.query<{ pn_jid: string | null; lid_jid: string | null }>(
-      "SELECT pn_jid, lid_jid FROM chat_identities WHERE user_id = $1 AND platform = 'whatsapp' LIMIT 1",
-      [p.userId],
+      "SELECT pn_jid, lid_jid FROM chat_identities WHERE user_id = $1 AND platform = (SELECT platform FROM conversations WHERE id = $2) LIMIT 1",
+      [p.userId, p.conversationId],
     );
     const me = await this.db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [p.userId]);
     const { rows } = await this.db.query<{ id: number }>(
@@ -183,7 +183,7 @@ export class CallService extends EventEmitter {
     const { rows: calls } = await this.db.query<{ id: number }>(
       `SELECT DISTINCT ON (c.conversation_id) c.id::int AS id
        FROM calls c
-       JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       JOIN chat_identities me ON me.user_id = $1 AND me.platform = (SELECT platform FROM conversations WHERE id = c.conversation_id)
        WHERE c.token_address = $2 AND c.called_at <= $3 AND c.called_at >= $4
          AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.conversation_id = c.conversation_id
                      AND ((cm.pn_jid IS NOT NULL AND cm.pn_jid = me.pn_jid) OR (cm.lid_jid IS NOT NULL AND cm.lid_jid = me.lid_jid)))
@@ -222,7 +222,7 @@ export class CallService extends EventEmitter {
     const { rows } = await this.db.query<{ id: number }>(
       `SELECT c.id::int AS id FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
        WHERE c.unpinned_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > $3)
-         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1 AND i.platform = 'whatsapp'
+         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
            AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))
        ORDER BY c.called_at DESC LIMIT $2`,
       [userId, limit, new Date(this.now())],
@@ -241,7 +241,7 @@ export class CallService extends EventEmitter {
               c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned
        FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
        WHERE c.called_at > $2 AND c.price_at_call_usd > 0
-         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1 AND i.platform = 'whatsapp'
+         AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
            AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))
        ORDER BY c.called_at DESC LIMIT 1000`,
       [userId, new Date(this.now() - days * 86400_000)],
@@ -302,7 +302,7 @@ export class CallService extends EventEmitter {
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
-       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
        WHERE c.conversation_id = $1 AND c.called_at > $2 AND c.price_at_call_usd > 0
        ORDER BY c.called_at DESC LIMIT 500`,
@@ -409,7 +409,7 @@ export class CallService extends EventEmitter {
   async unpinAll(userId: number, conversationId: number | null): Promise<number> {
     const { rows } = await this.db.query<{ id: number; token_address: string; conversation_id: number }>(
       `SELECT c.id::int AS id, c.token_address, c.conversation_id::int AS conversation_id FROM calls c
-       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = 'whatsapp'
+       LEFT JOIN chat_identities me ON me.user_id = $1 AND me.platform = (SELECT platform FROM conversations WHERE id = c.conversation_id)
        WHERE c.unpinned_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2)
          AND (c.pinned_by = $1 OR (c.caller_pn IS NOT NULL AND c.caller_pn = me.pn_jid) OR (c.caller_lid IS NOT NULL AND c.caller_lid = me.lid_jid))`,
       [userId, conversationId],
@@ -434,7 +434,7 @@ export class CallService extends EventEmitter {
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
-       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE i.platform = 'whatsapp'
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
        WHERE c.id = ANY($1) ORDER BY c.called_at DESC, c.id DESC`,
       [ids],

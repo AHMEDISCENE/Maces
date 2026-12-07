@@ -25,6 +25,7 @@ import { parseHeliusPayload } from "./trades/helius.js";
 import type { HeliusApi } from "./trades/helius-api.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
+import type { TelegramManager } from "./telegram/manager.js";
 import { BudgetError, type UsageMeter } from "./lib/usage.js";
 import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
 
@@ -33,6 +34,7 @@ export interface AppDeps {
   db: Db;
   sync: WalletSync;
   wa?: WhatsAppManager | null;
+  tg?: TelegramManager | null;
   calls?: CallService | null;
   helius?: HeliusApi | null;
   alerts?: AlertService | null;
@@ -48,7 +50,7 @@ export interface AppDeps {
   transfers?: Transfers | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy, transfers }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy, transfers }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -266,7 +268,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     );
     const u = await db.query<{ display_name: string | null; avatar: string | null; pn_jid: string | null; lid_jid: string | null }>(
       `SELECT u.display_name, u.avatar, ci.pn_jid, ci.lid_jid FROM users u
-       LEFT JOIN chat_identities ci ON ci.user_id = u.id AND ci.platform = 'whatsapp' WHERE u.id = $1 LIMIT 1`, [uid]);
+       LEFT JOIN LATERAL (SELECT pn_jid, lid_jid FROM chat_identities WHERE user_id = u.id ORDER BY platform = 'whatsapp' DESC LIMIT 1) ci ON true WHERE u.id = $1 LIMIT 1`, [uid]);
     const r = u.rows[0];
     return {
       userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
@@ -301,6 +303,7 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
     const b = z.object({ confirm: z.literal("DELETE") }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Type DELETE to confirm" });
     if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "unlink before delete failed"));
+    if (tg) await tg.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "telegram unlink before delete failed"));
     await db.query("DELETE FROM users WHERE id = $1", [uid]);
     liveUsers.delete(uid);
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
@@ -452,8 +455,8 @@ export async function buildApp({ config, db, sync, wa = null, calls = null, heli
   const sharing = new SharingService(db, sync);
   const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
-  await registerChatRoutes(app, { db, sharing, wa, calls, perps: perpsApi, appOrigin: origin.origin, requireUser });
-  await registerWorkspaceRoutes(app, { db, sharing, wa, calls, alerts, market, gifs, requireUser });
+  await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser });
+  await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });

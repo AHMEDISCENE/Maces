@@ -14,6 +14,9 @@ import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
+import type { TelegramManager } from "../telegram/manager.js";
+import { linkFor, platformName, type ChatLink } from "../chats/link.js";
+import { platformOf } from "../chats/store.js";
 
 /** Routes behind the main workspace screen: market drawer, chat activity, pinned calls, price alerts, sending. */
 
@@ -21,6 +24,7 @@ interface Ctx {
   db: Db;
   sharing: SharingService;
   wa: WhatsAppManager | null;
+  tg?: TelegramManager | null;
   calls: CallService | null;
   alerts: AlertService | null;
   market: MarketService | null;
@@ -520,27 +524,38 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = z.object({ body: z.string().trim().min(1).max(2000) }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Type a message first" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
     const convo = await sharing.conversation(p.data.id);
     if (!convo?.externalId) return reply.code(404).send({ error: "Chat not found" });
     let to = convo.externalId;
     if (convo.kind === "direct") {
       // A direct chat is stored under both people's numbers; send to the other person.
-      const me = ctx.wa.status(uid).me;
+      const me = link.status(uid).me;
       const other = convo.externalId.split("|").find((pn) => pn !== me?.pn);
       if (!other) return reply.code(404).send({ error: "Chat not found" });
       to = other;
     }
-    const sent = await ctx.wa.sendText(uid, to, body.data.body, "chat");
+    const sent = await link.sendText(uid, to, body.data.body, "chat");
     return { sent };
   });
+
+  /** The linked app (WhatsApp or Telegram) for a followed chat, or a 409 saying which one to link. */
+  async function linkOr409(uid: number, conversationId: number, reply: FastifyReply): Promise<ChatLink | null> {
+    const convo = await sharing.conversation(conversationId);
+    const link = linkFor(ctx.wa, ctx.tg, convo?.externalId);
+    if (link && link.status(uid).status === "connected") return link;
+    void reply.code(409).send({ error: `${platformName(platformOf(convo?.externalId))} is not linked. Reconnect it first.` });
+    return null;
+  }
 
   /** Where to send in a followed chat: the group, or the other person in a direct chat. */
   async function sendTarget(uid: number, conversationId: number): Promise<string | null> {
     const convo = await sharing.conversation(conversationId);
-    if (!convo?.externalId || !ctx.wa) return null;
+    const link = linkFor(ctx.wa, ctx.tg, convo?.externalId);
+    if (!convo?.externalId || !link) return null;
     if (convo.kind !== "direct") return convo.externalId;
-    const me = ctx.wa.status(uid).me;
+    const me = link.status(uid).me;
     return convo.externalId.split("|").find((pn) => pn !== me?.pn) ?? null;
   }
 
@@ -567,7 +582,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = z.object({ messageId: z.number().int().positive() }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Pick a sticker" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
     // The sticker must come from a chat this person follows.
     const { rows } = await db.query<{ data: Buffer }>(
       `SELECT wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
@@ -577,7 +593,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const to = await sendTarget(uid, p.data.id);
     if (!to) return reply.code(404).send({ error: "Chat not found" });
     try {
-      return { sent: await ctx.wa.sendSticker(uid, to, rows[0].data, body.data.messageId) };
+      return { sent: await link.sendSticker(uid, to, rows[0].data, body.data.messageId) };
     } catch (e) {
       req.log.warn({ err: String(e) }, "sticker send refused");
       return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" });
@@ -594,14 +610,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const audio = req.body;
     if (!Buffer.isBuffer(audio) || audio.length < 200) return reply.code(400).send({ error: "That recording is empty. Hold the mic a little longer." });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
     const to = await sendTarget(uid, p.data.id);
     if (!to) return reply.code(404).send({ error: "Chat not found" });
     let voice;
     try { voice = await toVoiceNote(audio); }
     catch (e) { req.log.warn({ err: String(e) }, "voice note convert failed"); return reply.code(400).send({ error: "Maces couldn't read that recording. Try again." }); }
     try {
-      return { sent: await ctx.wa.sendVoice(uid, to, voice), seconds: voice.seconds };
+      return { sent: await link.sendVoice(uid, to, voice), seconds: voice.seconds };
     } catch (e) {
       req.log.warn({ err: String(e) }, "voice note send refused");
       return reply.code(502).send({ error: (e as Error).message || "Could not send that voice note" });
@@ -622,11 +639,12 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       "SELECT wa_id, sender_pn, sender_lid FROM messages WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id]);
     const msg = rows[0];
     if (!msg) return reply.code(404).send({ error: "Message not found" });
-    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
     const to = await sendTarget(uid, p.data.id);
     if (!to) return reply.code(404).send({ error: "Chat not found" });
     try {
-      await ctx.wa.pinMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, PIN_SECONDS[body.data.days] ?? 0);
+      await link.pinMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, PIN_SECONDS[body.data.days] ?? 0);
       return { ok: true };
     } catch (e) {
       req.log.warn({ err: String(e) }, "pin failed");
@@ -662,13 +680,14 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success || !body.success) return reply.code(400).send({ error: "Pick a GIF" });
     if (!ctx.gifs) return reply.code(503).send({ error: "GIFs are off on this server" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.wa || ctx.wa.status(uid).status !== "connected") return reply.code(409).send({ error: "WhatsApp is not linked. Reconnect it first." });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
     if (!gifLimit(-uid, 10)) return reply.code(429).send({ error: "Slow down a little before sending another GIF" });
     const convo = await sharing.conversation(p.data.id);
     if (!convo?.externalId) return reply.code(404).send({ error: "Chat not found" });
     let to = convo.externalId;
     if (convo.kind === "direct") {
-      const me = ctx.wa.status(uid).me;
+      const me = link.status(uid).me;
       const other = convo.externalId.split("|").find((pn) => pn !== me?.pn);
       if (!other) return reply.code(404).send({ error: "Chat not found" });
       to = other;
@@ -676,7 +695,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const gif = await ctx.gifs.byId(body.data.gifId).catch(() => null);
     if (!gif?.mp4) return reply.code(404).send({ error: "That GIF is not available" });
     try {
-      return { sent: await ctx.wa.sendGif(uid, to, { id: gif.id, mp4: gif.mp4, preview: gif.preview }) };
+      return { sent: await link.sendGif(uid, to, { id: gif.id, mp4: gif.mp4, preview: gif.preview }) };
     } catch (e) {
       req.log.warn({ err: String(e) }, "GIF send refused");
       return reply.code(502).send({ error: (e as Error).message || "Could not send that GIF" });

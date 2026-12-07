@@ -11,6 +11,7 @@ import { MarketService } from "./market/service.js";
 import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
+import { TelegramManager } from "./telegram/manager.js";
 
 const config = loadConfig();
 const db = createPool(config.DATABASE_URL);
@@ -31,9 +32,13 @@ const logger = {
 const sync = new WalletSync(db, cg, logger);
 const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
 if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
+// Telegram logins are sealed with the same key as WhatsApp's.
+const tg = config.WA_SESSION_KEY && config.TELEGRAM_API_ID && config.TELEGRAM_API_HASH
+  ? new TelegramManager(db, new Sealer(config.WA_SESSION_KEY), logger, { id: config.TELEGRAM_API_ID, hash: config.TELEGRAM_API_HASH }) : null;
+if (!tg) console.warn("TELEGRAM_API_ID / TELEGRAM_API_HASH not set: Telegram features are off");
 const calls = new CallService(db, cg.background(), logger); // calls are Maces' own work: they pause first
 // Calls are detected from followed chats; follows from new trades of linked wallets.
-wa?.on("message", (_conversationId: number, msg) => {
+for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
 });
 sync.on("trade", (e: NewTradeEvent) => {
@@ -42,10 +47,11 @@ sync.on("trade", (e: NewTradeEvent) => {
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
 const alerts = new AlertService(db, cg.background(), sync, wa, logger);
-const app = await buildApp({ config, db, sync, wa, calls, helius, alerts, usage, market: new MarketService(db, cg, sync) });
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, usage, market: new MarketService(db, cg, sync) });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
+await tg?.restoreAll();
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
 if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
@@ -63,6 +69,7 @@ if (helius) {
 const shutdown = async () => {
   alerts.stop();
   await wa?.shutdown();
+  await tg?.shutdown();
   await app.close();
   await db.end();
   process.exit(0);
