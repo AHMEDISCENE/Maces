@@ -841,6 +841,8 @@ function fastThumb(scroller, when = () => true) {
   return thumb;
 }
 fastThumb($("messages"));
+// Desktop chat list: the same slim thumb instead of the browser's scroll bar.
+fastThumb($("chat-list"), () => !phone.matches);
 fastThumb(window, () => phone.matches && document.body.dataset.mview === "list" && $("drawer").hidden);
 $("m-back").addEventListener("click", () => setMView("list"));
 // In a chat the round button searches Market; on Overview it becomes the "show the overview for" picker.

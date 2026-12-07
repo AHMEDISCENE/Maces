@@ -2138,8 +2138,8 @@ button.pp-row:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
 [data-theme="night"] .toast { background: #eff4fb; color: #192f39; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
 
 /* WhatsApp-style scroll thumb: slim when slow, longer and wider when fast, gone when still */
-.messages { scrollbar-width: none; }
-.messages::-webkit-scrollbar { display: none; }
+.messages, .chat-list { scrollbar-width: none; }
+.messages::-webkit-scrollbar, .chat-list::-webkit-scrollbar { display: none; }
 .fthumb { position: fixed; top: 0; left: 0; z-index: 9; width: 4px; height: 40px; border-radius: 999px; background: rgba(23,43,57,.42); opacity: 0; pointer-events: none; touch-action: none;
   transition: opacity .35s ease, height .28s cubic-bezier(.32,.72,0,1), width .28s cubic-bezier(.32,.72,0,1), background-color .2s ease; }
 .fthumb.on { will-change: transform; opacity: 1; pointer-events: auto; transition-duration: .12s, .28s, .28s, .2s; }
