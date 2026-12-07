@@ -2847,3 +2847,8 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
   .data .card, .data .portfolios, .data .sharing-card, .data .warn { border-radius: var(--r-m); }
   .data .card.market { padding: 16px; }
 }
+
+/* Sticker picker: Saved, then Recent */
+.stk-grid > .stk-h { grid-column: 1 / -1; margin: 6px 4px 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.stk-grid > .stk-tip { grid-column: 1 / -1; margin: 6px 4px; }
+.stk { -webkit-touch-callout: none; user-select: none; }

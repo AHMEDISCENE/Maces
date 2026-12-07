@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { toVoiceNote } from "../whatsapp/audio.js";
 import { Giphy } from "../gifs/giphy.js";
 import { CALL_DIRECTIONS } from "../calls/service.js";
@@ -575,15 +576,71 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { stickers: rows.map((r) => ({ id: r.id, url: `/api/media/${r.id}` })) };
   });
 
+  // ---- Saved stickers: kept until removed, up to 120 per person ----
+  app.get("/api/stickers/saved", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const { rows } = await db.query<{ id: number }>("SELECT id::int AS id FROM saved_stickers WHERE user_id = $1 ORDER BY created_at DESC LIMIT 120", [uid]);
+    return { stickers: rows.map((r) => ({ id: r.id, url: `/api/stickers/saved/${r.id}` })) };
+  });
+  app.post("/api/stickers/saved", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const body = z.object({ messageId: z.number().int().positive() }).strict().safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "Pick a sticker" });
+    // Only a sticker Maces still has from a chat this person follows.
+    const { rows } = await db.query<{ data: Buffer; mime: string }>(
+      `SELECT wm.data, wm.mime FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+       JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.mime = 'image/webp' AND msg.body LIKE '[sticker]%'`, [body.data.messageId, uid]);
+    if (!rows[0]) return reply.code(404).send({ error: "That sticker is no longer available" });
+    const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM saved_stickers WHERE user_id = $1", [uid]);
+    const hash = createHash("sha256").update(rows[0].data).digest("hex");
+    const had = await db.query<{ id: number }>("SELECT id::int AS id FROM saved_stickers WHERE user_id = $1 AND hash = $2", [uid, hash]);
+    if (had.rows[0]) return { id: had.rows[0].id, already: true };
+    if (n.rows[0]!.n >= 120) return reply.code(409).send({ error: "You have 120 saved stickers. Remove one to save another." });
+    const ins = await db.query<{ id: number }>(
+      "INSERT INTO saved_stickers (user_id, data, mime, hash) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, hash) DO UPDATE SET hash = EXCLUDED.hash RETURNING id::int AS id",
+      [uid, rows[0].data, rows[0].mime, hash]);
+    return { id: ins.rows[0]!.id, already: false };
+  });
+  app.get<{ Params: { id: string } }>("/api/stickers/saved/:id", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    const { rows } = await db.query<{ data: Buffer; mime: string }>("SELECT data, mime FROM saved_stickers WHERE id = $1 AND user_id = $2", [p.data.id, uid]);
+    if (!rows[0]) return reply.code(404).send({ error: "Not found" });
+    return reply.header("content-type", rows[0].mime).header("x-content-type-options", "nosniff")
+      .header("cache-control", "private, max-age=604800, immutable").header("content-security-policy", "default-src 'none'").send(rows[0].data);
+  });
+  app.delete<{ Params: { id: string } }>("/api/stickers/saved/:id", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    await db.query("DELETE FROM saved_stickers WHERE id = $1 AND user_id = $2", [p.data.id, uid]);
+    return { ok: true };
+  });
+
   app.post<{ Params: { id: string } }>("/api/conversations/:id/sticker", async (req, reply) => {
     const uid = ctx.requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
-    const body = z.object({ messageId: z.number().int().positive() }).strict().safeParse(req.body);
+    const body = z.union([z.object({ messageId: z.number().int().positive() }).strict(), z.object({ savedId: z.number().int().positive() }).strict()]).safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Pick a sticker" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const link = await linkOr409(uid, p.data.id, reply);
     if (!link) return;
+    if ("savedId" in body.data) {
+      // One of this person's saved stickers.
+      const saved = await db.query<{ data: Buffer }>("SELECT data FROM saved_stickers WHERE id = $1 AND user_id = $2", [body.data.savedId, uid]);
+      if (!saved.rows[0]) return reply.code(404).send({ error: "That sticker is no longer saved" });
+      const to = await sendTarget(uid, p.data.id);
+      if (!to) return reply.code(404).send({ error: "Chat not found" });
+      try { return { sent: await link.sendSticker(uid, to, saved.rows[0].data, 0) }; }
+      catch (e) { req.log.warn({ err: String(e) }, "sticker send refused"); return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" }); }
+    }
     // The sticker must come from a chat this person follows.
     const { rows } = await db.query<{ data: Buffer }>(
       `SELECT wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id

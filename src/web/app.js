@@ -1215,6 +1215,7 @@ function renderMessages(messages) {
     row.append(el("div", { class: "m-act" },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
+      sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
       el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
@@ -1540,24 +1541,46 @@ async function drawGifs(pop, host) {
   load();
   if (!phone.matches) find.focus({ preventScroll: true });
 }
-// Stickers sent in your chats in the last 3 days. Tap one to send it as a WhatsApp sticker.
+// Saved stickers first (kept until you remove them), then the ones sent in your chats in the last
+// 3 days. Tap to send. Press and hold (or right-click) to save a recent one or remove a saved one.
+async function saveSticker(messageId) {
+  try { const r = await api("POST", "/api/stickers/saved", { messageId }); toast(r.already ? "Already in your saved stickers" : "Sticker saved"); return true; }
+  catch (e) { toast(errText(e)); return false; }
+}
+function stickerBtn(k, saved, onHold) {
+  let t = null, held = false;
+  const hold = () => { held = true; navigator.vibrate?.(10); onHold(); };
+  return el("button", { type: "button", class: "stk", "aria-label": saved ? "Send this saved sticker. Press and hold to remove it" : "Send this sticker. Press and hold to save it",
+    onclick: (ev) => { ev.stopPropagation(); if (held) { held = false; return; } sendSticker(k, saved); },
+    oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); if (!t && !held) hold(); },
+    onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; held = false; t = setTimeout(() => { t = null; hold(); }, 480); },
+    onpointerup: () => { clearTimeout(t); t = null; }, onpointercancel: () => { clearTimeout(t); t = null; }, onpointerleave: () => { clearTimeout(t); t = null; } },
+    el("img", { src: k.url, alt: "", loading: "lazy", decoding: "async" }));
+}
 async function drawStickers(pop, host) {
   const grid = el("div", { class: "stk-grid", "aria-live": "polite" }, el("p", { class: "muted small em-load", text: "Loading stickers…" }));
   host.append(grid);
   try {
-    const { stickers } = await api("GET", "/api/stickers/recent");
+    const [saved, recent] = await Promise.all([api("GET", "/api/stickers/saved").then((r) => r.stickers).catch(() => []), api("GET", "/api/stickers/recent").then((r) => r.stickers)]);
     if (pop.hidden) return;
-    grid.replaceChildren(...(stickers.length ? stickers.map((k) => el("button", { type: "button", class: "stk", "aria-label": "Send this sticker", onclick: (ev) => { ev.stopPropagation(); sendSticker(k); } },
-      el("img", { src: k.url, alt: "", loading: "lazy", decoding: "async" })))
-      : [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days, ready to send again." })]));
+    const redraw = () => { grid.textContent = ""; drawStickers(pop, host); grid.remove(); };
+    const head = (t) => el("p", { class: "stk-h", text: t });
+    grid.replaceChildren(
+      ...(saved.length ? [head("Saved"), ...saved.map((k) => stickerBtn(k, true, async () => {
+        if (!(await confirmBox({ title: "Remove this saved sticker?", body: "It leaves your saved stickers. It stays in chats where it was sent.", ok: "Remove" }))) return;
+        try { await api("DELETE", `/api/stickers/saved/${k.id}`); toast("Removed from saved"); redraw(); } catch (e) { toast(errText(e)); }
+      }))] : []),
+      ...(recent.length ? [saved.length ? head("Recent") : "", ...recent.map((k) => stickerBtn(k, false, async () => { if (await saveSticker(k.id)) redraw(); }))] : []),
+      ...(!saved.length && !recent.length ? [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days, ready to send again. Press and hold one to save it for good." })]
+        : !saved.length ? [el("p", { class: "muted small stk-tip", text: "Press and hold a sticker to save it." })] : []));
   } catch (e) { grid.replaceChildren(el("p", { class: "muted small em-none", text: errText(e) })); }
 }
-async function sendSticker(k) {
+async function sendSticker(k, saved = false) {
   if (!S.convoId) return toast("Open a chat first");
   $("cpop").hidden = true;
   const id = S.convoId;
   toast("Sending sticker…");
-  try { await api("POST", `/api/conversations/${id}/sticker`, { messageId: k.id }); toast("Sticker sent"); if (id === S.convoId) setTimeout(loadMessages, 1500); }
+  try { await api("POST", `/api/conversations/${id}/sticker`, saved ? { savedId: k.id } : { messageId: k.id }); toast("Sticker sent"); if (id === S.convoId) setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); }
 }
 async function sendGif(g) {
@@ -2058,6 +2081,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  star: ["M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"],
   // Chat apps, drawn as 2px line marks: WhatsApp's bubble with a handset, Telegram's paper plane.
   wa: ["M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21", "M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"],
   tg: ["M21.5 4.5 2.8 11.4c-.7.3-.7 1.3 0 1.6l4.7 1.7 1.8 5.4c.2.6 1 .8 1.5.3l2.7-2.6 4.6 3.4c.6.4 1.4.1 1.5-.6l3-14.9c.2-.8-.6-1.5-1.1-1.2z", "m7.5 14.7 9.7-6.4-6.9 7.4"],
