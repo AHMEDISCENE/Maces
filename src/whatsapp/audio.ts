@@ -43,7 +43,10 @@ export function secondsFromLog(log: string): number | null {
  * (what WhatsApp plays with its own play bar), cut at 60 seconds, plus an MP3 copy that plays in every browser.
  */
 export async function toVoiceNote(input: Buffer): Promise<{ ogg: Buffer; mp3: Buffer; seconds: number }> {
-  const { out: ogg, log } = await ffmpeg(input, ["-t", String(VOICE_MAX_SECONDS), "-vn", "-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "32k", "-application", "voip", "-f", "ogg"], "ogg");
+  const { out: ogg, log } = await ffmpeg(input, [
+    "-t", String(VOICE_MAX_SECONDS), "-vn", "-map_metadata", "-1", "-avoid_negative_ts", "make_zero",
+    // Shaped like a voice note recorded in WhatsApp itself (mono Opus, 16 kHz, 20 ms frames), which its Android app insists on.
+    "-ac", "1", "-ar", "16000", "-c:a", "libopus", "-b:a", "24k", "-vbr", "on", "-frame_duration", "20", "-application", "voip", "-f", "ogg"], "ogg");
   const mp3 = await toPlayable(ogg);
   const raw = [...log.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
   const seconds = raw ? Number(raw[1]) * 3600 + Number(raw[2]) * 60 + Number(raw[3]) : secondsFromLog(log) ?? 1;

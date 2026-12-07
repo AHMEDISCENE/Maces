@@ -2838,8 +2838,8 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (prefers-reduced-motion: reduce) { .app-in, .app-in path { animation: none !important; } }
 
 /* Settings, Chats: WhatsApp and Telegram on their own tabs */
-.set-app-tabs { display: flex; margin: 4px 0 8px; }
-.set-app-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+/* Same pill chips as the chat list's folder row */
+.set-app-tabs { margin: 8px 0 6px; overflow: visible; }
 
 /* Desktop overview: every card uses the same corner as the chat list, chips and composer, and the
    Market card the same 16px inset as the cards under it. */
@@ -2852,3 +2852,22 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .stk-grid > .stk-h { grid-column: 1 / -1; margin: 6px 4px 2px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .stk-grid > .stk-tip { grid-column: 1 / -1; margin: 6px 4px; }
 .stk { -webkit-touch-callout: none; user-select: none; }
+
+/* Folder row: + and Edit are part of the scrolling chips, never pinned over them */
+.cf-scroll .cf-add { position: static; background: none; }
+.cf-scroll .cf-edit { align-self: center; }
+/* Notes: "Show more" under the newest three */
+.nt-more { align-self: flex-start; margin: 10px 0 2px; }
+/* Quoted message: a thick bar on the left, like WhatsApp, instead of the round quote sign */
+.msg .quote.qc.reply, .msg .quote.qc.forward { border-left: 4px solid var(--navy); padding-left: 10px; border-radius: 4px var(--r-s) var(--r-s) 4px; }
+.msg .quote.qc.reply .qc-ic, .msg .quote.qc.forward .qc-ic { display: none; }
+/* Swipe to reply from either side */
+.sw-hint.from-right { left: auto; right: -40px; }
+.stk-cell { position: relative; }
+.stk-cell .stk { width: 100%; }
+.stk-sv { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: var(--t-surface, #fff); color: var(--t-ink, var(--ink)); box-shadow: 0 2px 8px rgba(20,36,59,.16); opacity: 0; transition: opacity .2s ease; }
+.stk-cell:hover .stk-sv, .stk-sv:focus-visible { opacity: 1; }
+@media (hover: none) { .stk-sv { display: none; } }
+.pf-coins .set-chats { max-height: min(56vh, 460px); overflow-y: auto; overscroll-behavior: contain; margin: 4px -4px 0; padding: 0 4px; }
+.pf-coins .mk-icon { width: 32px; height: 32px; flex: none; }

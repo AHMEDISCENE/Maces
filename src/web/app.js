@@ -639,8 +639,10 @@ function folderTabs() {
   const inApp = appChats().map((c) => c.id);
   if (tgOn()) bar.append(appSwitch(() => { if (S.folder && !appFolders().some((f) => f.id === S.folder)) S.folder = 0; renderChatList(); }));
   bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(inApp)), ...appFolders().map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
-  bar.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
-  if (S.folder) bar.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
+  // + and Edit ride at the end of the chips, so they never sit on top of a folder's name.
+  const scroll = bar.querySelector(".cf-scroll");
+  scroll.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
+  if (S.folder) scroll.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
 }
 function editFolder(f, preselect = null) {
   const m = $("modal"); m.textContent = "";
@@ -1428,11 +1430,13 @@ function swipeReply(row, go) {
   row.addEventListener("touchmove", (ev) => {
     if (mode === "no") return;
     const mx = ev.touches[0].clientX - x0, my = ev.touches[0].clientY - y0;
-    if (!mode) { if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; mode = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.3 ? "x" : "no"; if (mode === "no") return; }
+    if (!mode) { if (Math.abs(mx) < 8 && Math.abs(my) < 8) return; mode = Math.abs(mx) > Math.abs(my) * 1.3 ? "x" : "no"; if (mode === "no") return; }
     ev.preventDefault();
-    dx = Math.min(LIMIT, Math.max(0, mx * 0.75));
+    // Either way works: right or left, like WhatsApp. The reply sign shows on the side you pull from.
+    const v = Math.max(-LIMIT, Math.min(LIMIT, mx * 0.75)); dx = Math.abs(v);
     if (!hint) { hint = el("span", { class: "sw-hint", "aria-hidden": "true" }, icon("reply", 16)); row.prepend(hint); row.classList.add("swiping"); }
-    row.style.transform = `translateX(${dx}px)`;
+    hint.classList.toggle("from-right", v < 0);
+    row.style.transform = `translateX(${v}px)`;
     hint.style.opacity = String(Math.min(1, dx / FIRE));
     const armed = dx >= FIRE;
     if (armed && !hint.classList.contains("armed")) navigator.vibrate?.(8);
@@ -1550,12 +1554,16 @@ async function saveSticker(messageId) {
 function stickerBtn(k, saved, onHold) {
   let t = null, held = false;
   const hold = () => { held = true; navigator.vibrate?.(10); onHold(); };
-  return el("button", { type: "button", class: "stk", "aria-label": saved ? "Send this saved sticker. Press and hold to remove it" : "Send this sticker. Press and hold to save it",
+  const btn = el("button", { type: "button", class: "stk", "aria-label": saved ? "Send this saved sticker. Press and hold to remove it" : "Send this sticker. Press and hold to save it",
     onclick: (ev) => { ev.stopPropagation(); if (held) { held = false; return; } sendSticker(k, saved); },
     oncontextmenu: (ev) => { ev.preventDefault(); ev.stopPropagation(); if (!t && !held) hold(); },
     onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; held = false; t = setTimeout(() => { t = null; hold(); }, 480); },
     onpointerup: () => { clearTimeout(t); t = null; }, onpointercancel: () => { clearTimeout(t); t = null; }, onpointerleave: () => { clearTimeout(t); t = null; } },
     el("img", { src: k.url, alt: "", loading: "lazy", decoding: "async" }));
+  // With a mouse: a small star (save) or cross (remove) in the corner, shown on hover.
+  const corner = el("button", { type: "button", class: "stk-sv" + (saved ? " rm" : ""), "aria-label": saved ? "Remove from saved stickers" : "Save this sticker", title: saved ? "Remove from saved" : "Save sticker",
+    onclick: (ev) => { ev.stopPropagation(); onHold(); } }, icon(saved ? "x" : "star", 14));
+  return el("div", { class: "stk-cell" }, btn, corner);
 }
 async function drawStickers(pop, host) {
   const grid = el("div", { class: "stk-grid", "aria-live": "polite" }, el("p", { class: "muted small em-load", text: "Loading stickers…" }));
@@ -1572,7 +1580,7 @@ async function drawStickers(pop, host) {
       }))] : []),
       ...(recent.length ? [saved.length ? head("Recent") : "", ...recent.map((k) => stickerBtn(k, false, async () => { if (await saveSticker(k.id)) redraw(); }))] : []),
       ...(!saved.length && !recent.length ? [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days, ready to send again. Press and hold one to save it for good." })]
-        : !saved.length ? [el("p", { class: "muted small stk-tip", text: "Press and hold a sticker to save it." })] : []));
+        : !saved.length ? [el("p", { class: "muted small stk-tip", text: matchMedia("(hover: hover)").matches ? "Hover a sticker and tap the star to save it." : "Press and hold a sticker to save it." })] : []));
   } catch (e) { grid.replaceChildren(el("p", { class: "muted small em-none", text: errText(e) })); }
 }
 async function sendSticker(k, saved = false) {
@@ -2375,8 +2383,12 @@ function renderNotes() {
       el("button", { type: "button", class: "nt-chip" + (!S.noteFilter ? " on" : ""), "aria-pressed": String(!S.noteFilter), onclick: () => { S.noteFilter = null; renderNotes(); } }, `All ${S.notes.length}`),
       ...NOTE_TAGS.filter(([k]) => used.has(k)).map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (S.noteFilter === k ? " on" : ""), "aria-pressed": String(S.noteFilter === k), onclick: () => { S.noteFilter = S.noteFilter === k ? null : k; renderNotes(); } }, l))) : "",
     list);
-  if (!S.notes.length) list.append(el("p", { class: "nt-empty", text: "Your notes on this chat show here, newest first. Who calls well, your rules, coins to watch." }));
-  for (const n of shown) list.append(d.editing === n.id ? noteComposer(id, d, true) : noteItem(n, false));
+  // The newest 3; the rest wait behind "Show more" (a note being edited always shows).
+  const all = S.notesAll === id;
+  const first = all ? shown : shown.filter((n, i) => i < 3 || d.editing === n.id);
+  for (const n of first) list.append(d.editing === n.id ? noteComposer(id, d, true) : noteItem(n, false));
+  if (shown.length > first.length || (all && shown.length > 3)) list.append(el("button", { type: "button", class: "link small nt-more",
+    onclick: () => { S.notesAll = all ? null : id; renderNotes(); } }, all ? "Show fewer" : `Show ${shown.length - first.length} more`));
 }
 // The writing box: text, then a row to tag it, add a tick box, link a token or a quote.
 function noteComposer(convoId, d, editing) {
@@ -4158,14 +4170,15 @@ async function openSettings(goTo = null) {
   // Coins you keep to yourself: pick from what you hold; hidden coins never show to others.
   const hidden = new Set((sh?.hiddenTokens || []).filter((h) => h.conversationId == null).map((h) => h.tokenAddress));
   const held = (pf?.portfolio?.holdings || []).filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
-  const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Coins others can see" });
+  const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Portfolio coins others can see" });
+  const sumText = () => held.length ? `${held.filter((x) => !hidden.has(x.address)).length} of ${held.length} coins show in chats you share with` : "Coins in your wallets show here";
   for (const x of held) {
-    const r = el("div", { class: "setting set-chat", role: "listitem" }, tokenIcon({ symbol: x.symbol, address: x.address }),
+    const r = el("div", { class: "setting set-chat", role: "listitem" }, payIcon({ symbol: x.symbol, address: x.address, imageUrl: x.imageUrl }),
       el("div", {}, el("b", { text: x.symbol || short(x.address) }), el("div", { class: "d", text: hidden.has(x.address) ? "Hidden from everyone" : "Shown in chats you share with" })));
     const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(x.address), disabled: judge, onchange: async () => {
       box.disabled = true;
       try { await api(box.checked ? "DELETE" : "POST", "/api/sharing/hidden", { tokenAddress: x.address }); if (box.checked) hidden.delete(x.address); else hidden.add(x.address);
-        r.querySelector(".d").textContent = box.checked ? "Shown in chats you share with" : "Hidden from everyone"; savedTick(r); }
+        r.querySelector(".d").textContent = box.checked ? "Shown in chats you share with" : "Hidden from everyone"; sum.textContent = sumText(); savedTick(r); }
       catch (e) { box.checked = !box.checked; toast(errText(e)); } box.disabled = false; } });
     r.append(box); coins.append(r);
   }
@@ -4173,7 +4186,17 @@ async function openSettings(goTo = null) {
     el("div", {}, el("b", { class: "ca", text: short(h.tokenAddress) }), el("div", { class: "d", text: h.conversationId ? "Hidden in one chat" : "Hidden from everyone · not in your wallets now" })),
     el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
   if (!coins.childElementCount) coins.append(el("p", { class: "muted small", text: "Coins in your wallets show here. Switch one off to keep it to yourself." }));
-  privacy.append(el("h4", { class: "set-sub", text: "Coins others can see" }), coins);
+  // Your portfolio's coins open in their own window, so a long list never pushes the rest of Settings down.
+  const sum = el("span", { text: sumText() });
+  const pickCoins = () => {
+    const m = $("modal"); m.textContent = "";
+    m.append(el("div", { class: "card cf-card pf-coins" }, el("h2", { text: "Portfolio" }),
+      el("p", { class: "small muted", text: "Switch a coin off to keep it to yourself. It disappears from your portfolio in every chat, and your totals leave it out." }),
+      coins, el("div", { class: "row cf-acts" }, el("span", { class: "grow" }), el("button", { class: "btn primary", text: "Done", onclick: closeModal }))));
+    showDialog(m);
+  };
+  privacy.append(el("div", { class: "setting" }, el("div", {}, el("b", { text: "Portfolio" }), el("div", { class: "d" }, sum)),
+    el("button", { class: "btn small", text: "Choose coins", onclick: pickCoins })));
   body.append(privacy);
 
   // ---- Chats: every chat you follow. Its switch shares your portfolio there; open it for that chat's options. ----
@@ -4188,9 +4211,9 @@ async function openSettings(goTo = null) {
     const list = el("div", { class: "set-chats", role: "list", "aria-label": "Your chats" });
     // WhatsApp and Telegram chats are listed apart, on their own tab.
     let setApp_ = S.app;
-    const tabs = tgOn() ? el("div", { class: "seg set-app-tabs", role: "tablist", "aria-label": "Chat app" }) : "";
+    const tabs = tgOn() ? el("div", { class: "cf-tabs set-app-tabs", role: "tablist", "aria-label": "Chat app" }) : "";
     const drawTabs = () => tabs && tabs.replaceChildren(...[["whatsapp", "WhatsApp"], ["telegram", "Telegram"]].map(([k, label]) =>
-      el("button", { type: "button", role: "tab", "aria-selected": String(setApp_ === k), class: setApp_ === k ? "on" : "", onclick: () => { setApp_ = k; drawTabs(); drawChats(); } }, icon(k === "telegram" ? "tg" : "wa", 15), el("span", { text: label }))));
+      el("button", { type: "button", role: "tab", "aria-selected": String(setApp_ === k), class: "cf-tab" + (setApp_ === k ? " on" : ""), onclick: () => { setApp_ = k; drawTabs(); drawChats(); } }, icon(k === "telegram" ? "tg" : "wa", 15), el("span", { text: label }))));
     drawChats = () => {
       const mine = tgOn() ? (S.convos || []).filter((c) => appOf(c) === setApp_) : (S.convos || []);
       list.replaceChildren(...mine.map((c) => {
