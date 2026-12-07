@@ -2534,12 +2534,9 @@ function renderNotes() {
       el("button", { type: "button", class: "nt-chip" + (!S.noteFilter ? " on" : ""), "aria-pressed": String(!S.noteFilter), onclick: () => { S.noteFilter = null; renderNotes(); } }, `All ${S.notes.length}`),
       ...NOTE_TAGS.filter(([k]) => used.has(k)).map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (S.noteFilter === k ? " on" : ""), "aria-pressed": String(S.noteFilter === k), onclick: () => { S.noteFilter = S.noteFilter === k ? null : k; renderNotes(); } }, l))) : "",
     list);
-  // The newest 3; the rest wait behind "Show more" (a note being edited always shows).
-  const all = S.notesAll === id;
-  const first = all ? shown : shown.filter((n, i) => i < 3 || d.editing === n.id);
+  // The newest 3 (a note being edited always shows). The rest are one tap away under "All notes" in the header.
+  const first = shown.filter((n, i) => i < 3 || d.editing === n.id);
   for (const n of first) list.append(d.editing === n.id ? noteComposer(id, d, true) : noteItem(n, false));
-  if (shown.length > first.length || (all && shown.length > 3)) list.append(el("button", { type: "button", class: "link small nt-more",
-    onclick: () => { S.notesAll = all ? null : id; renderNotes(); } }, all ? "Show fewer" : "Show all notes"));
 }
 // The writing box: text, then a row to tag it, add a tick box, link a token or a quote.
 function noteComposer(convoId, d, editing) {
