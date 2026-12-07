@@ -293,7 +293,10 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
           amount: x.amount,
           valueUsd: x.r.volume_usd,
           at: x.r.block_time,
-          risk: { level: risk.level, reasons: risk.reasons, liquidityUsd: reserves.get(x.token) ?? null },
+          // SOL and the main stablecoins: the card says so instead of running a coin risk check on them.
+          major: CONCENTRATION_EXEMPT.has(x.token),
+          risk: { level: risk.level, reasons: risk.reasons, liquidityUsd: reserves.get(x.token) ?? null,
+            passed: risk.checks.filter((c) => c.level === "ok").length, checked: risk.checks.filter((c) => c.level !== "not_checked").length },
         };
       }),
       attribution: "Data by CoinGecko",

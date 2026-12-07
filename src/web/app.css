@@ -460,7 +460,7 @@ tr:last-child td { border-bottom: 0; }
   .data, .ws.swapped .data { height: auto; padding: 0 14px 24px; gap: 12px; overflow: visible; }
   .m-ov-title { display: block; font-size: 28px; font-weight: 700; color: var(--t-ink); margin: 20px 4px 4px; }
   .data .card { border: 0; }
-  .data .card.market { background: var(--t-tint); border-radius: var(--r-m); padding: 12px 14px 16px; color: var(--t-ink); }
+  .data .card.market { background: var(--t-surface); border-radius: var(--r-m); padding: 16px; color: var(--t-ink); }
   .market-top { flex-wrap: wrap; }
   .market-top h3 { font-size: 17px; }
   .search { max-width: none; flex-basis: 100%; background: var(--t-surface); border: 0; border-radius: var(--r-m); }
@@ -549,7 +549,7 @@ body.judge .sharing-card button, body.judge .market-row .acts button, body.judge
 .mk-tf button.on { background: #d8f694; font-weight: 700; }
 .mk-chart { position: relative; margin-top: 12px; padding-right: 48px; }
 .mk-plot { position: relative; height: 120px; }
-.mk-plot svg { width: 100%; height: 100%; display: block; }
+.mk-plot > svg { width: 100%; height: 100%; display: block; }
 .mk-y { position: absolute; top: 0; right: 0; width: 46px; height: 120px; }
 .mk-y span { position: absolute; left: 0; transform: translateY(-50%); font-size: 11px; color: #536878; font-variant-numeric: tabular-nums; }
 .mk-x { display: flex; justify-content: space-between; font-size: 11px; color: #536878; margin-top: 8px; }
@@ -2876,3 +2876,69 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (hover: none) { .stk-sv { display: none; } }
 .pf-coins .set-chats { max-height: min(56vh, 460px); overflow-y: auto; overscroll-behavior: contain; margin: 4px -4px 0; padding: 0 4px; }
 .pf-coins .mk-icon { width: 32px; height: 32px; flex: none; }
+
+/* ==== Market view pass (critique 2026-12-07) ====
+   One corner scale for everything in Market: chips 6, controls and tiles 10, cards 14, panels 18, sheets 22.
+   Cards pad 16, tiles 12. These come last on purpose so they settle the older, repeated rules above. */
+:root { --mr-chip: 6px; --mr-ctl: 10px; --mr-card: 14px; --mr-panel: 18px; --mr-sheet: 22px; }
+.mk-card, .mk-risk, .strip, .data .card.market, .call-card { border-radius: var(--mr-card); }
+.mk-card { padding: 16px; }
+.mk-stats > div:not(.mk-ca):not(.mk-links) { border-radius: var(--mr-ctl); padding: 12px; }
+.mk-btn, .mk-verdict, .mk-tf, .mk-actions .mk-form .btn, .mk-actions .mk-form .seg, .mpin-q, .mpin-end .mpin-q, .data .card.market .btn { border-radius: var(--mr-ctl); }
+.mk-tf button { border-radius: calc(var(--mr-ctl) - 3px); }
+.mk-pill, .chart-pin b, .chart-level { border-radius: var(--mr-chip); }
+.mk-actions .mk-form { border-radius: var(--mr-card); }
+.mk-actions { border-radius: var(--mr-sheet) var(--mr-sheet) 0 0; }
+
+/* Chart: the call pin's arrow stays arrow-sized (the plot's svg rule used to blow it up). */
+.chart-pin b { display: inline-flex; align-items: center; gap: 3px; }
+.chart-pin b svg { width: 9px; height: 9px; flex: none; }
+/* Price alert levels are teal: red and amber belong to risk. */
+.chart-level { color: #087f76; background: color-mix(in srgb, #087f76 12%, var(--mk-surface, #fff)); }
+[data-theme="night"] .chart-level { color: #7fd6cc; }
+[data-theme="night"] .mk-alertline { stroke: #7fd6cc; }
+[data-theme="night"] .mk-callline { stroke: #a9c4ed; }
+
+/* Verdict: the reason is never cut off. It wraps under the meter instead. */
+.mk-verdict { align-items: flex-start; height: auto; }
+.mk-verdict .b { padding-top: 3px; }
+.mk-verdict-t { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; }
+.mk-verdict > svg { margin-top: 3px; }
+
+/* Risk frozen at the call: hollow bars, and the words "at call" on screen. */
+.b.at .rm-bar i.on { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rm); }
+
+/* Action bar buttons all carry an icon. */
+.mk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.mk-btn svg { flex: none; }
+
+/* Trade card */
+.strip { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.strip.major { background: var(--panel); }
+.strip .tr-top { margin-bottom: 0; }
+.strip .tr-main { display: flex; align-items: center; gap: 12px; }
+.strip .tr-main .mk-icon { width: 36px; height: 36px; flex: none; }
+.strip .tr-t { flex: 1; min-width: 0; }
+.strip .tr-t h4 { font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
+.strip .val { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.strip .why { font-size: 13px; }
+.strip .meta { margin-top: 2px; }
+
+/* Phone: one row of four buttons, icon over label, so the bar stops covering the page. */
+@media (max-width: 640px) {
+  .mk-btns.four { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .mk-btns.four .mk-btn { flex-direction: column; gap: 4px; height: 58px; padding: 0 2px; font-size: 12px; line-height: 1.1; }
+  .mk-btns.four .mk-btn svg { width: 18px; height: 18px; }
+}
+/* Touch: 44px targets for timeframes and the explorer links. */
+@media (pointer: coarse) {
+  .mk-tf button { height: 40px; min-width: 44px; }
+  .mk-links a { display: inline-flex; align-items: center; min-height: 44px; }
+}
+
+/* Mini price charts keep a fixed size instead of stretching across the row on phones. */
+.mpin-spark, .hl-row .mpin-spark { width: 80px; justify-self: end; }
+.mpin-spark svg, .hl-row .mpin-spark svg { width: 80px; }
+.mpin-spark .sp-area { opacity: .1; }
+[data-theme="night"] .chart-pin.short b { background: var(--mk-surface, #14213a); color: var(--mk-ink, #eff4fb); box-shadow: inset 0 0 0 1.5px #a9c4ed; }
+[data-theme="night"] .chart-pin.short i { background: var(--mk-surface, #14213a); box-shadow: 0 0 0 2px #a9c4ed; }

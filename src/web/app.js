@@ -1913,13 +1913,23 @@ function renderStrip() {
   box.append(stripCard(a));
 }
 function stripCard(a) {
-  const lvl = a.risk.level;
-  const why = riskWhy(lvl, a.risk.reasons);
-  return el("div", { class: "strip " + lvl },
-    el("div", { class: "tag lvl-" + lvl }, el("i", { class: "ldot", "aria-hidden": "true" }), LEVEL[lvl]), el("div", { class: "muted small", style: "text-align:right", text: ago(a.at) }),
-    el("h4", { text: `${a.isYou ? "You" : a.who || "Someone"} ${a.side} ${compact(a.amount)} ${a.token.symbol}` }), el("div", { class: "val", text: usd(a.valueUsd, { whole: num(a.valueUsd) >= 100 }) }),
-    el("div", { class: "why", text: why }),
-    el("div", { class: "meta" }, el("span", { class: "meta-t" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · always check the contract, names can be copied"),
+  const lvl = a.risk.level; const sym = a.token.symbol || short(a.token.address);
+  const who = a.isYou ? "You" : a.who || "A member";
+  const val = num(a.valueUsd);
+  // The token amount only adds something when it isn't about the same as the dollar value.
+  const amt = val && Math.abs(num(a.amount) / val - 1) < 0.02 ? null : `${compact(a.amount)} ${sym}`;
+  const flagged = !a.major && lvl !== "ok";
+  const why = a.major ? "Major coin, no risk check needed"
+    : lvl === "ok" ? (a.risk.checked ? `${a.risk.passed} of ${a.risk.checked} checks passed` : "Checks clear") : riskWhy(lvl, a.risk.reasons);
+  return el("div", { class: "strip " + (a.major ? "major" : lvl) },
+    el("div", { class: "card-top tr-top" }, el("span", { class: "card-k", text: "Latest trade" }), a.major ? null : badge(lvl)),
+    el("div", { class: "tr-main" }, tokenIcon({ symbol: sym, address: a.token.address }),
+      el("div", { class: "tr-t" }, el("h4", { text: `${who} ${a.side} ${sym}` }),
+        el("div", { class: "muted small", text: [ago(a.at), amt].filter(Boolean).join(" · ") })),
+      el("div", { class: "val", text: usd(a.valueUsd, { whole: val >= 100 }) })),
+    el("div", { class: "why" + (a.major ? " muted" : "") , text: why }),
+    el("div", { class: "meta" },
+      flagged ? el("span", { class: "meta-t" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · names can be copied, check it") : null,
       el("button", { type: "button", class: "link small meta-go", onclick: () => openMarket(null, a.token.address) }, "Open in Market", icon("out", 12))));
 }
 
@@ -2158,7 +2168,10 @@ function pinRisk(c) {
   const now = S.riskNow?.[c.token.address];
   const level = now ? now.level : c.riskAtCall.level;
   const why = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at call · ${riskWhy(level, c.riskAtCall.reasons)}`;
-  const b = badge(level); b.classList.add("pc-risk"); b.title = why; b.setAttribute("aria-label", "Risk: " + why);
+  // Risk frozen at the call reads differently from a fresh check: hollow bars and "at call" on screen,
+  // not only in a tooltip that phones never show.
+  const b = badge(level, now ? null : `${LEVEL[level] || level} at call`); b.classList.add("pc-risk"); if (!now) b.classList.add("at");
+  b.title = why; b.setAttribute("aria-label", "Risk: " + why);
   return b;
 }
 function pinCard(c, slot, total) {
@@ -3199,8 +3212,8 @@ async function showToken(box, address, focus) {
   // Other tokens get a short note and a way over to SOL, ETH or BTC.
   const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, chat) : noPerpForm(tk, box);
   const tradeBtn = el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade");
-  const pinBtn = el("button", { class: "mk-btn", text: "Pin call", "aria-expanded": "false", onclick: () => show(pinForm) });
-  const alertBtn = el("button", { class: "mk-btn", text: "Price alert", "aria-expanded": "false", onclick: () => show(alertForm) });
+  const pinBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(pinForm) }, icon("pin", 16), "Pin call");
+  const alertBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(alertForm) }, icon("bell", 16), "Price alert");
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
   const pairs = [[swap.form, swapBtn], [perp.form, tradeBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
   // Every panel has its own close button too.
@@ -3981,12 +3994,12 @@ async function drawChart(box, tk, frame) {
   const overlay = el("div", { class: "chart-pins" });
   for (const { p, label } of lines) {
     if (p > hi || p < lo) continue;
-    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(p), y2: y(p), stroke: "#ad832d", "stroke-width": 1, "stroke-dasharray": "4 3", "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: 0, x2: W, y1: y(p), y2: y(p), stroke: "#087f76", "stroke-width": 1, "stroke-dasharray": "4 3", class: "mk-alertline", "vector-effect": "non-scaling-stroke" }));
     overlay.append(el("span", { class: "chart-level", style: `top:${(y(p) / H * 100).toFixed(2)}%`, text: label }));
   }
   for (const { c, t, p } of inRange) {
     const left = (xt(t) / W * 100).toFixed(2), top = (y(p) / H * 100).toFixed(2);
-    svg.append(svgEl("line", { x1: xt(t), x2: xt(t), y1: 0, y2: H, stroke: bearish(c.direction) ? "#a33c31" : "#173b56", "stroke-width": 1, "stroke-dasharray": "2 3", "vector-effect": "non-scaling-stroke" }));
+    svg.append(svgEl("line", { x1: xt(t), x2: xt(t), y1: 0, y2: H, stroke: "#173b56", "stroke-width": 1, "stroke-dasharray": "2 3", class: "mk-callline", "vector-effect": "non-scaling-stroke" }));
     const who = c.caller.isYou ? "You" : (c.caller.name || "Member");
     const tip = `${dirLabel(c.direction || "long")} by ${who} · ${price(c.priceAtCallUsd)} entry · ${ago(c.calledAt)}` + (c.note ? ` · “${c.note}”` : "");
     overlay.append(el("span", { class: "chart-pin " + (bearish(c.direction) ? "short" : "long") + (Number(left) > 70 ? " flip" : ""), style: `left:${left}%;top:${top}%`, title: tip, tabindex: "0", "aria-label": tip },
