@@ -97,8 +97,9 @@ const badge = (l, text) => {
 };
 // A small info dot: hover (or tap) it to see what each meter fill means.
 const KEY_ROWS = [["ok", "OK", "Every check passed"], ["caution", "Caution", "Something to look at before buying"], ["danger", "Danger", "A known way to lose money"], ["not_checked", "Not checked", "No data yet. Unknown is never treated as safe"]];
-function riskKey() {
-  const btn = el("button", { type: "button", class: "rk-dot", "aria-label": "What the risk meter means", "aria-expanded": "false" }, icon("info", 14));
+// A small (i) dot: hover it (or tap it) to read an explanation, instead of a line of text always on screen.
+function popDot(label, build) {
+  const btn = el("button", { type: "button", class: "rk-dot", "aria-label": label, "aria-expanded": "false" }, icon("info", 14));
   let pop = null;
   const close = () => { pop?.remove(); pop = null; btn.setAttribute("aria-expanded", "false"); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); removeEventListener("scroll", close, true); };
   const away = (ev) => { if (!pop?.contains(ev.target) && !btn.contains(ev.target)) close(); };
@@ -106,10 +107,7 @@ function riskKey() {
   const open = () => {
     if (pop) return;
     document.querySelector(".rk-pop")?.remove();
-    const at = badge("caution"); at.classList.add("at");
-    pop = el("div", { class: "rk-pop", role: "tooltip" }, el("b", { class: "rk-h", text: "Risk meter" }),
-      ...KEY_ROWS.map(([l, name, d]) => el("div", { class: "rk-row" }, badge(l), el("span", {}, el("b", { text: name }), el("small", { text: d })))),
-      el("div", { class: "rk-row" }, at, el("span", {}, el("b", { text: "Hollow bars" }), el("small", { text: "The risk when the call was made, not now" }))));
+    pop = el("div", { class: "rk-pop", role: "tooltip" }, ...build());
     document.body.append(pop);
     const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w + 8)) + "px";
@@ -122,6 +120,15 @@ function riskKey() {
   btn.addEventListener("focus", open); btn.addEventListener("blur", close);
   btn.addEventListener("click", (ev) => { ev.stopPropagation(); pop ? close() : open(); });
   return btn;
+}
+const infoDot = (label, text) => popDot(label, () => [el("p", { class: "rk-p", text })]);
+function riskKey() {
+  return popDot("What the risk meter means", () => {
+    const at = badge("caution"); at.classList.add("at");
+    return [el("b", { class: "rk-h", text: "Risk meter" }),
+      ...KEY_ROWS.map(([l, name, d]) => el("div", { class: "rk-row" }, badge(l), el("span", {}, el("b", { text: name }), el("small", { text: d })))),
+      el("div", { class: "rk-row" }, at, el("span", {}, el("b", { text: "Hollow bars" }), el("small", { text: "The risk when the call was made, not now" })))];
+  });
 }
 // Unknown is never safe: "Checks clear" is only ever said about an OK result.
 const NO_DATA = "Not enough data to check this token";
@@ -1940,7 +1947,7 @@ function renderStrip() {
   const box = $("risk-strip"); box.textContent = "";
   const a = S.activity[0];
   if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from members in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
-  box.append(stripCard(a));
+  box.append(withTradesBig(stripCard(a), S.activity));
 }
 function stripCard(a) {
   const lvl = a.risk.level; const sym = a.token.symbol || short(a.token.address);
@@ -1961,6 +1968,26 @@ function stripCard(a) {
     el("div", { class: "meta" },
       flagged ? el("span", { class: "meta-t" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · names can be copied, check it") : null,
       el("button", { type: "button", class: "link small meta-go", onclick: () => openMarket(null, a.token.address) }, "Open in Market", icon("out", 12))));
+}
+
+// More than one trade: the card opens larger with every recent trade and its risk.
+function withTradesBig(card, list) {
+  if ((list || []).length > 1) card.querySelector(".tr-top").append(expandable(card, "Trades", () => openTradesBig(list)));
+  return card;
+}
+function openTradesBig(list) {
+  bigCard("xc-trades", "Trades", `${list.length} in the last two weeks · newest first`, (body) => {
+    body.append(el("ul", { class: "xt-list", "aria-label": "Recent trades" }, ...list.map((a) => {
+      const sym = a.token.symbol || short(a.token.address); const val = num(a.valueUsd);
+      const amt = val && Math.abs(num(a.amount) / val - 1) < 0.02 ? null : `${compact(a.amount)} ${sym}`;
+      return el("li", {}, el("button", { type: "button", class: "xt-row", onclick: () => { closeBig(); openMarket(null, a.token.address); } },
+        payIcon({ symbol: sym, address: a.token.address }),
+        el("span", { class: "xt-t" }, el("b", { text: `${a.isYou ? "You" : a.who || "A member"} ${a.side} ${sym}` }),
+          el("span", { class: "muted small", text: [ago(a.at), amt].filter(Boolean).join(" · ") })),
+        a.major ? el("span", { class: "muted small", text: "Major coin" }) : badge(a.risk.level),
+        el("b", { class: "xt-v", text: usd(a.valueUsd, { whole: val >= 100 }) })));
+    })));
+  }, riskKey());
 }
 
 // ---- Market card ----
@@ -2362,6 +2389,7 @@ function renderCalls() {
   renderPinBar();
   loadBoard();
 }
+const SCORE_NOTE = "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls.";
 // ---- Cards that open larger: tap a card's empty space (or its expand button) for more detail ----
 function expandable(box, label, open) {
   box.classList.add("x-able");
@@ -2417,8 +2445,8 @@ function openBoardBig() {
           el("span", { text: `${dirLabel(r.direction || "long")} ${r.symbol || "?"}` }), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
-    body.append(list, el("p", { class: "muted small board-note", text: "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls." }));
-  });
+    body.append(list);
+  }, infoDot("How calls are scored", SCORE_NOTE));
 }
 let alertsBig = null;
 function openAlertsBig() {
@@ -2445,7 +2473,7 @@ function renderBoard() {
   const b = S.board;
   const xb = b && !b.failed && b.callers.length ? expandable(box, "Top callers", openBoardBig) : null;
   if (!xb) { box.classList.remove("x-able"); box.onclick = null; }
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Top callers · ${b?.days || 30} days` }),
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, `Top callers · ${b?.days || 30} days`, infoDot("How calls are scored", SCORE_NOTE)),
     el("span", { class: "card-acts" }, el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call"), xb)));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
@@ -2460,7 +2488,7 @@ function renderBoard() {
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
       el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
   });
-  box.append(list, el("p", { class: "muted small board-note", text: "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls." }));
+  box.append(list);
 }
 
 // ---- Price alerts ----
@@ -2748,7 +2776,7 @@ function renderHistory() {
   const hide = async (callId) => {
     try { await api("POST", "/api/coin-alerts/history/hide", { conversationId: S.convoId, callId }); loadPriceAlerts(); } catch (e) { toast(errText(e)); }
   };
-  box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { text: "History" }), el("p", { class: "muted small", text: "Unpinned and ended calls from the last 30 days" })),
+  box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { class: "rk-wrap" }, "History", infoDot("About History", "Calls in this chat that were unpinned or ended in the last 30 days. Clearing them only changes your view."))),
     el("button", { type: "button", class: "link small", onclick: async () => { if (await confirmBox({ title: "Clear history?", body: "Clears these calls from your History in this chat. Nobody else's changes.", ok: "Clear history" })) hide(null); } }, "Clear history")));
   const list = el("ul", { class: "al-rows" });
   for (const x of h) list.append(el("li", { class: "al-row hist" },
@@ -3112,8 +3140,7 @@ async function openShareCard(m, h) {
   };
   const m2 = $("modal"); m2.textContent = "";
   const box = el("div", { class: "card share-card" }); m2.append(box);
-  box.append(el("div", { class: "share-top" }, el("h2", { text: "Share your P&L" }), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
-    el("p", { class: "muted small", text: "Shows multiples only, like 1.35x. No dollar amounts, no wallet address." }),
+  box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "Multiples only, like 1.35x. No dollar amounts, no wallet address.")), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
     el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} over the last ${RANGE_WORDS[h.range]}` }),
     el("div", { class: "share-acts" },
       el("button", { type: "button", class: "btn share-x", onclick: async () => {
@@ -3856,7 +3883,7 @@ function renderMyTrades() {
   const a = S.gen.activity;
   if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "Loading your trades…" }))); return; }
   if (!a.length) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from your wallets in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
-  box.append(stripCard(a[0]));
+  box.append(withTradesBig(stripCard(a[0]), a));
   if (a.length > 1) box.append(el("ul", { class: "card tr-list", "aria-label": "Your earlier trades" }, ...a.slice(1, 6).map((t) => el("li", {},
     el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
       el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
@@ -3868,7 +3895,7 @@ function renderMyTrades() {
 function renderRecord() {
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const r = S.gen.record;
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k", text: `Your record · ${r?.days || 30} days` })));
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, `Your record · ${r?.days || 30} days`, infoDot("How calls are scored", "Tap a chat to open it. Short and Sell calls win when the price falls."))));
   if (!r) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (!r.total) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short in any chat. Your results from every chat add up here." })); return; }
   const t = r.total, avg = Number(t.avgPct);
@@ -3886,7 +3913,7 @@ function renderRecord() {
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` })),
       el("span", { class: "board-avg " + (a > 0 ? "win" : a < 0 ? "loss" : "") }, `${a > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" })))));
   });
-  box.append(list, el("p", { class: "muted small board-note", text: "Tap a chat to open it. Short and Sell calls win when the price falls." }));
+  box.append(list);
 }
 // Notes card in General: your newest notes from every chat.
 function renderNotesAll() {
@@ -3945,12 +3972,12 @@ function renderPerps() {
   box.hidden = false;
   box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: ps.length ? `${ps.length} open · Jupiter Perps` : "Jupiter Perps" })));
   if (!ps.length) {
-    box.append(el("p", { class: "muted small pp-empty", text: "Go long or short on SOL, ETH or BTC with leverage, signed by your own wallet." }),
-      el("button", { type: "button", class: "link small", onclick: () => openMarket(null, SOL_MINT, "trade") }, icon("plus", 13), "Open a trade"));
+    box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on SOL, ETH or BTC with leverage, signed by your own wallet."));
+    box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, SOL_MINT, "trade") }, icon("plus", 13), "Open a trade"));
     return;
   }
-  box.append(el("ul", { class: "pp-list" }, ...ps.map((p) => perpRow(p, () => openPosition(p)))),
-    el("p", { class: "muted small pp-foot", text: "Tap a trade to close it, or set take profit and stop loss." }));
+  box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to close it, or set take profit and stop loss."));
+  box.append(el("ul", { class: "pp-list" }, ...ps.map((p) => perpRow(p, () => openPosition(p)))));
 }
 
 // One open trade: numbers, close, take profit and stop loss, collateral.
@@ -4375,7 +4402,8 @@ async function openSettings(goTo = null) {
       if (!mine.length) list.append(el("p", { class: "muted small", text: tgOn() ? `You don't follow any ${setApp_ === "telegram" ? "Telegram" : "WhatsApp"} chats yet.` : "You don't follow any chats yet." }));
     };
     drawTabs(); drawChats();
-    chats.append(el("p", { class: "d small muted set-lead", text: "Switch a chat on to share your portfolio there. Tap the arrow for that chat's other options." }), tabs, list,
+    chats.querySelector("h3").append(infoDot("About Chats", "Switch a chat on to share your portfolio there. Tap the arrow for that chat's other options."));
+    chats.append(tabs, list,
       judge ? "" : row("Follow more chats", tgOn() ? "Pick more WhatsApp or Telegram chats to show in Maces." : "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: () => { if (tgOn()) setApp(setApp_); openAddChats(); } })),
       judge ? "" : row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   }
