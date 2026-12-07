@@ -2790,17 +2790,17 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 
 /* WhatsApp or Telegram: one round button that flips between them (only when Telegram is set up).
    The folder chips sit to its right, against the + button. */
-.app-sw { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); background: none; color: var(--ink); cursor: pointer; transition: transform .2s ease, background-color .2s ease; }
+.app-sw { flex: none; height: 32px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-m); border: 1px solid var(--border); background: none; color: var(--ink); cursor: pointer; transition: transform .2s ease, background-color .2s ease; }
 .app-sw:hover { background: var(--hover, rgba(0,0,0,.04)); }
-.app-sw:active { transform: rotate(-12deg) scale(.94); }
+.app-sw:active { transform: scale(.94); }
 .app-sw:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
-.cf-tabs:has(.app-sw) .cf-scroll { flex: 0 1 auto; margin-left: auto; }
-@media (min-width: 641px) { .app-sw { width: 28px; height: 28px; } }
-@media (max-width: 640px) { .app-sw { width: 36px; height: 36px; } }
+/* Same size and look as the folder chips beside it, at every width */
+@media (min-width: 641px) { .app-sw { height: 28px; padding: 0 10px; } }
+@media (max-width: 640px) { .app-sw { height: 36px; border-color: transparent; background: var(--t-surface); color: var(--t-ink); } }
 .ob-findrow { display: flex; align-items: center; gap: 8px; }
 .ob-findrow .search { flex: 1; min-width: 0; }
 .ob-app[hidden] { display: none; }
-.ob-app .app-sw { width: 40px; height: 40px; }
+.ob-app .app-sw { height: 40px; padding: 0 14px; }
 .tg-link { display: flex; flex-direction: column; gap: 12px; }
 .tg-link .tg-err:empty, .tg-link .tg-hint:empty { display: none; }
 #ob-use-tg { align-self: flex-start; }
