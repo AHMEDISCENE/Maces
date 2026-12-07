@@ -326,14 +326,24 @@ const TG_STEPS = {
   phone: [["phone", "Type your Telegram number, with country code"], ["bell", "Telegram sends a login code to your Telegram app"], ["key", "Type that code here"]],
 };
 let tgMode = "qr", tgSeq = 0, tgExpires = 0, tgAuto = false;
-async function loadTg() { S.tg = await api("GET", "/api/telegram/status").catch(() => S.tg); return S.tg; }
-function setApp(app) { S.app = app; localStorage.setItem("maces.app", app); }
+async function loadTg() { S.tg = await api("GET", "/api/telegram/status").catch(() => S.tg); markApp(); return S.tg; }
+// Telegram gets its own colours (the same theme in Telegram's sky), so you always know which app you are in.
+function markApp() { if (tgOn() && S.app === "telegram") document.documentElement.dataset.app = "telegram"; else delete document.documentElement.dataset.app; }
+function setApp(app) { S.app = app; localStorage.setItem("maces.app", app); markApp(); }
+let appAnim = false;
 // One button that flips between WhatsApp and Telegram; it shows the app you are looking at.
 // Only there when this server has Telegram set up.
 function appSwitch(onPick) {
   const tg = S.app === "telegram", name = tg ? "Telegram" : "WhatsApp", other = tg ? "WhatsApp" : "Telegram";
+  const ic = icon(tg ? "tg" : "wa", 17);
+  if (appAnim) ic.classList.add("app-in", tg ? "app-in-tg" : "app-in-wa");
   return el("button", { type: "button", class: "app-sw", "data-app": S.app, title: `${name} chats · tap for ${other}`, "aria-label": `Showing ${name} chats. Switch to ${other}`,
-    onclick: () => { setApp(tg ? "whatsapp" : "telegram"); onPick(S.app); } }, icon(tg ? "tg" : "wa", 17));
+    onclick: (ev) => {
+      // The colours change with the same growing circle as the theme switch, from this button.
+      appAnim = true;
+      reveal(ev.currentTarget, () => { setApp(tg ? "whatsapp" : "telegram"); onPick(S.app); });
+      setTimeout(() => { appAnim = false; }, 0);
+    } }, ic);
 }
 async function startTg(box, body, onLinked) {
   const err = box.querySelector(".tg-err"); if (err) err.textContent = "";
@@ -612,8 +622,12 @@ async function loadFolders() {
 function setFolder(id) { S.folder = id; localStorage.setItem("maces.folder", String(id)); renderChatList(); }
 // Each folder has its own colour, by its place in the list; chats in a folder carry it on their edge.
 const FOLDER_COLORS = 6;
-const folderTone = (f) => "fc" + (S.folders.indexOf(f) % FOLDER_COLORS);
+const folderTone = (f) => "fc" + (appFolders(appOf(f)).indexOf(f) % FOLDER_COLORS);
 function folderOf(c) { return S.folders.find((f) => f.chatIds.includes(c.id)) || null; }
+// WhatsApp and Telegram each have their own folders and chats; with Telegram off everything is WhatsApp.
+const appOf = (x) => (tgOn() ? x?.platform || "whatsapp" : S.app);
+const appFolders = (app = S.app) => S.folders.filter((f) => appOf(f) === app);
+const appChats = (app = S.app) => S.convos.filter((c) => appOf(c) === app);
 function folderTabs() {
   let bar = $("chat-folders");
   if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-list").before(bar); }
@@ -621,8 +635,10 @@ function folderTabs() {
   const tab = (id, label, count, tone = "") => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
     tone ? el("i", { class: "cf-dot " + tone, "aria-hidden": "true" }) : "", label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
   const unread = (ids) => S.convos.filter((c) => (!ids || ids.includes(c.id)) && c.unread && c.id !== S.convoId).length;
-  if (tgOn()) bar.append(appSwitch(() => renderChatList()));
-  bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(null)), ...S.folders.map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
+  if (S.folder && !appFolders().some((f) => f.id === S.folder)) S.folder = 0;
+  const inApp = appChats().map((c) => c.id);
+  if (tgOn()) bar.append(appSwitch(() => { if (S.folder && !appFolders().some((f) => f.id === S.folder)) S.folder = 0; renderChatList(); }));
+  bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(inApp)), ...appFolders().map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
   bar.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
   if (S.folder) bar.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
 }
@@ -630,7 +646,8 @@ function editFolder(f, preselect = null) {
   const m = $("modal"); m.textContent = "";
   const name = el("input", { class: "field", value: f?.name || "", maxlength: 24, placeholder: "e.g. Degens", "aria-label": "Folder name" });
   const chosen = new Set(f?.chatIds || (preselect ? [preselect] : []));
-  const list = el("div", { class: "cf-pick" }, ...S.convos.map((c) => {
+  const app = f ? appOf(f) : preselect ? appOf(S.convos.find((c) => c.id === preselect)) : S.app;
+  const list = el("div", { class: "cf-pick" }, ...appChats(app).map((c) => {
     const sw = el("input", { type: "checkbox", role: "switch", checked: chosen.has(c.id), onchange: (ev) => { ev.target.checked ? chosen.add(c.id) : chosen.delete(c.id); } });
     return el("label", { class: "cf-pick-row" }, avatar(c.title, "sm", c.kind === "group", c.pic), el("span", { class: "grow", text: c.title || "Chat" }), sw);
   }));
@@ -639,7 +656,7 @@ function editFolder(f, preselect = null) {
     if (!name.value.trim()) { name.focus(); err.textContent = "Give the folder a name."; return; }
     save.disabled = true;
     try {
-      const body = { name: name.value.trim(), chatIds: [...chosen] };
+      const body = { name: name.value.trim(), chatIds: [...chosen], platform: app };
       const r = f ? await api("PUT", `/api/folders/${f.id}`, body) : await api("POST", "/api/folders", body);
       S.folders = r.folders; closeModal(); setFolder(f ? f.id : r.id);
     } catch (e) { err.textContent = errText(e); save.disabled = false; }
@@ -682,11 +699,11 @@ function chatMenu(c, anchor, row = null) {
     sheet ? el("div", { class: "ci-sh" }, avatar(c.title, "md", c.kind === "group", c.pic), el("b", { text: c.title || "Chat" })) : "",
     item(c.pinned ? "pin-off" : "pin", c.pinned ? "Unpin" : "Pin to top", () => setPinned(c, !c.pinned)),
     el("div", { class: "ci-sep" }),
-    ...S.folders.map((f) => {
+    ...appFolders(appOf(c)).map((f) => {
       const inF = f.chatIds.includes(c.id);
       return item(inF ? "check" : null, f.name, async () => {
         const ids = inF ? f.chatIds.filter((x) => x !== c.id) : [...f.chatIds, c.id];
-        try { S.folders = (await api("PUT", `/api/folders/${f.id}`, { name: f.name, chatIds: ids })).folders; renderChatList(); toast(inF ? `Removed from ${f.name}` : `Added to ${f.name}`); } catch (e) { toast(errText(e)); }
+        try { S.folders = (await api("PUT", `/api/folders/${f.id}`, { name: f.name, chatIds: ids, platform: appOf(f) })).folders; renderChatList(); toast(inF ? `Removed from ${f.name}` : `Added to ${f.name}`); } catch (e) { toast(errText(e)); }
       }, inF ? "on" : "");
     }),
     item("plus", "New folder…", () => editFolder(null, c.id)),
@@ -709,7 +726,7 @@ function renderChatList() {
   folderTabs();
   const nav = $("chat-list"); nav.textContent = "";
   const f = S.folders.find((x) => x.id === S.folder);
-  const inApp = tgOn() ? S.convos.filter((c) => (c.platform || "whatsapp") === S.app) : S.convos;
+  const inApp = appChats();
   const shown = f ? inApp.filter((c) => f.chatIds.includes(c.id)) : inApp;
   if (tgOn() && !f && !shown.length) {
     const tg = S.app === "telegram", linked = (tg ? S.tg : S.wa)?.status === "connected";
@@ -790,7 +807,7 @@ function showNavLabel() {
 // Shows while you scroll and fades out a moment after you stop. Its size follows your speed:
 // a slow scroll keeps it slim and short, a fast flick stretches it longer and wider, and it
 // eases back as you slow down. Drag it to move through a long chat quickly.
-function fastThumb(scroller, when = () => true) {
+function fastThumb(scroller, when = () => true, opts = {}) {
   const isWin = scroller === window;
   const thumb = el("div", { class: "fthumb", "aria-hidden": "true" });
   document.body.append(thumb);
@@ -809,7 +826,7 @@ function fastThumb(scroller, when = () => true) {
     const track = x.r.height - len - pad * 2;
     const y = x.r.top + pad + Math.min(1, Math.max(0, x.top / range)) * track;
     thumb.style.height = len + "px"; thumb.style.width = wide + "px";
-    thumb.style.transform = `translate3d(${x.r.right - wide - 3}px, ${y}px, 0)`;
+    thumb.style.transform = `translate3d(${opts.outside ? x.r.right + 4 : x.r.right - wide - 3}px, ${y}px, 0)`;
     thumb.classList.add("on");
   }
   const kick = () => { if (!raf) raf = requestAnimationFrame(place); };
@@ -842,7 +859,8 @@ function fastThumb(scroller, when = () => true) {
 }
 fastThumb($("messages"));
 // Desktop chat list: the same slim thumb instead of the browser's scroll bar.
-fastThumb($("chat-list"), () => !phone.matches);
+// It runs in the gap beside the list, never over the cards and their coloured edges.
+fastThumb($("chat-list"), () => !phone.matches, { outside: true });
 fastThumb(window, () => phone.matches && document.body.dataset.mview === "list" && $("drawer").hidden);
 $("m-back").addEventListener("click", () => setMView("list"));
 // In a chat the round button searches Market; on Overview it becomes the "show the overview for" picker.
@@ -879,6 +897,17 @@ const THEME_ICON = { blue: "beach", pistachio: "cocktail", night: "night" };
 // A switch spreads the new theme out in a circle from the button you pressed (wherever it sits:
 // top bar on phone, profile row on desktop, or Settings), while the new theme's icon plays its
 // own entrance. Without View Transitions (older browsers) or with reduced motion, it just changes.
+// New colours grow in as a circle from the pressed button to the farthest corner (theme and chat app switches).
+function reveal(from, set) {
+  if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return set();
+  const r = from?.getBoundingClientRect?.();
+  const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : innerHeight / 2;
+  const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const vt = document.startViewTransition(set);
+  vt.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+    { duration: 620, easing: "cubic-bezier(.32,.72,0,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+}
 function applyTheme(t, animate = false, from = null) {
   if (!THEMES[t]) t = "blue";
   const icons = (spin) => {
@@ -893,16 +922,7 @@ function applyTheme(t, animate = false, from = null) {
   };
   const set = () => { document.documentElement.dataset.theme = t; if (animate) icons(true); };
   localStorage.setItem("maces.theme", t);
-  if (animate && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    // The circle starts at the centre of the pressed button and grows to the farthest corner.
-    const r = from?.getBoundingClientRect?.();
-    const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : innerHeight / 2;
-    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    const vt = document.startViewTransition(set);
-    vt.ready.then(() => document.documentElement.animate(
-      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
-      { duration: 620, easing: "cubic-bezier(.32,.72,0,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
-  } else set();
+  if (animate) reveal(from, set); else set();
   // The first time, the icon set is defined further down the script.
   if (!animate) queueMicrotask(() => icons(false));
 }
@@ -4149,8 +4169,14 @@ async function openSettings(goTo = null) {
       return st.shareWithAll && !excluded.has(c.id) && (c.memberCount || 2) <= st.largeGroupLimit; };
     const open = new Set(S.convoId ? [S.convoId] : []);
     const list = el("div", { class: "set-chats", role: "list", "aria-label": "Your chats" });
+    // WhatsApp and Telegram chats are listed apart, on their own tab.
+    let setApp_ = S.app;
+    const tabs = tgOn() ? el("div", { class: "seg set-app-tabs", role: "tablist", "aria-label": "Chat app" }) : "";
+    const drawTabs = () => tabs && tabs.replaceChildren(...[["whatsapp", "WhatsApp"], ["telegram", "Telegram"]].map(([k, label]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": String(setApp_ === k), class: setApp_ === k ? "on" : "", onclick: () => { setApp_ = k; drawTabs(); drawChats(); } }, icon(k === "telegram" ? "tg" : "wa", 15), el("span", { text: label }))));
     drawChats = () => {
-      list.replaceChildren(...(S.convos || []).map((c) => {
+      const mine = tgOn() ? (S.convos || []).filter((c) => appOf(c) === setApp_) : (S.convos || []);
+      list.replaceChildren(...mine.map((c) => {
         const on = isOn(c), expanded = open.has(c.id);
         const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Share my portfolio with ${c.title}`, checked: on, disabled: judge || !sh, onchange: async () => {
           box.disabled = true;
@@ -4169,11 +4195,11 @@ async function openSettings(goTo = null) {
             catch (e) { toast(errText(e)); } } }, "Unfollow")) : "";
         return el("div", { class: "set-chat-item" + (expanded ? " open" : ""), role: "listitem" }, head, panel);
       }));
-      if (!S.convos?.length) list.append(el("p", { class: "muted small", text: "You don't follow any chats yet." }));
+      if (!mine.length) list.append(el("p", { class: "muted small", text: tgOn() ? `You don't follow any ${setApp_ === "telegram" ? "Telegram" : "WhatsApp"} chats yet.` : "You don't follow any chats yet." }));
     };
-    drawChats();
-    chats.append(el("p", { class: "d small muted set-lead", text: "Switch a chat on to share your portfolio there. Tap the arrow for that chat's other options." }), list,
-      judge ? "" : row("Follow more chats", "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: openAddChats })),
+    drawTabs(); drawChats();
+    chats.append(el("p", { class: "d small muted set-lead", text: "Switch a chat on to share your portfolio there. Tap the arrow for that chat's other options." }), tabs, list,
+      judge ? "" : row("Follow more chats", tgOn() ? "Pick more WhatsApp or Telegram chats to show in Maces." : "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: () => { if (tgOn()) setApp(setApp_); openAddChats(); } })),
       judge ? "" : row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   }
   body.append(chats);

@@ -2804,3 +2804,39 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .tg-link { display: flex; flex-direction: column; gap: 12px; }
 .tg-link .tg-err:empty, .tg-link .tg-hint:empty { display: none; }
 #ob-use-tg { align-self: flex-start; }
+
+/* ---- Telegram colours: each theme in a Telegram sky (a reminder of which app you are in). Colour only. ----
+   Blue Hour: clear afternoon blue. Pistachio: dusk plum. After Hours: astronomical dawn. */
+:root[data-app="telegram"] {
+  --t-bg: #e4edf7; --t-tint: #d6e4f3; --t-accent: #b9d3ee; --t-ink: #1d4068; --t-muted: #50657e; --t-line: #d6e4f3;
+  --bg: #e4edf7; --panel: #f6f9fd; --border: #d0dcea; --divider: #e3eaf3; --navy: #2a5d92; --theirs: #e3ebf5; --mine: #cfe1f4;
+  --composer: #e8eff8; --share: #d6e4f3; --link: #2f6aa6;
+  --tg-sky: linear-gradient(180deg, #d3e2f3 0%, #e6edf5 55%, #f1ece2 100%);
+}
+[data-theme="pistachio"][data-app="telegram"] {
+  --t-bg: #f4eef3; --t-tint: #ecdfea; --t-accent: #e6cde0; --t-ink: #3d2240; --t-muted: #6c5468; --t-line: #ecdfea;
+  --bg: #f4eef3; --panel: #fbf8fa; --ink: #2d2230; --ink2: #2d2230; --muted: #6c5468; --border: #e6d8e3; --divider: #ecdfea;
+  --navy: #5e2d5a; --navy-sub: #e6cde0; --theirs: #f2ebf1; --mine: #e9d3e4; --composer: #f2ebf1; --share: #ecdfea; --link: #7a3c72;
+  --tg-sky: linear-gradient(180deg, #efe6f1 0%, #f5ecef 60%, #f9efe8 100%);
+}
+[data-theme="night"][data-app="telegram"] {
+  --t-bg: #0b1026; --t-bg-img: linear-gradient(180deg, #0b1026 0%, #1b2350 40%, #3a3f7a 80%, #6e5a93 100%);
+  --t-surface: #171c43; --t-tint: #2a3064; --t-accent: #c3b7ee; --t-ink: #eff4fb; --t-muted: #c0c3e0; --t-line: #2a3064;
+  --bg: #0b1026; --panel: #121738; --card: #171c43; --muted: #c0c3e0; --border: #2a3064; --divider: #2a3064;
+  --navy: #c3b7ee; --theirs: #171c43; --mine: #2a3064; --composer: #171c43; --share: #2a3064; --link: #c3b7ee;
+}
+[data-app="telegram"]:not([data-theme="night"]) body { background: var(--tg-sky) fixed, var(--bg); }
+
+/* The switch's own icons arrive in character: the plane flies in, the WhatsApp bubble pops and its handset rings. */
+.app-in { transform-box: fill-box; transform-origin: center; }
+.app-in-tg { animation: appTg .55s var(--ease-out) both; }
+.app-in-wa { animation: appWa .55s var(--ease-out) both; }
+.app-in-wa path:last-child { transform-box: fill-box; transform-origin: center; animation: appRing .5s .25s ease-out both; }
+@keyframes appTg { 0% { transform: translate(-9px, 9px) scale(.5); opacity: 0; } 60% { transform: translate(2px, -2px) scale(1.06); opacity: 1; } 100% { transform: none; } }
+@keyframes appWa { 0% { transform: scale(.4) rotate(-25deg); opacity: 0; } 60% { transform: scale(1.1) rotate(6deg); opacity: 1; } 100% { transform: none; } }
+@keyframes appRing { 0%, 100% { transform: none; } 25% { transform: rotate(-14deg); } 50% { transform: rotate(12deg); } 75% { transform: rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .app-in, .app-in path { animation: none !important; } }
+
+/* Settings, Chats: WhatsApp and Telegram on their own tabs */
+.set-app-tabs { display: flex; margin: 4px 0 8px; }
+.set-app-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }

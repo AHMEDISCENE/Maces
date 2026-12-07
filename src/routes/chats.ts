@@ -374,20 +374,22 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
-  const folderBody = z.object({ name: z.string().trim().min(1).max(24), chatIds: z.array(z.number().int().positive()).max(500).default([]) });
+  const folderBody = z.object({ name: z.string().trim().min(1).max(24), chatIds: z.array(z.number().int().positive()).max(500).default([]), platform: z.enum(["whatsapp", "telegram"]).default("whatsapp") });
   async function folderOut(uid: number) {
-    const { rows } = await db.query<{ id: number; name: string; chat_ids: number[] | null }>(
-      `SELECT f.id::int AS id, f.name, array_agg(i.conversation_id::int) FILTER (WHERE i.conversation_id IS NOT NULL) AS chat_ids
+    const { rows } = await db.query<{ id: number; name: string; platform: string; chat_ids: number[] | null }>(
+      `SELECT f.id::int AS id, f.name, f.platform, array_agg(i.conversation_id::int) FILTER (WHERE i.conversation_id IS NOT NULL) AS chat_ids
        FROM chat_folders f LEFT JOIN chat_folder_items i ON i.folder_id = f.id
        WHERE f.user_id = $1 GROUP BY f.id ORDER BY f.position, f.id`, [uid]);
-    return rows.map((r) => ({ id: r.id, name: r.name, chatIds: r.chat_ids ?? [] }));
+    return rows.map((r) => ({ id: r.id, name: r.name, platform: r.platform, chatIds: r.chat_ids ?? [] }));
   }
   async function setFolderChats(uid: number, folderId: number, chatIds: number[]) {
     await db.query("DELETE FROM chat_folder_items WHERE folder_id = $1", [folderId]);
-    // Only chats this person follows can go in their folders.
+    // Only chats this person follows, from the folder's own app, can go in their folders.
     if (chatIds.length) await db.query(
       `INSERT INTO chat_folder_items (folder_id, conversation_id)
-       SELECT $1, f.conversation_id FROM follows f WHERE f.user_id = $2 AND f.conversation_id = ANY($3::bigint[]) ON CONFLICT DO NOTHING`,
+       SELECT $1, f.conversation_id FROM follows f JOIN conversations c ON c.id = f.conversation_id
+       JOIN chat_folders cf ON cf.id = $1 AND cf.platform = c.platform
+       WHERE f.user_id = $2 AND f.conversation_id = ANY($3::bigint[]) ON CONFLICT DO NOTHING`,
       [folderId, uid, chatIds]);
   }
   app.get("/api/folders", async (req, reply) => {
@@ -400,9 +402,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const b = folderBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Give the folder a name (up to 24 characters)" });
-    const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM chat_folders WHERE user_id = $1", [uid]);
+    const n = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM chat_folders WHERE user_id = $1 AND platform = $2", [uid, b.data.platform]);
     if (n.rows[0]!.n >= 10) return reply.code(409).send({ error: "Up to 10 folders" });
-    const r = await db.query<{ id: number }>("INSERT INTO chat_folders (user_id, name, position) VALUES ($1,$2,$3) RETURNING id::int AS id", [uid, b.data.name, n.rows[0]!.n]);
+    const r = await db.query<{ id: number }>("INSERT INTO chat_folders (user_id, name, position, platform) VALUES ($1,$2,$3,$4) RETURNING id::int AS id", [uid, b.data.name, n.rows[0]!.n, b.data.platform]);
     await setFolderChats(uid, r.rows[0]!.id, b.data.chatIds);
     return { folders: await folderOut(uid), id: r.rows[0]!.id };
   });

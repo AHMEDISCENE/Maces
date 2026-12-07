@@ -260,3 +260,4 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - **Don't** put a coloured bar down one side of a box.
 - **Don't** use emoji or text symbols as UI icons.
 - **Don't** change layout between themes; only colours change.
+- **Telegram colours.** While the chat list shows Telegram, each theme swaps to a Telegram sky: Blue Hour to a clear afternoon blue, Pistachio to dusk plum, After Hours to astronomical dawn. Colour only, same layout; red and amber still mean risk. The switch reuses the theme's growing circle from the pressed button, and its icons have their own entrance (the plane flies in; the WhatsApp bubble pops and its handset rings).
