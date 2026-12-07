@@ -2840,3 +2840,10 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 /* Settings, Chats: WhatsApp and Telegram on their own tabs */
 .set-app-tabs { display: flex; margin: 4px 0 8px; }
 .set-app-tabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* Desktop overview: every card uses the same corner as the chat list, chips and composer, and the
+   Market card the same 16px inset as the cards under it. */
+@media (min-width: 641px) {
+  .data .card, .data .portfolios, .data .sharing-card, .data .warn { border-radius: var(--r-m); }
+  .data .card.market { padding: 16px; }
+}

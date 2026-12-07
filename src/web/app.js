@@ -1912,16 +1912,9 @@ function renderMarketRow() {
       el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
     for (const c of pinned) list.append(callRow(c, false));
     box.append(list);
-  } else if (!act) {
+  } else {
+    // No calls yet: just say so. (The last token traded here is in Trades, not repeated on this card.)
     box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
-  } else if (act) {
-    // No calls yet: the token most recently traded here, with its risk said as of the trade.
-    const now = S.riskNow[act.token.address];
-    if (!now) loadRiskNow(act.token.address);
-    const level = now ? now.level : act.risk.level;
-    const note = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at trade · ${ago(act.at)}`;
-    box.append(el("div", {}, el("div", { class: "lbl", text: `${act.token.symbol || short(act.token.address)} · traded here` }),
-      el("div", { class: "row" }, badge(level, note))));
   }
 }
 // One pinned call row: in a chat it can be quoted or unpinned; in General it says which chat.
