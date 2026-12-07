@@ -1905,8 +1905,8 @@ function renderMarketRow() {
   const call = pinned[0]; const act = S.activity.find((a) => a.token.address !== SOL_MINT);
   const target = call?.token.address || act?.token.address || SOL_MINT;
   box.append(el("div", { class: "acts" },
-    el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"),
-    el("button", { class: "btn small", onclick: () => openMarket(null, target, "alert") }, icon("plus", 14), "Add coins")));
+    // Pin call only: watching a coin for price moves ("Add coins") lives on the Alerts card.
+    el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call")));
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
       el("div", { class: "mpins-h" }, el("span", { class: "c-main", text: `Pinned in this chat · ${S.calls.length}` }), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" })));
