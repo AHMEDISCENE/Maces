@@ -172,7 +172,7 @@ A cool, low-saturation base with one confident navy, one action teal and a stric
 - **Risk Danger**, **Risk Caution**, **Risk OK**, each with its own light background, used for badges, notices and risk rows.
 
 ### Named Rules
-**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip. Trade direction is not risk: Long is the up green with an up arrow, Short is Harbour Navy with a down arrow, in buttons, pills, chart pins and lists. A liquidation price is risk and stays red.
+**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip and on price charts: the token chart line and the mini price charts follow price direction (up green, falling red), and a chart's call markers and alert lines never use red or amber. Trade direction is not risk: Long is the up green with an up arrow, Short is Harbour Navy with a down arrow, in buttons, pills, chart pins and lists. A liquidation price is risk and stays red.
 
 **The Unknown Is Not Green Rule.** A token with missing or unchecked data never gets the OK colour. It shows as unknown or Caution with a plain reason.
 

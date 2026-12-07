@@ -2942,3 +2942,63 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .mpin-spark .sp-area { opacity: .1; }
 [data-theme="night"] .chart-pin.short b { background: var(--mk-surface, #14213a); color: var(--mk-ink, #eff4fb); box-shadow: inset 0 0 0 1.5px #a9c4ed; }
 [data-theme="night"] .chart-pin.short i { background: var(--mk-surface, #14213a); box-shadow: 0 0 0 2px #a9c4ed; }
+
+/* Risk meter without its word: the bars, with the level on hover and in the info dot's key. */
+.b.solo { gap: 0; }
+.rk-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.c-risk { display: inline-flex; align-items: center; gap: 4px; }
+.rk-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: -4px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: help; }
+.rk-dot:hover, .rk-dot[aria-expanded="true"] { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.rk-dot:focus-visible { outline: 2px solid #087f76; outline-offset: 1px; }
+@media (pointer: coarse) { .rk-dot { width: 36px; height: 36px; margin: -10px; } }
+.rk-pop { position: fixed; z-index: 60; width: 260px; padding: 12px 14px; border-radius: var(--mr-card, 14px); background: var(--card, #fff); color: var(--ink);
+  border: 1px solid var(--border); box-shadow: 0 8px 24px -6px rgba(20,36,59,.22), 0 2px 6px rgba(20,36,59,.08); display: grid; gap: 8px; animation: rk-in .2s var(--ease-out, ease-out); }
+.rk-h { font-size: 13px; }
+.rk-row { display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: start; font-size: 13px; }
+.rk-row .b { padding-top: 3px; }
+.rk-row b { display: block; font-size: 13px; }
+.rk-row small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+[data-theme="night"] .rk-pop { background: #14213a; box-shadow: 0 10px 30px -6px rgba(0,0,0,.6); }
+@keyframes rk-in { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .rk-pop { animation: none; } }
+
+/* Cards that open larger */
+.x-able { cursor: pointer; transition: border-color .2s var(--ease-out, ease-out); }
+.x-able:hover { border-color: color-mix(in srgb, var(--navy) 35%, var(--border)); }
+.card-acts { display: inline-flex; align-items: center; gap: 8px; }
+.x-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--mr-ctl, 10px); background: transparent; color: var(--muted); }
+.x-btn:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+@media (pointer: coarse) { .x-btn { width: 44px; height: 44px; margin: -6px -8px -6px 0; } }
+.modal .card.xcard { width: min(640px, calc(100vw - 32px)); max-height: min(86vh, 820px); display: flex; flex-direction: column; padding: 24px; border-radius: var(--mr-panel, 18px); }
+.xc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.xc-top h2 { margin: 0; font-size: 22px; }
+.xc-top p { margin: 4px 0 0; }
+.x-close { display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
+.xc-body { overflow-y: auto; overscroll-behavior: contain; margin: 0 -24px; padding: 0 24px 4px; }
+.xb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.xb-row { padding: 14px; border-radius: var(--mr-card, 14px); border: 1px solid var(--border); display: grid; gap: 10px; }
+.xb-row.you { background: color-mix(in srgb, #087f76 7%, transparent); }
+.xb-head { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; }
+.xb-head .board-who { display: flex; flex-direction: column; min-width: 0; }
+.xb-head .board-avg { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
+.xb-rate { display: flex; align-items: center; gap: 10px; }
+.xb-bar { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 10%, transparent); overflow: hidden; }
+.xb-bar i { display: block; height: 100%; background: var(--navy); border-radius: 3px; }
+[data-theme="night"] .xb-bar i { background: #a9c4ed; }
+.xb-bw { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); }
+.xb-bw b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.xb-recent { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--divider, var(--border)); display: grid; gap: 6px; }
+.xb-recent li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline; font-size: 13px; font-variant-numeric: tabular-nums; }
+.xa-top { justify-content: flex-end; margin-bottom: 8px; }
+.xa-at { display: block; margin-top: 2px; }
+.xa-h { font-size: 15px; margin: 18px 0 6px; }
+@media (max-width: 640px) {
+  .modal:has(.xcard) { place-items: end stretch; padding: 0; }
+  .modal .card.xcard { width: 100%; max-height: 90vh; border-radius: var(--mr-sheet, 22px) var(--mr-sheet, 22px) 0 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .xc-body { margin: 0 -16px; padding: 0 16px 4px; }
+}
+.card-acts { flex: none; }
+.al-top { align-items: flex-start; }
+/* Phones hide the Risk column header, so its info dot moves up next to the list title. */
+.rk-m { display: none; }
+@media (max-width: 640px) { .mpins-h .c-main { display: inline-flex; align-items: center; gap: 12px; } .rk-m { display: inline-flex; align-items: center; gap: 4px; } }

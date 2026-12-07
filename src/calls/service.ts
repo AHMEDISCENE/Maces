@@ -310,23 +310,28 @@ export class CallService extends EventEmitter {
     );
     const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
     const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
-    const by = new Map<string, { name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null }>();
+    const by = new Map<string, { name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null;
+      worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; direction: string | null; pct: string; at: string; live: boolean }[] }>();
     for (const r of rows) {
       const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
       const move = changePct(r.price, end);
       if (move == null) continue;
       const pct = bearish(r.direction) ? -Number(move) : Number(move);
       if (!Number.isFinite(pct)) continue;
-      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, pic: picFor(r.avatar, r.pic_jid), results: [], best: null };
+      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, pic: picFor(r.avatar, r.pic_jid), results: [], best: null, worst: null, recent: [] };
       g.results.push(pct);
       if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
+      if (!g.worst || pct < g.worst.pct) g.worst = { symbol: r.symbol, pct };
+      // Rows come newest first: the first five are this caller's latest calls.
+      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, direction: r.direction, pct: pct.toFixed(1), at: new Date(r.called_at).toISOString(), live: !r.unpinned });
       by.set(r.key, g);
     }
     return [...by.values()].map((g) => {
       const wins = g.results.filter((x) => x > 0).length;
       const avg = g.results.reduce((a, b) => a + b, 0) / g.results.length;
       return { name: g.name, pic: g.pic, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
-        avgPct: avg.toFixed(1), best: g.best ? { symbol: g.best.symbol, pct: g.best.pct.toFixed(1) } : null };
+        avgPct: avg.toFixed(1), best: g.best ? { symbol: g.best.symbol, pct: g.best.pct.toFixed(1) } : null,
+        worst: g.worst ? { symbol: g.worst.symbol, pct: g.worst.pct.toFixed(1) } : null, recent: g.recent };
     }).sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls);
   }
 
