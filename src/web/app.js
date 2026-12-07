@@ -1972,7 +1972,7 @@ function stripCard(a) {
 
 // More than one trade: the card opens larger with every recent trade and its risk.
 function withTradesBig(card, list) {
-  if ((list || []).length > 1) card.querySelector(".tr-top").append(expandable(card, "Trades", () => openTradesBig(list)));
+  if ((list || []).length > 1) { const k = card.querySelector(".tr-top .card-k"); k.replaceChildren(xTitle(card, "Trades", () => openTradesBig(list), "Latest trade")); }
   return card;
 }
 function openTradesBig(list) {
@@ -2011,9 +2011,8 @@ function renderMarketRow() {
   const pinned = S.calls.slice(0, 5);
   const call = pinned[0]; const act = S.activity.find((a) => a.token.address !== SOL_MINT);
   const target = call?.token.address || act?.token.address || SOL_MINT;
-  box.append(el("div", { class: "acts" },
-    // Pin call only: watching a coin for price moves ("Add coins") lives on the Alerts card.
-    el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call")));
+  // Pin call sits in the card's header row, beside the search. ("Add coins" lives on the Alerts card.)
+  $("market-acts").replaceChildren(el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"));
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
       el("div", { class: "mpins-h" }, el("span", { class: "c-main" }, `Pinned in this chat · ${S.calls.length}` , el("span", { class: "rk-m" }, "Risk", riskKey())), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk" }, "Risk", riskKey())));
@@ -2392,9 +2391,13 @@ function renderCalls() {
 const SCORE_NOTE = "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls.";
 // ---- Cards that open larger: tap a card's empty space (or its expand button) for more detail ----
 function expandable(box, label, open) {
-  box.classList.add("x-able");
-  box.onclick = (ev) => { if (ev.target.closest("button, a, input, select, textarea, label, .ci-menu")) return; open(); };
-  return el("button", { type: "button", class: "x-btn", "aria-label": `Open ${label} larger`, title: "Open larger", onclick: open }, icon("expand", 15));
+  box.classList.toggle("x-able", !!open);
+  box.onclick = open ? (ev) => { if (ev.target.closest("button, a, input, select, textarea, label, .ci-menu")) return; open(); } : null;
+}
+// The card's title doubles as its "open larger" button, with a small arrow, so no extra icon crowds the header.
+function xTitle(box, label, open, text) {
+  expandable(box, label, open);
+  return open ? el("button", { type: "button", class: "x-title", "aria-label": `${label}: open larger`, onclick: open }, text, icon("chev", 14)) : text;
 }
 // Desktop: the larger card floats over the Overview column only, so the chat beside it stays as it is.
 // Phones: it slides up as a sheet over the screen.
@@ -2463,7 +2466,7 @@ async function loadBoard(force = false) {
   const id = S.convoId; if (!id) return;
   if (!force && boardFor === id && Date.now() - boardAt < 60_000) return renderBoard();
   boardFor = id; boardAt = Date.now();
-  try { const r = await api("GET", `/api/conversations/${id}/scoreboard`); if (id !== S.convoId) return; S.board = r; }
+  try { const r = await api("GET", `/api/conversations/${id}/scoreboard`); if (id !== S.convoId) return; S.board = Array.isArray(r?.callers) ? r : { callers: [], days: 30, failed: true }; }
   catch { S.board = { callers: [], days: 30, failed: true }; }
   renderBoard();
 }
@@ -2471,10 +2474,9 @@ function renderBoard() {
   if (ovAll()) return renderRecord();
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const b = S.board;
-  const xb = b && !b.failed && b.callers.length ? expandable(box, "Top callers", openBoardBig) : null;
-  if (!xb) { box.classList.remove("x-able"); box.onclick = null; }
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, `Top callers · ${b?.days || 30} days`, infoDot("How calls are scored", SCORE_NOTE)),
-    el("span", { class: "card-acts" }, el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call"), xb)));
+  const big = b && !b.failed && b.callers.length ? openBoardBig : null;
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
+    el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
   if (!b.callers.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short from Market, or paste a token link in the chat. Every call's result counts here." })); return; }
@@ -2680,7 +2682,7 @@ function flushNote() {}
 window.addEventListener("pagehide", flushNote);
 async function loadPriceAlerts() {
   const key = () => (ovAll() ? "all" : S.convoId), k = key();
-  try { const r = await api("GET", k === "all" ? "/api/coin-alerts" : `/api/coin-alerts?conversationId=${k}`); if (k !== key()) return; S.coins = r; }
+  try { const r = await api("GET", k === "all" ? "/api/coin-alerts" : `/api/coin-alerts?conversationId=${k}`); if (k !== key()) return; S.coins = { pins: [], own: [], levels: [], history: [], ...r }; }
   catch { S.coins = { pins: [], own: [], levels: [], history: [], defaultMovePct: 10, ownLimit: 10 }; }
   renderPriceAlerts(); renderHistory();
   if (alertsBig?.isConnected) renderPriceAlerts(alertsBig);
@@ -2712,9 +2714,7 @@ function renderPriceAlerts(big) {
   const total = rows.length + d.levels.length;
   const addBtn = el("button", { type: "button", class: "btn small al-add", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins");
   if (!full) {
-    const xb = total ? expandable(box, "Price alerts", openAlertsBig) : null;
-    if (!xb) { box.classList.remove("x-able"); box.onclick = null; }
-    box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", { text: "Price alerts" }), el("p", { class: "muted small", text: total ? `${total} coin${total === 1 ? "" : "s"} · alerts on ${platformLabel()}` : `Alerts on ${platformLabel()}` })), el("span", { class: "card-acts" }, addBtn, xb)));
+    box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", {}, xTitle(box, "Price alerts", total ? openAlertsBig : null, "Price alerts")), el("p", { class: "muted small", text: total ? `${total} coin${total === 1 ? "" : "s"} · alerts on ${platformLabel()}` : `Alerts on ${platformLabel()}` })), addBtn));
   }
   if (!total) {
     box.append(el("p", { class: "muted al-empty", text: ovAll() ? "Coins pinned in your chats show up here on their own. Add any other coin to watch it too." : "Coins pinned in this chat show up here on their own. Add any other coin to watch it too." }));
@@ -3869,7 +3869,7 @@ function scopeMenu(anchor) {
 function renderMyCalls() {
   const box = $("market-row"); box.textContent = "";
   const calls = S.gen.calls;
-  box.append(el("div", { class: "acts" }, el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins")));
+  $("market-acts").replaceChildren(el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins"));
   if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
   if (!calls.length) { box.append(el("p", { class: "muted small mk-none", text: "You have no live calls. Pin a long or short from Market inside any chat." })); return; }
   const list = el("div", { class: "mpins", role: "list", "aria-label": "Your live calls" },

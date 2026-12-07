@@ -3029,3 +3029,40 @@ h2.rk-wrap, h3 .rk-dot, h4.rk-wrap { gap: 8px; }
 .xt-v { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .xt-row { grid-template-columns: 32px minmax(0, 1fr) auto; } .xt-row > .b, .xt-row > .muted { grid-column: 2; grid-row: 2; justify-self: start; } .xt-v { grid-row: 1 / span 2; grid-column: 3; } }
 .card-k.rk-wrap { white-space: nowrap; }
+/* Card title that opens the larger view: same look as the title, with a small arrow. */
+.x-title { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; border-radius: 6px; }
+.x-title svg { transform: rotate(-90deg); flex: none; opacity: .6; transition: transform .2s var(--ease-out, ease-out), opacity .2s; }
+.x-able:hover .x-title svg, .x-title:hover svg { opacity: 1; transform: rotate(-90deg) translateY(2px); }
+.x-title:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+@media (pointer: coarse) { .x-title { min-height: 44px; } }
+
+/* Swap: teal like other actions, not the pale green that reads as Long or "risk OK". */
+.mk-btn.swap { background: color-mix(in srgb, #087f76 12%, var(--mk-surface, #fff)); color: #066a63; }
+.mk-btn.swap:hover { background: color-mix(in srgb, #087f76 18%, var(--mk-surface, #fff)); }
+.mk-btn.swap.on { background: color-mix(in srgb, #087f76 24%, var(--mk-surface, #fff)); }
+.mk-btn.swap svg { color: currentColor; stroke: currentColor; }
+[data-theme="night"] .mk-btn.swap { background: color-mix(in srgb, #7fd6cc 16%, var(--mk-surface, #14213a)); color: #9fe3da; }
+[data-theme="night"] .mk-btn.swap.on { background: color-mix(in srgb, #7fd6cc 26%, var(--mk-surface, #14213a)); }
+/* Market card header: title, then search and Pin call on one row. */
+.market-top .search { margin-left: auto; min-width: 0; }
+.market-top .acts { display: flex; flex: none; gap: 8px; }
+body.judge #market-acts button { opacity: .45; pointer-events: none; }
+/* Row actions: ink icons, teal only on hover, and they stay inside the card. */
+.mpin-end .mpin-q svg, .mpin-end .mpin-sw svg, .mpin-x svg { color: var(--muted); stroke: currentColor; }
+.mpin-end .mpin-q:hover svg, .mpin-x:hover svg { color: #087f76; }
+@media (min-width: 641px) { .mpin-end { gap: 0; min-width: 0; } }
+/* Swap icon in the card rows and the drawer button takes the button's colour, not the green. */
+.mpin-end .swap-ic path, .mk-btn.swap .swap-ic path { fill: currentColor; }
+.mpin-end .swap-ic .swap-s, .mk-btn.swap .swap-ic .swap-s { opacity: .7; }
+.mpin-end .mpin-sw { color: var(--muted); }
+.mpin-end .mpin-sw:hover { color: #087f76; }
+@media (min-width: 641px) and (pointer: fine) { .mpin-end .mpin-q, .mpin-end .mpin-x { width: 32px; min-width: 32px; height: 32px; } }
+/* Pinned-call rows: the columns add up to less than the card, so the action icons never spill past its edge. */
+@media (min-width: 641px) {
+  .mpin, .mpins-h { grid-template-columns: minmax(110px, 200px) minmax(56px, 1fr) 112px 80px 96px; column-gap: 12px; }
+  @container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(100px, 160px) minmax(48px, 1fr) 104px 96px; } }
+}
+@media (pointer: coarse) and (min-width: 641px) {
+  .mpin, .mpins-h { grid-template-columns: minmax(110px, 200px) minmax(48px, 1fr) 104px 72px 132px; }
+  @container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(96px, 150px) minmax(40px, 1fr) 100px 132px; } }
+}
