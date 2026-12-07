@@ -2507,7 +2507,7 @@ async function loadNote() {
   let r = { notes: [] };
   try { r = await api("GET", `/api/notes?conversationId=${id}`); } catch { /* show it empty */ }
   if (id !== S.convoId) return;
-  S.notes = r.notes;
+  S.notes = Array.isArray(r?.notes) ? r.notes : [];
   renderNotes();
 }
 function noteWhen(t) {
