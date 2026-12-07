@@ -83,7 +83,16 @@ function ago(t) {
 const hhmm = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const short = (a) => (a ? a.slice(0, 4) + "…" + a.slice(-4) : "");
 const LEVEL = { ok: "OK", caution: "Caution", danger: "Danger", not_checked: "Not checked" };
-const badge = (l, text) => el("span", { class: "b " + l, text: text || LEVEL[l] || l });
+// Risk meter: five segments, filled by severity, always with the word next to it.
+// The count and the word carry the level, colour only backs them up. Unknown fills nothing.
+const FILL = { ok: 1, caution: 3, danger: 5, not_checked: 0 };
+const badge = (l, text) => {
+  const n = FILL[l] ?? 0; const word = text || LEVEL[l] || l;
+  const bar = el("span", { class: "rm-bar", "aria-hidden": "true" });
+  for (let i = 0; i < 5; i++) bar.append(el("i", { class: i < n ? "on" : "" }));
+  return el("span", { class: "b " + l, role: "meter", "aria-valuemin": "0", "aria-valuemax": "5", "aria-valuenow": String(n),
+    "aria-label": "Risk: " + word }, bar, el("span", { class: "rm-t", text: word }));
+};
 // Unknown is never safe: "Checks clear" is only ever said about an OK result.
 const NO_DATA = "Not enough data to check this token";
 const riskWhy = (level, reasons, sep = " · ") => level === "ok" ? "Checks clear" : (Array.isArray(reasons) ? reasons.filter(Boolean).join(sep) : reasons) || NO_DATA;
