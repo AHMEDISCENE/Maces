@@ -328,10 +328,12 @@ const TG_STEPS = {
 let tgMode = "qr", tgSeq = 0, tgExpires = 0, tgAuto = false;
 async function loadTg() { S.tg = await api("GET", "/api/telegram/status").catch(() => S.tg); return S.tg; }
 function setApp(app) { S.app = app; localStorage.setItem("maces.app", app); }
-// WhatsApp or Telegram: shown only when this server has Telegram set up.
-function appSeg(onPick) {
-  return el("div", { class: "seg app-seg", role: "tablist", "aria-label": "Chat app" }, ...[["whatsapp", "WhatsApp"], ["telegram", "Telegram"]].map(([k, label]) =>
-    el("button", { type: "button", role: "tab", "aria-selected": String(S.app === k), class: S.app === k ? "on" : "", onclick: () => { if (S.app === k) return; setApp(k); onPick(k); } }, label)));
+// One button that flips between WhatsApp and Telegram; it shows the app you are looking at.
+// Only there when this server has Telegram set up.
+function appSwitch(onPick) {
+  const tg = S.app === "telegram", name = tg ? "Telegram" : "WhatsApp", other = tg ? "WhatsApp" : "Telegram";
+  return el("button", { type: "button", class: "app-sw", "data-app": S.app, title: `${name} chats · tap for ${other}`, "aria-label": `Showing ${name} chats. Switch to ${other}`,
+    onclick: () => { setApp(tg ? "whatsapp" : "telegram"); onPick(S.app); } }, icon(tg ? "tg" : "wa", 17));
 }
 async function startTg(box, body, onLinked) {
   const err = box.querySelector(".tg-err"); if (err) err.textContent = "";
@@ -425,7 +427,7 @@ async function loadObChats(keep = false) {
   if (!S.tg) await loadTg();
   // WhatsApp or Telegram; chats picked in one stay picked while you look at the other.
   const slot = $("ob-app"); slot.hidden = !tgOn();
-  slot.replaceChildren(tgOn() ? appSeg(() => { $("ob-find").value = ""; $("ob-lookup").textContent = ""; $("ob-3-err").textContent = ""; loadObChats(true); }) : "");
+  slot.replaceChildren(tgOn() ? appSwitch(() => { $("ob-find").value = ""; $("ob-lookup").textContent = ""; $("ob-3-err").textContent = ""; loadObChats(true); }) : "");
   const tg = tgOn() && S.app === "telegram";
   if (tg && S.tg.status !== "connected") {
     const link = el("div", { class: "tg-link" }); box.append(link); tgMode = "qr"; tgAuto = false;
@@ -619,6 +621,7 @@ function folderTabs() {
   const tab = (id, label, count, tone = "") => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
     tone ? el("i", { class: "cf-dot " + tone, "aria-hidden": "true" }) : "", label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
   const unread = (ids) => S.convos.filter((c) => (!ids || ids.includes(c.id)) && c.unread && c.id !== S.convoId).length;
+  if (tgOn()) bar.append(appSwitch(() => renderChatList()));
   bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(null)), ...S.folders.map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
   bar.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
   if (S.folder) bar.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
@@ -704,12 +707,6 @@ function chatMenu(c, anchor, row = null) {
 }
 function renderChatList() {
   folderTabs();
-  // WhatsApp or Telegram, when this server has Telegram set up.
-  let apps = $("chat-apps");
-  if (tgOn()) {
-    if (!apps) { apps = el("div", { id: "chat-apps", class: "chat-apps" }); $("chat-folders").before(apps); }
-    apps.replaceChildren(appSeg(() => renderChatList()));
-  } else apps?.remove();
   const nav = $("chat-list"); nav.textContent = "";
   const f = S.folders.find((x) => x.id === S.folder);
   const inApp = tgOn() ? S.convos.filter((c) => (c.platform || "whatsapp") === S.app) : S.convos;
@@ -2046,6 +2043,9 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  // Chat apps, drawn as 2px line marks: WhatsApp's bubble with a handset, Telegram's paper plane.
+  wa: ["M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21", "M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"],
+  tg: ["M21.5 4.5 2.8 11.4c-.7.3-.7 1.3 0 1.6l4.7 1.7 1.8 5.4c.2.6 1 .8 1.5.3l2.7-2.6 4.6 3.4c.6.4 1.4.1 1.5-.6l3-14.9c.2-.8-.6-1.5-1.1-1.2z", "m7.5 14.7 9.7-6.4-6.9 7.4"],
   chev: ["M6 9l6 6 6-6"], eye: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"], updown: ["m7 15 5 5 5-5", "m7 9 5-5 5 5"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],

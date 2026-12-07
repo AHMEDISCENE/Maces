@@ -2788,12 +2788,19 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .ci-menu.sc-menu:not(.sheet) { display: flex; flex-direction: column; }
 .ci-menu.sc-menu:not(.sheet) .sc-list { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 
-/* WhatsApp or Telegram: a two-way switch over the chat list and in Add chats (only when Telegram is set up) */
-.app-seg { display: flex; width: 100%; }
-.app-seg button { flex: 1; }
-.chat-apps { margin: 6px 0 0; }
-.ob-app { margin: 4px 0 2px; }
+/* WhatsApp or Telegram: one round button that flips between them (only when Telegram is set up).
+   The folder chips sit to its right, against the + button. */
+.app-sw { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--border); background: none; color: var(--ink); cursor: pointer; transition: transform .2s ease, background-color .2s ease; }
+.app-sw:hover { background: var(--hover, rgba(0,0,0,.04)); }
+.app-sw:active { transform: rotate(-12deg) scale(.94); }
+.app-sw:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+.cf-tabs:has(.app-sw) .cf-scroll { flex: 0 1 auto; margin-left: auto; }
+@media (min-width: 641px) { .app-sw { width: 28px; height: 28px; } }
+@media (max-width: 640px) { .app-sw { width: 36px; height: 36px; } }
+.ob-findrow { display: flex; align-items: center; gap: 8px; }
+.ob-findrow .search { flex: 1; min-width: 0; }
 .ob-app[hidden] { display: none; }
+.ob-app .app-sw { width: 40px; height: 40px; }
 .tg-link { display: flex; flex-direction: column; gap: 12px; }
 .tg-link .tg-err:empty, .tg-link .tg-hint:empty { display: none; }
 #ob-use-tg { align-self: flex-start; }
