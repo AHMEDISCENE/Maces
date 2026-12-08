@@ -114,6 +114,18 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       return reply.code(403).send({ error: "Read only. Judges can look but not change anything." });
     }
   });
+  // HTTPS only: once a browser has seen the site over HTTPS it never tries plain HTTP again.
+  if (secureCookie) app.addHook("onSend", async (_req, reply, payload) => { reply.header("strict-transport-security", "max-age=31536000; includeSubDomains"); return payload; });
+  // Spam and abuse guard: at most 120 changes a minute from one address, across the whole API.
+  const writes = new Map<string, number[]>();
+  const WRITES_PER_MINUTE = 120;
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" || !req.url.startsWith("/api/")) return;
+    const t = Date.now(), recent = (writes.get(req.ip) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= WRITES_PER_MINUTE) return reply.code(429).header("retry-after", "60").send({ error: "Too many requests. Wait a minute and try again." });
+    recent.push(t); writes.set(req.ip, recent);
+    if (writes.size > 5000) for (const [k, v] of writes) if (!v.some((x) => x > t - 60_000)) writes.delete(k);
+  });
   // App data is always fresh: no browser or proxy may reuse an old copy of an /api answer.
   app.addHook("onSend", async (req, reply, payload) => {
     if (req.url.startsWith("/api/") && !reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
@@ -135,7 +147,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   // Web pages, served from src/web so they ship as-is: the workspace at "/", and "/setup" sends old links to the workspace.
   const webDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web");
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8");
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin);
     return (_req: FastifyRequest, reply: FastifyReply) =>
       reply
         .header("content-type", type)
@@ -176,6 +188,23 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/img/favicon-32.png"));
   // The old plain setup page: its tools now live in Settings, Help & advanced.
   app.get("/setup", async (_req, reply) => reply.redirect("/"));
+
+  // Plain pages: privacy, terms and the "not found" page. Search engines get the home page and those two.
+  const PAGE_CSP = "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  app.get("/pages/style.css", page("pages/_style.css", "text/css; charset=utf-8", "default-src 'none'"));
+  app.get("/privacy", page("pages/privacy.html", html, PAGE_CSP));
+  app.get("/terms", page("pages/terms.html", html, PAGE_CSP));
+  const site = origin.origin;
+  app.get("/robots.txt", async (_req, reply) => reply.header("content-type", "text/plain; charset=utf-8")
+    .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /judge\nDisallow: /webhooks/\n\nSitemap: ${site}/sitemap.xml\n`));
+  app.get("/sitemap.xml", async (_req, reply) => reply.header("content-type", "application/xml; charset=utf-8")
+    .send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${["/", "/privacy", "/terms"].map((u) => `  <url><loc>${site}${u}</loc></url>`).join("\n")}\n</urlset>\n`));
+  const notFoundPage = readFileSync(join(webDir, "pages", "404.html"));
+  app.setNotFoundHandler((req, reply) => {
+    const wantsPage = req.method === "GET" && !req.url.startsWith("/api/") && !req.url.startsWith("/assets/") && /text\/html/.test(req.headers.accept ?? "");
+    if (!wantsPage) return reply.code(404).send({ error: `Route ${req.method}:${req.url.split("?")[0]} not found` });
+    return reply.code(404).header("content-type", html).header("content-security-policy", PAGE_CSP).header("x-content-type-options", "nosniff").send(notFoundPage);
+  });
 
   app.get("/healthz", async () => {
     await db.query("SELECT 1");

@@ -521,12 +521,17 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- Send a message you typed into a followed chat ----
+  const sentAt = new Map<number, number[]>();
   app.post<{ Params: { id: string } }>("/api/conversations/:id/messages", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
     const body = z.object({ body: z.string().trim().min(1).max(2000) }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Type a message first" });
+    // Spam guard: at most 20 messages a minute from one person, so Maces can't be used to flood a group.
+    const t = Date.now(), recent = (sentAt.get(uid) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= 20) return reply.code(429).send({ error: "You're sending messages very fast. Wait a moment." });
+    recent.push(t); sentAt.set(uid, recent);
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const link = await linkOr409(uid, p.data.id, reply);
     if (!link) return;
