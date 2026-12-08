@@ -521,6 +521,34 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // ---- Send a message you typed into a followed chat ----
+  // Press a Telegram bot's button under one of its messages (row r, column c), as Telegram would.
+  const presses = new Map<number, number[]>();
+  app.post<{ Params: { id: string; msgId: string } }>("/api/conversations/:id/messages/:msgId/press", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive(), msgId: z.coerce.number().int().positive() }).safeParse(req.params);
+    const b = z.object({ r: z.number().int().min(0).max(20), c: z.number().int().min(0).max(20) }).strict().safeParse(req.body);
+    if (!p.success || !b.success) return reply.code(400).send({ error: "Bad button" });
+    const t = Date.now(), recent = (presses.get(uid) ?? []).filter((x) => x > t - 60_000);
+    if (recent.length >= 30) return reply.code(429).send({ error: "Slow down a little, then try again." });
+    recent.push(t); presses.set(uid, recent);
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { rows } = await db.query<{ wa_id: string; ext_owner: string | null; ext_msg_id: string | null; sent_at: Date; sender_pn: string | null; markup: { inline?: { k: string; d?: string }[][] } | null }>(
+      "SELECT wa_id, ext_owner, ext_msg_id, sent_at, sender_pn, markup FROM messages WHERE id = $1 AND conversation_id = $2", [p.data.msgId, p.data.id]);
+    const m = rows[0];
+    const btn = m?.markup?.inline?.[b.data.r]?.[b.data.c];
+    if (!m || !btn || btn.k !== "cb" || !btn.d) return reply.code(404).send({ error: "That button isn't there any more" });
+    const convo = await sharing.conversation(p.data.id);
+    if (platformOf(convo?.externalId) !== "telegram" || !ctx.tg) return reply.code(400).send({ error: "Only Telegram bots have buttons" });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return reply.code(404).send({ error: "Chat not found" });
+    try {
+      return await ctx.tg.pressButton(uid, to, { waId: m.wa_id, extOwner: m.ext_owner == null ? null : Number(m.ext_owner), extMsgId: m.ext_msg_id == null ? null : Number(m.ext_msg_id), sentAt: m.sent_at, senderPn: m.sender_pn }, btn.d);
+    } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
+  });
+
   const sentAt = new Map<number, number[]>();
   app.post<{ Params: { id: string } }>("/api/conversations/:id/messages", async (req, reply) => {
     const uid = requireUser(req, reply);

@@ -71,17 +71,31 @@ export async function followedConversationId(db: Db, userId: number, externalId:
 
 export async function saveMessage(
   db: Db,
-  m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date },
+  m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date;
+    markup?: unknown; extOwner?: number; extMsgId?: number },
 ): Promise<number | null> {
   // Returns the new row id, or null when the message was already stored (e.g. two followers got it).
   const r = await db.query<{ id: number }>(
-    `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
-    [m.conversationId, m.waId, m.sender.pn, m.sender.lid, m.senderName, m.body, m.kind, m.sentAt],
+    `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at, markup, ext_owner, ext_msg_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
+    [m.conversationId, m.waId, m.sender.pn, m.sender.lid, m.senderName, m.body, m.kind, m.sentAt,
+     m.markup ? JSON.stringify(m.markup) : null, m.extOwner ?? null, m.extMsgId ?? null],
   );
   const id = r.rows[0]?.id ?? null;
   if (id != null) changed(m.conversationId, "messages");
   return id;
+}
+
+/** A bot edited its message (new text or new buttons): update Maces' copy. */
+export async function updateMessage(
+  db: Db, conversationId: number, where: { waId: string } | { owner: number; msgId: number },
+  m: { body: string; kind: "text" | "placeholder"; markup: unknown },
+): Promise<boolean> {
+  const r = "waId" in where
+    ? await db.query("UPDATE messages SET body = $3, kind = $4, markup = $5 WHERE conversation_id = $1 AND wa_id = $2", [conversationId, where.waId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null])
+    : await db.query("UPDATE messages SET body = $4, kind = $5, markup = $6 WHERE conversation_id = $1 AND ext_owner = $2 AND ext_msg_id = $3", [conversationId, where.owner, where.msgId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null]);
+  if (r.rowCount) changed(conversationId, "messages");
+  return !!r.rowCount;
 }
 
 export async function saveIdentity(db: Db, userId: number, ids: PersonIds, name: string | null): Promise<void> {

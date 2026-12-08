@@ -633,7 +633,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const before = req.query.before ? new Date(req.query.before) : new Date(Date.now() + 60_000);
     const { rows } = await db.query(
-      `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at,
+      `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at, msg.markup,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
               (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
               wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept
@@ -662,7 +662,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       [p.data.id, uid],
     )).rows.map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, expiresAt: r.expires_at }));
     return { pins, messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
-      media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null })) };
+      media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null,
+      // A bot's buttons, without the callback data (the server keeps that; the browser sends row and column).
+      buttons: r.markup ? publicMarkup(r.markup) : null })) };
   });
 
   // A sticker, GIF or voice note kept from a chat you follow (see wa_media).
@@ -804,4 +806,13 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!r.rowCount) return reply.code(410).send({ error: "This invite has expired or was already used" });
     return { ok: true };
   });
+}
+
+/** What the browser needs to draw a bot's buttons. Callback data stays on the server. */
+function publicMarkup(m: { inline?: { t: string; k: string; u?: string }[][]; reply?: string[][]; hide?: boolean }) {
+  return {
+    inline: m.inline?.map((row) => row.map((b) => ({ t: b.t, k: b.k, ...(b.k === "url" ? { u: b.u } : {}) }))) ?? null,
+    reply: m.reply ?? null,
+    hide: !!m.hide,
+  };
 }

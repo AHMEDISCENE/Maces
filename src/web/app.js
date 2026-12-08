@@ -1310,6 +1310,8 @@ function renderMessages(messages) {
   const items = [...messages, ...notices, ...pays].sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt));
   if (!items.length) { box.append(el("div", { class: "empty", text: "Messages since you followed this chat will appear here." })); return; }
   let day = "";
+  // A bot's reply keyboard is the one from its newest message that has one (as in Telegram).
+  const lastKb = [...messages].reverse().find((x) => x.buttons?.reply?.length || x.buttons?.hide);
   for (const m of items) {
     const d = new Date(m.sentAt).toDateString();
     if (d !== day) { day = d; box.append(el("div", { class: "day", text: d === new Date().toDateString() ? "Today" : new Date(m.sentAt).toLocaleDateString() })); }
@@ -1327,6 +1329,7 @@ function renderMessages(messages) {
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
+    if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     row.append(el("div", { class: "m-act" },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
@@ -1339,6 +1342,37 @@ function renderMessages(messages) {
     box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+}
+// ---- Telegram bots: their buttons work here as they do in Telegram ----
+function botButtons(m, showReply) {
+  const b = m.buttons, out = [];
+  if (b.inline?.length) out.push(el("div", { class: "bot-kb", role: "group", "aria-label": `${m.senderName || "Bot"} buttons` },
+    ...b.inline.map((row, r) => el("div", { class: "bot-row" }, ...row.map((x, c) => botBtn(m, x, r, c))))));
+  if (showReply && b.reply?.length) out.push(el("div", { class: "bot-kb bot-reply", role: "group", "aria-label": "Quick replies to the bot" },
+    ...b.reply.map((row) => el("div", { class: "bot-row" }, ...row.map((t) => el("button", { type: "button", class: "bot-btn", title: `Send "${t}"`, onclick: (ev) => sendBotText(t, ev.currentTarget) }, t))))));
+  return out;
+}
+function botBtn(m, x, r, c) {
+  if (x.k === "url") return el("a", { class: "bot-btn", href: x.u, target: "_blank", rel: "noopener noreferrer", title: x.u }, el("span", { text: x.t }), icon("out", 12));
+  if (x.k !== "cb") return el("button", { type: "button", class: "bot-btn", disabled: true, title: "This kind of button only works in the Telegram app" }, x.t);
+  return el("button", { type: "button", class: "bot-btn", onclick: async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true; btn.classList.add("busy");
+    try {
+      const a = await api("POST", `/api/conversations/${S.convoId}/messages/${m.id}/press`, { r, c });
+      if (a.url) toast("The bot sent a link", { label: "Open", onClick: () => window.open(a.url, "_blank", "noopener,noreferrer") });
+      else if (a.text && a.alert) confirmBox({ title: m.senderName || "Bot", body: a.text, ok: "OK", cancel: "Close" });
+      else if (a.text) toast(a.text);
+      // The bot answers by editing its message or sending a new one.
+      setTimeout(loadMessages, 1200); setTimeout(loadMessages, 4000);
+    } catch (e) { toast(errText(e)); }
+    btn.disabled = false; btn.classList.remove("busy");
+  } }, x.t);
+}
+async function sendBotText(t, btn) {
+  btn.disabled = true;
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body: t }); setTimeout(loadMessages, 1200); }
+  catch (e) { toast(errText(e)); }
+  btn.disabled = false;
 }
 // ---- Send and request tokens ----
 // Nobody types or sees an address. The person receiving decides which of their wallets gets the money:

@@ -40,7 +40,8 @@ Maces sits beside the chats people already use. It reads only the chats you choo
 - Link **WhatsApp** (as a linked device, like WhatsApp Web) and/or **Telegram** (your own account, like Telegram Desktop). Setup offers both side by side; you can add the other later.
 - Follow only the chats you pick. Everything else is ignored and never stored.
 - Read and reply, with emoji, stickers, GIFs and voice notes.
-- Bots in Telegram groups (buy bots, Rick, Phanes, trading bots) show in the chat marked "(bot)" but are never counted as callers.
+- Telegram bots work inside Maces: follow a private chat with a trading bot or a group with bots in it, see their messages marked "(bot)", press their buttons (Buy, Sell, menus), open their links, tap their quick-reply keyboards and send them commands. When a bot updates its message after a button press, Maces updates too.
+- Bots are never counted as callers, so buy bots and contract bots can't flood Top callers or use up a chat's token lookups.
 
 **Calls**
 - Any Solana token posted in a followed chat (contract, DEX Screener, Birdeye, pump.fun or GeckoTerminal link, or a known `$TICKER`) becomes a call: token, who posted it, price and risk at that moment.
@@ -140,7 +141,7 @@ Accuracy details worth mentioning:
 - Front end: vanilla JavaScript and CSS, no build step, no framework, strict CSP.
 - WhatsApp via Baileys (linked device); Telegram via GramJS (MTProto, the user's own account, not a bot).
 - Solana web3.js and SPL Token; Phoenix SDK (`@ellipsis-labs/rise`); Jupiter APIs.
-- About 9,400 lines of server TypeScript and about 5,000 lines of front-end JavaScript; 152 tests (86 run without a database, the rest need a test Postgres).
+- About 9,400 lines of server TypeScript and about 5,000 lines of front-end JavaScript; 154 tests (88 run without a database, the rest need a test Postgres).
 
 ## Honest limits (say these, briefly, where relevant)
 
@@ -148,7 +149,7 @@ Accuracy details worth mentioning:
 - Leverage and swaps are on mainnet with real money; Phoenix trading was verified by simulating real transactions on mainnet, and should be tried with a small amount before relying on it.
 - Users need USDC and a little SOL to trade with leverage. Moving USDC back from Phoenix has a small fee and can wait in a queue.
 - Phoenix trades opened directly on phoenix.trade show in Maces but must be closed there.
-- Telegram bots in groups are shown but not counted as callers; Maces does not run its own bot.
+- Maces does not run its own bot. A few rare Telegram button types (share-to-chat, games, payments, password-protected buttons) only work in the Telegram app; Maces shows them greyed out.
 - Risk checks are information, not a guarantee. Not financial advice.
 
 ## Judge walkthrough (suggested order for the video and write-up)

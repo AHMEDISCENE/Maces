@@ -4,6 +4,7 @@ import bigInt from "big-integer";
 import { Api, TelegramClient } from "telegram";
 import { CustomFile } from "telegram/client/uploads.js";
 import { NewMessage, type NewMessageEvent } from "telegram/events/index.js";
+import { EditedMessage, type EditedMessageEvent } from "telegram/events/EditedMessage.js";
 import { Raw } from "telegram/events/Raw.js";
 import { Logger, LogLevel } from "telegram/extensions/Logger.js";
 import { StringSession } from "telegram/sessions/index.js";
@@ -15,7 +16,9 @@ import { type DiscoveredChat, MEDIA_MAX, SEND_DAILY_CAP, SEND_MIN_GAP_MS } from 
 
 /**
  * Telegram, linked the same way as WhatsApp: the person's own account, signed in from Maces like a
- * second Telegram app (QR code, or phone number and code). No bots. Maces reads followed chats,
+ * second Telegram app (QR code, or phone number and code). Maces itself runs no bot, but bots people
+ * use (in groups, or in a private chat like a trading bot) work: their buttons show and can be pressed.
+ * Maces reads followed chats,
  * stores nothing from chats that are not followed, and sends slowly and capped, as with WhatsApp.
  *
  * Ids: people are "<id>@tg", groups and channels "<id>@tgg" (Telegram's marked id, negative).
@@ -71,6 +74,31 @@ export function tgText(m: Api.Message): { body: string; kind: "text" | "placehol
     if (video) return { body: video.roundMessage ? "[video note]" : "[video]", kind: "placeholder" };
     return { body: "[document]", kind: "placeholder" };
   }
+  return null;
+}
+
+/** One button under a bot's message: press it (callback), open a link, or (other) use Telegram for it. */
+export type TgButton = { t: string; k: "cb" | "url" | "other"; d?: string; u?: string };
+/** A bot's buttons: inline ones under the message, and reply-keyboard ones that send their text. */
+export type TgMarkup = { inline?: TgButton[][]; reply?: string[][]; hide?: true };
+const safeUrl = (u: unknown) => (typeof u === "string" && /^https?:\/\//i.test(u) && u.length <= 2048 ? u : undefined);
+export function tgMarkup(m: Api.Message): TgMarkup | null {
+  const r = m.replyMarkup;
+  const text = (t: unknown) => String(t ?? "").slice(0, 64);
+  if (r instanceof Api.ReplyInlineMarkup) {
+    const inline = r.rows.slice(0, 12).map((row) => row.buttons.slice(0, 8).map((b): TgButton => {
+      if (b instanceof Api.KeyboardButtonCallback && !b.requiresPassword) return { t: text(b.text), k: "cb", d: Buffer.from(b.data).toString("base64") };
+      const u = safeUrl((b as { url?: unknown }).url);
+      if (u) return { t: text(b.text), k: "url", u };
+      return { t: text((b as { text?: unknown }).text), k: "other" };
+    })).filter((row) => row.length);
+    return inline.length ? { inline } : null;
+  }
+  if (r instanceof Api.ReplyKeyboardMarkup) {
+    const reply = r.rows.slice(0, 12).map((row) => row.buttons.slice(0, 8).map((b) => text((b as { text?: unknown }).text)).filter(Boolean)).filter((row) => row.length);
+    return reply.length ? { reply } : null;
+  }
+  if (r instanceof Api.ReplyKeyboardHide) return { hide: true };
   return null;
 }
 
@@ -224,6 +252,9 @@ export class TelegramManager extends EventEmitter {
     client.addEventHandler((e: NewMessageEvent) => {
       this.handleMessage(userId, s, e.message).catch((err) => this.log.warn({ err: String(err) }, "telegram message failed"));
     }, new NewMessage({}));
+    client.addEventHandler((e: EditedMessageEvent) => {
+      this.handleEdit(userId, s, e.message).catch((err) => this.log.warn({ err: String(err) }, "telegram edit failed"));
+    }, new EditedMessage({}));
     client.addEventHandler((u: unknown) => {
       if (u instanceof Api.UpdateUserStatus) s.online.set(tgUser(u.userId), u.status instanceof Api.UserStatusOnline);
     }, new Raw({ types: [Api.UpdateUserStatus] }));
@@ -273,11 +304,56 @@ export class TelegramManager extends EventEmitter {
       body: text.body,
       kind: text.kind,
       sentAt: m.date ? new Date(m.date * 1000) : new Date(),
+      markup: tgMarkup(m),
+      extOwner: userId,
+      extMsgId: m.id,
     };
     const id = await store.saveMessage(this.db, stored);
     // A bot's message is shown, but never counted as a call: bots repeat contracts people post and
     // post every buy, which would flood Top callers and use up the chat's token lookups.
     if (id != null) this.emit("message", conversationId, { id, ...stored, fromBot });
+  }
+
+  /** Bots edit their messages all the time (a trading bot updates the same message after a button press). */
+  async handleEdit(userId: number, s: Session, m: Api.Message): Promise<void> {
+    if (!(m instanceof Api.Message) || !s.me.pn) return;
+    const chatId = m.chatId?.toString();
+    if (!chatId) return;
+    const text = tgText(m);
+    if (!text) return;
+    const externalId = m.peerId instanceof Api.PeerUser ? directChatKey(s.me.pn, tgUser(chatId)) : tgGroup(chatId);
+    const conversationId = await store.followedConversationId(this.db, userId, externalId);
+    if (!conversationId) return;
+    const where = m.peerId instanceof Api.PeerChannel ? { waId: String(m.id) } : { owner: userId, msgId: m.id };
+    await store.updateMessage(this.db, conversationId, where, { body: text.body, kind: text.kind, markup: tgMarkup(m) });
+  }
+
+  /**
+   * Press a bot's button, as Telegram would. Returns what the bot answered: a short note, a pop-up,
+   * or a link to open. The bot usually also edits its message or sends a new one, which arrives as usual.
+   */
+  async pressButton(userId: number, toJid: string, msg: { waId: string; extOwner: number | null; extMsgId: number | null; sentAt: Date; senderPn: string | null }, data: string):
+    Promise<{ text: string | null; alert: boolean; url: string | null }> {
+    const { client } = this.requireClient(userId);
+    const peer = await this.peer(userId, toJid);
+    let msgId = msg.extOwner === userId ? msg.extMsgId : /^[0-9]+$/.test(msg.waId) ? Number(msg.waId) : null;
+    if (msgId == null) {
+      // Another follower stored it: find this account's copy by time and sender.
+      const date = Math.floor(msg.sentAt.getTime() / 1000);
+      const near = await client.getMessages(peer, { limit: 40, offsetDate: date + 1 });
+      const hit = near.find((x) => x instanceof Api.Message && x.date === date && x.replyMarkup && (!msg.senderPn || (x.senderId && tgUser(x.senderId) === msg.senderPn)));
+      msgId = hit?.id ?? null;
+    }
+    if (msgId == null) throw new Error("Couldn't find that message in Telegram any more.");
+    try {
+      const r = await client.invoke(new Api.messages.GetBotCallbackAnswer({ peer, msgId, data: Buffer.from(data, "base64") }));
+      return { text: r.message ? String(r.message).slice(0, 400) : null, alert: !!r.alert, url: safeUrl(r.url) ?? null };
+    } catch (e) {
+      const m = String((e as Error).message || e);
+      if (/BOT_RESPONSE_TIMEOUT|timeout/i.test(m)) return { text: null, alert: false, url: null }; // the bot is slow; its reply still arrives as a message
+      if (/MESSAGE_ID_INVALID|DATA_INVALID/i.test(m)) throw new Error("That button has expired. Use the bot's newest message.");
+      throw new Error("Telegram refused that button: " + m.slice(0, 80));
+    }
   }
 
   private requireClient(userId: number): { s: Session; client: TelegramClient } {
@@ -303,9 +379,10 @@ export class TelegramManager extends EventEmitter {
       if (!d.id) continue;
       const e = d.entity;
       if (e instanceof Api.User) {
-        if (e.self || e.bot || e.deleted) continue;
+        if (e.self || e.deleted) continue;
         const jid = tgUser(d.id);
-        const name = nameOfEntity(e);
+        // Bots you talk to (trading bots and the like) can be followed and used from Maces too.
+        const name = nameOfEntity(e) ? nameOfEntity(e) + (e.bot ? " (bot)" : "") : null;
         if (name) s.names.set(jid, name);
         if (e.status) s.online.set(jid, e.status instanceof Api.UserStatusOnline);
         list.push({ jid, kind: "direct", title: name || "Telegram user", memberCount: 2, lastActiveAt: d.date ? d.date * 1000 : null });
