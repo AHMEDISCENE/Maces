@@ -287,19 +287,23 @@ function renderObWallet() {
   const list = [...WALLETS.values()];
   const legacy = !list.length && (window.phantom?.solana || window.solana);
   if (legacy) list.push({ name: "Solana wallet", legacy });
-  for (const w of list) box.append(el("button", { class: "btn primary wallet-btn", onclick: () => signIn(w) },
-    w.icon ? el("img", { src: w.icon, alt: "" }) : null, "Connect " + w.name));
-  if (!list.length) {
+  // One tile per wallet: its logo and name, nothing else.
+  const tile = (name, img, attrs) => el(attrs.href ? "a" : "button", { class: "wl-tile", ...(attrs.href ? {} : { type: "button" }), ...attrs },
+    img ? el("img", { src: img, alt: "", width: 40, height: 40 }) : el("span", { class: "wl-gen", "aria-hidden": "true" }, icon("wallet", 22)), el("span", { text: name }));
+  if (list.length) box.append(el("div", { class: "wl-grid" }, ...list.map((w) => tile(w.name, w.icon || null, { onclick: () => signIn(w), "aria-label": "Connect " + w.name }))));
+  else {
     // Phones have no browser extensions: open Maces inside a wallet app's own browser instead.
     const url = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
-    box.append(el("p", { class: "muted small", text: "No Solana wallet found in this browser. On a phone, open Maces inside your wallet app:" }),
-      el("div", { class: "row wallet-links" },
-        el("a", { class: "btn", href: `https://phantom.app/ul/browse/${url}?ref=${ref}`, text: "Phantom" }),
-        el("a", { class: "btn", href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}`, text: "Solflare" }),
-        el("a", { class: "btn", href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}`, text: "Backpack" }),
-        el("button", { class: "btn", text: "Jupiter", onclick: () => copyForWallet("Jupiter: open the app, tap the globe icon at the top right, paste the link.") }),
-        el("button", { class: "btn", text: "Other wallet", onclick: () => copyForWallet("Open your wallet app's browser (often a globe or compass icon) and paste the link.") })),
-      el("p", { class: "muted small", id: "wallet-how", text: "On a computer, any Solana wallet extension works: Phantom, Solflare, Backpack, Jupiter and others." }));
+    const copy = (app) => ({ onclick: () => copyForWallet(`In ${app}, open its browser and paste the link.`) });
+    box.append(el("p", { class: "muted small wl-lead", text: "Open Maces in your wallet app" }),
+      el("div", { class: "wl-grid" },
+        tile("Phantom", "/assets/img/wallet-phantom.svg", { href: `https://phantom.app/ul/browse/${url}?ref=${ref}` }),
+        tile("Solflare", "/assets/img/wallet-solflare.svg", { href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}` }),
+        tile("Backpack", "/assets/img/wallet-backpack.png", { href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}` }),
+        tile("Jupiter", null, copy("Jupiter")),
+        tile("Zerion", null, copy("Zerion")),
+        tile("Other", null, copy("your wallet app"))),
+      el("p", { class: "muted small", id: "wallet-how", "aria-live": "polite" }));
   }
 }
 async function copyForWallet(how) {
@@ -1066,10 +1070,8 @@ function toggleMenu(e) {
   if (!open) return closeMenu();
   m.querySelector(".menu-h").textContent = S.convos.find((c) => c.id === S.convoId)?.title || "This chat";
   m.hidden = false; btn.setAttribute("aria-expanded", "true");
-  $("menu-dim").hidden = !phone.matches;
-  if (!phone.matches) { const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = Math.max(8, innerWidth - r.right) + "px"; }
-  else { m.style.top = ""; m.style.right = ""; }
-  if (e.detail === 0 || phone.matches) menuItems()[0]?.focus();
+  const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = Math.max(8, innerWidth - r.right) + "px";
+  if (e.detail === 0) menuItems()[0]?.focus();
 }
 $("btn-menu").addEventListener("click", toggleMenu);
 $("m-more").addEventListener("click", toggleMenu);

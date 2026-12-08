@@ -3401,3 +3401,22 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .msg .msg-link { color: var(--link, #2f6aa6); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .msg .msg-link:hover { text-decoration-thickness: 2px; }
 .msg .msg-link:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; border-radius: 2px; }
+
+/* ---- Footer sits apart from the chat list ---- */
+.me-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider, #e5edf1); }
+
+/* ---- Sign-in: one tile per wallet, logo and name ---- */
+.wl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.wl-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 6px 12px; border: 1px solid var(--border); border-radius: var(--r-s); background: var(--card); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: border-color .2s var(--ease-out, ease-out), background-color .2s var(--ease-out, ease-out); }
+.wl-tile:hover, .wl-tile:focus-visible { border-color: var(--ink); background: var(--panel); outline: none; }
+.wl-tile img, .wl-gen { width: 40px; height: 40px; border-radius: 10px; }
+.wl-gen { display: grid; place-items: center; background: var(--panel); color: var(--muted); }
+.wl-lead { margin: 0; }
+
+/* ---- Phone: the ⋮ menu drops down from its button, like on desktop ---- */
+@media (max-width: 640px) {
+  .menu-dim:not([hidden]) { display: none; }
+  .menu { left: auto; bottom: auto; min-width: 240px; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--border); border-radius: var(--mr-card, 14px); box-shadow: 0 12px 32px rgba(23, 59, 86, .18); animation: none; }
+  .menu::before, .menu-h { display: none; }
+  .menu button, .menu a { min-height: 48px; }
+}
