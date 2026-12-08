@@ -4961,12 +4961,20 @@ async function openSettings(goTo = null) {
     const sw = (checked, label, onchange) => el("input", { type: "checkbox", role: "switch", "aria-label": label, checked, disabled: judge, onchange });
     const toggle = (key, label, desc, warn) => { const r = row(label, desc, sw(st[key], label, async (ev) => {
       const box = ev.target; if (warn && box.checked && !(await confirmBox({ title: label + "?", body: warn, ok: "Turn on" }))) { box.checked = false; return; }
-      st[key] = box.checked; await patch({ [key]: box.checked }, r); drawChats(); })); return r; };
+      st[key] = box.checked; await patch({ [key]: box.checked }, r); drawChats(); limit.hidden = !st.shareWithAll; })); return r; };
+    // Only with "share with every chat": big groups (strangers, mostly) still ask first. A few plain sizes, or never ask.
+    const SIZES = [[20, "20"], [50, "50"], [200, "200"], [1024, "Never"]];
+    const sizes = el("div", { class: "cf-tabs set-app-tabs", role: "radiogroup", "aria-label": "Ask first in groups bigger than" });
+    const drawSizes = () => sizes.replaceChildren(...SIZES.map(([n, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (st.largeGroupLimit === n ? " on" : ""), "aria-checked": String(st.largeGroupLimit === n), disabled: judge,
+      onclick: async () => { const was = st.largeGroupLimit; st.largeGroupLimit = n; drawSizes();
+        try { await api("PATCH", "/api/sharing/settings", { largeGroupLimit: n }); savedTick(limit); loadSharing(); drawChats(); } catch (e) { st.largeGroupLimit = was; drawSizes(); toast(errText(e)); } } }, label)));
+    drawSizes();
+    const limit = el("div", { class: "setting set-limit" }, el("div", {}, el("b", { text: "Ask first in groups bigger than" }), el("div", { class: "d", text: "Members. Big groups are mostly strangers." })), sizes);
+    limit.hidden = !st.shareWithAll;
     privacy.append(
       toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused, in any chat."),
-      toggle("shareWithAll", "Share with every chat I follow", "Skip the question for each chat. Big groups still ask first.", "Every chat you follow will see your portfolio, including chats you follow later."),
-      row("Big group limit", "Groups bigger than this always ask before you share.",
-        numField({ value: st.largeGroupLimit, min: 2, max: 1024, unit: "members", label: "Big group limit in members", onSave: async (v) => { await api("PATCH", "/api/sharing/settings", { largeGroupLimit: v }); st.largeGroupLimit = v; loadSharing(); drawChats(); } })));
+      toggle("shareWithAll", "Share with every chat I follow", "No need to say yes in each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
+      limit);
   } else privacy.append(el("p", { class: "muted small", text: "Couldn't load your sharing settings." }));
   // Coins you keep to yourself: pick from what you hold; hidden coins never show to others.
   const hidden = new Set((sh?.hiddenTokens || []).filter((h) => h.conversationId == null).map((h) => h.tokenAddress));

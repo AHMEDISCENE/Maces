@@ -3435,3 +3435,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .chat-find { flex: none; max-width: none; margin: 0 0 8px; }
 .chat-find[hidden] { display: none; }
 .chat-find input { min-width: 0; }
+/* Big-group size: a sub-choice of "share with every chat", so it hangs under it */
+.set-limit { flex-wrap: wrap; row-gap: 8px; padding-left: 14px; border-left: 2px solid var(--divider, #e5edf1); }
+.set-limit[hidden] { display: none; }
+.set-limit .set-app-tabs { margin: 0; }
