@@ -300,8 +300,8 @@ function renderObWallet() {
         tile("Phantom", "/assets/img/wallet-phantom.svg", { href: `https://phantom.app/ul/browse/${url}?ref=${ref}` }),
         tile("Solflare", "/assets/img/wallet-solflare.svg", { href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}` }),
         tile("Backpack", "/assets/img/wallet-backpack.png", { href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}` }),
-        tile("Jupiter", null, copy("Jupiter")),
-        tile("Zerion", null, copy("Zerion")),
+        tile("Jupiter", "/assets/img/wallet-jupiter.png", copy("Jupiter")),
+        tile("Zerion", "/assets/img/wallet-zerion.png", copy("Zerion")),
         tile("Other", null, copy("your wallet app"))),
       el("p", { class: "muted small", id: "wallet-how", "aria-live": "polite" }));
   }

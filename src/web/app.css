@@ -2804,8 +2804,11 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (max-width: 640px) { .app-sw { height: 36px; border-color: transparent; background: var(--t-surface); color: var(--t-ink); } }
 .ob-findrow { display: flex; align-items: center; gap: 8px; }
 .ob-findrow .search { flex: 1; min-width: 0; }
-.ob-app[hidden] { display: none; }
-.ob-app .app-sw { height: 40px; padding: 0 14px; }
+.ob-app-slot[hidden] { display: none; }
+.ob-app-slot { flex: none; display: flex; }
+.ob-findrow { align-items: stretch; }
+.ob-app-slot .app-sw { height: auto; min-height: 40px; width: 52px; padding: 0; border-radius: var(--r-s); border: 1px solid var(--border); background: none; color: var(--ink); }
+@media (max-width: 640px) { .ob-findrow .search, .ob-app-slot .app-sw { background: var(--panel); border-color: transparent; } }
 .tg-link { display: flex; flex-direction: column; gap: 12px; }
 .tg-link .tg-err:empty, .tg-link .tg-hint:empty { display: none; }
 #ob-use-tg { align-self: flex-start; }
@@ -3420,3 +3423,10 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
   .menu::before, .menu-h { display: none; }
   .menu button, .menu a { min-height: 48px; }
 }
+
+/* ---- Settings, Chats: one quiet WhatsApp / Telegram segmented switch; info dot sits on the title line ---- */
+.set-sec > h3 { display: flex; align-items: center; gap: 6px; }
+.set-sec > h3 .rk-dot { margin: 0; vertical-align: 0; }
+.set-app-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-m); background: var(--panel); margin: 8px 0 10px; }
+.set-app-tabs .cf-tab { height: 34px; padding: 0 14px; border: 0; border-radius: calc(var(--r-m) - 3px); background: none; color: var(--muted); font-size: 13px; transition: background-color .2s var(--ease-out, ease-out), color .2s var(--ease-out, ease-out); }
+.set-app-tabs .cf-tab.on { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); }
