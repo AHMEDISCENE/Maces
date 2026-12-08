@@ -3066,3 +3066,15 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
   .mpin, .mpins-h { grid-template-columns: minmax(110px, 200px) minmax(48px, 1fr) 104px 72px 132px; }
   @container (max-width: 520px) { .mpin, .mpins-h { grid-template-columns: minmax(96px, 150px) minmax(40px, 1fr) 100px 132px; } }
 }
+/* Desktop Overview header: Swap and Trade, like the phone's bottom bar. */
+.ov-acts { display: none; }
+@media (min-width: 641px) {
+  .ov-acts { display: inline-flex; gap: 8px; margin-left: auto; }
+  .ov-act { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--t-surface, var(--card, #fff)); color: var(--t-ink, var(--ink)); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: background-color .2s var(--ease-out, ease-out); }
+  .ov-act:hover { background: color-mix(in srgb, var(--ink) 8%, var(--card, #fff)); }
+  .ov-act:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+  .ov-act .swap-ic path { fill: currentColor; } .ov-act .swap-ic .swap-s { opacity: .7; }
+}
+/* After a swap or trade in a chat: share it as a call? */
+.sw-ask { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border-radius: var(--mr-ctl, 10px); background: var(--mk-soft, #f2f5f7); font-size: 14px; font-weight: 600; }
+.sw-ask-b { display: inline-flex; gap: 8px; }

@@ -929,6 +929,10 @@ $("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(nul
 queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade").prepend(icon("lever", 24)); });
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
 $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
+// Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
+queueMicrotask(() => { $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
+$("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
+$("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
 $("m-scope").addEventListener("click", (ev) => scopeMenu(ev.currentTarget));
@@ -3250,6 +3254,8 @@ async function showToken(box, address, focus) {
   if (drawerToken !== address) return;
   box.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
+  // Swaps offer to become a call only when you're looking at one chat, never from the General overview.
+  const swapChat = ovAll() ? null : chat;
 
   // Overview
   const ch = num(tk.change24hPct);
@@ -3312,7 +3318,7 @@ async function showToken(box, address, focus) {
       await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null });
       toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
       // Buy and Sell offer the real trade next; nothing happens unless you swap.
-      if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.form.querySelector(".sw-pin")?.setAttribute("hidden", ""); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+      if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
       else closeDrawer();
     }
     catch (e) { toast(errText(e)); pinGo.disabled = false; }
@@ -3345,11 +3351,11 @@ async function showToken(box, address, focus) {
     el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
     steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
     el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
-  const swap = swapForm(tk, chat);
+  const swap = swapForm(tk, swapChat);
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
   // SOL, ETH and BTC also trade with leverage on Jupiter Perps.
   // Other tokens get a short note and a way over to SOL, ETH or BTC.
-  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, chat) : noPerpForm(tk, box);
+  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, swapChat) : noPerpForm(tk, box);
   const tradeBtn = el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade");
   const pinBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(pinForm) }, icon("pin", 16), "Pin call");
   const alertBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(alertForm) }, icon("bell", 16), "Price alert");
@@ -3495,7 +3501,25 @@ function swapWallet() {
   return ws.find((w) => w.id === id) || ws[0] || null;
 }
 const walletName = (w, i) => w.label || (i === 0 ? "Main wallet" : `Wallet ${i + 1}`);
+// After a swap or trade made while looking at a chat: offer to share it there as a call.
+// Never asked from the General overview (no chat), and never after "pin, then buy" (already a call).
+function askCallAfter(done, chat, tk, direction, note, what) {
+  if (!chat) return;
+  const word = dirLabel(direction);
+  const row = el("div", { class: "sw-ask", role: "group", "aria-label": "Share as a call" },
+    el("span", { text: `Share this ${what} as a ${word} call in ${chat.title}?` }),
+    el("span", { class: "sw-ask-b" },
+      el("button", { type: "button", class: "btn primary small", onclick: async (ev) => {
+        ev.currentTarget.disabled = true;
+        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction, note, expiresInHours: null });
+          row.replaceChildren(el("span", {}, icon("check", 14), ` Pinned as a ${word} call in ${chat.title}`)); loadCalls(); }
+        catch (e) { ev.currentTarget.disabled = false; toast("Couldn't pin it: " + errText(e)); }
+      } }, `Pin ${word} call`),
+      el("button", { type: "button", class: "btn small", onclick: () => row.remove() }, "Not now")));
+  done.append(row);
+}
 function swapForm(tk, chat) {
+  let asked = true;
   const sym = tk.symbol || "token";
   const bases = BASES.filter((b) => b.mint !== tk.address);
   let mode = "buy", base = bases[0], quote = null, quotedAt = 0, qTimer2 = null, seq = 0;
@@ -3515,8 +3539,7 @@ function swapForm(tk, chat) {
   const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand the risk" });
   const riskBox = lvl === "danger" ? el("label", { class: "sw-risk danger" }, riskOk, el("span", {}, el("b", { text: "Maces rates this token Danger. " }), riskWhy(lvl, tk.risk.reasons) + ". I understand and still want to buy."))
     : lvl === "caution" ? el("p", { class: "sw-risk caution" }, icon("warn", 14), el("span", {}, el("b", { text: "Caution: " }), riskWhy(lvl, tk.risk.reasons))) : "";
-  const pinAfter = el("input", { type: "checkbox", role: "switch", "aria-label": `Pin as a Long call in ${chat?.title || "this chat"}` });
-  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, el("span", { text: `Pin as a Buy call in ${chat.title}` })) : "";
+  const pinRow = "";
   const go = el("button", { class: "btn primary sw-go", text: "Swap", disabled: true, onclick: () => doSwap() });
   const done = el("div", { class: "sw-done", hidden: true });
   const ws = S.me?.wallets || [];
@@ -3598,10 +3621,7 @@ function swapForm(tk, chat) {
       done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Swapped. Got ${fmtAmt(got, m === "buy" ? tk.decimals : b.decimals)} ${outSym}.` }), " ",
         result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
       toast(`Swap done: ${fmtAmt(got, m === "buy" ? tk.decimals : b.decimals)} ${outSym}`);
-      if (m === "buy" && chat && pinAfter.checked) {
-        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: mode === "buy" ? "buy" : "sell", note: mode === "buy" ? "Bought via Maces" : "Sold via Maces", expiresInHours: null }); toast(`Pinned as a Long call in ${chat.title}`); loadCalls(); }
-        catch (e) { toast("Swap done, but the call wasn't pinned: " + errText(e)); }
-      }
+      if (asked) askCallAfter(done, chat, tk, m === "buy" ? "buy" : "sell", m === "buy" ? "Bought via Maces" : "Sold via Maces", "swap");
       amount.value = ""; quote = null; sync();
     } catch (e) {
       go.dataset.busy = ""; sync();
@@ -3613,7 +3633,7 @@ function swapForm(tk, chat) {
   sync();
   // Buy or sell from outside, e.g. right after pinning a Buy or Sell call.
   const setMode = (m) => { seg.querySelectorAll("button")[m === "sell" ? 1 : 0].click(); };
-  return { form, amount, setMode };
+  return { form, amount, setMode, skipAsk: () => { asked = false; } };
 }
 // ---- Leveraged trading on Jupiter Perps: long or short SOL, ETH and BTC ----
 // Jupiter builds each transaction for the user's own wallet; the wallet signs it here; Maces checks
@@ -3685,8 +3705,7 @@ function perpForm(tk, chat) {
   const tpsl = el("details", { class: "pf-tpsl" }, el("summary", { text: "Take profit and stop loss" }),
     el("div", { class: "row pf-tpsl-row" }, tp, sl), el("p", { class: "small muted", text: "Optional. Closes the whole trade at that price and pays out in USDC." }));
   const out = el("div", { class: "pf-quote", role: "status", "aria-live": "polite" });
-  const pinAfter = el("input", { type: "checkbox", role: "switch" });
-  const pinRow = chat ? el("label", { class: "small sw-pin" }, pinAfter, el("span")) : "";
+  const pinRow = "";
   const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => doOpen() });
   const done = el("div", { class: "sw-done", hidden: true });
   const ws = S.me?.wallets || [];
@@ -3767,10 +3786,7 @@ function perpForm(tk, chat) {
       toast(`${L} ${sideWord(s)} ${asset} opened`);
       amount.value = ""; q = null; out.textContent = ""; sync();
       setTimeout(loadPerps, 4000); setTimeout(loadPerps, 15000);
-      if (chat && pinAfter.checked) {
-        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: s, note: `Opened ${L} ${sideWord(s)} via Maces`, expiresInHours: null }); toast(`Pinned as a ${sideWord(s)} call in ${chat.title}`); loadCalls(); }
-        catch (e) { toast("Trade sent, but the call wasn't pinned: " + errText(e)); }
-      }
+      askCallAfter(done, chat, tk, s, `Opened ${L} ${sideWord(s)} via Maces`, "trade");
     } catch (e) {
       busy = false; sync();
       done.hidden = false; done.replaceChildren(el("p", { class: "err", text: walletErr(e) }));
