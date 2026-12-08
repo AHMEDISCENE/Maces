@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -147,15 +148,20 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
 
   // Web pages, served from src/web so they ship as-is: the workspace at "/", and "/setup" sends old links to the workspace.
   const webDir = join(dirname(fileURLToPath(import.meta.url)), "..", "src", "web");
+  // Each deploy stamps app.js and app.css with a hash of their content: a phone keeps them for a year
+  // and downloads them again only when they change. The installed app's service worker uses the same stamp.
+  const stamp = (f: string) => createHash("sha256").update(readFileSync(join(webDir, f))).digest("hex").slice(0, 12);
+  const build = { js: stamp("app.js"), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin);
-    return (_req: FastifyRequest, reply: FastifyReply) =>
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin)
+      .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
+    return (req: FastifyRequest, reply: FastifyReply) =>
       reply
         .header("content-type", type)
         .header("x-frame-options", "DENY")
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff")
-        .header("cache-control", "no-cache")
+        .header("cache-control", (req.query as { v?: string } | undefined)?.v ? "public, max-age=31536000, immutable" : "no-cache")
         .header("content-security-policy", csp)
         .send(body);
   };
@@ -185,7 +191,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/manifest.webmanifest", page("manifest.webmanifest", "application/manifest+json; charset=utf-8", "default-src 'none'"));
   app.get("/sw.js", async (_req, reply) =>
     reply.header("content-type", "text/javascript; charset=utf-8").header("cache-control", "no-cache").header("service-worker-allowed", "/")
-      .header("x-content-type-options", "nosniff").send(readFileSync(join(webDir, "sw.js"), "utf8")));
+      .header("x-content-type-options", "nosniff").send(readFileSync(join(webDir, "sw.js"), "utf8").replaceAll("%JS%", build.js).replaceAll("%CSS%", build.css)));
   app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/img/favicon-32.png"));
   // The old plain setup page: its tools now live in Settings, Help & advanced.
   app.get("/setup", async (_req, reply) => reply.redirect("/"));

@@ -142,7 +142,12 @@ run("workspace", () => {
   it("serves the workspace page with a strict script policy", async () => {
     const r = await app.inject({ method: "GET", url: "/" });
     expect(r.statusCode).toBe(200);
-    expect(r.body).toContain('src="/assets/app.js"');
+    // app.js carries a content stamp, so phones keep it until a deploy changes it
+    const v = /src="\/assets\/app\.js\?v=([0-9a-f]{12})"/.exec(r.body)?.[1];
+    expect(v).toBeTruthy();
+    const js = await app.inject({ method: "GET", url: "/assets/app.js?v=" + v });
+    expect(js.headers["cache-control"]).toContain("immutable");
+    expect((await app.inject({ method: "GET", url: "/sw.js" })).body).toContain("/assets/app.js?v=" + v);
     expect(String(r.headers["content-security-policy"])).toContain("script-src 'self';");
     expect((await app.inject({ method: "GET", url: "/assets/app.js" })).headers["content-type"]).toContain("javascript");
     expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(302);

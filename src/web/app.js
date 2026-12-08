@@ -219,6 +219,9 @@ const timers = {};
 
 // ================= Boot =================
 async function boot() {
+  // Ask for everything at once: on a phone each round trip costs time, and these don't depend on each other.
+  const waP = api("GET", "/api/whatsapp/status").catch(() => null), tgP = loadTg(),
+    cvP = api("GET", "/api/conversations").catch(() => ({ conversations: [] }));
   try { S.me = await api("GET", "/api/me"); } catch { S.me = null; }
   if (!S.me && location.pathname === "/judge") { $("judge-signin").hidden = false; $("judge-code").focus(); return; }
   if (!S.me) return showOnboarding(1);
@@ -226,9 +229,8 @@ async function boot() {
     document.body.classList.add("judge"); $("judge-bar").hidden = false;
     const w = S.me.wallets?.[0]; if (w) { $("judge-solscan").href = "https://solscan.io/account/" + encodeURIComponent(w.address); $("judge-solscan").hidden = false; }
   }
-  S.wa = await api("GET", "/api/whatsapp/status").catch(() => null);
-  await loadTg();
-  S.convos = (await api("GET", "/api/conversations").catch(() => ({ conversations: [] }))).conversations;
+  [S.wa, , { conversations: S.convos }] = await Promise.all([waP, tgP, cvP]);
+  S.convos ||= [];
   if (!S.convos.length) return showOnboarding(S.wa?.status === "connected" ? 3 : 2);
   showWorkspace();
   loadFolders();
