@@ -1615,7 +1615,8 @@ async function openPay(mode = "send") {
     const tl = el("div", { class: "pay-toks", role: "listbox", "aria-label": "Token" });
     const row = (x) => el("button", { type: "button", role: "option", "aria-selected": String(tok?.address === x.address), class: "pay-tok", onclick: () => { tok = x; draw(); } },
       payIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
-      x.risk === "danger" || x.risk === "caution" ? el("span", { class: "pay-risk " + x.risk, text: x.risk === "danger" ? "Danger" : "Caution" }) : "");
+      // SOL, USDC and USDT are the coins everyone pays with: no risk tag next to your balance.
+      !KNOWN_MINTS[x.address] && (x.risk === "danger" || x.risk === "caution") ? el("span", { class: "pay-risk " + x.risk, text: x.risk === "danger" ? "Danger" : "Caution" }) : "");
     const fill = (extra = []) => {
       const ql = q.toLowerCase();
       const mine = held.filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
@@ -1654,7 +1655,7 @@ async function openPay(mode = "send") {
           await api("POST", "/api/pay/request", { conversationId: convo, walletId: Number(wsel.value), mint: tok.address, symbol: tok.symbol, amount: a, note: note.value.trim() || undefined });
           closeModal(); toast("Request posted."); loadMessages(); return;
         }
-        const warn = tok.risk === "danger" ? "This token is rated Danger. Check it is the real one. " : tok.risk === "caution" ? "This token is rated Caution. " : "";
+        const warn = KNOWN_MINTS[tok.address] ? "" : tok.risk === "danger" ? "This token is rated Danger. Check it is the real one. " : tok.risk === "caution" ? "This token is rated Caution. " : "";
         if (!(await confirmBox({ title: `Send ${a} ${tok.symbol} to ${who.name}?`, body: `${warn}It goes to the wallet ${who.name} chose. Payments on Solana can't be undone.`, ok: "Send" }))) { go.disabled = false; return; }
         const r = await api("POST", "/api/pay/send", { conversationId: convo, toUserId: who.userId, mint: tok.address, symbol: tok.symbol, amount: a, note: note.value.trim() || undefined });
         if (r.status === "choosing") { toast(`${who.name} has a few wallets. When they pick one, tap Pay now.`); loadMessages(); return; }

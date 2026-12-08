@@ -3480,3 +3480,6 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .set-chat-x { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 0 14px 44px; }
 .set-chat-x .btn { justify-content: center; text-align: center; white-space: nowrap; padding-inline: 8px; }
 @media (max-width: 640px) { .set-chat-x { padding-left: 0; } }
+/* Portfolio drawer: the name never runs under the close button */
+.drawer.pnl .head { padding-right: 48px; }
+.drawer.pnl .head h2 { overflow-wrap: anywhere; }
