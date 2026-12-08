@@ -2031,8 +2031,8 @@ function renderMarketRow() {
 function callRow(c, all) {
   if (!S.riskNow[c.token.address]) loadRiskNow(c.token.address);
   const r = num(callResult(c));
-  return el("div", { class: "mpin", role: "listitem" },
-        el("button", { type: "button", class: "mpin-main", title: "Open in Market", onclick: () => openMarket(null, c.token.address) },
+  const row = el("div", { class: "mpin x-able", role: "listitem" },
+        el("button", { type: "button", class: "mpin-main", title: "See this call", "aria-label": `${callTitle(c)}: see the call and its risk checks`, onclick: () => openCallBig(c, all) },
           el("b", { text: callTitle(c) }),
           el("span", { class: "mpin-sub", text: `${all ? c.chat?.title || "A chat" : c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
           // Entry and expiry share one line, so every row has the same three lines.
@@ -2051,6 +2051,47 @@ function callRow(c, all) {
           el("button", { type: "button", class: "mpin-q mpin-sw", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: () => openMarket(null, c.token.address, "swap") }, icon("swap", 15), el("span", { text: "Swap" })),
           all ? el("button", { type: "button", class: "mpin-q", "aria-label": `Open ${c.chat?.title || "the chat"}`, onclick: () => pickChat(c.chat.id) }, icon("out", 15), el("span", { text: "Chat" }))
             : el("button", { type: "button", class: "mpin-q", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: () => quoteCall(c) }, icon("quote", 15), el("span", { text: "Quote" })), all ? "" : unpinBtn(c, "mpin-x")));
+  // The whole row opens the call's details (its buttons keep their own jobs).
+  row.addEventListener("click", (ev) => { if (!ev.target.closest("button, a")) openCallBig(c, all); });
+  return row;
+}
+// A pinned call, larger: who called it and when, entry vs now, the price since, and every risk check
+// with its reason, so a Caution or Danger meter is never a mystery. Floats over the Overview column.
+function openCallBig(c, all) {
+  const r = num(callResult(c));
+  const who = all ? c.chat?.title || "A chat" : c.caller.isYou ? "You" : c.caller.name || "A member";
+  const body = bigCard("xc-call", callTitle(c), `${who} · ${ago(c.calledAt)}${c.expiresAt ? " · " + endsIn(c).replace(" · ends", "ends").trim() : ""}`, (b) => {
+    const spark = el("span", { class: "mpin-spark xc-spark", "aria-hidden": "true" });
+    const k = sparkKey(c); if (S.spark[k]?.closes) drawSpark(spark, S.spark[k].closes);
+    b.append(
+      el("div", { class: "xc-figs" },
+        el("div", {}, el("small", { text: "Entry" }), el("b", { text: c.priceAtCallUsd != null ? price(c.priceAtCallUsd) : "—" })),
+        el("div", {}, el("small", { text: "Now" }), el("b", { text: c.priceNowUsd != null ? price(c.priceNowUsd) : "—" })),
+        el("div", {}, el("small", { text: "Result" }), el("b", { class: "mpin-pct" + (r == null || r === 0 ? "" : r > 0 ? " win" : " loss") }, since(callResult(c))))),
+      spark,
+      c.note ? el("p", { class: "xc-note", text: "“" + c.note + "”" }) : "",
+      el("div", { class: "xc-risk-h" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, el("span", { class: "xc-lvl" }), riskKey())),
+      el("div", { class: "xc-checks" }, el("p", { class: "muted small", text: "Checking…" })),
+      el("div", { class: "xc-acts" },
+        el("button", { type: "button", class: "btn primary small", onclick: () => { closeBig(); openMarket(null, c.token.address); } }, "Open in Market", icon("out", 13)),
+        el("button", { type: "button", class: "btn small", onclick: () => { closeBig(); openMarket(null, c.token.address, "swap"); } }, icon("swap", 14), "Swap"),
+        all ? "" : el("button", { type: "button", class: "btn small", onclick: () => { closeBig(); quoteCall(c); } }, icon("quote", 14), "Quote")));
+  });
+  // Fresh checks for this token; the call's own risk "at call" stays as the fallback.
+  api("GET", `/api/market/tokens/${c.token.address}`).then(({ token: tk }) => {
+    if (!body.isConnected) return;
+    const lvl = tk.risk?.level || "not_checked";
+    body.querySelector(".xc-lvl").replaceChildren(badge(lvl), el("b", { class: "lvl-" + lvl, text: " " + (LEVEL[lvl] || lvl) }));
+    const list = body.querySelector(".xc-checks"); list.textContent = "";
+    const checks = [...(tk.risk?.checks || [])].sort((x, y) => ({ danger: 0, caution: 1, not_checked: 2, ok: 3 }[x.level] - { danger: 0, caution: 1, not_checked: 2, ok: 3 }[y.level]));
+    if (!checks.length) list.append(el("p", { class: "muted small", text: "No checks for this token yet." }));
+    for (const ck of checks) list.append(el("div", { class: "mk-ck" }, el("span", {}, ck.reason, RISK_HELP[ck.id] ? el("small", { class: "mk-why", text: RISK_HELP[ck.id].short }) : ""), el("span", { class: "mk-pill " + ck.level, text: LEVEL[ck.level] })));
+  }).catch(() => {
+    if (!body.isConnected) return;
+    const lvl = c.riskAtCall?.level || "not_checked";
+    body.querySelector(".xc-lvl").replaceChildren(badge(lvl), el("b", { text: ` ${LEVEL[lvl] || lvl} at call` }));
+    body.querySelector(".xc-checks").replaceChildren(el("p", { class: "muted small", text: riskWhy(lvl, c.riskAtCall?.reasons || []) }));
+  });
 }
 let qTimer = null;
 $("market-q").addEventListener("input", (ev) => { clearTimeout(qTimer); const q = ev.target.value.trim(); if (q.length >= 2) qTimer = setTimeout(() => openMarket(q), 400); });

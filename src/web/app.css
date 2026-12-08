@@ -3078,3 +3078,24 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 /* After a swap or trade in a chat: share it as a call? */
 .sw-ask { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; padding: 10px 12px; border-radius: var(--mr-ctl, 10px); background: var(--mk-soft, #f2f5f7); font-size: 14px; font-weight: 600; }
 .sw-ask-b { display: inline-flex; gap: 8px; }
+/* Pinned-call rows open their details. */
+.mpin.x-able:hover { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.mpin.x-able { border-radius: var(--mr-ctl, 10px); }
+/* The call, larger */
+.xc-figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.xc-figs > div { padding: 12px; border-radius: var(--mr-ctl, 10px); background: var(--mk-soft, color-mix(in srgb, var(--ink) 5%, transparent)); display: grid; gap: 4px; }
+.xc-figs small { font-size: 12px; color: var(--muted); }
+.xc-figs b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.mpin-spark.xc-spark { display: block; width: 100%; height: 56px; margin: 14px 0 4px; }
+.mpin-spark.xc-spark svg { width: 100%; height: 56px; }
+.xc-note { margin: 8px 0 0; font-style: italic; color: var(--muted); }
+.xc-risk-h { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 4px; }
+.xc-risk-h h3 { margin: 0; font-size: 16px; }
+.xc-lvl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.xc-checks .mk-ck { padding: 10px 0; }
+.xc-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.xc-acts .btn { display: inline-flex; align-items: center; gap: 6px; }
+.xc-acts .swap-ic path { fill: currentColor; }
+.xc-figs .mpin-pct.win { color: var(--mk-up, #13824a); }
+.xc-figs .mpin-pct.loss { color: var(--mk-down, #c4302b); }
+.xc-figs .since-l { font-size: 12px; font-weight: 400; color: var(--muted); }
