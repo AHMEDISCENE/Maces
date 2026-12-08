@@ -1728,7 +1728,7 @@ function tokenInText(m) {
 function caBody(t) {
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
     ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
-  return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest", text: t.rest }) : "",
+  return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest" }, ...linkify(t.rest)) : "",
     el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
       el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
         el("span", { class: "ca-tag" }, icon(t.call ? "pin" : "coin", 12), t.call ? "Call" : "Token"),
@@ -1788,17 +1788,34 @@ function viewPhoto(url, caption) {
     el("button", { type: "button", class: "mk-close pv-x", "aria-label": "Close", onclick: closeModal }, icon("x", 18)),
     el("img", { src: url, alt: caption || "Photo" }), caption ? el("p", { text: caption }) : ""));
 }
+// Web links in a message open in a new tab. Only http and https: nothing else becomes a link.
+function linkify(text) {
+  const out = []; let last = 0;
+  for (const m of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"]+/gi)) {
+    let url = m[0];
+    // Drop punctuation that ends the sentence, but keep a closing bracket the link itself opened.
+    for (;;) { const c = url.slice(-1); if (".,!?;:'”’]}".includes(c) || (c === ")" && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length)) url = url.slice(0, -1); else break; }
+    const href = /^https?:\/\//i.test(url) ? url : "https://" + url;
+    let ok = false; try { ok = ["http:", "https:"].includes(new URL(href).protocol); } catch { /* not a link */ }
+    if (!ok) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(el("a", { class: "msg-link", href, target: "_blank", rel: "noopener noreferrer nofollow", text: url }));
+    last = m.index + url.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 function msgBody(text, tok) {
   const lines = text.split("\n"); const q = [];
   while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
-  if (!q.length) return el("div", { class: "body", text });
+  if (!q.length) return el("div", { class: "body" }, ...linkify(text));
   const quote = q.join("\n"); const call = callFromQuote(quote); const parsed = parseQuote(quote);
   // A quoted call that is still pinned shows how it is doing now, and opens its token.
   const live = call && callResult(call) != null ? el("span", { class: "qc-r" }, pctEl(callResult(call))) : null;
   const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
     : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard(parsed, live))
     : el("div", { class: "quote qc " + parsed.kind }, ...quoteCard(parsed));
-  return el("div", { class: "body" }, tok ? el("div", { class: "ca-card" }, block, tokActions(tok)) : block, lines.join("\n"));
+  return el("div", { class: "body" }, tok ? el("div", { class: "ca-card" }, block, tokActions(tok)) : block, ...linkify(lines.join("\n")));
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
 const EMOJI = ["🔥", "🚀", "👀", "😭", "💀", "😂", "🙏", "✅", "❌", "📈", "📉", "💎", "🫡", "🤝", "⚠️", "🎯"];

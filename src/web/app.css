@@ -3396,3 +3396,8 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 /* Follow more chats: a people icon beside your name on desktop; phones keep the link (no name row there) */
 @media (min-width: 641px) { .add-chats { display: none; } }
 .me-row #btn-follow { margin-right: -6px; }
+
+/* Web links inside messages */
+.msg .msg-link { color: var(--link, #2f6aa6); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.msg .msg-link:hover { text-decoration-thickness: 2px; }
+.msg .msg-link:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; border-radius: 2px; }
