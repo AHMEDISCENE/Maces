@@ -130,9 +130,15 @@ export class Transfers {
   }
 }
 
-/** One instruction as text: program, every account with its roles, and the data. */
+/**
+ * One instruction as text: program, every account in order, and the data. That is everything that
+ * decides where money goes and how much. Account roles (signer, writable) are left out on purpose:
+ * once a transaction is signed they are stored per transaction, not per step, so the payer reads as
+ * "writable" in every step and a token payment would never match. Roles cannot redirect money, and
+ * the payer's signature and fee payer are checked separately.
+ */
 function ixKey(i: TransactionInstruction): string {
-  return [i.programId.toBase58(), ...i.keys.map((k) => `${k.pubkey.toBase58()}:${k.isSigner ? 1 : 0}${k.isWritable ? 1 : 0}`), i.data.toString("hex")].join("|");
+  return [i.programId.toBase58(), ...i.keys.map((k) => k.pubkey.toBase58()), i.data.toString("hex")].join("|");
 }
 
 /** Programs a wallet may add that cannot move the payer's money. */

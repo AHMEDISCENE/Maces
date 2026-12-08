@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ComputeBudgetProgram, Keypair, Transaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fromBaseUnits, toBaseUnits } from "./routes/pay.js";
 import { SOL_MINT, Transfers } from "./pay/transfer.js";
 
@@ -39,5 +40,25 @@ describe("transfer check", () => {
     expect(Transfers.matches(e.serialize().toString("base64"), built.payer, built.moves)).toBe(false);
     const unsigned = Transaction.from(Buffer.from(built.tx, "base64"));
     expect(Transfers.matches(unsigned.serialize({ requireAllSignatures: false }).toString("base64"), built.payer, built.moves)).toBe(false);
+  });
+
+  it("accepts a token (USDC) payment as built, and as a wallet re-wraps it with a safety check", async () => {
+    const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"; // the public USDC mint address, used as test data
+    const t = new Transfers("http://127.0.0.1:1");
+    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    (t as unknown as { mints: Map<string, unknown> }).mints.set(USDC, { decimals: 6, program: TOKEN_PROGRAM_ID });
+    const a = Keypair.generate(), b = Keypair.generate();
+    const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: USDC, amount: 100_000n });
+    const tx = Transaction.from(Buffer.from(built.tx, "base64")); tx.sign(a);
+    expect(Transfers.check(tx.serialize().toString("base64"), built.payer, built.moves).ok).toBe(true);
+    // Like Phantom: a v0 transaction with a Lighthouse assertion added.
+    const lighthouse = new TransactionInstruction({ programId: new PublicKey("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95"), keys: [{ pubkey: a.publicKey, isSigner: false, isWritable: false }], data: Buffer.from([1]) });
+    const v = new VersionedTransaction(new TransactionMessage({ payerKey: a.publicKey, recentBlockhash: tx.recentBlockhash!, instructions: [...tx.instructions, lighthouse] }).compileToV0Message());
+    v.sign([a]);
+    expect(Transfers.check(Buffer.from(v.serialize()).toString("base64"), built.payer, built.moves).ok).toBe(true);
+    // Sending the same USDC to someone else is still refused.
+    const evil = await t.build({ from: a.publicKey.toBase58(), to: Keypair.generate().publicKey.toBase58(), mint: USDC, amount: 100_000n });
+    const e = Transaction.from(Buffer.from(evil.tx, "base64")); e.sign(a);
+    expect(Transfers.check(e.serialize().toString("base64"), built.payer, built.moves).ok).toBe(false);
   });
 });
