@@ -680,7 +680,8 @@ function startLive() {
     let e; try { e = JSON.parse(ev.data); } catch { return; }
     if (e.c === S.convoId) {
       if (e.k === "messages") soon("m", loadMessages);
-      if (e.k === "calls") soon("c", () => { boardAt = 0; loadCalls(); });
+      // A contract posted in the chat was just checked: its message gets Pin call, Buy and Trade.
+      if (e.k === "calls") { soon("c", () => { boardAt = 0; loadCalls(); }); soon("m", loadMessages); }
     }
     if (e.k === "messages") soon("l", refreshList, 1000);
   };
@@ -1331,7 +1332,7 @@ function renderMessages(messages) {
     row.dataset.mid = String(m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
-    const cardTok = cardToken(m.body || "");
+    const cardTok = cardToken(m.body || "") || (m.tokens?.[0] ? { address: m.tokens[0].address, symbol: m.tokens[0].symbol || "this token" } : null);
     row.append(el("div", { class: "m-act" + (cardTok ? " has-tok" : "") },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",

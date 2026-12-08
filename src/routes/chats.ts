@@ -636,7 +636,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at, msg.markup,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
               (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
-              wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept
+              wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept,
+              (SELECT json_agg(json_build_object('address', k.token_address, 'symbol', k.symbol) ORDER BY k.id)
+                 FROM calls k WHERE k.message_id = msg.id) AS tokens
        FROM messages msg
        LEFT JOIN wa_media wm ON wm.message_id = msg.id AND wm.expires_at > now()
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
@@ -664,7 +666,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { pins, messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
       media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null,
       // A bot's buttons, without the callback data (the server keeps that; the browser sends row and column).
-      buttons: r.markup ? publicMarkup(r.markup) : null })) };
+      buttons: r.markup ? publicMarkup(r.markup) : null,
+      // Tokens Maces found in the message (checked with CoinGecko, so never a wallet address).
+      tokens: Array.isArray(r.tokens) ? r.tokens.slice(0, 3) : [] })) };
   });
 
   // A sticker, GIF or voice note kept from a chat you follow (see wa_media).
