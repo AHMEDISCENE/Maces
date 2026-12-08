@@ -1,6 +1,6 @@
 # Maces: brief for the hackathon write-up
 
-Use this file as the source of facts for the submission write-up, the README refresh, the demo video script and social posts. Everything here is true of the code on `main` as of 8 December 2026. If something is not in this file or the code, do not claim it.
+A finished draft of the write-up is in `docs/WRITEUP.md`. Use this file as the source of facts for the submission write-up, the README refresh, the demo video script and social posts. Everything here is true of the code on `main` as of 8 December 2026. If something is not in this file or the code, do not claim it.
 
 ## Ground rules for anything written from this
 
@@ -23,7 +23,7 @@ Use this file as the source of facts for the submission write-up, the README ref
 | Judge view | https://maces-production.up.railway.app/judge (read-only demo account; code is in the submission form, not here) |
 | Repo | https://github.com/AHMEDISCENE/maces (MIT) |
 | Demo video | not made yet |
-| Tagline in use | "Lock in with your pals without ever leaving WhatsApp to check apes." |
+| Tagline in use | "Lock in with your pals without leaving your chats to check apes." |
 | One-line pitch | Your group chats, with the calls, trades and risk checks next to them. |
 
 ## The problem
@@ -40,7 +40,7 @@ Maces sits beside the chats people already use. It reads only the chats you choo
 - Link **WhatsApp** (as a linked device, like WhatsApp Web) and/or **Telegram** (your own account, like Telegram Desktop). Setup offers both side by side; you can add the other later.
 - Follow only the chats you pick. Everything else is ignored and never stored.
 - Read and reply, with emoji, stickers, GIFs and voice notes.
-- Telegram bots work inside Maces: follow a private chat with a trading bot or a group with bots in it, see their messages marked "(bot)", press their buttons (Buy, Sell, menus), open their links, tap their quick-reply keyboards and send them commands. When a bot updates its message after a button press, Maces updates too.
+- Telegram bots work inside Maces: follow a private chat with a trading bot or a group with bots in it, see their messages marked "(bot)", press their buttons (Buy, Sell, menus), open their links, tap their quick-reply keyboards, tap their command menu, and answer their questions as real replies (Maces quotes the question automatically, which bots like BONKbot require). Bots are hidden from shared portfolios. When a bot updates its message after a button press, Maces updates too.
 - Bots are never counted as callers, so buy bots and contract bots can't flood Top callers or use up a chat's token lookups.
 
 **Calls**
@@ -79,7 +79,7 @@ Maces sits beside the chats people already use. It reads only the chats you choo
 - Send or request tokens to a person in the chat with no addresses. The receiver controls which wallet can receive. Requests expire after 24 hours.
 
 **Alerts**
-- Price alerts ("SOL < $78") and big-move and risk-worsened alerts, delivered to your own WhatsApp ("Message yourself").
+- Price alerts ("SOL < $78") and big-move and risk-worsened alerts, delivered to your own WhatsApp ("Message yourself"), or to Telegram Saved Messages for people who only linked Telegram.
 
 **App**
 - Installable like a native app (Chrome, Edge, Android "Install", iPhone "Add to Home Screen" hint).
@@ -133,15 +133,16 @@ Accuracy details worth mentioning:
 - Maces posts into chats only when the user asks (invites, or a setting that is off by default), and slowly: one message every 5 to 8 seconds, at most 20 a day, plus a 20-messages-a-minute limit per person.
 - Site-wide limit of 120 changes a minute per connection; sign-in limited to 10 tries per 10 minutes.
 - HTTPS enforced (HSTS), strict Content Security Policy with no inline scripts, no analytics, no tracking cookies.
-- Account deletion removes everything and unlinks WhatsApp.
+- Account deletion removes everything and unlinks WhatsApp and Telegram.
+- Wallet private keys and secret phrases are never stored: Maces hides them before saving any message, and when a Telegram bot deletes a message (for example the key it showed), Maces deletes its copy too.
 
 ## Tech
 
-- TypeScript, Fastify 5, Postgres (25 migrations), deployed on Railway.
+- TypeScript, Fastify 5, Postgres (27 migrations), deployed on Railway.
 - Front end: vanilla JavaScript and CSS, no build step, no framework, strict CSP.
 - WhatsApp via Baileys (linked device); Telegram via GramJS (MTProto, the user's own account, not a bot).
 - Solana web3.js and SPL Token; Phoenix SDK (`@ellipsis-labs/rise`); Jupiter APIs.
-- About 9,400 lines of server TypeScript and about 5,000 lines of front-end JavaScript; 154 tests (88 run without a database, the rest need a test Postgres).
+- About 9,400 lines of server TypeScript and about 5,000 lines of front-end JavaScript; 162 tests, all passing against a test Postgres.
 
 ## Honest limits (say these, briefly, where relevant)
 

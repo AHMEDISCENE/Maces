@@ -3511,7 +3511,7 @@ async function showToken(box, address, focus) {
   } });
   const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
     seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
-    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is sent to WhatsApp. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
+    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   // Price alerts: add this coin to your list with a move trigger (pinned coins are on it already).
   const inList = [...(S.coins?.pins || []), ...(S.coins?.own || [])].find((x) => x.tokenAddress === tk.address);
   let movePick = Number(inList?.movePct) || S.coins?.defaultMovePct || 10;
