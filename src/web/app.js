@@ -1325,14 +1325,15 @@ function renderMessages(messages) {
       continue;
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : msgBody(m.body || "");
+    const caTok = !m.media && !(m.body || "").startsWith("> ") ? tokenInText(m) : null;
+    const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok ? caBody(caTok) : msgBody(m.body || "");
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
-    const cardTok = cardToken(m.body || "") || (m.tokens?.[0] ? { address: m.tokens[0].address, symbol: m.tokens[0].symbol || "this token" } : null);
+    const cardTok = cardToken(m.body || "") || caTok;
     row.append(el("div", { class: "m-act" + (cardTok ? " has-tok" : "") },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
@@ -1641,6 +1642,33 @@ const QUOTE_ICON = { token: "coin", call: "pin", portfolio: "chart", reply: "quo
 function quoteCard(q, extra = null) {
   return [el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
+}
+// A contract address posted as plain text becomes a token card, like a shared token, with the
+// address kept underneath to copy. Only addresses Maces checked as tokens (never a wallet), plus
+// SOL, USDC and USDT, which are known without a check.
+const KNOWN_MINTS = {
+  [SOL_MINT]: { symbol: "SOL", name: "Solana", price: () => S.sol?.priceUsd ?? null },
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", name: "USD Coin", price: () => "1" },
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", name: "Tether USD", price: () => "1" },
+};
+function tokenInText(m) {
+  const text = m.body || "";
+  for (const a of text.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || []) {
+    const k = KNOWN_MINTS[a], t = (m.tokens || []).find((x) => x.address === a);
+    if (!k && !t) continue;
+    return { address: a, symbol: t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null, priceUsd: k ? k.price() : t.priceUsd ?? null, priceThen: !k,
+      rest: text.replace(a, " ").replace(/[ \t]{2,}/g, " ").trim() };
+  }
+  return null;
+}
+function caBody(t) {
+  const sub = [t.priceUsd != null ? price(t.priceUsd) + (t.priceThen ? " when posted" : "") : null, t.name].filter(Boolean).join(" · ") || "Solana token";
+  const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
+    ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
+  return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest", text: t.rest }) : "",
+    el("div", { class: "ca-card" },
+      el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` }, ...quoteCard({ kind: "token", title: t.symbol, sub })),
+      el("div", { class: "ca-line" }, el("span", { class: "ca-v", text: t.address }), copy)));
 }
 // A sticker or GIF kept from the chat: a sticker shows on its own, a GIF loops silently like on WhatsApp.
 // A voice note: play button, a bar you can tap to jump, and the time. One plays at a time.

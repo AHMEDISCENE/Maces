@@ -637,7 +637,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
               (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
               wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept,
-              (SELECT json_agg(json_build_object('address', k.token_address, 'symbol', k.symbol) ORDER BY k.id)
+              (SELECT json_agg(json_build_object('address', k.token_address, 'symbol', k.symbol, 'name', k.name, 'priceUsd', k.price_at_call_usd::text) ORDER BY k.id)
                  FROM calls k WHERE k.message_id = msg.id) AS tokens
        FROM messages msg
        LEFT JOIN wa_media wm ON wm.message_id = msg.id AND wm.expires_at > now()

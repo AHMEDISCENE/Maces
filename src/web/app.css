@@ -3356,3 +3356,15 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
   .modal:has(.card.tks) { place-items: end stretch; padding: 0; }
   .card.tks { width: 100%; max-height: 90dvh; border-radius: 22px 22px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 }
+
+/* ---- A contract posted as text: token card with the address to copy ---- */
+.msg .ca-rest { margin-bottom: 8px; white-space: pre-wrap; }
+.msg .ca-card { border-radius: var(--r-s); background: rgba(100,117,126,.1); }
+.msg .ca-card .quote.qc { display: flex; width: 100%; margin: 0; background: transparent; border: 0; color: inherit; font: inherit; text-align: left; }
+.ca-line { display: flex; align-items: center; gap: 6px; padding: 0 6px 6px 12px; }
+.ca-v { flex: 1; min-width: 0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--t-muted, var(--muted)); overflow-wrap: anywhere; user-select: all; }
+.ca-copy { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: 50%; background: transparent; color: var(--t-muted, var(--muted)); cursor: pointer; transition: background-color .2s ease-out; }
+.ca-copy:hover { background: rgba(100,117,126,.16); color: var(--t-ink, var(--ink)); }
+.ca-copy:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+.m-act button.m-tok { white-space: nowrap; flex: none; }
+@media (max-width: 640px) { .m-act.has-tok { gap: 3px; } .m-act button.m-tok { padding: 0 10px 0 8px; gap: 4px; font-size: 12.5px; } .msg.act-on:has(.m-act.has-tok) { margin-bottom: 20px; } }
