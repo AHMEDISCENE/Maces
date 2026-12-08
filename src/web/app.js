@@ -5106,7 +5106,7 @@ async function openSettings(goTo = null) {
           el("div", {}, el("b", { text: c.title + (c.id === S.convoId ? " · open now" : "") }), el("div", { class: "d", text: st.paused ? "Paused for every chat" : on ? "Sees your portfolio" : decision.has(c.id) || !st.shareWithAll ? "Not sharing" : "Asks first: big group" })), box, more);
         const panel = expanded ? el("div", { class: "set-chat-x" },
           el("button", { type: "button", class: "btn small", onclick: () => { closeDrawer(); openConvo(c.id); if (phone.matches) setMView("chat"); } }, "Open chat"),
-          judge ? "" : unpinAllBtn(c.id, "Unpin my calls here"),
+          judge ? "" : unpinAllBtn(c.id, "Unpin calls"),
           judge ? "" : el("button", { type: "button", class: "btn small danger-ghost", onclick: async () => {
             if (!(await confirmBox({ title: `Unfollow ${c.title}?`, body: "It leaves your chat list and stops seeing your portfolio. You can follow it again any time.", ok: "Unfollow" }))) return;
             try { await api("DELETE", `/api/conversations/${c.id}/follow`); S.convos = S.convos.filter((x) => x.id !== c.id); if (c.id === S.convoId) { S.convoId = null; boot(); } else renderChatList(); drawChats(); toast(`Unfollowed ${c.title}`); }

@@ -3476,3 +3476,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
   .xc-figs small { font-size: 13px; }
   .xc-figs b { font-size: 15px; overflow: visible; text-overflow: clip; }
 }
+/* A followed chat's options: one even row, Unfollow last */
+.set-chat-x { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 0 14px 44px; }
+.set-chat-x .btn { justify-content: center; text-align: center; white-space: nowrap; padding-inline: 8px; }
+@media (max-width: 640px) { .set-chat-x { padding-left: 0; } }
