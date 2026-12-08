@@ -6,6 +6,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
 import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } from "./auth/session.js";
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
+import { connectUrl, Handshakes, isMobileWallet, MOBILE_WALLETS, openReply, readConnect, signMessageUrl, walletError } from "./auth/mobile-wallet.js";
 import type { AlertService } from "./alerts/service.js";
 import type { CallService } from "./calls/service.js";
 import type { Config } from "./config.js";
@@ -215,22 +216,33 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.post("/api/auth/nonce", async (req, reply) => {
     const body = z.object({ address: z.string() }).safeParse(req.body);
     if (!body.success || !isSolanaAddress(body.data.address)) return reply.code(400).send({ error: "Not a Solana address" });
+    return issueNonce(body.data.address);
+  });
+
+  async function issueNonce(address: string): Promise<{ nonce: string; message: string }> {
     const nonce = newNonce();
-    const message = buildMessage({ domain: origin.host, origin: origin.origin, address: body.data.address, nonce, issuedAt: new Date() });
+    const message = buildMessage({ domain: origin.host, origin: origin.origin, address, nonce, issuedAt: new Date() });
     await db.query("DELETE FROM auth_nonces WHERE expires_at < now()");
     await db.query("INSERT INTO auth_nonces (nonce, address, message, expires_at) VALUES ($1,$2,$3,$4)", [
       nonce,
-      body.data.address,
+      address,
       message,
       new Date(Date.now() + NONCE_TTL_MS),
     ]);
     return { nonce, message };
-  });
+  }
 
   app.post("/api/auth/verify", async (req, reply) => {
     const body = z.object({ address: z.string(), nonce: z.string(), signature: z.string() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Missing address, nonce or signature" });
-    const { address, nonce, signature } = body.data;
+    const r = await finishSignIn(req, reply, body.data);
+    return r.error ? reply.code(r.status).send({ error: r.error }) : r.body;
+  });
+
+  // Checks the signed message and signs the browser in (or adds the wallet to the signed-in account).
+  async function finishSignIn(req: FastifyRequest, reply: FastifyReply, p: { address: string; nonce: string; signature: string }):
+    Promise<{ error: string; status: number; body?: undefined } | { error?: undefined; status: 200; body: { userId: number; added: boolean } }> {
+    const { address, nonce, signature } = p;
     // Single use: the nonce is deleted whether or not the signature is valid.
     const { rows } = await db.query<{ message: string; address: string; expires_at: Date }>(
       "DELETE FROM auth_nonces WHERE nonce = $1 RETURNING message, address, expires_at",
@@ -238,10 +250,10 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     );
     const row = rows[0];
     if (!row || row.address !== address || row.expires_at < new Date()) {
-      return reply.code(400).send({ error: "Sign-in request expired. Try again." });
+      return { status: 400, error: "Sign-in request expired. Try again." };
     }
     if (!verifySignature(row.message, signature, address)) {
-      return reply.code(401).send({ error: "Signature does not match this wallet" });
+      return { status: 401, error: "Signature does not match this wallet" };
     }
 
     const existing = await db.query<{ user_id: number }>(
@@ -260,7 +272,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       // Fill in swaps made before this wallet was linked, in the background.
       if (helius && nw[0]) void sync.backfill(nw[0], helius).catch((err) => req.log.warn({ err: String(err) }, "history backfill failed"));
     } else if (signedIn != null && signedIn !== uid) {
-      return reply.code(409).send({ error: "This wallet is already linked to another Maces account" });
+      return { status: 409, error: "This wallet is already linked to another Maces account" };
     }
 
     reply.setCookie(SESSION_COOKIE, signSession(config.SESSION_SECRET, uid), {
@@ -270,7 +282,45 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       sameSite: "lax",
       maxAge: Math.floor(SESSION_TTL_MS / 1000),
     });
-    return { userId: uid, added: existing.rows.length === 0 && signedIn != null };
+    return { status: 200, body: { userId: uid, added: existing.rows.length === 0 && signedIn != null } };
+  }
+
+  // ---- Sign in from a phone browser with the Phantom or Solflare app, then come back ----
+  // 1. The page asks for the two connect links. 2. The wallet returns to /connected with the account;
+  // the page then shows one "Sign" button. 3. The wallet returns to /signed with the signature.
+  const handshakes = new Handshakes();
+  const back = (reply: FastifyReply, q: Record<string, string>) => reply.redirect("/?" + new URLSearchParams(q).toString());
+  app.post("/api/auth/mobile/start", async () => {
+    const h = handshakes.create();
+    return { phantom: connectUrl(h, "phantom", origin.origin), solflare: connectUrl(h, "solflare", origin.origin) };
+  });
+  app.get("/api/auth/mobile/connected", async (req, reply) => {
+    const q = req.query as Record<string, unknown>;
+    const h = handshakes.get(q.h);
+    if (!h || !isMobileWallet(q.w)) return back(reply, { mw_err: "That sign-in took too long. Try again." });
+    if (q.errorCode != null) { handshakes.drop(h.id); return back(reply, { mw_err: walletError(q.errorCode) }); }
+    const c = readConnect(h, q.w, q);
+    if (!c || !isSolanaAddress(c.address)) { handshakes.drop(h.id); return back(reply, { mw_err: "The wallet's reply didn't check out. Try again." }); }
+    const { nonce, message } = await issueNonce(c.address);
+    Object.assign(h, { wallet: q.w, shared: c.shared, address: c.address, authNonce: nonce });
+    h.signUrl = signMessageUrl(h, q.w, origin.origin, c.session, message);
+    return back(reply, { mw: h.id });
+  });
+  app.get("/api/auth/mobile/:id", async (req, reply) => {
+    const h = handshakes.get((req.params as { id: string }).id);
+    if (!h?.signUrl || !h.wallet) return reply.code(404).send({ error: "That sign-in took too long. Try again." });
+    return { wallet: MOBILE_WALLETS[h.wallet].name, address: h.address, signUrl: h.signUrl };
+  });
+  app.get("/api/auth/mobile/signed", async (req, reply) => {
+    const q = req.query as Record<string, unknown>;
+    const h = handshakes.get(q.h);
+    if (!h?.shared || !h.address || !h.authNonce) return back(reply, { mw_err: "That sign-in took too long. Try again." });
+    handshakes.drop(h.id);
+    if (q.errorCode != null) return back(reply, { mw_err: walletError(q.errorCode) });
+    const v = openReply(h.shared, q.nonce, q.data);
+    if (!v || typeof v.signature !== "string") return back(reply, { mw_err: "The wallet's reply didn't check out. Try again." });
+    const r = await finishSignIn(req, reply, { address: h.address, nonce: h.authNonce, signature: v.signature });
+    return r.error ? back(reply, { mw_err: r.error }) : reply.redirect("/");
   });
 
   app.post("/api/auth/logout", async (_req, reply) => {

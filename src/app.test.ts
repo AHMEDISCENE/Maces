@@ -104,6 +104,45 @@ run("API end to end", () => {
     walletId = me.json().wallets[0].id;
   });
 
+  it("signs in from a phone browser through the Phantom app and back", async () => {
+    // Play the Phantom app: its own encryption key, and a wallet the server has never seen.
+    const ph = nacl.box.keyPair(), w = nacl.sign.keyPair(), addr = bs58.encode(w.publicKey);
+    const start = await app.inject({ method: "POST", url: "/api/auth/mobile/start" });
+    const c = new URL(start.json().phantom);
+    expect(c.origin + c.pathname).toBe("https://phantom.app/ul/v1/connect");
+    const shared = nacl.box.before(bs58.decode(c.searchParams.get("dapp_encryption_public_key")!), ph.secretKey);
+    const seal = (v: unknown) => { const n = nacl.randomBytes(24); return { nonce: bs58.encode(n), data: bs58.encode(nacl.box.after(new TextEncoder().encode(JSON.stringify(v)), n, shared)) }; };
+    const ret = new URL(c.searchParams.get("redirect_link")!);
+    // Connect: the wallet returns with the account, encrypted.
+    const q1 = new URLSearchParams({ ...Object.fromEntries(ret.searchParams), phantom_encryption_public_key: bs58.encode(ph.publicKey), ...seal({ public_key: addr, session: "sess-1" }) });
+    const r1 = await app.inject({ method: "GET", url: ret.pathname + "?" + q1 });
+    expect(r1.statusCode).toBe(302);
+    const id = new URL(r1.headers.location!, "https://maces.test").searchParams.get("mw")!;
+    const pend = (await app.inject({ method: "GET", url: "/api/auth/mobile/" + id })).json();
+    expect(pend).toMatchObject({ wallet: "Phantom", address: addr });
+    // Sign: the wallet reads the message, signs it, and returns with the signature, encrypted.
+    const s = new URL(pend.signUrl);
+    const payload = JSON.parse(new TextDecoder().decode(nacl.box.open.after(bs58.decode(s.searchParams.get("payload")!), bs58.decode(s.searchParams.get("nonce")!), shared)!));
+    expect(payload.session).toBe("sess-1");
+    const msg = bs58.decode(payload.message);
+    expect(new TextDecoder().decode(msg)).toContain("maces.test wants you to sign in");
+    const ret2 = new URL(s.searchParams.get("redirect_link")!);
+    const q2 = new URLSearchParams({ ...Object.fromEntries(ret2.searchParams), ...seal({ signature: bs58.encode(nacl.sign.detached(msg, w.secretKey)) }) });
+    const r2 = await app.inject({ method: "GET", url: ret2.pathname + "?" + q2 });
+    expect(r2.statusCode).toBe(302);
+    expect(r2.headers.location).toBe("/");
+    const ck = String(r2.headers["set-cookie"]).split(";")[0]!;
+    expect((await app.inject({ method: "GET", url: "/api/me", headers: { cookie: ck } })).json().wallets[0].address).toBe(addr);
+    // Used once: the same reply again is refused.
+    const again = await app.inject({ method: "GET", url: ret2.pathname + "?" + q2 });
+    expect(again.headers.location).toContain("mw_err");
+    // A wallet that says no comes back with a plain reason.
+    const st2 = new URL((await app.inject({ method: "POST", url: "/api/auth/mobile/start" })).json().solflare);
+    const back = new URL(st2.searchParams.get("redirect_link")!);
+    const no = await app.inject({ method: "GET", url: back.pathname + back.search + "&errorCode=4001&errorMessage=User%20rejected" });
+    expect(decodeURIComponent(no.headers.location!)).toContain("cancelled");
+  });
+
   it("adds a second wallet to the signed-in account, and keeps one wallet in the portfolio", async () => {
     const kp2 = nacl.sign.keyPair(); const addr2 = bs58.encode(kp2.publicKey);
     const n = (await app.inject({ method: "POST", url: "/api/auth/nonce", payload: { address: addr2 } })).json();

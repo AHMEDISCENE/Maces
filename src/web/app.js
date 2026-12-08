@@ -275,7 +275,18 @@ async function renderObPick() {
     el("div", { class: "ob-apps" }, opt("wa", "WhatsApp", "Scan a QR code or use a phone code"), opt("tg", "Telegram", "Scan a QR code or sign in with your number")),
     el("p", { class: "ob-nudge" }, icon("plus", 14), el("span", { text: "Use both? Start with one, then add the other any time in Settings." })));
 }
+// Phone sign-in through the Phantom or Solflare app (see /api/auth/mobile). The wallet returns with
+// ?mw=<attempt> after connecting, or ?mw_err=<reason>; a finished sign-in returns to / signed in.
+let mwLinks = null, mwBack = null, mwErr = "";
+{
+  const q = new URLSearchParams(location.search), id = q.get("mw");
+  mwErr = q.get("mw_err") || "";
+  if (id || mwErr) history.replaceState(null, "", location.pathname + location.hash);
+  if (id) api("GET", "/api/auth/mobile/" + encodeURIComponent(id)).then((r) => { mwBack = r; if ($("ob-wallet").isConnected) renderObWallet(); })
+    .catch((e) => { mwErr = errText(e); if ($("ob-1-err")) $("ob-1-err").textContent = mwErr; });
+}
 function renderObWallet() {
+  if (mwErr) { $("ob-1-err").textContent = mwErr; mwErr = ""; }
   const box = $("ob-wallet"); box.textContent = "";
   if (S.me?.wallets?.length) {
     const w = S.me.wallets[0];
@@ -291,14 +302,23 @@ function renderObWallet() {
   const tile = (name, img, attrs) => el(attrs.href ? "a" : "button", { class: "wl-tile", ...(attrs.href ? {} : { type: "button" }), ...attrs },
     img ? el("img", { src: img, alt: "", width: 40, height: 40 }) : el("span", { class: "wl-gen", "aria-hidden": "true" }, icon("wallet", 22)), el("span", { text: name }));
   if (list.length) box.append(el("div", { class: "wl-grid" }, ...list.map((w) => tile(w.name, w.icon || null, { onclick: () => signIn(w), "aria-label": "Connect " + w.name }))));
-  else {
-    // Phones have no browser extensions: open Maces inside a wallet app's own browser instead.
+  else if (mwBack) {
+    // Back from the wallet app with the account: one more tap to sign, then the wallet returns here signed in.
+    box.append(el("p", { class: "muted small wl-lead", text: `${mwBack.wallet} connected · ${short(mwBack.address)}` }),
+      el("a", { class: "btn primary wl-sign", href: mwBack.signUrl }, "Sign in with " + mwBack.wallet),
+      el("button", { type: "button", class: "link small", text: "Use another wallet", onclick: () => { mwBack = null; renderObWallet(); } }));
+  } else {
+    // Phones have no browser extensions. Phantom and Solflare: hand over to the app to connect and sign,
+    // then it comes back to this browser. Other wallets: open Maces inside the wallet app's own browser.
     const url = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
     const copy = (app) => ({ onclick: () => copyForWallet(`In ${app}, open its browser and paste the link.`) });
-    box.append(el("p", { class: "muted small wl-lead", text: "Open Maces in your wallet app" }),
+    const handset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const fresh = handset && mwLinks && Date.now() - mwLinks.at < 10 * 60_000;
+    if (handset && !fresh) api("POST", "/api/auth/mobile/start").then((l) => { mwLinks = { ...l, at: Date.now() }; if (box.isConnected && !S.me?.wallets?.length) renderObWallet(); }).catch(() => {});
+    box.append(el("p", { class: "muted small wl-lead", text: "Pick your wallet app" }),
       el("div", { class: "wl-grid" },
-        tile("Phantom", "/assets/img/wallet-phantom.svg", { href: `https://phantom.app/ul/browse/${url}?ref=${ref}` }),
-        tile("Solflare", "/assets/img/wallet-solflare.svg", { href: `https://solflare.com/ul/v1/browse/${url}?ref=${ref}` }),
+        tile("Phantom", "/assets/img/wallet-phantom.svg", { href: fresh ? mwLinks.phantom : `https://phantom.app/ul/browse/${url}?ref=${ref}` }),
+        tile("Solflare", "/assets/img/wallet-solflare.svg", { href: fresh ? mwLinks.solflare : `https://solflare.com/ul/v1/browse/${url}?ref=${ref}` }),
         tile("Backpack", "/assets/img/wallet-backpack.png", { href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}` }),
         tile("Jupiter", "/assets/img/wallet-jupiter.png", copy("Jupiter")),
         tile("Zerion", "/assets/img/wallet-zerion.png", copy("Zerion")),
