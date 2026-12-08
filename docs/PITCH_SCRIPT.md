@@ -39,9 +39,9 @@ Setting up takes a minute. Link WhatsApp, Telegram or both: scan a QR code, like
 
 Then the important part: **you choose which chats Maces follows.** The trading group, the academy, your one friend who actually calls well. Everything else is ignored and never stored, so the noise never reaches you.
 
-Switching between WhatsApp and Telegram is one tap.
+Switching between WhatsApp and Telegram is one tap. Need an old message? Search the chat and jump straight to it.
 
-> **Screen cue:** Setup screen with the WhatsApp and Telegram buttons side by side. Scan the QR. The chat picker: tick two groups, leave the rest. Then tap the WhatsApp / Telegram switch above the chat list.
+> **Screen cue:** Setup screen with the WhatsApp and Telegram buttons side by side. Scan the QR. The chat picker: tick two groups, leave the rest. Then tap the WhatsApp / Telegram switch above the chat list. Quick cut: ⋮, Search messages, type "bonk", tap the result and watch it flash.
 
 ---
 
@@ -121,7 +121,7 @@ Crypto in group chats comes with its own scams, so Maces was built against them.
 
 ## 3:55–4:15 · Back to you
 
-To get started, open Maces and sign in with your Solana wallet. It's a free signature, not a transaction. Link WhatsApp, Telegram or both. Pick your chats. Done.
+To get started, open Maces and sign in with your Solana wallet. On your phone, tap Phantom, approve, and you're back in Maces. It's a free signature, not a transaction. Install it to your home screen and it opens like an app. Link WhatsApp, Telegram or both. Pick your chats. Done.
 
 So next time someone says, "Bro, send the CA"...
 

@@ -1,6 +1,6 @@
-# Maces
+# Maces: Everything, everywhere, all at once, in one place.
 
-**How much can a trade change between "Bro, send the CA" and tapping Swap?**
+In Web3, when a bro says "I've found a gem, this will send", a lot can happen between that and actually getting to buy the coin.
 
 Every day, you talk about coins, memecoins and stocks with friends, colleagues or family. If you run a trading academy, WhatsApp or Telegram is probably where you share calls with your members and talk through what the market is doing.
 
@@ -8,7 +8,7 @@ Say a friend drops a memecoin call at $0.010. You copy the contract address, che
 
 That's the long tail of trading: small Solana tokens that move fast, often with thin liquidity and copycat names, called in group chats long before any big app lists them. It's where a few minutes and one bad contract cost the most.
 
-You could move everyone to a Web3 messaging app, but your group already has a place it checks every day. So Maces comes to it. It brings the WhatsApp and Telegram chats you choose to follow into one workspace with your Solana trading tools. Calls are pulled out of the chatter, priced and risk-checked the moment they're posted, and one tap away from a trade you sign with your own wallet.
+You could move everyone to a Web3 messaging app, but you already have an app you check every day. So Maces comes to it. It brings the WhatsApp and Telegram chats you choose to follow into one workspace with your Solana trading tools. Calls are pulled out of the chatter, priced and risk-checked the moment they're posted, and one tap away from a trade you sign with your own wallet.
 
 **Lock in with your pals without leaving your chats to check apes.**
 
@@ -21,6 +21,7 @@ You could move everyone to a Web3 messaging app, but your group already has a pl
 - Link **WhatsApp**, **Telegram** or both. WhatsApp links as a device, like WhatsApp Web. Telegram signs in as your own account, like Telegram Desktop. You can add the other one later.
 - Pick which chats Maces follows. Everything else is ignored and never stored.
 - Read and reply as normal, with emoji, stickers, GIFs and voice notes.
+- Find a chat by typing its name or number above the chat list, and search any chat's messages from its menu: tap a result to jump straight to it.
 - **Telegram trading bots work inside Maces.** Open your chat with a trading bot like BONKbot and use it as you would in Telegram: press its Buy and Sell buttons, tap its command menu (/start, /buy, /positions), and answer its questions ("How much SOL?"). Maces sends your answer as a proper reply, so the bot accepts it. When the bot updates a message after you tap a button, Maces updates too.
 
 ### Calls, out of the noise
@@ -83,7 +84,8 @@ Send or request tokens from someone in the chat by name, with no addresses to co
 
 ### Works like an app
 
-- Install it from the browser to your phone or computer.
+- Install it from the browser to your phone or computer. Once installed it opens from a saved copy, so it starts fast even on slow mobile data.
+- Sign in on a phone from Chrome or Safari with the Phantom or Solflare app: the wallet opens, you approve, and it sends you back to Maces signed in.
 - Day and night themes, made for phone and desktop.
 
 ---
@@ -119,7 +121,7 @@ Maces uses CoinGecko carefully:
 
 # How to get started
 
-1. **Sign in with your Solana wallet.** You sign a message, which is free and isn't a transaction.
+1. **Sign in with your Solana wallet.** You sign a message, which is free and isn't a transaction. On a phone, tap Phantom or Solflare and the app brings you back signed in.
 2. **Link WhatsApp, Telegram or both.** WhatsApp: scan a QR code or enter a code with your phone number. Telegram: scan a QR code, or enter the code Telegram sends you, plus your two-step password if you use one.
 3. **Choose the chats to follow** and decide what to share with each.
 
