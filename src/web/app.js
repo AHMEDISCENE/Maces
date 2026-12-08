@@ -1331,11 +1331,15 @@ function renderMessages(messages) {
     row.dataset.mid = String(m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
-    row.append(el("div", { class: "m-act" },
+    const cardTok = cardToken(m.body || "");
+    row.append(el("div", { class: "m-act" + (cardTok ? " has-tok" : "") },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
       sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
-      el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
+      // A token card is pinned as a call, never as a chat message: one kind of pin per token.
+      cardTok && !pinned ? "" : el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16)),
+      ...(cardTok ? [["pin", "pin", "Pin call", `Pin ${cardTok.symbol} as a call`], ["buy", "swap", "Buy", `Buy ${cardTok.symbol}`], ["trade", "lever", "Trade", `Trade ${cardTok.symbol} with leverage`]].map(([mode, ic, t, label]) =>
+        el("button", { type: "button", class: "no-judge m-tok", "aria-label": label, title: label, onclick: (ev) => { ev.stopPropagation(); openTokenSheet(cardTok.address, mode); } }, icon(ic, 16), el("span", { class: "m-tok-t", text: t }))) : [])));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
@@ -3423,13 +3427,13 @@ function tokenIcon(tk) {
   return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
 }
 // The answer first: one line saying if this token looks safe, before any chart or stats.
-function riskVerdict(tk) {
+function riskVerdict(tk, onGo) {
   const lvl = tk.risk?.level || "not_checked";
   const flagged = (tk.risk?.checks || []).filter((c) => c.level !== "ok").map((c) => c.reason);
   const passed = (tk.risk?.checks || []).filter((c) => c.level === "ok").length;
   const text = lvl === "ok" ? `Checks clear · ${passed} of ${passed} passed` : riskWhy(lvl, flagged.slice(0, 2));
   return el("button", { type: "button", class: "mk-verdict " + lvl, title: "See every check",
-    onclick: () => document.querySelector("#drawer .mk-risk")?.scrollIntoView({ behavior: "smooth", block: "start" }) },
+    onclick: onGo || (() => document.querySelector("#drawer .mk-risk")?.scrollIntoView({ behavior: "smooth", block: "start" })) },
     badge(lvl), el("span", { class: "mk-verdict-t", text }), icon("up", 14));
 }
 async function showToken(box, address, focus) {
@@ -3484,34 +3488,12 @@ async function showToken(box, address, focus) {
   box.append(risk);
 
   // Forms that the action bar opens
-  // Call types: Buy and Long win when the price rises, Short and Sell when it falls.
-  // SOL itself is bought and sold with USDC; everything else with SOL (same as the swap box).
-  const payWith = tk.address === SOL_MINT ? "USDC" : "SOL";
-  let dir = "buy";
-  const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
-  for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
-    dir = d; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
-    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls only. Nothing is bought or sold.";
-  } }));
-  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
-  const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
-  const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
-    el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
-    el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
-  const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
-    pinGo.disabled = true;
-    try {
-      await api("POST", `/api/conversations/${S.convoId}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null });
-      toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
-      // Buy and Sell offer the real trade next; nothing happens unless you swap.
-      if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
-      else closeDrawer();
-    }
-    catch (e) { toast(errText(e)); pinGo.disabled = false; }
-  } });
-  const pinForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
-    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
+  const pin = callPinForm(tk, chat, (dir) => {
+    // Buy and Sell offer the real trade next; nothing happens unless you swap.
+    if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+    else closeDrawer();
+  });
+  const pinForm = pin.form, note = pin.note;
   // Price alerts: add this coin to your list with a move trigger (pinned coins are on it already).
   const inList = [...(S.coins?.pins || []), ...(S.coins?.own || [])].find((x) => x.tokenAddress === tk.address);
   let movePick = Number(inList?.movePct) || S.coins?.defaultMovePct || 10;
@@ -3569,6 +3551,84 @@ function verifiedMark(by = ["coingecko"]) {
   const seal = svgEl("svg", { viewBox: "0 0 24 24", width: 17, height: 17, "aria-hidden": "true" });
   seal.append(svgEl("polygon", { class: "vm-seal", points: STARBURST }), svgEl("path", { class: "vm-tick", d: "M7.3 12.2l3.4 3.4 6.2-6.4" }));
   return el("span", { class: "vmark", role: "img", title: `Verified: ${src}. Still check the risk.`, "aria-label": `Verified, ${src}` }, seal);
+}
+// Pin a call on a token in the open chat: Buy, Long, Short or Sell, with a note and an end time.
+// Used by the Market drawer and by the Pin call button on a token card in the chat.
+function callPinForm(tk, chat, after) {
+  // Call types: Buy and Long win when the price rises, Short and Sell when it falls.
+  // SOL itself is bought and sold with USDC; everything else with SOL (same as the swap box).
+  const payWith = tk.address === SOL_MINT ? "USDC" : "SOL";
+  let dir = "buy";
+  const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
+  for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
+    dir = d; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls only. Nothing is bought or sold.";
+  } }));
+  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
+  const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
+  const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
+    el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
+    el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
+  const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
+    pinGo.disabled = true;
+    try {
+      await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null });
+      toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
+      after(dir);
+    }
+    catch (e) { toast(errText(e)); pinGo.disabled = false; }
+  } });
+  const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
+    seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
+    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
+  return { form, note };
+}
+// The token a card in a message is about: a shared token (🪙 … CA:) or a quoted call.
+function cardToken(body) {
+  const q = []; for (const l of body.split("\n")) { if (l.startsWith("> ")) q.push(l.slice(2)); else break; }
+  if (!q.length) return null;
+  const quote = q.join("\n"), call = callFromQuote(quote), parsed = parseQuote(quote);
+  if (call) return { address: call.token.address, symbol: call.token.symbol || "this token" };
+  return parsed.kind === "token" && parsed.address ? { address: parsed.address, symbol: parsed.title || "this token" } : null;
+}
+// Pin a call, buy, or trade with leverage, straight from a token card in the chat. Opens over the
+// chat and stays there: confirm, sign, done, without going to Market.
+async function openTokenSheet(address, mode) {
+  const md = $("modal"); md.textContent = "";
+  const body = el("div", { class: "tks-body" }, el("p", { class: "muted", text: "Loading token…" }));
+  const card = el("div", { class: "card tks", role: "document" }, body);
+  md.append(card); showDialog(md);
+  let tk;
+  try { [tk] = await Promise.all([api("GET", `/api/market/tokens/${address}`).then((r) => r.token), phxMarkets()]); }
+  catch (e) { body.replaceChildren(el("p", { class: "err", text: errText(e) }), el("div", { class: "row" }, el("button", { class: "btn", text: "Close", onclick: closeModal }))); return; }
+  if (md.hidden || !md.contains(card)) return;
+  const chat = S.convos.find((c) => c.id === S.convoId) || null;
+  const swap = swapForm(tk, chat);
+  const pm = phxFor(tk);
+  const perp = phxForm(pm?.symbol || null, chat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still buy it, or trade any Phoenix market below.`);
+  const pin = callPinForm(tk, chat, (dir) => {
+    if (dir === "buy" || dir === "sell") { swap.setMode(dir); go("buy"); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+    else closeModal();
+  });
+  const forms = { pin: pin.form, buy: swap.form, trade: perp.form };
+  const focusOf = { pin: pin.note, buy: swap.amount, trade: perp.amount };
+  const tabs = el("div", { class: "seg tks-tabs", role: "tablist", "aria-label": "What to do" });
+  const go = (k) => {
+    for (const [key, f] of Object.entries(forms)) { f.hidden = key !== k; }
+    tabs.querySelectorAll("button").forEach((b) => { const on = b.dataset.k === k; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+    if (k === "buy") swap.setMode("buy");
+    focusOf[k]?.focus({ preventScroll: true });
+  };
+  for (const [k, ic, t] of [["pin", "pin", "Pin call"], ["buy", "swap", "Buy"], ["trade", "lever", "Trade"]]) tabs.append(el("button", { type: "button", role: "tab", "data-k": k, onclick: () => go(k) }, icon(ic, 15), t));
+  for (const f of Object.values(forms)) f.classList.add("tks-form");
+  const ch = num(tk.change24hPct);
+  body.replaceChildren(
+    el("header", { class: "tks-head" },
+      tokenIcon(tk), el("div", { class: "tks-id" }, el("h2", { text: tk.symbol || "Token" }), el("span", { class: "tks-px" }, price(tk.priceUsd), ch != null ? pctEl(ch) : "")),
+      el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
+    riskVerdict(tk, () => { closeModal(); openMarket(null, address); }), tabs, el("div", { class: "mk-actions" }, pin.form, swap.form, perp.form),
+    el("button", { type: "button", class: "link small tks-more", onclick: () => { closeModal(); openMarket(null, address); } }, icon("chart", 14), "Chart and every risk check"));
+  go(mode);
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
 function tokenLinks(address) {
