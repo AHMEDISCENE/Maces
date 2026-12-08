@@ -1,8 +1,10 @@
 # Maces
 
-**Lock in with your pals without ever leaving WhatsApp to check apes.**
+**Lock in with your pals without leaving your chats to check apes.**
 
-Maces sits beside your WhatsApp chats. Friends choose to share their Solana portfolios with a chat, and everyone sees holdings, PnL and the risk of every token they buy, priced live by CoinGecko. When someone apes into a token that can be frozen, has thin liquidity or a few wallets holding most of it, the chat knows before the next message.
+Maces brings the WhatsApp and Telegram chats you choose into one workspace with your Solana trading tools. Every token call is pulled out of the chatter, priced and risk-checked the moment it's posted with CoinGecko data, and one tap away from a swap or a leveraged trade you sign with your own wallet. Friends choose to share their portfolios with a chat, so when someone apes into a token that can be frozen, has thin liquidity or a few wallets holding most of it, the chat knows before the next message.
+
+The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
 Entry for the CoinGecko × Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
@@ -24,9 +26,16 @@ _The workspace design (Figma, sample data). The live app follows it._
 - **Shared portfolios, by permission.** Each person decides which chats see their portfolio, can hide tokens and can pause sharing with one click. Wallet addresses are never shown to friends.
 - **Risk on every trade.** Honeypots, freeze or mint authority, thin liquidity, holder concentration, exit risk and copycat names, each with a plain reason (see [Risk rules](#risk-rules)). Unknown is never treated as safe.
 - **Calls and pins.** Pin a long or short call into a chat. Price and risk are frozen at the moment of the call, followers are tracked, and calls show on the market chart where they were made.
-- **Alerts.** Set a price level ("SOL < $78") and share it with the chat or keep it to yourself. Maces messages your own WhatsApp when it is crossed, when a token you hold moves sharply, or when its risk gets worse.
-- **Only the chats that matter.** You pick which WhatsApp chats Maces follows (search by name or number). Everything else is ignored and never stored.
+- **Top callers.** Each chat ranks the last 30 days of calls by how they actually did, losses included. Bots are never ranked.
+- **Alerts.** Set a price level ("SOL < $78") and share it with the chat or keep it to yourself. Maces messages your own WhatsApp ("Message yourself"), or your Telegram Saved Messages if you only use Telegram, when it is crossed, when a token you hold moves sharply, or when its risk gets worse.
+- **WhatsApp, Telegram or both.** You pick which chats Maces follows (search by name or number). Everything else is ignored and never stored.
+- **Telegram trading bots work inside Maces.** Use a bot like BONKbot as in Telegram: its buttons, its command menu, and answers to its questions sent as real replies.
 - **Market drawer.** Search any Solana token by name, ticker or address, ranked by liquidity, with chart, volume, holders and GeckoTerminal score.
+- **Swap** through Jupiter in a wallet-style box, with rate, slippage, fee, route and a risk warning on the token you receive.
+- **Leverage on about 115 markets with Phoenix:** crypto, stocks (NVIDIA, Tesla, Apple, the S&P 500 fund), gold, silver, oil and currencies. Each trade sits in its own isolated account. Jupiter Perps trades (SOL, ETH, BTC) show and can be managed too.
+- **Pay a friend** in the chat by name, with no addresses. The receiver chooses the wallet.
+- **Your P&L, streaks and a share card** from on-chain trades, with gaps shown as unknown, never guessed.
+- **Installable** on phone and desktop, with day and night themes.
 
 ## Run it locally
 
@@ -64,12 +73,12 @@ Judges open `/judge`, type the access code, and see the team's demo account read
 
 ## The workspace
 
-Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, choose chats. Then:
+Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, Telegram or both, choose chats. Then:
 
 - **Left:** the chats you follow, and whether your portfolio is shared (one click to pause).
 - **Middle:** the conversation (text, stickers and GIFs), a box to reply, emoji, and GIFs from Giphy when `GIPHY_API_KEY` is set (searches go through the server, so the key is never sent to browsers). Maces adds private notices when someone in the chat buys a token rated Danger or Caution.
 - **Right:** the newest member trade with its risk and plain reasons, everyone's shared portfolio (click for holdings, entry, PnL, risk and exit risk), the latest call and your price alerts.
-- **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp when the level is crossed.
+- **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp or Telegram when the level is crossed.
 
 The old plain setup page is gone: its tools are in Settings, under Help & advanced.
 
@@ -111,17 +120,21 @@ Real USDC and USDT are the exception to the two authority checks: Circle and Tet
 
 When CoinGecko answers "unknown", the check shows **not checked**: unknown is never treated as safe.
 
-### WhatsApp and privacy
+### WhatsApp, Telegram and privacy
 
-- Each user links WhatsApp as a **linked device** by scanning a QR code, like WhatsApp Web (Baileys). No bots, no business account. The login is stored **encrypted** (AES-256-GCM) in Postgres.
-- Only chats the user chooses to follow are stored, and only as **text** (media becomes "[image]", "[voice note]"). The one exception: small stickers (up to 500 KB) and GIFs (up to 2 MB) are kept for 3 days so they show in the chat, then deleted. Everything else in their WhatsApp is ignored.
+- Each user links WhatsApp as a **linked device** by scanning a QR code, like WhatsApp Web (Baileys). Maces is not a bot and needs no business account. The login is stored **encrypted** (AES-256-GCM) in Postgres.
+- Only chats the user chooses to follow are stored, and only as **text** (media becomes "[image]", "[voice note]"). The one exception: small stickers (up to 500 KB) and GIFs (up to 2 MB) are kept for 3 days so they show in the chat, then deleted. Everything else in their WhatsApp or Telegram is ignored.
 - Members are matched to Maces users by phone ID or WhatsApp's private LID, so it works in groups that hide phone numbers.
 - **Nothing is shared until the owner approves a chat.** "Share with all" covers every chat except excluded ones and groups over 50 members, which still ask first. "Pause" hides you everywhere. Hidden tokens are removed before totals are calculated, so they leave no trace. Friends never see wallet addresses. The rules live in `src/sharing/permissions.ts`.
-- Maces sends WhatsApp messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.
+- Maces sends messages only when the user asks (an invite, or a posting setting that is off by default): one message every 5 to 8 seconds, at most 20 a day.
+- **Wallet keys are never stored.** Before any message is saved, Solana private keys (text or byte-list form), Ethereum-style keys and 12 to 24 word secret phrases are replaced with a note. When a Telegram bot deletes a message (for example the private key it showed), Maces deletes its copy too. The code is in `src/chats/secrets.ts`.
+- Deleting your account removes everything and unlinks WhatsApp and Telegram.
 
 ### Telegram
 
-Telegram works the same way as WhatsApp. Each user signs in with their **own Telegram account** from Maces (scan a QR code from Settings, Devices in Telegram, or type their number and the login code Telegram sends), like Telegram Desktop. No bots. A two-step password, if they have one, is passed to Telegram once and never kept. The login is stored encrypted with the same key as WhatsApp's. Groups, channels and direct chats can be followed; only followed chats are stored, as text, and calls, sharing, members, sending, pins, GIFs, stickers and voice notes work as they do for WhatsApp. A WhatsApp / Telegram switch sits over the chat list and in Add chats. To turn it on, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (from my.telegram.org, API development tools); without them the switch stays hidden.
+Telegram works the same way as WhatsApp. Each user signs in with their **own Telegram account** from Maces (scan a QR code from Settings, Devices in Telegram, or type their number and the login code Telegram sends), like Telegram Desktop. Maces is not a bot. A two-step password, if they have one, is passed to Telegram once and never kept. The login is stored encrypted with the same key as WhatsApp's. Groups, channels and direct chats can be followed; only followed chats are stored, as text, and calls, sharing, members, sending, pins, GIFs, stickers and voice notes work as they do for WhatsApp. A WhatsApp / Telegram switch sits over the chat list and in Add chats.
+
+**Telegram bots.** A chat with a bot (BONKbot and other trading bots) can be followed and used as in Telegram: its messages are marked "(bot)", its inline buttons are pressed through Telegram, its quick-reply keyboards and command menu (/start, /buy...) sit over the message box, and when it asks a question Maces quotes it so your answer goes as a real reply, which these bots require. When a bot edits its message, Maces updates too. Bot messages never count as calls, and bots are hidden from shared portfolios. A few rare button types (mini-apps, log-in, payments, games) only work in the Telegram app and show greyed out. To turn it on, set `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` (from my.telegram.org, API development tools); without them the switch stays hidden.
 
 ### Calls
 
@@ -131,7 +144,7 @@ When a member buys that token within 7 days, the trade is linked to the first ca
 
 ### Alerts
 
-Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, using **one** CoinGecko price call for all tokens together, and token risk refreshed at most every 30 minutes. It sends a WhatsApp message to your own "Message yourself" chat when:
+Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, using **one** CoinGecko price call for all tokens together, and token risk refreshed at most every 30 minutes. It sends a message to your own WhatsApp "Message yourself" chat, or to your Telegram Saved Messages if you only linked Telegram, when:
 
 - a token you hold (worth $1 or more) moves at least 15% (you choose 5 to 90%) within 24 hours. The move is then measured again from the new price, so one drop is one alert;
 - a token's risk grade gets worse (OK to Caution, or to Danger), with the reasons.
@@ -171,6 +184,7 @@ Data by CoinGecko.
 - Users prove wallet ownership by signing a message (Sign-In With Solana).
 - Helius watches linked wallets on mainnet and signals each new transaction. Maces reads swaps from those transactions when CoinGecko does not list them, and uses the Helius history API to fill in past swaps.
 - Every trade, holding and PnL figure comes from on-chain Solana activity, priced from real Solana DEX pools.
+- **Leveraged trading with Phoenix.** About 115 markets (crypto, stocks, commodities, currencies) in a searchable picker showing each market's top leverage. The leverage slider turns green to yellow to red with a plain warning of how big a move against you closes the trade, and asks again above 20x. Each trade gets its own isolated Phoenix account; the first trade sets up the Phoenix account with one signature inside Maces. Maces builds each transaction for the user's own wallet with the Phoenix SDK, simulates it on Solana, and sends it only if every step that moves money is exactly what it built, for that person, once, within two minutes. Money left after closing moves back to the wallet in one tap. The code is in `src/perps/phoenix.ts` and `src/routes/phoenix.ts`.
 - **Leveraged trading with Jupiter Perps.** On the SOL, ETH and BTC token pages, the Trade tab opens a long or short with leverage, paid in USDC or the coin itself, with an optional take profit and stop loss. Open trades show in a Leveraged trades card, where you can close all or part, set, move or cancel take profit and stop loss, and add or take out collateral. Jupiter's Perps API builds each transaction for the user's own wallet; the wallet signs it in the browser; Maces checks the signed transaction is byte for byte the one Jupiter built for that person, sends it once, and never holds keys or funds. In shared portfolios friends see only the market, side, leverage and percent, never dollar sizes. `PERPS=off` turns it off; `PERPS_API_URL` overrides the API address.
 - **Send and request tokens in a chat, with no addresses.** Pick a person in the chat, a token and an amount; Maces builds a plain Solana transfer, your wallet signs it, and Maces sends it only if it is byte for byte the one it built. The person receiving decides where it lands: each wallet has a "Can receive payments" switch, and a switched-off (for example compromised) wallet is never paid. With one receiving wallet or a default, a send goes straight there; with several, they pick one first, then you tap Pay now. A request posts a card anyone in the chat on Maces can pay; requests and waiting sends expire after 24 hours. The token's risk grade shows before you confirm. Payments go through `SOLANA_RPC_URL` (default: Helius when `HELIUS_API_KEY` is set); `PAYMENTS=off` turns it off. Note: a transfer is public on Solana, so the sender can look up the receiving wallet on an explorer.
 
