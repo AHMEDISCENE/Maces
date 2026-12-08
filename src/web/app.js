@@ -1051,7 +1051,8 @@ function nextTheme(ev) {
 $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
-$("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
+// Add chats from whichever app is linked; with neither linked, start by linking one.
+for (const id of ["btn-add-chats", "btn-follow"]) $(id).addEventListener("click", () => (S.wa?.status === "connected" || S.tg?.status === "connected" ? openAddChats() : openLinkWa()));
 function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; }
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); requestAnimationFrame(() => dispatchEvent(new Event("resize"))); });
 setTimeout(swapLabel, 0);
