@@ -1004,7 +1004,7 @@ $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
 $("btn-add-chats").addEventListener("click", () => S.wa?.status === "connected" ? openAddChats() : openLinkWa());
-function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Put the chat in the middle" : "Put group data in the middle"; }
+function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; }
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); requestAnimationFrame(() => dispatchEvent(new Event("resize"))); });
 setTimeout(swapLabel, 0);
 
@@ -3277,7 +3277,7 @@ async function openMarket(query, address, focus) {
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : ""), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x.address)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
@@ -3607,6 +3607,8 @@ function myCoins() {
   }
   return myCoinsP;
 }
+// SOL, ETH and BTC can also be traded with leverage on Jupiter Perps: a small tag says so.
+const levTag = (a) => (PERP_BY_MINT[a] ? el("span", { class: "lev-tag", title: "Can be traded with leverage on Jupiter Perps" }, "Leverage") : "");
 const POP_NAMES = { SOL: "Solana", cbBTC: "Coinbase Wrapped BTC", ETH: "Ether (Wormhole)", USDC: "USD Coin", USDT: "Tether USD", JUP: "Jupiter", BONK: "Bonk", WIF: "dogwifhat" };
 const riskList = (t) => t?.risk?.reasons || (t?.risk?.checks || []).filter((c) => c.level !== "ok").map((c) => c.reason);
 // One coin as a list row: logo, ticker and name, then what you hold (or the price).
@@ -3614,7 +3616,7 @@ function coinRow(x, onPick, on) {
   const held = x.amount != null;
   return el("button", { type: "button", class: "ps-coin" + (on ? " on" : ""), role: "option", "aria-selected": String(!!on), onclick: () => onPick(x) },
     payIcon(x),
-    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.name || short(x.address) })),
+    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x.address)), el("small", { text: x.name || short(x.address) })),
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }

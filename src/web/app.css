@@ -3244,3 +3244,6 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .menu-sep:not(:has(~ button:not([hidden]))) { display: none; }
 @media (max-width: 640px) { .menu-sep:not(:has(~ #btn-share-here:not([hidden]), ~ #btn-share-toggle:not([hidden]))) { display: none; } }
 .ps-amt.ps-long { font-size: 20px; }
+.mi-ic .swap-ic path { fill: currentColor; }
+.lev-tag { display: inline-flex; align-items: center; height: 18px; margin-left: 6px; padding: 0 6px; border-radius: var(--mr-chip, 6px); background: var(--mk-soft, #f2f5f7); color: var(--mk-muted, #536878); font-size: 11px; font-weight: 700; vertical-align: 2px; }
+.ps-coin.on .lev-tag, .mk-actions .ps-coin .lev-tag { background: var(--mk-btn, #e5edf1); }
