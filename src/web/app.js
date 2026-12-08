@@ -745,7 +745,7 @@ const appFolders = (app = S.app) => S.folders.filter((f) => appOf(f) === app);
 const appChats = (app = S.app) => S.convos.filter((c) => appOf(c) === app);
 function folderTabs() {
   let bar = $("chat-folders");
-  if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-list").before(bar); }
+  if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-find-row").before(bar); }
   bar.textContent = "";
   const tab = (id, label, count, tone = "") => el("button", { type: "button", role: "tab", class: "cf-tab" + (S.folder === id ? " on" : ""), "aria-selected": String(S.folder === id), onclick: () => setFolder(id) },
     tone ? el("i", { class: "cf-dot " + tone, "aria-hidden": "true" }) : "", label, count ? el("span", { class: "cf-n", text: String(count) }) : "");
@@ -839,18 +839,25 @@ function chatMenu(c, anchor, row = null) {
   menu.querySelector("button")?.focus();
   setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
 }
+$("chat-find").addEventListener("input", () => renderChatList());
+$("chat-find").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.stopPropagation(); e.target.value = ""; renderChatList(); } });
 function renderChatList() {
   folderTabs();
   const nav = $("chat-list"); nav.textContent = "";
   const f = S.folders.find((x) => x.id === S.folder);
   const inApp = appChats();
-  const shown = f ? inApp.filter((c) => f.chatIds.includes(c.id)) : inApp;
-  if (tgOn() && !f && !shown.length) {
+  // Search by name looks through every chat in this app, whatever folder is open.
+  const q = $("chat-find").value.trim().toLowerCase(), qd = q.replace(/\D/g, "");
+  $("chat-find-row").hidden = !inApp.length;
+  const hit = (c) => (c.title || "").toLowerCase().includes(q) || (qd.length >= 3 && (c.title || "").replace(/\D/g, "").includes(qd));
+  const shown = q ? inApp.filter(hit) : f ? inApp.filter((c) => f.chatIds.includes(c.id)) : inApp;
+  if (q && !shown.length) nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: `No chats named “${$("chat-find").value.trim()}”.` })));
+  if (tgOn() && !f && !q && !shown.length) {
     const tg = S.app === "telegram", linked = (tg ? S.tg : S.wa)?.status === "connected";
     nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: linked ? `No ${tg ? "Telegram" : "WhatsApp"} chats followed yet.` : `Link ${tg ? "Telegram" : "WhatsApp"} to follow those chats here.` }),
       el("button", { class: "link small", text: linked ? "Add chats" : `Link ${tg ? "Telegram" : "WhatsApp"}`, onclick: linked ? openAddChats : tg ? openLinkTg : openLinkWa })));
   }
-  if (f && !shown.length) nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: `No chats in ${f.name} yet.` }), el("button", { class: "link small", text: "Add chats", onclick: () => editFolder(f) })));
+  if (!q && f && !shown.length) nav.append(el("div", { class: "cf-empty" }, el("p", { class: "muted small", text: `No chats in ${f.name} yet.` }), el("button", { class: "link small", text: "Add chats", onclick: () => editFolder(f) })));
   for (const c of shown) {
     let press = null;
     const row = el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null,

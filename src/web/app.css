@@ -3430,3 +3430,8 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .set-app-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-m); background: var(--panel); margin: 8px 0 10px; }
 .set-app-tabs .cf-tab { height: 34px; padding: 0 14px; border: 0; border-radius: calc(var(--r-m) - 3px); background: none; color: var(--muted); font-size: 13px; transition: background-color .2s var(--ease-out, ease-out), color .2s var(--ease-out, ease-out); }
 .set-app-tabs .cf-tab.on { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); }
+
+/* ---- Chat list: find a chat by name ---- */
+.chat-find { flex: none; max-width: none; margin: 0 0 8px; }
+.chat-find[hidden] { display: none; }
+.chat-find input { min-width: 0; }
