@@ -3308,3 +3308,9 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 @media (max-width: 560px) { .ob-apps { grid-template-columns: 1fr; } }
 .foot a { color: inherit; text-underline-offset: 2px; }
 .foot a:hover { color: #087f76; }
+
+/* ---- Sign out: optional unlink ---- */
+.so-opt { display: flex; align-items: flex-start; gap: 12px; margin-top: 16px; padding: 14px; border-radius: var(--r-s, 10px); background: color-mix(in srgb, var(--ink, #172b39) 5%, transparent); cursor: pointer; }
+.so-opt input { flex: none; margin-top: 2px; }
+.so-opt span { display: flex; flex-direction: column; gap: 2px; }
+.so-opt small { font-size: 13px; line-height: 1.45; }

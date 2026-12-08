@@ -41,6 +41,31 @@ function confirmBox({ title, body, ok, cancel = "Cancel" }) {
   });
 }
 
+// Sign out. If WhatsApp or Telegram is linked, offer to unlink them too, so the next sign-in starts from scratch.
+async function signOut() {
+  const linked = [S.wa?.status === "connected" ? "WhatsApp" : null, S.tg?.status === "connected" ? "Telegram" : null].filter(Boolean);
+  const leave = async (unlink) => {
+    if (unlink) {
+      if (S.wa?.status === "connected") await api("POST", "/api/whatsapp/disconnect").catch(() => {});
+      if (S.tg?.status === "connected") await api("POST", "/api/telegram/disconnect").catch(() => {});
+    }
+    await api("POST", "/api/auth/logout").catch(() => {});
+    location.reload();
+  };
+  if (S.me?.judge || !linked.length) return leave(false);
+  const names = linked.join(" and ");
+  const box = el("input", { type: "checkbox", role: "switch", id: "so-unlink" });
+  const m = $("modal"); m.textContent = "";
+  m._onClose = null;
+  const go = el("button", { class: "btn primary", text: "Sign out", onclick: async () => { go.disabled = true; go.textContent = "Signing out…"; await leave(box.checked); } });
+  m.append(el("div", { class: "card so-card" }, el("h2", { text: "Sign out?" }),
+    el("p", { class: "muted", text: "Your calls, notes and settings stay. Next time, you sign in with your wallet again." }),
+    el("label", { class: "so-opt", for: "so-unlink" }, box, el("span", {}, el("b", { text: `Also unlink ${names}` }),
+      el("small", { class: "muted", text: `Maces stops reading your chats. You'll link ${linked.length > 1 ? "them" : "it"} again with a code next time.` }))),
+    el("div", { class: "row", style: "margin-top:20px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
+  showDialog(m);
+}
+
 // ---- Formatting ----
 const num = (s) => (s == null || s === "" ? null : Number(s));
 function usd(s, opts = {}) {
@@ -256,7 +281,7 @@ function renderObWallet() {
     const w = S.me.wallets[0];
     box.append(el("span", { class: "connected" }, icon("check", 14), " Connected · " + short(w.address)),
       el("p", { class: "muted small", text: "Signed in " + new Date(w.linked_at).toLocaleString() }),
-      el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } }));
+      el("button", { class: "btn small", text: "Sign out", onclick: signOut }));
     return;
   }
   const list = [...WALLETS.values()];
@@ -4847,7 +4872,7 @@ async function openSettings(goTo = null) {
 
   // ---- Leaving: sign out, or delete everything ----
   body.append(el("section", { class: "set-sec set-leave", "aria-label": "Sign out or delete your account" },
-    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: async () => { await api("POST", "/api/auth/logout"); location.reload(); } })),
+    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: signOut })),
     judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: deleteAccount })),
     el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
 
