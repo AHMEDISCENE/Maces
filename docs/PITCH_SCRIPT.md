@@ -22,9 +22,9 @@ And the call itself? Somewhere under a hundred messages of memes, voice notes an
 
 That's why we built Maces.
 
-Your friends are already on WhatsApp or Telegram. Your trading academy is already there. Even your grandma's there.
+Your friends are already on WhatsApp or Telegram. Your trading academy is already there. Even your dad's there.
 
-> **Cut:** a text from Grandma: "Are we winning, son?"
+> **Cut:** a text from Dad: "Are ya winning, son?"
 
 Nobody has to download a new messenger or move the group. Maces opens in your browser, sits beside the chats you already use, and puts your trading right next to them.
 
