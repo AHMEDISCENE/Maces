@@ -225,9 +225,30 @@ function showOnboarding(step, fromWorkspace = false) {
   if (step === 2) { waAuto = false; delete $("ob-wa").dataset.mode; }
   $("ob-use-tg").hidden = !(step === 2 && tgOn());
   renderObWallet();
-  renderObWa();
+  if (step === 2) renderObPick(); else renderObWa();
   if (step === 3) loadObChats();
   else $("ob-chats").textContent = "";
+}
+// Step 2 starts with a choice: WhatsApp or Telegram, side by side. Nothing links until one is picked.
+let obApp = null;
+const OB_LEAD = "Maces links as a device on your WhatsApp, like WhatsApp Web. Your chats stay in WhatsApp.";
+async function renderObPick() {
+  const pick = $("ob-pick");
+  if (!S.tg) await loadTg();
+  if (obStep !== 2) return;
+  const choosing = tgOn() && !obApp && S.wa?.status !== "connected";
+  pick.hidden = !choosing; $("ob-wa").hidden = choosing; $("ob-2-note").hidden = choosing;
+  $("ob-use-tg").hidden = choosing || !tgOn();
+  $("ob-2-title").textContent = choosing ? "Link your chats" : "Link your WhatsApp";
+  $("ob-2-lead").textContent = choosing ? "Where do your trading groups live? Pick one to start." : OB_LEAD;
+  if (!choosing) return renderObWa();
+  const opt = (key, name, how) => el("button", { type: "button", class: "ob-app ob-app-" + key, onclick: () => {
+    obApp = key;
+    if (key === "tg") { setApp("telegram"); showOnboarding(3); } else { setApp("whatsapp"); renderObPick(); }
+  } }, el("span", { class: "ob-app-ic" }, icon(key, 26)), el("span", { class: "ob-app-t" }, el("b", { text: name }), el("small", { text: how })), icon("chev", 16));
+  pick.replaceChildren(
+    el("div", { class: "ob-apps" }, opt("wa", "WhatsApp", "Scan a QR code or use a phone code"), opt("tg", "Telegram", "Scan a QR code or sign in with your number")),
+    el("p", { class: "ob-nudge" }, icon("plus", 14), el("span", { text: "Use both? Start with one, then add the other any time in Settings." })));
 }
 function renderObWallet() {
   const box = $("ob-wallet"); box.textContent = "";
@@ -305,6 +326,7 @@ const WA_STEPS = {
 async function renderObWa() {
   const my = ++waSeq; clearTimeout(timers.wa);
   const box = $("ob-wa");
+  if (obStep === 2 && !$("ob-pick").hidden) return; // still choosing between WhatsApp and Telegram
   if (!S.me) { box.replaceChildren(el("p", { class: "muted small", text: "Connect your wallet first." })); return; }
   let s;
   try { s = S.wa = await api("GET", "/api/whatsapp/status"); }
@@ -2863,7 +2885,7 @@ function openAddChats() {
   $("ob-continue").textContent = "Follow selected"; $("ob-skip").hidden = true; $("ob-3-err").textContent = "";
   $("ob-find").value = ""; loadObChats();
 }
-function openLinkWa() { borrow("ob-2", "Link WhatsApp"); $("drawer").classList.add("wa-link"); $("ob-2-err").textContent = ""; waAuto = false; delete $("ob-wa").dataset.mode; renderObWa(); }
+function openLinkWa() { $("ob-pick").hidden = true; $("ob-wa").hidden = false; $("ob-2-note").hidden = false; $("ob-2-lead").textContent = OB_LEAD; borrow("ob-2", "Link WhatsApp"); $("drawer").classList.add("wa-link"); $("ob-2-err").textContent = ""; waAuto = false; delete $("ob-wa").dataset.mode; renderObWa(); }
 // ---- Dialogs: the drawer and the modal ----
 // While one is open, everything else is inert (unreachable by Tab, hidden from screen readers),
 // focus moves inside, and it returns to whatever opened it on close.

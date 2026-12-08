@@ -71,7 +71,7 @@
   <div class="onb-prog" role="progressbar" aria-label="Setup progress" aria-valuemin="1" aria-valuemax="3" aria-valuenow="1" id="onb-prog"><i id="onb-bar"></i></div>
   <ol class="steps">
     <li id="st-1"><span class="dot">1</span> Connect wallet</li>
-    <li id="st-2"><span class="dot">2</span> Link WhatsApp</li>
+    <li id="st-2"><span class="dot">2</span> Link chats</li>
     <li id="st-3"><span class="dot">3</span> Choose chats</li>
   </ol>
   <div class="onb-cards">
@@ -110,10 +110,11 @@
         </svg>
         <p>Maces reads only the chats you pick next.</p>
       </div>
-      <h2>Link your WhatsApp</h2>
-      <p class="muted">Maces links as a device on your WhatsApp, like WhatsApp Web. Your chats stay in WhatsApp.</p>
+      <h2 id="ob-2-title">Link your WhatsApp</h2>
+      <p class="muted" id="ob-2-lead">Maces links as a device on your WhatsApp, like WhatsApp Web. Your chats stay in WhatsApp.</p>
+      <div id="ob-pick" class="ob-pick" role="group" aria-labelledby="ob-2-title" hidden></div>
       <div id="ob-wa"></div>
-      <div class="note">Maces only reads the chats you choose in the next step. Everything else is ignored and never stored. Disconnect any time.</div>
+      <div class="note" id="ob-2-note">Maces only reads the chats you choose in the next step. Everything else is ignored and never stored. Disconnect any time.</div>
       <div class="err" id="ob-2-err"></div>
       <button class="link small" id="ob-use-tg" type="button" hidden>Use Telegram instead</button>
     </div>
