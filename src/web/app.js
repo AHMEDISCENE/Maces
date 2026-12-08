@@ -142,7 +142,8 @@ function popDot(label, build) {
   };
   btn.addEventListener("pointerenter", (ev) => { if (ev.pointerType === "mouse") open(); });
   btn.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") close(); });
-  btn.addEventListener("focus", open); btn.addEventListener("blur", close);
+  // Keyboard focus opens it; a tap focuses too, so only the click handles taps (else one tap opens and closes it).
+  btn.addEventListener("focus", () => { if (btn.matches(":focus-visible")) open(); }); btn.addEventListener("blur", close);
   btn.addEventListener("click", (ev) => { ev.stopPropagation(); pop ? close() : open(); });
   return btn;
 }
@@ -5171,13 +5172,11 @@ async function openSettings(goTo = null) {
   // ---- About ----
   body.append(sec("about", "About",
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
-    el("dl", { class: "set-about" },
-      el("dt", { text: "Prices and token data" }), el("dd", { text: "CoinGecko" }),
-      el("dt", { text: "Swaps" }), el("dd", { text: "Jupiter" }),
-      el("dt", { text: "Leveraged trades" }), el("dd", { text: "Jupiter Perps, signed by your own wallet" }),
-      el("dt", { text: "Your privacy" }), el("dd", { text: "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show." })),
-    us ? el("p", { class: "d small muted set-credits", text: `CoinGecko credits: today ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()} · all time ${us.total.toLocaleString()} of ${us.totalBudget.toLocaleString()}` + (us.backgroundPaused ? " · background checks paused" : "") }) : "",
-    el("p", { class: "set-nfa" }, el("b", { text: "Not financial advice." }), " Maces shows prices, risk checks and what your chats trade. It does not tell you what to buy.")));
+    row("Data", us ? `Credits used today: ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()}` + (us.backgroundPaused ? ". Background checks are paused until tomorrow." : ".") : null, el("span", { class: "set-val", text: "CoinGecko" })),
+    row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
+    row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: "Phoenix · Jupiter Perps" })),
+    row("Privacy", "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show.", ""),
+    el("p", { class: "set-nfa" }, el("b", { text: "Not financial advice." }))));
 
   // ---- Leaving: sign out, or delete everything ----
   body.append(el("section", { class: "set-sec set-leave", "aria-label": "Sign out or delete your account" },

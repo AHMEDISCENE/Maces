@@ -3463,3 +3463,4 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .set-lbl .rk-dot { margin: 0; vertical-align: 0; flex: none; }
 .msg-find input::-webkit-search-cancel-button { display: none; }
 @media (max-width: 640px) { .msg-find { padding: 8px 14px 4px; } .mf-res { left: 14px; right: 58px; } }
+.set-val { font-size: 14px; color: var(--muted); text-align: right; }
