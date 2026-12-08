@@ -809,8 +809,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
 }
 
 /** What the browser needs to draw a bot's buttons. Callback data stays on the server. */
-function publicMarkup(m: { inline?: { t: string; k: string; u?: string }[][]; reply?: string[][]; hide?: boolean }) {
+function publicMarkup(m: { inline?: { t: string; k: string; u?: string }[][]; reply?: string[][]; hide?: boolean; force?: boolean }) {
   return {
+    force: !!m.force,
     inline: m.inline?.map((row) => row.map((b) => ({ t: b.t, k: b.k, ...(b.k === "url" ? { u: b.u } : {}) }))) ?? null,
     reply: m.reply ?? null,
     hide: !!m.hide,

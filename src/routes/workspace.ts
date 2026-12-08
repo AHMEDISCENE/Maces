@@ -533,8 +533,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (recent.length >= 30) return reply.code(429).send({ error: "Slow down a little, then try again." });
     recent.push(t); presses.set(uid, recent);
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    const { rows } = await db.query<{ wa_id: string; ext_owner: string | null; ext_msg_id: string | null; sent_at: Date; sender_pn: string | null; markup: { inline?: { k: string; d?: string }[][] } | null }>(
-      "SELECT wa_id, ext_owner, ext_msg_id, sent_at, sender_pn, markup FROM messages WHERE id = $1 AND conversation_id = $2", [p.data.msgId, p.data.id]);
+    const { rows } = await db.query<MsgRefRow & { markup: { inline?: { k: string; d?: string }[][] } | null }>(
+      `SELECT ${MSG_REF}, markup FROM messages WHERE id = $1 AND conversation_id = $2`, [p.data.msgId, p.data.id]);
     const m = rows[0];
     const btn = m?.markup?.inline?.[b.data.r]?.[b.data.c];
     if (!m || !btn || btn.k !== "cb" || !btn.d) return reply.code(404).send({ error: "That button isn't there any more" });
@@ -545,7 +545,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const to = await sendTarget(uid, p.data.id);
     if (!to) return reply.code(404).send({ error: "Chat not found" });
     try {
-      return await ctx.tg.pressButton(uid, to, { waId: m.wa_id, extOwner: m.ext_owner == null ? null : Number(m.ext_owner), extMsgId: m.ext_msg_id == null ? null : Number(m.ext_msg_id), sentAt: m.sent_at, senderPn: m.sender_pn }, btn.d);
+      return await ctx.tg.pressButton(uid, to, msgRef(m), btn.d);
     } catch (e) { return reply.code(400).send({ error: (e as Error).message }); }
   });
 
@@ -554,7 +554,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
-    const body = z.object({ body: z.string().trim().min(1).max(2000) }).strict().safeParse(req.body);
+    const body = z.object({ body: z.string().trim().min(1).max(2000), replyTo: z.number().int().positive().optional() }).strict().safeParse(req.body);
     if (!p.success || !body.success) return reply.code(400).send({ error: "Type a message first" });
     // Spam guard: at most 20 messages a minute from one person, so Maces can't be used to flood a group.
     const t = Date.now(), recent = (sentAt.get(uid) ?? []).filter((x) => x > t - 60_000);
@@ -573,8 +573,27 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       if (!other) return reply.code(404).send({ error: "Chat not found" });
       to = other;
     }
+    // Telegram: a real reply to a message (bots like BONKbot read the amount from a reply to their question).
+    if (body.data.replyTo && ctx.tg && platformOf(convo.externalId) === "telegram") {
+      const { rows } = await db.query<MsgRefRow>(`SELECT ${MSG_REF} FROM messages WHERE id = $1 AND conversation_id = $2`, [body.data.replyTo, p.data.id]);
+      if (rows[0]) return { sent: await ctx.tg.sendText(uid, to, body.data.body, "chat", msgRef(rows[0])) };
+    }
     const sent = await link.sendText(uid, to, body.data.body, "chat");
     return { sent };
+  });
+
+  // A Telegram bot's command menu (/start, /buy...), for the buttons over the message box in a bot chat.
+  app.get<{ Params: { id: string } }>("/api/conversations/:id/bot", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const convo = await sharing.conversation(p.data.id);
+    if (!ctx.tg || convo?.kind !== "direct" || platformOf(convo.externalId) !== "telegram" || ctx.tg.status(uid).status !== "connected") return { isBot: false, commands: [] };
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return { isBot: false, commands: [] };
+    try { return await ctx.tg.botCommands(uid, to); } catch { return { isBot: false, commands: [] }; }
   });
 
   /** The linked app (WhatsApp or Telegram) for a followed chat, or a 409 saying which one to link. */
@@ -795,3 +814,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 }
+
+/** The columns that let Telegram find its own copy of a stored message. */
+const MSG_REF = "wa_id, ext_owner, ext_msg_id, sent_at, sender_pn";
+type MsgRefRow = { wa_id: string; ext_owner: string | null; ext_msg_id: string | null; sent_at: Date; sender_pn: string | null };
+const msgRef = (r: MsgRefRow) => ({ waId: r.wa_id, extOwner: r.ext_owner == null ? null : Number(r.ext_owner), extMsgId: r.ext_msg_id == null ? null : Number(r.ext_msg_id), sentAt: r.sent_at, senderPn: r.sender_pn });

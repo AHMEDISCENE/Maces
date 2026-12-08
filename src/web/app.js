@@ -1250,7 +1250,7 @@ function renderMembers() {
   $("sharing-count").textContent = `${c.sharingCount} sharing / ${c.memberCount} members`;
   const t = el("table", { class: "members" }, el("tr", {}, el("th", { text: "Member" }), el("th", { text: "Value" }), el("th", { text: "PnL" }), el("th", { text: "Portfolio risk" }), el("th", {})));
   // You first, then people who share, then everyone else.
-  const order = [...c.members].sort((a, b) => (b.isYou - a.isYou) || (!!b.summary - !!a.summary));
+  const order = [...c.members].filter((m) => !/\(bot\)$/.test(m.name || "")).sort((a, b) => (b.isYou - a.isYou) || (!!b.summary - !!a.summary));
   let fetched = null;
   for (const m of order) {
     const name = (m.name || "Member") + (m.isYou ? " (you)" : "");
@@ -1342,6 +1342,27 @@ function renderMessages(messages) {
     box.append(row);
   }
   if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+  // A bot asked a question that needs a reply ("Enter the amount"): answer it like Telegram does, as a reply.
+  const last = messages[messages.length - 1];
+  if (last && !last.isYou && last.buttons?.force && S.forcedFor !== last.id) { S.forcedFor = last.id; replyTo(last); }
+  botBar();
+}
+const convoPlatform = () => S.convos.find((c) => c.id === S.convoId)?.platform || "whatsapp";
+// In a chat with a Telegram bot: its command menu (/start, /buy...) over the message box, one tap to send.
+const botMenus = new Map();
+async function botBar() {
+  const id = S.convoId, c = S.convos.find((x) => x.id === id);
+  let bar = $("bot-cmds");
+  if (!bar) { bar = el("div", { id: "bot-cmds", class: "bot-cmds", role: "group", "aria-label": "Bot commands", hidden: true }); $("composer").before(bar); }
+  if (!c || c.platform !== "telegram" || c.kind !== "direct") { bar.hidden = true; return; }
+  if (!botMenus.has(id)) botMenus.set(id, api("GET", `/api/conversations/${id}/bot`).catch(() => ({ isBot: false, commands: [] })));
+  const r = await botMenus.get(id);
+  if (id !== S.convoId) return;
+  if (!r.isBot) { bar.hidden = true; return; }
+  const cmds = r.commands.length ? r.commands : [{ command: "start", description: "Start the bot" }];
+  bar.replaceChildren(...cmds.map((x) => el("button", { type: "button", class: "bot-cmd", title: x.description || "/" + x.command,
+    onclick: (ev) => sendBotText("/" + x.command, ev.currentTarget) }, "/" + x.command)));
+  bar.hidden = false;
 }
 // ---- Telegram bots: their buttons work here as they do in Telegram ----
 function botButtons(m, showReply) {
@@ -1916,7 +1937,7 @@ async function tokenOut(x, send) {
   catch (e) { toast(errText(e)); }
 }
 // ---- Reply and forward ----
-function replyTo(m) { setQuote(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); }
+function replyTo(m) { setQuote(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); S.quoteMsg = m.id; }
 function openForward(m) {
   const who = m.isYou ? (S.me?.displayName || "Me") : m.senderName || "Member";
   const here = S.convos.find((c) => c.id === S.convoId);
@@ -2031,9 +2052,11 @@ $("composer").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const input = $("msg-input"); const text = input.value.trim();
   if (!text || !S.convoId) return;
-  const body = S.quote ? S.quote.split("\n").map((l) => "> " + l).join("\n") + "\n" + text : text;
+  // Telegram gets a real reply (bots read answers from replies); WhatsApp gets the quote as text.
+  const realReply = S.quoteMsg && convoPlatform() === "telegram";
+  const body = S.quote && !realReply ? S.quote.split("\n").map((l) => "> " + l).join("\n") + "\n" + text : text;
   input.disabled = true;
-  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, realReply ? { body, replyTo: S.quoteMsg } : { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); } finally { input.disabled = S.wa?.status !== "connected"; input.focus(); }
 });
 $("msg-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("composer").requestSubmit(); } });
@@ -2299,7 +2322,7 @@ function setQuote(line) {
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
-function clearQuote() { S.quote = null; $("quote-chip").hidden = true; }
+function clearQuote() { S.quote = null; S.quoteMsg = null; $("quote-chip").hidden = true; }
 function callFromQuote(q) { return S.calls.find((c) => q.startsWith(`📌 ${callTitle(c)} `)); }
 
 // ---- Phone: pinned calls hang above the chat; swipe up for the next one ----

@@ -42,6 +42,7 @@ interface Session {
   names: Map<string, string>;
   /** Senders already looked up: true for bots (Rick, Phanes, buy bots, trading bots...). */
   bots: Map<string, boolean>;
+  botMenus: Map<string, { at: number; v: { isBot: boolean; commands: { command: string; description: string }[] } }>;
   chats?: { at: number; list: DiscoveredChat[] } | null;
   online: Map<string, boolean>;
   sendChain: Promise<unknown>;
@@ -80,7 +81,9 @@ export function tgText(m: Api.Message): { body: string; kind: "text" | "placehol
 /** One button under a bot's message: press it (callback), open a link, or (other) use Telegram for it. */
 export type TgButton = { t: string; k: "cb" | "url" | "other"; d?: string; u?: string };
 /** A bot's buttons: inline ones under the message, and reply-keyboard ones that send their text. */
-export type TgMarkup = { inline?: TgButton[][]; reply?: string[][]; hide?: true };
+export type TgMarkup = { inline?: TgButton[][]; reply?: string[][]; hide?: true; force?: true };
+/** Where a stored message is in Telegram, for a reply or a button press. */
+export type TgMsgRef = { waId: string; extOwner: number | null; extMsgId: number | null; sentAt: Date; senderPn: string | null };
 const safeUrl = (u: unknown) => (typeof u === "string" && /^https?:\/\//i.test(u) && u.length <= 2048 ? u : undefined);
 export function tgMarkup(m: Api.Message): TgMarkup | null {
   const r = m.replyMarkup;
@@ -99,6 +102,8 @@ export function tgMarkup(m: Api.Message): TgMarkup | null {
     return reply.length ? { reply } : null;
   }
   if (r instanceof Api.ReplyKeyboardHide) return { hide: true };
+  // "Reply to this message": the bot reads the answer only from a reply (BONKbot's buy amount, for one).
+  if (r instanceof Api.ReplyKeyboardForceReply) return { force: true };
   return null;
 }
 
@@ -179,7 +184,7 @@ export class TelegramManager extends EventEmitter {
     try { saved = rows[0]?.session ? this.sealer.open(rows[0].session) : ""; } catch { saved = ""; }
     const s: Session = {
       client: null, status: "connecting", qr: null, qrExpiresAt: 0, hint: null, error: null, me: { pn: null, lid: null },
-      names: new Map(), bots: new Map(), online: new Map(), sendChain: Promise.resolve(), stopping: false,
+      names: new Map(), bots: new Map(), botMenus: new Map(), online: new Map(), sendChain: Promise.resolve(), stopping: false,
     };
     this.sessions.set(userId, s);
     const client = new TelegramClient(new StringSession(saved), this.api.id, this.api.hash, {
@@ -332,18 +337,11 @@ export class TelegramManager extends EventEmitter {
    * Press a bot's button, as Telegram would. Returns what the bot answered: a short note, a pop-up,
    * or a link to open. The bot usually also edits its message or sends a new one, which arrives as usual.
    */
-  async pressButton(userId: number, toJid: string, msg: { waId: string; extOwner: number | null; extMsgId: number | null; sentAt: Date; senderPn: string | null }, data: string):
+  async pressButton(userId: number, toJid: string, msg: TgMsgRef, data: string):
     Promise<{ text: string | null; alert: boolean; url: string | null }> {
     const { client } = this.requireClient(userId);
     const peer = await this.peer(userId, toJid);
-    let msgId = msg.extOwner === userId ? msg.extMsgId : /^[0-9]+$/.test(msg.waId) ? Number(msg.waId) : null;
-    if (msgId == null) {
-      // Another follower stored it: find this account's copy by time and sender.
-      const date = Math.floor(msg.sentAt.getTime() / 1000);
-      const near = await client.getMessages(peer, { limit: 40, offsetDate: date + 1 });
-      const hit = near.find((x) => x instanceof Api.Message && x.date === date && x.replyMarkup && (!msg.senderPn || (x.senderId && tgUser(x.senderId) === msg.senderPn)));
-      msgId = hit?.id ?? null;
-    }
+    const msgId = await this.idOn(userId, peer, msg);
     if (msgId == null) throw new Error("Couldn't find that message in Telegram any more.");
     try {
       const r = await client.invoke(new Api.messages.GetBotCallbackAnswer({ peer, msgId, data: Buffer.from(data, "base64") }));
@@ -354,6 +352,34 @@ export class TelegramManager extends EventEmitter {
       if (/MESSAGE_ID_INVALID|DATA_INVALID/i.test(m)) throw new Error("That button has expired. Use the bot's newest message.");
       throw new Error("Telegram refused that button: " + m.slice(0, 80));
     }
+  }
+
+  /** This account's Telegram id for a stored message (another follower may have stored it). */
+  private async idOn(userId: number, peer: Api.TypeInputPeer, msg: TgMsgRef): Promise<number | null> {
+    if (msg.extOwner === userId && msg.extMsgId != null) return msg.extMsgId;
+    if (/^[0-9]+$/.test(msg.waId)) return Number(msg.waId);
+    const { client } = this.requireClient(userId);
+    const date = Math.floor(msg.sentAt.getTime() / 1000);
+    const near = await client.getMessages(peer, { limit: 40, offsetDate: date + 1 });
+    const hit = near.find((x) => x instanceof Api.Message && x.date === date && (!msg.senderPn || (x.senderId && tgUser(x.senderId) === msg.senderPn)));
+    return hit?.id ?? null;
+  }
+
+  /** Is this direct chat a bot, and what commands does it offer (from the bot's own menu)? */
+  async botCommands(userId: number, toJid: string): Promise<{ isBot: boolean; commands: { command: string; description: string }[] }> {
+    const { s, client } = this.requireClient(userId);
+    const hit = s.botMenus.get(toJid);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+    const peer = await this.peer(userId, toJid);
+    if (!(peer instanceof Api.InputPeerUser)) return { isBot: false, commands: [] };
+    const full = await client.invoke(new Api.users.GetFullUser({ id: new Api.InputUser({ userId: peer.userId, accessHash: peer.accessHash }) }));
+    const user = full.users.find((u) => u instanceof Api.User && String(u.id) === String(peer.userId)) as Api.User | undefined;
+    const v = {
+      isBot: !!user?.bot,
+      commands: (full.fullUser.botInfo?.commands ?? []).slice(0, 30).map((c) => ({ command: String(c.command).slice(0, 32), description: String(c.description ?? "").slice(0, 80) })),
+    };
+    s.botMenus.set(toJid, { at: Date.now(), v });
+    return v;
   }
 
   private requireClient(userId: number): { s: Session; client: TelegramClient } {
@@ -480,7 +506,7 @@ export class TelegramManager extends EventEmitter {
   }
 
   /** Same rules as WhatsApp: typed messages go at once, automated ones are slow and capped per day. */
-  async sendText(userId: number, toJid: string, body: string, purpose: string): Promise<"queued" | "dropped"> {
+  async sendText(userId: number, toJid: string, body: string, purpose: string, replyTo?: TgMsgRef): Promise<"queued" | "dropped"> {
     const { s } = this.requireClient(userId);
     const { rows } = await this.db.query<{ n: string }>(
       "SELECT count(*) AS n FROM wa_outbox WHERE user_id = $1 AND created_at > now() - interval '24 hours' AND status IN ('queued','sent') AND purpose <> 'chat'",
@@ -499,7 +525,9 @@ export class TelegramManager extends EventEmitter {
     s.sendChain = s.sendChain.then(async () => {
       try {
         const { client } = this.requireClient(userId);
-        const sent = await client.sendMessage(await this.peer(userId, toJid), { message: body });
+        const peer = await this.peer(userId, toJid);
+        const replyId = replyTo ? await this.idOn(userId, peer, replyTo).catch(() => null) : null;
+        const sent = await client.sendMessage(peer, { message: body, ...(replyId ? { replyTo: replyId } : {}) });
         await this.db.query("UPDATE wa_outbox SET status = 'sent', sent_at = now() WHERE id = $1", [id]);
         await this.handleMessage(userId, s, sent).catch(() => {});
       } catch (e) {

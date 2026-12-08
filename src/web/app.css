@@ -3327,3 +3327,10 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .bot-btn.busy { opacity: .6; cursor: progress; }
 .bot-btn svg { flex: none; opacity: .7; }
 .bot-reply { padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--ink, #172b39) 18%, transparent); }
+.bot-cmds { display: flex; gap: 6px; overflow-x: auto; padding: 0 2px 8px; scrollbar-width: none; }
+.bot-cmds[hidden] { display: none; }
+.bot-cmds::-webkit-scrollbar { display: none; }
+.bot-cmd { flex: none; min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink, #172b39) 8%, transparent); color: var(--ink, #172b39); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .2s ease-out; }
+.bot-cmd:hover { background: color-mix(in srgb, var(--ink, #172b39) 14%, transparent); }
+.bot-cmd:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+.bot-cmd:disabled { opacity: .55; }
