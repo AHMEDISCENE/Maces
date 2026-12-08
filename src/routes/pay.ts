@@ -122,9 +122,10 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = z.coerce.number().int().positive().safeParse(req.query.conversationId);
     if (!c.success || !(await follows(uid, c.data))) return reply.code(404).send({ error: "Chat not found" });
     await db.query("UPDATE payments SET status = 'expired', updated_at = now() WHERE conversation_id = $1 AND status IN ('choosing','ready') AND expires_at < now()", [c.data]);
-    const { rows } = await db.query<Pay & { from_name: string | null; to_name: string | null }>(
-      `SELECT p.*, fu.display_name AS from_name, tu.display_name AS to_name FROM payments p
+    const { rows } = await db.query<Pay & { from_name: string | null; to_name: string | null; pinned_until: Date | null }>(
+      `SELECT p.*, fu.display_name AS from_name, tu.display_name AS to_name, pp.expires_at AS pinned_until FROM payments p
          LEFT JOIN users fu ON fu.id = p.from_user_id LEFT JOIN users tu ON tu.id = p.to_user_id
+         LEFT JOIN payment_pins pp ON pp.payment_id = p.id AND pp.user_id = $2 AND pp.expires_at > now()
         WHERE p.conversation_id = $1 AND (p.kind = 'request' OR p.from_user_id = $2 OR p.to_user_id = $2)
         ORDER BY p.created_at DESC LIMIT 50`, [c.data, uid]);
     const mine = await receivingWallets(uid);
@@ -144,7 +145,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
           toWallet: iReceive ? walletLabel(p.to_wallet_id) : null,
           choices: iReceive && p.status === "choosing" ? mine.map((w) => ({ id: w.id, label: `${w.label || "Wallet"} ··${w.address.slice(-4)}` })) : undefined,
           signature: p.status === "paid" || p.status === "sending" || p.status === "failed" ? p.signature : null,
-          error: p.error, createdAt: p.created_at, expiresAt: p.expires_at,
+          error: p.error, createdAt: p.created_at, expiresAt: p.expires_at, pinnedUntil: p.pinned_until,
         };
       }),
     };
@@ -229,6 +230,23 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!payer && !asker) return reply.code(404).send({ error: "Payment not found" });
     if (p.status !== "choosing" && p.status !== "ready") return reply.code(409).send({ error: "This payment can't change any more" });
     await setStatus(p, p.kind === "send" && asker ? "declined" : "cancelled");
+    return { ok: true };
+  });
+
+  // Pin a payment card in the chat for yourself (days 0 unpins). Only someone who can see it can pin it.
+  app.post<{ Params: { id: string } }>("/api/pay/:id/pin", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const id = idParam.safeParse(req.params);
+    const b = z.object({ days: z.union([z.literal(0), z.literal(1), z.literal(7), z.literal(30)]) }).safeParse(req.body);
+    if (!id.success || !b.success) return reply.code(400).send({ error: "Bad request" });
+    const p = await load(id.data.id);
+    const sees = p && (p.kind === "request" || Number(p.from_user_id) === uid || Number(p.to_user_id) === uid) && (await follows(uid, Number(p.conversation_id)));
+    if (!p || !sees) return reply.code(404).send({ error: "Payment not found" });
+    if (b.data.days === 0) await db.query("DELETE FROM payment_pins WHERE user_id = $1 AND payment_id = $2", [uid, p.id]);
+    else await db.query(
+      `INSERT INTO payment_pins (user_id, payment_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))
+       ON CONFLICT (user_id, payment_id) DO UPDATE SET expires_at = EXCLUDED.expires_at, pinned_at = now()`, [uid, p.id, b.data.days]);
     return { ok: true };
   });
 

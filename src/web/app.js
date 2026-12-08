@@ -1316,7 +1316,7 @@ function renderMessages(messages) {
   for (const m of items) {
     const d = new Date(m.sentAt).toDateString();
     if (d !== day) { day = d; box.append(el("div", { class: "day", text: d === new Date().toDateString() ? "Today" : new Date(m.sentAt).toLocaleDateString() })); }
-    if (m.pay) { box.append(payCard(m.pay)); continue; }
+    if (m.pay) { box.append(payRow(m.pay)); continue; }
     if (m.notice) {
       const a = m.notice;
       box.append(el("div", { class: "msg notice " + a.risk.level }, el("div", { class: "who" }, el("span", { class: "mark", "aria-hidden": "true", text: "m." }), "Maces · only visible to you", el("time", { text: hhmm(a.at) })),
@@ -1407,6 +1407,51 @@ async function sendBotText(t, btn) {
 // Nobody types or sees an address. The person receiving decides which of their wallets gets the money:
 // one receiving wallet (or a default) and a send goes straight there; several, and they pick first.
 const PAY_STATUS = { choosing: "Waiting for them to pick a wallet", ready: "Ready to pay", sending: "Sending…", paid: "Paid", failed: "Failed", cancelled: "Cancelled", declined: "Declined", expired: "Expired" };
+// A payment in the chat: quote it or pin it (for you), but never forward it to another chat.
+function payLine(p) {
+  const who = p.kind === "request" ? `${p.iReceive ? "You" : p.toName || "Someone"} requested` : `${p.iPay ? "You" : p.fromName || "Someone"} sent ${p.iReceive ? "you" : p.toName || "someone"}`;
+  return `${who} ${p.amount} ${p.symbol || "tokens"}${p.note ? ` · “${p.note}”` : ""}`;
+}
+function payRow(p) {
+  const card = payCard(p);
+  const pinned = !!p.pinnedUntil;
+  const quote = () => { setQuote(`💬 Payment: ${payLine(p)}`); S.quoteMsg = null; $("msg-input").focus(); };
+  const row = el("div", { class: "pay-wrap" + (card.classList.contains("me") ? " me" : "") }, card,
+    el("div", { class: "m-act" },
+      el("button", { type: "button", "aria-label": "Quote this payment", title: "Reply", onclick: (ev) => { ev.stopPropagation(); quote(); } }, icon("reply", 16)),
+      el("button", { type: "button", "aria-label": pinned ? "Unpin this payment" : "Pin this payment", title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinPay(p, 0) : payPinMenu(p, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
+  row.dataset.mid = "pay-" + p.id;
+  swipeReply(row, quote);
+  row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); $("messages").querySelectorAll(".act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
+  return row;
+}
+async function pinPay(p, days) {
+  try { await api("POST", `/api/pay/${p.id}/pin`, { days }); toast(days ? `Payment pinned for ${days === 1 ? "24 hours" : days + " days"}` : "Unpinned"); loadMessages(); }
+  catch (e) { toast(errText(e)); }
+}
+function payPinMenu(p, anchor) {
+  document.querySelector(".ci-menu")?.remove();
+  const close = () => { menu.remove(); document.removeEventListener("pointerdown", away, true); };
+  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+  const item = (days, label) => el("button", { type: "button", role: "menuitem", class: "ci-mi", onclick: () => { close(); pinPay(p, days); } }, icon("clock", 16), el("span", { text: label }));
+  const menu = el("div", { class: "ci-menu", role: "menu", "aria-label": "Pin payment" },
+    el("div", { class: "ci-hint" }, el("b", { text: "Pin for you" }), el("small", { text: "Payments stay private, so only you see this pin." })),
+    item(1, "24 hours"), item(7, "7 days"), item(30, "30 days"));
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth)) + "px";
+  menu.style.top = (r.bottom + menu.offsetHeight + 8 > innerHeight ? Math.max(8, r.top - menu.offsetHeight - 6) : r.bottom + 6) + "px";
+  menu.querySelector("button")?.focus();
+  setTimeout(() => document.addEventListener("pointerdown", away, true), 0);
+}
+// Solscan mark: scan corners round a block split by the scan line. Brackets are 2px lines.
+function scanIcon() {
+  const svg = svgEl("svg", { viewBox: "0 0 24 24", width: 18, height: 18, "aria-hidden": "true" });
+  for (const d of ["M3 7.5V5.5a2 2 0 0 1 2-2h2.5", "M16.5 3.5H19a2 2 0 0 1 2 2v2", "M21 16.5V19a2 2 0 0 1-2 2h-2.5", "M7.5 21H5a2 2 0 0 1-2-2v-2.5", "M2.5 12h19"])
+    svg.append(svgEl("path", { d, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" }));
+  svg.append(svgEl("path", { d: "M7 10.2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.2z", fill: "currentColor" }), svgEl("path", { d: "M7 13.8h10V15a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z", fill: "currentColor" }));
+  return svg;
+}
 function payCard(p) {
   const tk = { address: p.mint, symbol: p.symbol };
   const from = p.iPay ? "You" : p.fromName || "Someone";
@@ -1425,13 +1470,13 @@ function payCard(p) {
   if (p.kind === "send" && p.iPay && p.status === "ready") acts.append(btn("Pay now", "primary", () => payNow(p)));
   if (p.kind === "request" && !p.iReceive && p.status === "ready") acts.append(btn("Pay", "primary", () => payNow(p)));
   if (open && ((p.iPay && p.kind === "send") || p.iReceive)) acts.append(btn(p.kind === "send" && p.iReceive ? "Decline" : "Cancel", "sec", async () => { await api("POST", `/api/pay/${p.id}/cancel`); loadMessages(); }));
-  const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener", text: "Solscan ↗" }) : "";
+  const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener noreferrer", "aria-label": "View this payment on Solscan", title: "View on Solscan" }, scanIcon()) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
-    el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) })),
+    el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) }), sig),
     el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.amount }), el("span", { text: p.symbol || short(p.mint) })),
     el("div", { class: "pay-who", text: head }),
     p.note ? el("p", { class: "pay-note", text: `“${p.note}”` }) : "",
-    p.toWallet || sig ? el("div", { class: "pay-meta" }, p.toWallet ? el("span", { text: `Into ${p.toWallet}` }) : "", sig) : "",
+    p.toWallet ? el("div", { class: "pay-meta" }, el("span", { text: `Into ${p.toWallet}` })) : "",
     p.error && p.status !== "paid" ? el("p", { class: "pay-err", text: p.error }) : "",
     hint ? el("p", { class: "pay-hint", text: hint }) : "",
     acts.childNodes.length ? acts : "");
@@ -1577,7 +1622,8 @@ async function pinMsg(m, days) {
 }
 let msgPinIdx = 0;
 function renderMsgPin() {
-  const bar = $("msg-pin"); const pins = S.msgPins || [];
+  const bar = $("msg-pin");
+  const pins = [...(S.msgPins || []), ...(S.payments || []).filter((x) => x.pinnedUntil).map((x) => ({ id: "pay-" + x.id, pay: x, kind: "text", isYou: x.kind === "request" ? x.iReceive : x.iPay, senderName: x.kind === "request" ? x.toName : x.fromName, body: `${x.kind === "request" ? "Request" : "Payment"} · ${x.amount} ${x.symbol || "tokens"}${x.kind === "send" ? ` to ${x.iReceive ? "you" : x.toName || "someone"}` : ""}${x.note ? ` · “${x.note}”` : ""}` }))];
   if (!pins.length) { bar.hidden = true; bar.textContent = ""; return; }
   msgPinIdx = msgPinIdx % pins.length;
   const p = pins[msgPinIdx];
@@ -1585,7 +1631,7 @@ function renderMsgPin() {
   bar.hidden = false;
   bar.replaceChildren(
     el("button", { type: "button", class: "mp-go", "aria-label": `Pinned message${pins.length > 1 ? ` ${msgPinIdx + 1} of ${pins.length}` : ""}. Show it in the chat`, onclick: () => {
-      const row = $("messages").querySelector(`.msg[data-mid="${p.id}"]`);
+      const row = $("messages").querySelector(`[data-mid="${p.id}"]`);
       if (row) { row.scrollIntoView({ behavior: "smooth", block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash"); }
       else toast("That message is older than what's loaded here");
       if (pins.length > 1) { msgPinIdx++; renderMsgPin(); }
@@ -1593,7 +1639,7 @@ function renderMsgPin() {
       pins.length > 1 ? el("span", { class: "mp-dots", "aria-hidden": "true" }, ...pins.map((_, i) => el("i", { class: i === msgPinIdx ? "on" : null }))) : "",
       icon("pin", 15),
       el("span", { class: "mp-t" }, el("b", { text: (p.isYou ? "You" : p.senderName || "Member") + ": " }), text)),
-    el("button", { type: "button", class: "mp-x", "aria-label": "Unpin this message", title: "Unpin", onclick: () => pinMsg(p, 0) }, icon("pin-off", 15)));
+    el("button", { type: "button", class: "mp-x", "aria-label": "Unpin this message", title: "Unpin", onclick: () => (p.pay ? pinPay(p.pay, 0) : pinMsg(p, 0)) }, icon("pin-off", 15)));
 }
 // Swipe a message to the right to quote it, as in WhatsApp. Vertical scrolling wins when the
 // finger moves more up or down than sideways; the bubble springs back either way.
