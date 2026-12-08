@@ -18,6 +18,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@ellipsis-labs/rise": "^0.14.1",
     "@fastify/cookie": "^11.1.5",
     "@solana/spl-token": "^0.4.15",
     "@solana/web3.js": "^1.99.0",

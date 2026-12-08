@@ -3262,3 +3262,30 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 @media (max-width: 640px) { .inst { left: 12px; right: 12px; width: auto; bottom: calc(84px + env(safe-area-inset-bottom)); } .inst-x { width: 44px; height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .inst { animation: none; } .inst.out { transition: none; } }
 [data-theme="night"] .inst { box-shadow: 0 12px 32px -8px rgba(0,0,0,.6); }
+
+/* ---- Phoenix: one market button, a searchable list of every market, the setup step ---- */
+.px-mkt { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 0 0 12px; padding: 10px 12px; border: 0; border-radius: var(--mr-ctl, 10px); background: var(--mk-surface, #fff); color: var(--mk-ink, #172b39); font: inherit; text-align: left; cursor: pointer; box-shadow: inset 0 0 0 1px var(--mk-line, #e5edf1); transition: box-shadow .2s var(--ease-out, ease-out); }
+.px-mkt:hover { box-shadow: inset 0 0 0 1px #087f76; }
+.px-mkt:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+.px-mkt[hidden], .px-pickbox[hidden], .px-main[hidden] { display: none; }
+.px-mkt .mk-icon { width: 36px; height: 36px; }
+.px-mkt-t, .px-mkt-v { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.px-mkt-t b { display: inline-flex; align-items: center; font-size: 16px; }
+.px-mkt-t small, .px-mkt-v small { font-size: 12px; color: var(--mk-muted, #536878); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.px-mkt-v { align-items: flex-end; font-variant-numeric: tabular-nums; }
+.px-mkt-v b { font-size: 14px; }
+.px-chg { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 700; color: #087f76; }
+.px-chg svg { transform: rotate(-90deg); }
+.px-pickbox { display: flex; flex-direction: column; gap: 10px; margin: 0 0 8px; }
+.px-pick { display: flex; flex-direction: column; gap: 8px; }
+.px-list { max-height: min(56vh, 440px); }
+.px-row .mk-icon { background-color: var(--mk-soft, #f2f5f7); }
+.px-unit { font-size: 14px; font-weight: 700; color: var(--mk-muted, #536878); }
+.px-note { margin: 0 0 10px; color: var(--mk-muted, #536878); }
+.px-setup { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: var(--mr-ctl, 10px); background: var(--mk-soft, #f2f5f7); font-size: 14px; line-height: 1.45; }
+.px-setup svg { flex: none; margin-top: 2px; color: #087f76; }
+.lv-pick b { display: inline-flex; align-items: center; gap: 6px; }
+.lv-pick b .mk-icon { width: 18px; height: 18px; font-size: 10px; }
+.lv-all { display: inline-flex; align-items: center; gap: 6px; margin: -8px 0 18px; }
+.pp-spare { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line, #e5edf1); font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { .px-mkt { grid-template-columns: 32px minmax(0, 1fr) auto; } .px-chg { display: none; } }

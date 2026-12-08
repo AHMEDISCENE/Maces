@@ -19,7 +19,7 @@ const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
 function toast(msg, act) {
@@ -3241,13 +3241,23 @@ async function openMarket(query, address, focus) {
     if (address || detail.childElementCount) return;
     const pick = (label, a) => el("button", { type: "button", class: "mk-chip", onclick: () => { input.value = label; body.querySelector(".mk-clear").hidden = false; showToken(detail, a, focus); } }, label);
     const called = [...new Map(S.calls.map((c) => [c.token.address, c.token.symbol])).entries()].slice(0, 6);
-    // Leverage first: Jupiter Perps trades SOL, ETH and BTC, long or short.
-    const lev = el("div", { class: "lv-picks" }, ...Object.entries(PERP_BY_MINT).map(([a, sym]) => el("button", { type: "button", class: "lv-pick", "data-a": sym,
-      onclick: () => { input.value = sym; body.querySelector(".mk-clear").hidden = false; results.textContent = ""; showToken(detail, a, "trade"); } },
+    // Leverage on Phoenix: a few big markets up front, all of them one tap away.
+    const openPhx = (sym) => { results.textContent = ""; const f = phxForm(sym, null, null); f.form.hidden = false; f.form.classList.add("ps-solo"); detail.replaceChildren(f.form); };
+    const lev = el("div", { class: "lv-picks" }, ...PHX_TOP.map((sym) => el("button", { type: "button", class: "lv-pick", "data-a": sym, onclick: () => openPhx(sym) },
       el("b", { text: sym }), el("span", { class: "lv-p", text: "…" }), el("span", { class: "lv-c" }))));
-    api("GET", "/api/perps/markets").then((r) => { for (const m of r.markets) { const b = lev.querySelector(`[data-a="${m.asset}"]`); if (!b) continue; b.querySelector(".lv-p").textContent = price(m.price); const c = num(m.priceChange24H); b.querySelector(".lv-c").replaceChildren(c == null ? "" : pctEl(c)); } })
-      .catch(() => lev.querySelectorAll(".lv-p").forEach((x) => { x.textContent = "Long or short"; }));
-    const levSec = [el("div", { class: "lv-h" }, el("h3", { text: "Trade with leverage" }), el("span", { class: "muted small", text: "Jupiter Perps · up to 100x" })), lev];
+    phxMarkets().then((ms) => {
+      for (const b of lev.querySelectorAll(".lv-pick")) {
+        const m = ms.find((x) => x.symbol === b.dataset.a);
+        if (!m) { b.remove(); continue; }
+        b.querySelector("b").replaceChildren(phxIcon(m), m.symbol);
+        b.querySelector(".lv-p").textContent = price(m.price);
+        b.querySelector(".lv-c").replaceChildren(m.change24hPct == null ? "" : pctEl(m.change24hPct));
+      }
+      allBtn.lastChild.textContent = ms.length ? `All ${ms.length} markets` : "All markets";
+      if (!ms.length) lev.querySelectorAll(".lv-p").forEach((x) => { x.textContent = "Long or short"; });
+    });
+    const allBtn = el("button", { type: "button", class: "link small lv-all", onclick: () => openPhx(null) }, icon("search", 13), el("span", { text: "All markets" }));
+    const levSec = [el("div", { class: "lv-h" }, el("h3", { text: "Trade with leverage" }), el("span", { class: "muted small", text: "Phoenix · crypto, stocks, gold" })), lev, allBtn];
     // Swap: the swap itself comes first, with your coins under it, one tap to pay with any of them.
     const sw = focus === "swap" ? swapForm(null, ovAll() ? null : S.convos.find((c) => c.id === S.convoId)) : null;
     if (sw) { sw.form.hidden = false; sw.form.classList.add("ps-solo"); }
@@ -3277,7 +3287,7 @@ async function openMarket(query, address, focus) {
       results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x.address)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
@@ -3319,7 +3329,7 @@ async function showToken(box, address, focus) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
   let tk;
-  try { tk = (await api("GET", `/api/market/tokens/${address}`)).token; } catch (e) { box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
+  try { [tk] = await Promise.all([api("GET", `/api/market/tokens/${address}`).then((r) => r.token), phxMarkets()]); } catch (e) { box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
   if (drawerToken !== address) return;
   box.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
@@ -3422,9 +3432,9 @@ async function showToken(box, address, focus) {
     el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
   const swap = swapForm(tk, swapChat);
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
-  // SOL, ETH and BTC also trade with leverage on Jupiter Perps.
-  // Other tokens get a short note and a way over to SOL, ETH or BTC.
-  const perp = PERP_BY_MINT[tk.address] ? perpForm(tk, swapChat, (a) => showToken(box, a, "trade")) : noPerpForm(tk, box);
+  // Leverage runs on Phoenix: the coin's own market when it has one, else any of the others.
+  const pm = phxFor(tk);
+  const perp = phxForm(pm?.symbol || null, swapChat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still swap it, or trade any Phoenix market below.`);
   const tradeBtn = el("button", { class: "mk-btn trade", "aria-expanded": "false", onclick: () => show(perp.form) }, icon("lever", 16), "Trade");
   const pinBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(pinForm) }, icon("pin", 16), "Pin call");
   const alertBtn = el("button", { class: "mk-btn", "aria-expanded": "false", onclick: () => show(alertForm) }, icon("bell", 16), "Price alert");
@@ -3607,8 +3617,8 @@ function myCoins() {
   }
   return myCoinsP;
 }
-// SOL, ETH and BTC can also be traded with leverage on Jupiter Perps: a small tag says so.
-const levTag = (a) => (PERP_BY_MINT[a] ? el("span", { class: "lev-tag", title: "Can be traded with leverage on Jupiter Perps" }, "Leverage") : "");
+// Coins that Phoenix also trades with leverage get a small tag.
+const levTag = (x) => { const m = phxFor(x); return m ? el("span", { class: "lev-tag", title: `Can be traded with leverage on Phoenix${m.maxLeverage ? `, up to ${m.maxLeverage}x` : ""}` }, "Leverage") : ""; };
 const POP_NAMES = { SOL: "Solana", cbBTC: "Coinbase Wrapped BTC", ETH: "Ether (Wormhole)", USDC: "USD Coin", USDT: "Tether USD", JUP: "Jupiter", BONK: "Bonk", WIF: "dogwifhat" };
 const riskList = (t) => t?.risk?.reasons || (t?.risk?.checks || []).filter((c) => c.level !== "ok").map((c) => c.reason);
 // One coin as a list row: logo, ticker and name, then what you hold (or the price).
@@ -3616,7 +3626,7 @@ function coinRow(x, onPick, on) {
   const held = x.amount != null;
   return el("button", { type: "button", class: "ps-coin" + (on ? " on" : ""), role: "option", "aria-selected": String(!!on), onclick: () => onPick(x) },
     payIcon(x),
-    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x.address)), el("small", { text: x.name || short(x.address) })),
+    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("small", { text: x.name || short(x.address) })),
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }
@@ -3810,7 +3820,6 @@ function swapForm(tk, chat) {
 // it is the same transaction and passes it on. Maces never holds keys or funds.
 const PERP_BY_MINT = { [SOL_MINT]: "SOL", "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH", "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC" };
 const PERP_DEC = { SOL: 9, ETH: 8, BTC: 8, USDC: 6 };
-const PERP_MAX_LEV = 100;
 // Jupiter Perps sends dollars as whole numbers of millionths.
 const u6 = (s) => (s == null || s === "" || !Number.isFinite(Number(s)) ? null : Number(s) / 1e6);
 const levText = (n) => `${Number(n).toFixed(Number(n) % 1 ? 1 : 0)}x`;
@@ -3843,144 +3852,238 @@ async function perpAct(method, path, body, btn, out, okText) {
   return perpSign(r, btn, out, okText);
 }
 
-// Jupiter Perps only has SOL, ETH and BTC: say so and offer those instead.
-function noPerpForm(tk, box) {
-  const go = el("div", { class: "pf-chips" }, ...Object.entries(PERP_BY_MINT).map(([a, sym]) => el("button", { type: "button", class: "mk-chip", text: `Trade ${sym}`, onclick: () => showToken(box, a, "trade") })));
-  const form = el("section", { class: "mk-form pf", hidden: true }, el("h3", { text: "Trade with leverage" }),
-    el("p", { class: "small", text: `Leveraged trading runs on Jupiter Perps, which offers SOL, ETH and BTC only, so ${tk.symbol || "this token"} can't be traded with leverage. You can still swap it.` }),
-    go, el("p", { class: "mk-sub", text: "Long wins when the price goes up, short wins when it goes down. Not financial advice." }));
-  return { form, amount: go.querySelector("button") };
+// ---- Leveraged trading on Phoenix: about 115 markets (crypto, stocks, gold, oil, currencies) ----
+// Maces builds each transaction for your own wallet and checks it on Solana first; your wallet
+// signs; Maces sends it only if nothing that moves money was changed. Every trade gets its own
+// isolated account on Phoenix, so one trade going wrong can't touch the others.
+let phxP = null, phxAt = 0;
+S.phxM = null;
+const phxMarkets = () => {
+  if (!phxP || Date.now() - phxAt > 60_000) {
+    phxAt = Date.now();
+    phxP = api("GET", "/api/phoenix/markets").then((r) => { S.phxM = (r.markets || []).filter((m) => m.status === "active"); return S.phxM; }).catch(() => { phxP = null; return S.phxM || []; });
+  }
+  return phxP;
+};
+const PHX_FX = /^(USD|EUR|GBP|JPY|CHF|AUD|CAD|NZD){2}$/;
+const phxGroup = (m) => (PHX_FX.test(m.symbol) ? "Currencies" : m.assetClass === "equities" ? "Stocks" : m.assetClass === "commodities" ? "Commodities" : "Crypto");
+const PHX_GROUPS = ["Crypto", "Stocks", "Commodities", "Currencies"];
+const PHX_TOP = ["SOL", "BTC", "ETH", "NVDA", "TSLA", "GOLD"];
+const phxIcon = (m) => tokenIcon({ symbol: m.symbol, address: m.symbol, imageUrl: m.logo || null });
+// A coin is tagged when Phoenix has a crypto market for it: by its mint for SOL, ETH and BTC, else
+// only for a verified coin with the exact same ticker (a copycat token never gets the tag).
+const PHX_BY_MINT = { [SOL_MINT]: "SOL", "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": "ETH", "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": "BTC", cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij: "BTC" };
+function phxFor(tk) {
+  if (!tk) return null;
+  const ms = S.phxM || [];
+  const bySym = PHX_BY_MINT[tk.address];
+  if (bySym) return ms.find((m) => m.symbol === bySym) || { symbol: bySym };
+  const sym = String(tk.symbol || "").toUpperCase();
+  return tk.verified && sym ? ms.find((m) => m.assetClass === "crypto" && !PHX_FX.test(m.symbol) && m.symbol.toUpperCase() === sym) || null : null;
 }
-// Jupiter will not open a new trade with less than this much collateral.
-const PERP_MIN_USD = 10;
-// The leverage slider runs on a curve, so 2x to 10x get room and 50x to 100x don't take over.
+// The leverage slider runs on a curve, so 2x to 10x get room and the top end doesn't take over.
 const LEV_MIN = 1.1;
-const levAt = (pos) => { const v = LEV_MIN * Math.pow(PERP_MAX_LEV / LEV_MIN, pos / 1000); return v < 10 ? Math.round(v * 10) / 10 : Math.round(v); };
-const posOf = (v) => Math.round((1000 * Math.log(v / LEV_MIN)) / Math.log(PERP_MAX_LEV / LEV_MIN));
-// Jupiter Perps markets, fetched once a minute for the SOL, ETH, BTC switcher.
-let perpMktAt = 0, perpMktP = null;
-const perpMarkets = () => { if (!perpMktP || Date.now() - perpMktAt > 60_000) { perpMktAt = Date.now(); perpMktP = api("GET", "/api/perps/markets").then((r) => r.markets || []).catch(() => { perpMktP = null; return []; }); } return perpMktP; };
-function perpForm(tk, chat, switchTo) {
-  const asset = PERP_BY_MINT[tk.address];
-  let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false;
+const levAt = (pos, max) => { const v = LEV_MIN * Math.pow(max / LEV_MIN, pos / 1000); return Math.min(max, v < 10 ? Math.round(v * 10) / 10 : Math.round(v)); };
+const posOf = (v, max) => Math.round((1000 * Math.log(Math.max(v, LEV_MIN) / LEV_MIN)) / Math.log(max / LEV_MIN));
+// Sign what Maces built, then send it. Shows the outcome in `out`.
+async function phxSign(r, btn, out, okText) {
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Check your wallet…";
+  try {
+    const signed = await signWithWallet(r.tx, r.wallet);
+    btn.textContent = "Sending…";
+    const ex = await api("POST", "/api/phoenix/execute", { id: r.id, signedTransaction: signed });
+    out.replaceChildren(icon("check", 14), el("b", { text: ` ${okText}.` }), ex.status === "pending" ? " Solana is still confirming it. " : " ", ex.signature ? txLink(ex.signature) : "");
+    toast(okText); setTimeout(loadPerps, 3000); setTimeout(loadPerps, 12000);
+    btn.textContent = label; btn.disabled = false;
+    return true;
+  } catch (e) { out.replaceChildren(errP(walletErr(e))); btn.textContent = label; btn.disabled = false; return false; }
+}
+async function phxAct(path, body, btn, out, okText) {
+  btn.disabled = true; out.textContent = "Checking it on Solana…";
+  let r;
+  try { r = await api("POST", path, body); } catch (e) { out.replaceChildren(errP(errText(e))); btn.disabled = false; return false; }
+  if (!r.id) { out.textContent = ""; btn.disabled = false; return true; }
+  out.textContent = "";
+  return phxSign(r, btn, out, okText);
+}
+
+// Every market, searchable, grouped. Calls onPick(market).
+function phxPicker(onPick, cur) {
+  const q = el("input", { type: "search", class: "field px-q", placeholder: "Search 115 markets: SOL, Tesla, gold…", autocomplete: "off", "aria-label": "Search markets" });
+  const list = el("div", { class: "ps-list px-list", role: "listbox", "aria-label": "Markets" });
+  const row = (m) => el("button", { type: "button", class: "ps-coin px-row" + (m.symbol === cur ? " on" : ""), role: "option", "aria-selected": String(m.symbol === cur), onclick: () => onPick(m) },
+    phxIcon(m),
+    el("span", { class: "ps-coin-t" }, el("b", {}, m.symbol, el("span", { class: "lev-tag", text: `up to ${m.maxLeverage}x` })), el("small", { text: m.name || m.symbol })),
+    el("span", { class: "ps-coin-v" }, el("b", { text: m.price != null ? price(m.price) : "" }), el("small", {}, m.change24hPct != null ? pctEl(m.change24hPct) : "")));
+  const fill = () => {
+    const ms = S.phxM || [];
+    if (!ms.length) { list.replaceChildren(el("p", { class: "muted small ps-empty", text: "Loading markets…" })); return; }
+    const v = q.value.trim().toLowerCase();
+    const hit = v ? ms.filter((m) => m.symbol.toLowerCase().includes(v) || (m.name || "").toLowerCase().includes(v)) : ms;
+    if (!hit.length) { list.replaceChildren(el("p", { class: "muted small ps-empty", text: "No market by that name on Phoenix." })); return; }
+    const parts = [];
+    for (const g of PHX_GROUPS) {
+      const rank = (x) => { const i = PHX_TOP.indexOf(x.symbol); return i < 0 ? 99 : i; };
+      const in_ = hit.filter((m) => phxGroup(m) === g).sort((a, b) => rank(a) - rank(b) || a.symbol.localeCompare(b.symbol));
+      if (in_.length) parts.push(el("h4", { class: "ps-h", text: `${g} · ${in_.length}` }), ...in_.map(row));
+    }
+    list.replaceChildren(...parts);
+  };
+  q.addEventListener("input", fill);
+  phxMarkets().then(fill);
+  fill();
+  return { box: el("div", { class: "px-pick" }, q, list), focus: () => q.focus({ preventScroll: true }) };
+}
+
+// The trade panel: market, long or short, dollars in, leverage, then one signature.
+// `sym` preselects a market; `note` explains when the coin you came from isn't on Phoenix.
+function phxForm(sym, chat, tk, note) {
+  let m = (S.phxM || []).find((x) => x.symbol === sym) || (sym ? { symbol: sym, maxLeverage: 10 } : null);
+  let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false, needsSetup = false, picking = !m;
+  const maxLev = () => m?.maxLeverage || 10;
+  const mktBtn = el("button", { type: "button", class: "px-mkt", "aria-haspopup": "listbox", onclick: () => setPicking(true) });
+  const pickBox = el("div", { class: "px-pickbox", hidden: true });
+  const main = el("div", { class: "px-main" });
   const seg = el("div", { class: "seg pf-side", role: "radiogroup", "aria-label": "Long or short" });
-  for (const s of ["long", "short"]) seg.append(el("button", { type: "button", role: "radio", class: "pf-" + s + (s === side ? " on" : ""), "aria-checked": String(s === side), onclick: (ev) => {
+  for (const s of ["long", "short"]) seg.append(el("button", { type: "button", role: "radio", "data-s": s, class: "pf-" + s + (s === side ? " on" : ""), "aria-checked": String(s === side), onclick: (ev) => {
     side = s; seg.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); requote();
-  } }, sideArrow(s, 10), `${sideWord(s)} ${asset}`));
+  } }));
   const sideHint = el("p", { class: "small muted pf-hint" });
-  const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0.0", autocomplete: "off", "aria-label": "Amount to put in" });
-  const paySel = el("select", { class: "field sw-base", "aria-label": "Pay with" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: asset, text: asset }));
+  const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0", autocomplete: "off", "aria-label": "Dollars of USDC to put in" });
   const levOut = el("output", { class: "pf-lev-v" });
-  const slider = el("input", { type: "range", class: "pf-slider", min: "0", max: "1000", step: "1", value: String(posOf(lev)), "aria-label": "Leverage" });
-  const chips = el("div", { class: "pf-chips", role: "group", "aria-label": "Quick leverage" }, ...[2, 5, 10, 25, 50, 100].map((v) =>
-    el("button", { type: "button", class: "mk-chip", "data-v": String(v), text: v + "x", onclick: () => { lev = v; slider.value = String(posOf(v)); requote(); } })));
-  // What can be traded with leverage: SOL, ETH and BTC, one tap to switch.
-  const mkts = el("div", { class: "pf-mkts", role: "radiogroup", "aria-label": "Market" }, ...Object.entries(PERP_BY_MINT).map(([a, sym]) =>
-    el("button", { type: "button", role: "radio", class: "pf-mkt" + (sym === asset ? " on" : ""), "aria-checked": String(sym === asset), "data-a": sym, onclick: () => { if (sym !== asset && switchTo) switchTo(a); } },
-      el("b", { text: sym }), el("span", { class: "pf-mkt-p", text: sym === asset && tk.priceUsd != null ? price(tk.priceUsd) : "" }))));
-  perpMarkets().then((ms) => { for (const m of ms) { const x = mkts.querySelector(`[data-a="${m.asset}"] .pf-mkt-p`); if (x && m.price != null) x.textContent = price(m.price); } });
+  const slider = el("input", { type: "range", class: "pf-slider", min: "0", max: "1000", step: "1", "aria-label": "Leverage" });
+  const chips = el("div", { class: "pf-chips", role: "group", "aria-label": "Quick leverage" });
   const warn = el("p", { class: "pf-warn", role: "note" });
   const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand I can lose everything I put in" });
   const riskRow = el("label", { class: "sw-risk danger pf-ok" }, riskOk, el("span", { text: "I understand a small move can close this at a loss and I lose what I put in." }));
-  const tp = el("input", { class: "field", inputmode: "decimal", placeholder: "Take profit at $", "aria-label": "Take profit price in dollars" });
-  const sl = el("input", { class: "field", inputmode: "decimal", placeholder: "Stop loss at $", "aria-label": "Stop loss price in dollars" });
-  const tpsl = el("details", { class: "pf-tpsl" }, el("summary", { text: "Take profit and stop loss" }),
-    el("div", { class: "row pf-tpsl-row" }, tp, sl), el("p", { class: "small muted", text: "Optional. Closes the whole trade at that price and pays out in USDC." }));
   const out = el("div", { class: "pf-quote", role: "status", "aria-live": "polite" });
-  const pinRow = "";
-  const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => doOpen() });
+  const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => (needsSetup ? doSetup() : doOpen()) });
   const done = el("div", { class: "sw-done", hidden: true });
   const ws = S.me?.wallets || [];
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
     el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
       ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
-  const form = el("section", { class: "mk-form sw pf", hidden: true },
-    el("div", { class: "sw-top" }, el("h3", { text: "Trade with leverage" }), payFrom), mkts, seg, sideHint,
-    el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in" }), amount, paySel),
-    el("p", { class: "small muted pf-min", text: `This is your collateral, at least $${PERP_MIN_USD}. Leverage multiplies it into the trade size, and it's what you can lose.` }),
+  main.append(seg, sideHint,
+    el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in $" }), amount, el("span", { class: "px-unit", text: "USDC" })),
+    el("p", { class: "small muted pf-min", text: "This is your collateral, paid in USDC from your wallet. Leverage multiplies it into the trade size, and it's what you can lose." }),
     el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
-    warn, riskRow, tpsl, out, el("div", { class: "row sw-foot" }, pinRow, go), done,
-    el("p", { class: "mk-sub", text: "Jupiter Perps. Your wallet signs; Maces never holds your funds. Leverage can lose everything you put in. Not financial advice." }));
-  slider.addEventListener("input", () => { lev = levAt(Number(slider.value)); requote(); });
-  for (const x of [amount, tp, sl]) x.addEventListener("input", () => requote());
-  paySel.addEventListener("change", () => requote());
+    warn, riskRow, out, el("div", { class: "row sw-foot" }, go), done);
+  const form = el("section", { class: "mk-form sw pf px", hidden: true },
+    el("div", { class: "sw-top" }, el("h3", { text: "Trade with leverage" }), payFrom),
+    note ? el("p", { class: "small px-note", text: note }) : "", mktBtn, pickBox, main,
+    el("p", { class: "mk-sub", text: "Phoenix, on Solana. Your wallet signs; Maces never holds your funds. Leverage can lose everything you put in. Not financial advice." }));
+  slider.addEventListener("input", () => { lev = levAt(Number(slider.value), maxLev()); requote(); });
+  amount.addEventListener("input", () => requote());
   riskOk.addEventListener("change", () => sync());
 
+  function setPicking(on) {
+    picking = on;
+    if (on) {
+      const p = phxPicker((x) => { m = x; lev = Math.min(lev, x.maxLeverage); setPicking(false); requote(); mktBtn.focus({ preventScroll: true }); }, m?.symbol);
+      pickBox.replaceChildren(m ? el("div", { class: "ps-pick-h" }, el("button", { type: "button", class: "icon-btn ps-back", "aria-label": "Back to the trade", onclick: () => { setPicking(false); mktBtn.focus({ preventScroll: true }); } }, icon("back", 18)), el("b", { text: "Pick a market" })) : "", p.box);
+      p.box.querySelector("input").addEventListener("keydown", (e) => { if (e.key === "Escape" && m) { e.stopPropagation(); setPicking(false); } });
+      setTimeout(p.focus, 0);
+    }
+    pickBox.hidden = !on; main.hidden = on || !m; mktBtn.hidden = on || !m;
+  }
+  function drawMarket() {
+    if (!m) return;
+    const full = (S.phxM || []).find((x) => x.symbol === m.symbol);
+    if (full) m = full;
+    mktBtn.replaceChildren(phxIcon(m),
+      el("span", { class: "px-mkt-t" }, el("b", {}, m.symbol, el("span", { class: "lev-tag", text: `up to ${maxLev()}x` })), el("small", { text: m.name ? `${m.name} · ${phxGroup(m)}` : "" })),
+      el("span", { class: "px-mkt-v" }, el("b", { text: m.price != null ? price(m.price) : "" }), el("small", {}, m.change24hPct != null ? pctEl(m.change24hPct) : "")),
+      el("span", { class: "px-chg" }, "Change", icon("chev", 14)));
+    mktBtn.setAttribute("aria-label", `Market: ${m.name || m.symbol}. Change market`);
+    seg.querySelectorAll("button").forEach((b) => b.replaceChildren(sideArrow(b.dataset.s, 10), `${sideWord(b.dataset.s)} ${m.symbol}`));
+    const picks = [...new Set([2, 3, 5, 10, 25, 50, 100].filter((v) => v < maxLev()).concat(maxLev()))].slice(-6);
+    chips.replaceChildren(...picks.map((v) => el("button", { type: "button", class: "mk-chip", "data-v": String(v), text: v === maxLev() ? `Max ${v}x` : v + "x", onclick: () => { lev = v; requote(); } })));
+  }
   function sync() {
+    if (!m) return;
+    lev = Math.min(lev, maxLev());
     const L = levText(lev);
     levOut.textContent = L;
+    slider.value = String(posOf(lev, maxLev()));
     // The bar fills green, then yellow, then red as the leverage rises.
     slider.style.setProperty("--p", (Number(slider.value) / 10) + "%");
     slider.setAttribute("aria-valuetext", L);
     levOut.dataset.risk = lev > 20 ? "danger" : lev > 5 ? "caution" : "ok";
     chips.querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.dataset.v) === lev));
-    sideHint.textContent = side === "long" ? `Long wins when ${asset} goes up.` : `Short wins when ${asset} goes down.`;
+    sideHint.textContent = side === "long" ? `Long wins when ${m.symbol} goes up.` : `Short wins when ${m.symbol} goes down.`;
     const move = 100 / lev;
     warn.hidden = lev <= 5;
     warn.className = "pf-warn" + (lev > 20 ? " danger" : "");
     warn.replaceChildren(icon("warn", 14), el("span", { text: `At ${L}, a move of about ${move < 1 ? move.toFixed(2) : move.toFixed(1)}% against you, before fees, closes the trade and you lose what you put in.` }));
     riskRow.hidden = lev <= 20;
-    if (pinRow) pinRow.lastChild.textContent = `Pin as a ${sideWord(side)} call in ${chat.title}`;
-    go.disabled = !q?.id || (lev > 20 && !riskOk.checked) || busy;
-    if (busy) go.textContent = "Check your wallet…"; else go.replaceChildren(sideArrow(side, 10), `Open ${L} ${sideWord(side)}`);
+    go.disabled = busy || (needsSetup ? false : !q?.id || (lev > 20 && !riskOk.checked));
+    if (busy) go.textContent = "Check your wallet…";
+    else if (needsSetup) go.textContent = "Set up Phoenix account";
+    else go.replaceChildren(sideArrow(side, 10), `Open ${L} ${sideWord(side)}`);
   }
   function requote() {
-    clearTimeout(timer); q = null; done.hidden = true; sync();
-    const pay = paySel.value;
-    const amt = toBase(amount.value.trim(), PERP_DEC[pay]);
-    if (!amt) { out.textContent = amount.value.trim() ? "Type an amount, like 10" : ""; return; }
-    // Collateral is what you put in; leverage multiplies it. Adding to an open trade has no minimum.
-    const inUsd = pay === "USDC" ? Number(amount.value) : Number(amount.value) * (num(tk.priceUsd) || 0);
-    const adding = (S.perps || []).some((x) => x.asset === asset && x.side === side);
-    if (!adding && inUsd && inUsd < PERP_MIN_USD) { out.replaceChildren(errP(`Put in at least $${PERP_MIN_USD}${pay === "USDC" ? "" : ` of ${asset}`}. Jupiter needs that much collateral to open a trade.`)); return; }
-    const tpv = num(tp.value.trim()), slv = num(sl.value.trim()), mark = num(tk.priceUsd);
-    for (const [v, name, up] of [[tpv, "Take profit", side === "long"], [slv, "Stop loss", side !== "long"]]) {
-      if (v != null && (!Number.isFinite(v) || v <= 0)) { out.replaceChildren(errP(`${name}: type a price, like 150`)); return; }
-      if (v && mark && (up ? v <= mark : v >= mark)) { out.replaceChildren(errP(`${name} must be ${up ? "above" : "below"} the price now, ${price(mark)}.`)); return; }
-    }
-    out.textContent = "Getting a price from Jupiter…";
+    clearTimeout(timer); q = null; done.hidden = true; drawMarket(); sync();
+    if (!m) return;
+    const v = num(amount.value.trim());
+    if (!amount.value.trim()) { out.textContent = ""; return; }
+    if (v == null || !Number.isFinite(v) || v <= 0) { out.replaceChildren(errP("Type dollars, like 10")); return; }
+    if (v < 1) { out.replaceChildren(errP("Put in at least $1.")); return; }
+    out.textContent = "Checking the trade on Solana…";
     const my = ++seq;
     timer = setTimeout(async () => {
       try {
-        const r = await api("POST", "/api/perps/open", { asset, side, inputToken: pay, amount: amt, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id, ...(S.prefs?.perpSlippageBps ? { slippageBps: S.prefs.perpSlippageBps } : {}), ...(tpv ? { tp: tpv } : {}), ...(slv ? { sl: slv } : {}) });
+        const r = await api("POST", "/api/phoenix/open", { symbol: m.symbol, side, collateralUsd: Math.round(v * 100) / 100, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id });
         if (my !== seq) return;
-        q = r; qAt = Date.now();
-        const k = r.quote || {};
-        const row = (label, value, cls) => el("div", { class: "pf-q" + (cls ? " " + cls : "") }, el("span", { text: label }), el("b", { text: value }));
+        needsSetup = false; q = r; qAt = Date.now();
+        const k = r.preview || {};
+        const qrow = (label, value) => el("div", { class: "pf-q" }, el("span", { text: label }), el("b", { text: value }));
         out.replaceChildren(el("div", { class: "pf-qgrid" },
-          row("Position size", usd(u6(k.positionSizeUsd))),
-          row("Entry price", price(u6(k.averagePriceUsd))),
-          row("Liquidation price", price(u6(k.liquidationPriceUsd)), "liq"),
-          row("Fees to open", usd((u6(k.openFeeUsd) || 0) + (u6(k.priceImpactFeeUsd) || 0)))),
-          el("p", { class: "sw-meta", text: "Borrow fees build up by the hour while the trade is open · via Jupiter Perps" }));
-        if (!r.id) out.append(errP("Link a Solana wallet to trade."));
-      } catch (e) { if (my === seq) out.replaceChildren(errP(errText(e))); }
+          qrow("Trade size", `${usd(k.sizeUsd)} · ${compact(k.size)} ${m.symbol}`),
+          qrow("Price now", price(k.price)),
+          qrow("Fee to open", usd(k.feeUsd)),
+          qrow("From your wallet", usd(k.depositUsd))),
+          el("p", { class: "sw-meta", text: (k.depositUsd < v - 0.01 ? "The rest comes from your Phoenix balance. " : "") + "Funding is paid or earned by the hour while it's open · via Phoenix" }));
+      } catch (e) {
+        if (my !== seq) return;
+        if (e.data?.needsSetup || /set up your phoenix/i.test(errText(e))) {
+          needsSetup = true;
+          out.replaceChildren(el("div", { class: "px-setup" }, icon("wallet", 16), el("span", {}, el("b", { text: "First time on Phoenix. " }), "One signature sets up your trading account. It costs a tiny bit of SOL for Solana's fee, then you can trade.")));
+        } else out.replaceChildren(errP(errText(e)));
+      }
       sync();
     }, 600);
+  }
+  async function doSetup() {
+    busy = true; sync();
+    const ok = await phxAct("/api/phoenix/register", { walletId: swapWallet()?.id }, go, out, "Phoenix account ready");
+    busy = false;
+    if (ok) { needsSetup = false; setTimeout(requote, 1500); } else sync();
   }
   async function doOpen() {
     if (!q?.id) return;
     if (Date.now() - qAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
     busy = true; sync();
-    const r = q, s = side, L = levText(lev);
+    const r = q, s = side, L = levText(lev), mk = m;
     try {
       const signed = await signWithWallet(r.tx, r.wallet);
       go.textContent = "Sending…";
-      const ex = await api("POST", "/api/perps/execute", { id: r.id, signedTransaction: signed });
+      const ex = await api("POST", "/api/phoenix/execute", { id: r.id, signedTransaction: signed });
       busy = false; done.hidden = false;
-      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` ${L} ${sideWord(s)} ${asset} sent.` }), " It shows under Leveraged trades in a few seconds. ", ex.txid ? txLink(ex.txid) : ""));
-      toast(`${L} ${sideWord(s)} ${asset} opened`);
+      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` ${L} ${sideWord(s)} ${mk.symbol} ${ex.status === "pending" ? "sent" : "open"}.` }), " It shows under Leveraged trades in a few seconds. ", ex.signature ? txLink(ex.signature) : ""));
+      toast(`${L} ${sideWord(s)} ${mk.symbol} opened`);
       amount.value = ""; q = null; out.textContent = ""; sync();
-      setTimeout(loadPerps, 4000); setTimeout(loadPerps, 15000);
-      askCallAfter(done, chat, tk, s, `Opened ${L} ${sideWord(s)} via Maces`, "trade");
+      setTimeout(loadPerps, 3000); setTimeout(loadPerps, 12000);
+      if (tk && phxFor(tk)?.symbol === mk.symbol) askCallAfter(done, chat, tk, s, `Opened ${L} ${sideWord(s)} via Maces`, "trade");
     } catch (e) {
       busy = false; sync();
       done.hidden = false; done.replaceChildren(el("p", { class: "err", text: walletErr(e) }));
       if (/expired/i.test(errText(e))) requote();
     }
   }
-  sync();
-  return { form, amount };
+  phxMarkets().then(() => { if (m) requote(); });
+  setPicking(picking);
+  if (m) { drawMarket(); sync(); }
+  return { form, amount, pick: () => setPicking(true) };
 }
 
 // ================= Overview scope: one chat, or General =================
@@ -4152,11 +4255,17 @@ async function loadMyPortfolio() {
       el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
 }
 
-// Open trades across all of your wallets, in the right column (Overview on phone).
+// Open trades across all of your wallets, in the right column (Overview on phone): Phoenix trades,
+// and any Jupiter Perps trades opened before Maces moved to Phoenix.
 async function loadPerps() {
   const box = $("perps"); if (!box) return;
-  try { S.perps = (await api("GET", "/api/perps/positions")).positions; }
-  catch (e) { if (e.status === 503 || e.status === 401 || !S.perps) { box.hidden = true; return; } }
+  phxMarkets();
+  const [j, x] = await Promise.allSettled([api("GET", "/api/perps/positions"), api("GET", "/api/phoenix/state")]);
+  if (j.status === "fulfilled") S.perps = j.value.positions;
+  if (x.status === "fulfilled") S.phx = x.value;
+  const off = (r) => r.status === "rejected" && (r.reason?.status === 503 || r.reason?.status === 401);
+  if (off(j) && off(x)) { box.hidden = true; return; }
+  if (!S.perps && !S.phx) { box.hidden = true; return; }
   renderPerps();
 }
 function perpRow(x, onclick) {
@@ -4166,17 +4275,59 @@ function perpRow(x, onclick) {
     el("span", { class: "pp-pnl" }, pctEl(pnl), x.pnlAfterFeesUsd != null ? el("small", { class: "muted", text: signedUsd(u6(x.pnlAfterFeesUsd)) }) : "")];
   return el("li", {}, onclick ? el("button", { type: "button", class: "pp-row", onclick }, ...kids) : el("div", { class: "pp-row" }, ...kids));
 }
+function phxRow(p) {
+  const kids = [el("span", { class: "pp-side " + p.side }, sideArrow(p.side), p.leverage ? `${sideWord(p.side)} ${levText(p.leverage)}` : sideWord(p.side)), el("b", { class: "pp-asset", text: p.symbol }),
+    el("span", { class: "pp-size muted small", text: p.valueUsd != null ? usd(p.valueUsd, { whole: true }) : "" }),
+    el("span", { class: "pp-pnl" }, pctEl(p.pnlPct), p.pnlUsd != null ? el("small", { class: "muted", text: signedUsd(p.pnlUsd) }) : "")];
+  return el("li", {}, el("button", { type: "button", class: "pp-row", onclick: () => openPhxPosition(p) }, ...kids));
+}
 function renderPerps() {
-  const box = $("perps"); const ps = S.perps || [];
+  const box = $("perps"); const js = S.perps || [], xs = S.phx?.positions || [];
+  const n = js.length + xs.length, spare = num(S.phx?.withdrawableUsd) || 0;
   box.hidden = false;
-  box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: ps.length ? `${ps.length} open · Jupiter Perps` : "Jupiter Perps" })));
-  if (!ps.length) {
-    box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on SOL, ETH or BTC with leverage, signed by your own wallet."));
-    box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, SOL_MINT, "trade") }, icon("plus", 13), "Open a trade"));
-    return;
+  box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: n ? `${n} open · Phoenix` : "Phoenix" })));
+  if (!n) box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on crypto, stocks, gold and more with leverage, signed by your own wallet."));
+  else box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to see it or close it."));
+  if (n) box.append(el("ul", { class: "pp-list" }, ...xs.map(phxRow), ...js.map((p) => perpRow(p, () => openPosition(p)))));
+  // Money left on Phoenix after a close: one tap sends it back to the wallet.
+  if (spare >= 0.01) {
+    const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+    const mv = el("button", { type: "button", class: "btn small", text: `Move ${usd(spare)} to wallet`, onclick: () => phxAct("/api/phoenix/withdraw", { walletId: S.phx?.walletId }, mv, out, `${usd(spare)} on its way to your wallet`) });
+    box.append(el("div", { class: "pp-spare" }, el("span", { class: "small" }, el("span", { class: "muted", text: "Phoenix balance " }), el("b", { text: usd(spare) })), mv), out);
   }
-  box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to close it, or set take profit and stop loss."));
-  box.append(el("ul", { class: "pp-list" }, ...ps.map((p) => perpRow(p, () => openPosition(p)))));
+  if (!n) box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, null, "trade") }, icon("plus", 13), "Open a trade"));
+}
+
+// One Phoenix trade: the numbers, and close.
+function openPhxPosition(p) {
+  const body = openDrawer(); $("drawer").classList.add("perp-pos");
+  const m = (S.phxM || []).find((x) => x.symbol === p.symbol);
+  body.append(el("div", { class: "head" }, el("div", {},
+    el("h2", {}, el("span", { class: "pp-side big " + p.side }, sideArrow(p.side, 11), p.leverage ? `${sideWord(p.side)} ${levText(p.leverage)}` : sideWord(p.side)), ` ${p.symbol}`),
+    el("div", { class: "muted small", text: [p.name || m?.name, short(S.phx?.wallet || "")].filter(Boolean).join(" · ") }))));
+  const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
+  const pnl = num(p.pnlPct), g = num(p.pnlUsd);
+  body.append(el("section", { class: "mk-card pp-hero" },
+    el("div", { class: "pp-big " + ((pnl ?? g) == null ? "" : (pnl ?? g) < 0 ? "loss" : "win") }, el("b", { text: pnl != null ? pct(pnl) : signedUsd(g) }), el("span", { text: pnl != null ? `${signedUsd(g)} so far` : "so far" })),
+    el("div", { class: "pp-stats" },
+      stat("Size", `${compact(p.size)} ${p.symbol}`), stat("Worth", usd(p.valueUsd)),
+      stat("Entry price", price(p.entryPrice)), stat("Price now", price(p.markPrice)),
+      stat("Liquidation price", price(p.liquidationPrice), "lvl-danger"), stat("Collateral", p.subaccountIndex > 0 ? usd(p.collateralUsd) : "Shared"))));
+  const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  if (p.subaccountIndex > 0) {
+    const btn = el("button", { class: "btn primary pp-close", text: "Close trade", onclick: async () => {
+      if (await phxAct("/api/phoenix/close", { subaccountIndex: p.subaccountIndex, walletId: S.phx?.walletId }, btn, out, "Trade closed")) {
+        out.append(el("p", { class: "small muted", text: "What's left sits in your Phoenix balance. Use \"Move to wallet\" under Leveraged trades to send it back." }));
+        btn.hidden = true;
+      }
+    } });
+    body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Close" }),
+      el("p", { class: "small muted", text: "Closes the whole trade at the market price. Your wallet shows the exact transaction first." }), el("div", { class: "row pp-act" }, btn), out));
+  } else {
+    body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Close" }),
+      el("p", { class: "small", text: "This trade was opened on Phoenix directly, sharing collateral with your other Phoenix trades. Close it on phoenix.trade." })));
+  }
+  body.append(el("p", { class: "mk-sub", text: "Numbers from Phoenix. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
 }
 
 // One open trade: numbers, close, take profit and stop loss, collateral.

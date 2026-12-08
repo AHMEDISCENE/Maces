@@ -130,6 +130,12 @@ export class Transfers {
   }
 }
 
+/** The money-moving steps of a transaction Maces built (everything but fee settings, safety checks and memos). */
+export function movesOf(b64: string): string[] {
+  const v = VersionedTransaction.deserialize(Buffer.from(b64, "base64"));
+  return TransactionMessage.decompile(v.message).instructions.filter((i) => !HARMLESS.has(i.programId.toBase58())).map(ixKey);
+}
+
 /**
  * One instruction as text: program, every account in order, and the data. That is everything that
  * decides where money goes and how much. Account roles (signer, writable) are left out on purpose:

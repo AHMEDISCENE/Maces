@@ -13,6 +13,8 @@ import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
+import { registerPhoenixRoutes } from "./routes/phoenix.js";
+import { Phoenix } from "./perps/phoenix.js";
 import { registerPayRoutes } from "./routes/pay.js";
 import { Transfers } from "./pay/transfer.js";
 import { Giphy } from "./gifs/giphy.js";
@@ -44,13 +46,15 @@ export interface AppDeps {
   jupiter?: Jupiter | null;
   /** Leveraged trading through Jupiter Perps. Omitted: built from config (PERPS=off turns it off). */
   perps?: JupiterPerps | null;
+  /** Leveraged trading on Phoenix (115 markets). Omitted: built from config (PERPS=off turns it off). */
+  phoenix?: Phoenix | null;
   /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
   giphy?: Giphy | null;
   /** Sending and requesting tokens. Omitted: built from config (PAYMENTS=off turns it off). */
   transfers?: Transfers | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, giphy, transfers }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, phoenix, giphy, transfers }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -144,8 +148,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
-  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
@@ -467,6 +471,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
+  const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });
+  await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });
   if (market && jup) market.jupiter = jup;
