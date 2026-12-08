@@ -1325,23 +1325,22 @@ function renderMessages(messages) {
       continue;
     }
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const caTok = !m.media && !(m.body || "").startsWith("> ") ? tokenInText(m) : null;
-    const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok ? caBody(caTok) : msgBody(m.body || "");
+    const caTok = m.media ? null : tokenOfMsg(m);
+    const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
-    const cardTok = cardToken(m.body || "") || caTok;
-    row.append(el("div", { class: "m-act" + (cardTok ? " has-tok" : "") },
+    const cardTok = caTok;
+    row.append(el("div", { class: "m-act" },
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
       sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
       // A token card is pinned as a call, never as a chat message: one kind of pin per token.
       cardTok && !pinned ? "" : el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16)),
-      ...(cardTok ? [["pin", "pin", "Pin call", `Pin ${cardTok.symbol} as a call`], ["buy", "swap", "Buy", `Buy ${cardTok.symbol}`], ["trade", "lever", "Trade", `Trade ${cardTok.symbol} with leverage`]].map(([mode, ic, t, label]) =>
-        el("button", { type: "button", class: "no-judge m-tok", "aria-label": label, title: label, onclick: (ev) => { ev.stopPropagation(); openTokenSheet(cardTok.address, mode); } }, icon(ic, 16), el("span", { class: "m-tok-t", text: t }))) : [])));
+      ""));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
@@ -1651,24 +1650,51 @@ const KNOWN_MINTS = {
   EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", name: "USD Coin", price: () => "1" },
   Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", name: "Tether USD", price: () => "1" },
 };
+// Which token a message is about, and whether it shows as a token card (shared token or a raw
+// contract) or stays a quoted call with actions under it.
+function tokenOfMsg(m) {
+  const body = m.body || "";
+  if (body.startsWith("> ")) {
+    const q = []; const lines = body.split("\n");
+    while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
+    const quote = q.join("\n"), call = callFromQuote(quote), parsed = parseQuote(quote);
+    if (call) return { card: false, address: call.token.address, symbol: call.token.symbol || "this token" };
+    if (parsed.kind !== "token" || !parsed.address) return null;
+    const k = KNOWN_MINTS[parsed.address], t = (m.tokens || []).find((x) => x.address === parsed.address);
+    return { card: true, address: parsed.address, symbol: parsed.title || t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null,
+      line: parsed.sub, call: !!t, rest: lines.join("\n").trim() };
+  }
+  return tokenInText(m);
+}
 function tokenInText(m) {
   const text = m.body || "";
   for (const a of text.match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || []) {
     const k = KNOWN_MINTS[a], t = (m.tokens || []).find((x) => x.address === a);
     if (!k && !t) continue;
-    return { address: a, symbol: t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null, priceUsd: k ? k.price() : t.priceUsd ?? null, priceThen: !k,
-      rest: text.replace(a, " ").replace(/[ \t]{2,}/g, " ").trim() };
+    const p = k ? k.price() : t.priceUsd ?? null;
+    return { card: true, address: a, symbol: t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null, call: !!t,
+      line: p != null ? price(p) : null, then: !k, rest: text.replace(a, " ").replace(/[ \t]{2,}/g, " ").trim() };
   }
   return null;
 }
+// The card: what it is (call or token), the name, the price, the contract to copy, then the actions.
 function caBody(t) {
-  const sub = [t.priceUsd != null ? price(t.priceUsd) + (t.priceThen ? " when posted" : "") : null, t.name].filter(Boolean).join(" · ") || "Solana token";
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
     ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
   return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest", text: t.rest }) : "",
-    el("div", { class: "ca-card" },
-      el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` }, ...quoteCard({ kind: "token", title: t.symbol, sub })),
-      el("div", { class: "ca-line" }, el("span", { class: "ca-v", text: t.address }), copy)));
+    el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
+      el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
+        el("span", { class: "ca-tag" }, icon(t.call ? "pin" : "coin", 12), t.call ? "Call" : "Token"),
+        el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol }), t.name ? el("span", { class: "ca-name", text: t.name }) : ""),
+        t.line ? el("span", { class: "ca-px" }, t.line, t.then ? el("span", { class: "ca-then", text: " when posted" }) : "") : ""),
+      el("div", { class: "ca-line" }, el("span", { class: "ca-lbl", text: "CA" }), el("span", { class: "ca-v", text: t.address }), copy),
+      tokActions(t)));
+}
+// Pin call, Buy and Trade, inside the card. Each opens over the chat (openTokenSheet), never Market.
+function tokActions(t) {
+  return el("div", { class: "ca-acts no-judge", role: "group", "aria-label": `Actions for ${t.symbol}` },
+    ...[["pin", "pin", "Pin call", `Pin ${t.symbol} as a call`], ["buy", "swap", "Buy", `Buy ${t.symbol}`], ["trade", "lever", "Trade", `Trade ${t.symbol} with leverage`]].map(([mode, ic, label, aria]) =>
+      el("button", { type: "button", class: "ca-act " + mode, "aria-label": aria, onclick: (ev) => { ev.stopPropagation(); openTokenSheet(t.address, mode); } }, icon(ic, 15), label)));
 }
 // A sticker or GIF kept from the chat: a sticker shows on its own, a GIF loops silently like on WhatsApp.
 // A voice note: play button, a bar you can tap to jump, and the time. One plays at a time.
@@ -1715,7 +1741,7 @@ function viewPhoto(url, caption) {
     el("button", { type: "button", class: "mk-close pv-x", "aria-label": "Close", onclick: closeModal }, icon("x", 18)),
     el("img", { src: url, alt: caption || "Photo" }), caption ? el("p", { text: caption }) : ""));
 }
-function msgBody(text) {
+function msgBody(text, tok) {
   const lines = text.split("\n"); const q = [];
   while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
   if (!q.length) return el("div", { class: "body", text });
@@ -1725,7 +1751,7 @@ function msgBody(text) {
   const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
     : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard(parsed, live))
     : el("div", { class: "quote qc " + parsed.kind }, ...quoteCard(parsed));
-  return el("div", { class: "body" }, block, lines.join("\n"));
+  return el("div", { class: "body" }, tok ? el("div", { class: "ca-card" }, block, tokActions(tok)) : block, lines.join("\n"));
 }
 // ---- Composer extras: quick emoji, and attaching a pinned call or a token ----
 const EMOJI = ["🔥", "🚀", "👀", "😭", "💀", "😂", "🙏", "✅", "❌", "📈", "📉", "💎", "🫡", "🤝", "⚠️", "🎯"];
@@ -3611,14 +3637,6 @@ function callPinForm(tk, chat, after) {
     seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   return { form, note };
-}
-// The token a card in a message is about: a shared token (🪙 … CA:) or a quoted call.
-function cardToken(body) {
-  const q = []; for (const l of body.split("\n")) { if (l.startsWith("> ")) q.push(l.slice(2)); else break; }
-  if (!q.length) return null;
-  const quote = q.join("\n"), call = callFromQuote(quote), parsed = parseQuote(quote);
-  if (call) return { address: call.token.address, symbol: call.token.symbol || "this token" };
-  return parsed.kind === "token" && parsed.address ? { address: parsed.address, symbol: parsed.title || "this token" } : null;
 }
 // Pin a call, buy, or trade with leverage, straight from a token card in the chat. Opens over the
 // chat and stays there: confirm, sign, done, without going to Market.
