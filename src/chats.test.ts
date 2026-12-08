@@ -214,6 +214,28 @@ run("chats and sharing end to end", () => {
     await db.query("DELETE FROM messages WHERE wa_id IN ('d1','d2')");
   });
 
+  it("says why someone in a one-on-one chat can't be paid yet", async () => {
+    const direct = (await db.query("SELECT id::int AS id FROM conversations WHERE external_id = $1", [[KUNLE.pn, ADA.pn].sort().join("|")])).rows[0].id;
+    for (const [who, ids] of [["Kunle", KUNLE], ["Ada", ADA]] as const) {
+      await db.query("INSERT INTO chat_identities (user_id, platform, pn_jid, lid_jid) VALUES ($1, 'whatsapp', $2, $3) ON CONFLICT DO NOTHING", [uids[who], ids.pn, ids.lid]);
+    }
+    const people = async () => (await get("Kunle", `/api/pay/people?conversationId=${direct}`)).json();
+    // Ada uses Maces but doesn't follow this chat
+    expect(await people()).toMatchObject({ people: [], missing: [{ why: "not_following" }] });
+    // Ada follows another copy of the same chat
+    const copy = await store.upsertConversation(db, { externalId: "copy-of-direct", kind: "direct", title: null, memberCount: 2 });
+    await store.replaceMembers(db, copy, [{ ids: KUNLE, key: KUNLE.pn, name: null, isAdmin: false }, { ids: ADA, key: ADA.pn, name: null, isAdmin: false }]);
+    await store.follow(db, uids.Ada!, copy);
+    expect((await people()).missing).toMatchObject([{ why: "other_copy" }]);
+    // Following the same chat: Ada is listed, no addresses
+    await store.follow(db, uids.Ada!, direct);
+    const r = await people();
+    expect(r.people.map((x: { userId: number }) => x.userId)).toEqual([uids.Ada]);
+    expect(r.missing).toEqual([]);
+    expect(JSON.stringify(r)).not.toMatch(/@s\.whatsapp|@lid/);
+    await db.query("DELETE FROM conversations WHERE id = $1", [copy]);
+  });
+
   it("invites show no member names or numbers, expire, and are single use", async () => {
     const inv = (await post("Kunle", "/api/invites", { conversationId: convoId })).json();
     expect(inv.link).toBe(`https://maces.test/invite/${inv.token}`);

@@ -1601,7 +1601,12 @@ async function openPay(mode = "send") {
       const list = people?.people || [];
       parts.push(el("div", { class: "pf-l", text: "To" }));
       if (people?.error) parts.push(el("p", { class: "err small", text: errText(people.error) }));
-      else if (!list.length) parts.push(el("p", { class: "pay-empty", text: "Nobody else in this chat uses Maces yet. Ask them to join, or post a request instead." }));
+      else if (!list.length) {
+        const miss = people?.missing || [];
+        parts.push(el("p", { class: "pay-empty", text: !miss.length ? "Nobody else in this chat uses Maces yet. Ask them to join, or post a request instead."
+          : miss.map((x) => x.why === "other_copy" ? `${x.name} uses Maces, but Maces filed this chat twice, so it can't send here yet. Post a request instead.`
+            : `${x.name} uses Maces but doesn't follow this chat in Maces yet. Ask them to follow it, or post a request.`).join(" ") }));
+      }
       else parts.push(el("div", { class: "pay-people", role: "radiogroup", "aria-label": "Send to" }, ...list.map((pp) => el("button", { type: "button", role: "radio", "aria-checked": String(who?.userId === pp.userId), class: "pay-person", disabled: !pp.canReceive,
         title: pp.canReceive ? "" : "Not receiving payments right now", onclick: () => { who = pp; draw(); } }, avatar(pp.name, "sm", false, pp.pic), el("span", { text: pp.name }), pp.canReceive ? "" : el("small", { text: "off" })))));
     }

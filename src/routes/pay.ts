@@ -112,7 +112,24 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
          LEFT JOIN chat_identities ci ON ci.user_id = u.id AND ci.platform = (SELECT platform FROM conversations WHERE id = f.conversation_id)
          LEFT JOIN conversation_members cm ON cm.conversation_id = f.conversation_id AND (cm.pn_jid = ci.pn_jid OR cm.lid_jid = ci.lid_jid)
         WHERE f.conversation_id = $1 AND u.id <> $2 ORDER BY u.id`, [c.data, uid]);
-    return { people: rows.map((r) => ({ userId: r.id, name: r.name || "Maces user", pic: picFor(r.avatar, r.jid), canReceive: r.n > 0 })) };
+    // Nobody here: say why, if a member of this chat does use Maces (they don't follow it, or follow
+    // another copy of it). Names only, never numbers or addresses.
+    let missing: { name: string; why: "not_following" | "other_copy" }[] = [];
+    if (!rows.length) {
+      const { rows: m } = await db.query<{ id: number; name: string | null; other: string | null; ext: string }>(
+        `SELECT DISTINCT ON (u.id) u.id::int AS id, COALESCE(u.display_name, cm.display_name) AS name, conv.external_id AS ext,
+                (SELECT c2.external_id FROM follows f2 JOIN conversations c2 ON c2.id = f2.conversation_id
+                   JOIN conversation_members m2 ON m2.conversation_id = c2.id
+                   JOIN chat_identities me ON me.user_id = $2 AND me.platform = c2.platform AND (m2.pn_jid = me.pn_jid OR m2.lid_jid = me.lid_jid)
+                  WHERE f2.user_id = u.id AND c2.kind = conv.kind AND c2.id <> conv.id AND (conv.kind = 'direct' OR c2.external_id = conv.external_id) LIMIT 1) AS other
+           FROM conversations conv JOIN conversation_members cm ON cm.conversation_id = conv.id
+           JOIN chat_identities ci ON ci.platform = conv.platform AND (cm.pn_jid = ci.pn_jid OR cm.lid_jid = ci.lid_jid)
+           JOIN users u ON u.id = ci.user_id
+          WHERE conv.id = $1 AND u.id <> $2 ORDER BY u.id`, [c.data, uid]);
+      missing = m.map((r) => ({ name: r.name || "Maces user", why: r.other ? "other_copy" as const : "not_following" as const }));
+      for (const r of m) if (r.other) req.log.warn({ conversation: c.data, here: r.ext, theirs: r.other }, "pay: the other person follows a different copy of this chat");
+    }
+    return { people: rows.map((r) => ({ userId: r.id, name: r.name || "Maces user", pic: picFor(r.avatar, r.jid), canReceive: r.n > 0 })), missing };
   });
 
   // Payments in a chat: every request, and sends you are part of.
