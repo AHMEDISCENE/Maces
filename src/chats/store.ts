@@ -1,6 +1,7 @@
 import { changed } from "../lib/live.js";
 import type { Db } from "../db/pool.js";
 import type { PersonIds } from "../whatsapp/identity.js";
+import { hideSecrets } from "./secrets.js";
 
 /** Telegram ids end in "@tg" (people) or "@tgg" (groups); everything else is WhatsApp. */
 export function platformOf(id: string | null | undefined): "telegram" | "whatsapp" {
@@ -75,6 +76,9 @@ export async function saveMessage(
     markup?: unknown; extOwner?: number; extMsgId?: number },
 ): Promise<number | null> {
   // Returns the new row id, or null when the message was already stored (e.g. two followers got it).
+  // A wallet key in the text is swapped for a note first; this changes the caller's copy on purpose,
+  // so nothing passed on after saving (live updates, call checks) carries the key either.
+  m.body = hideSecrets(m.body);
   const r = await db.query<{ id: number }>(
     `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at, markup, ext_owner, ext_msg_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
@@ -86,11 +90,26 @@ export async function saveMessage(
   return id;
 }
 
+/**
+ * A bot deleted messages in Telegram (a trading bot removes the private key it showed): Maces drops
+ * its copies too. Only bots' messages: a person deleting a chat "for me" must not erase it for others.
+ * Telegram numbers these messages per account, so the account and number find them.
+ */
+export async function deleteBotMessages(db: Db, owner: number, msgIds: number[]): Promise<number> {
+  if (!msgIds.length) return 0;
+  const r = await db.query<{ conversation_id: number }>(
+    `DELETE FROM messages WHERE ext_owner = $1 AND ext_msg_id = ANY($2::bigint[]) AND sender_name LIKE '% (bot)'
+     RETURNING conversation_id::int AS conversation_id`, [owner, msgIds]);
+  for (const c of new Set(r.rows.map((x) => x.conversation_id))) changed(c, "messages");
+  return r.rowCount ?? 0;
+}
+
 /** A bot edited its message (new text or new buttons): update Maces' copy. */
 export async function updateMessage(
   db: Db, conversationId: number, where: { waId: string } | { owner: number; msgId: number },
   m: { body: string; kind: "text" | "placeholder"; markup: unknown },
 ): Promise<boolean> {
+  m = { ...m, body: hideSecrets(m.body) };
   const r = "waId" in where
     ? await db.query("UPDATE messages SET body = $3, kind = $4, markup = $5 WHERE conversation_id = $1 AND wa_id = $2", [conversationId, where.waId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null])
     : await db.query("UPDATE messages SET body = $4, kind = $5, markup = $6 WHERE conversation_id = $1 AND ext_owner = $2 AND ext_msg_id = $3", [conversationId, where.owner, where.msgId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null]);

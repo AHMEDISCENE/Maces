@@ -164,7 +164,7 @@ run("chats and sharing end to end", () => {
 
     // Ada does not follow extra[0]: it is dropped from her folder.
     const f = (await post("Ada", "/api/folders", { name: "Degens", chatIds: [convoId, extra[0]] })).json();
-    expect(f.folders).toEqual([{ id: f.id, name: "Degens", chatIds: [convoId] }]);
+    expect(f.folders).toEqual([{ id: f.id, name: "Degens", platform: "whatsapp", chatIds: [convoId] }]);
     expect((await get("Kunle", "/api/folders")).json().folders).toEqual([]);
     expect((await app.inject({ method: "DELETE", url: `/api/folders/${f.id}`, headers: { cookie: cookies.Kunle! } })).json().folders).toEqual([]);
     expect((await get("Ada", "/api/folders")).json().folders).toHaveLength(1);

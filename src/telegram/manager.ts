@@ -260,6 +260,11 @@ export class TelegramManager extends EventEmitter {
     client.addEventHandler((e: EditedMessageEvent) => {
       this.handleEdit(userId, s, e.message).catch((err) => this.log.warn({ err: String(err) }, "telegram edit failed"));
     }, new EditedMessage({}));
+    // A bot deleted a message (often the private key it just showed): drop Maces' copy too.
+    client.addEventHandler((u: unknown) => {
+      if (u instanceof Api.UpdateDeleteMessages) void store.deleteBotMessages(this.db, userId, u.messages)
+        .catch((err) => this.log.warn({ err: String(err) }, "telegram delete failed"));
+    }, new Raw({ types: [Api.UpdateDeleteMessages] }));
     client.addEventHandler((u: unknown) => {
       if (u instanceof Api.UpdateUserStatus) s.online.set(tgUser(u.userId), u.status instanceof Api.UserStatusOnline);
     }, new Raw({ types: [Api.UpdateUserStatus] }));
