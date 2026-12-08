@@ -3440,3 +3440,26 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .set-limit[hidden] { display: none; }
 .set-limit .set-app-tabs { margin: 0; }
 .wl-sign { display: flex; justify-content: center; height: 52px; align-items: center; text-decoration: none; font-weight: 700; }
+
+/* ---- Search this chat ---- */
+.msg-find { position: relative; padding: 8px 0; flex: none; }
+.msg-find[hidden] { display: none; }
+.mf-row { display: flex; align-items: center; gap: 6px; }
+.mf-row .search { flex: 1; max-width: none; }
+.mf-res { position: absolute; left: 0; right: 44px; top: 100%; z-index: 30; max-height: min(60vh, 420px); overflow-y: auto; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(23, 59, 86, .18); }
+.mf-res:empty { display: none; }
+.mf-hit { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--divider, #e5edf1); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: background-color .2s var(--ease-out, ease-out); }
+.mf-hit:last-child { border-bottom: 0; }
+.mf-hit:hover, .mf-hit:focus-visible { background: var(--panel); outline: none; }
+.mf-who { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.mf-who time { color: var(--muted); font-size: 12px; }
+.mf-t { font-size: 14px; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mf-t mark { background: none; color: var(--ink); font-weight: 700; }
+.mf-none { padding: 12px 14px; margin: 0; }
+.cf-scroll .cf-edit { border-style: solid; padding: 0; }
+.cf-scroll { padding-right: 2px; }
+/* Settings rows: name, then the "i" for its explanation */
+.set-lbl { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.set-lbl .rk-dot { margin: 0; vertical-align: 0; flex: none; }
+.msg-find input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 640px) { .msg-find { padding: 8px 14px 4px; } .mf-res { left: 14px; right: 58px; } }

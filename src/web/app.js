@@ -777,7 +777,7 @@ function folderTabs() {
   // + and Edit ride at the end of the chips, so they never sit on top of a folder's name.
   const scroll = bar.querySelector(".cf-scroll");
   scroll.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
-  if (S.folder) scroll.append(el("button", { type: "button", class: "cf-edit link small", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, "Edit"));
+  if (S.folder) scroll.append(el("button", { type: "button", class: "cf-add cf-edit", "aria-label": "Edit this folder", title: "Edit folder", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, icon("note", 15)));
 }
 function editFolder(f, preselect = null) {
   const m = $("modal"); m.textContent = "";
@@ -1085,6 +1085,45 @@ applyTheme(localStorage.getItem("maces.theme"));
 // Add chats from whichever app is linked; with neither linked, start by linking one.
 for (const id of ["btn-add-chats", "btn-follow"]) $(id).addEventListener("click", () => (S.wa?.status === "connected" || S.tg?.status === "connected" ? openAddChats() : openLinkWa()));
 function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; }
+// ---- Search this chat's messages (from the ⋮ menu). Results list under the bar; tap one to jump to it. ----
+let mfSeq = 0, mfT = 0;
+function openMsgFind() { closeMenu(); $("msg-find").hidden = false; $("msg-find-q").focus(); }
+function closeMsgFind() { $("msg-find").hidden = true; $("msg-find-q").value = ""; $("msg-find-res").textContent = ""; mfSeq++; }
+function markHit(text, q) {
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (i < 0) return [text.slice(0, 120)];
+  const from = Math.max(0, i - 40), pre = (from ? "…" : "") + text.slice(from, i);
+  return [pre, el("mark", { text: text.slice(i, i + q.length) }), text.slice(i + q.length, i + q.length + 80)];
+}
+async function jumpToMsg(hit) {
+  let row = $("messages").querySelector(`[data-mid="${hit.id}"]`);
+  if (!row) {
+    // Older than what's loaded: load the page that ends at it.
+    const id = S.convoId, before = new Date(new Date(hit.sentAt).getTime() + 1).toISOString();
+    try { const r = await api("GET", `/api/conversations/${id}/messages?before=${encodeURIComponent(before)}`); if (id !== S.convoId) return; renderMessages(r.messages); }
+    catch (e) { toast(errText(e)); return; }
+    row = $("messages").querySelector(`[data-mid="${hit.id}"]`);
+  }
+  if (!row) { toast("Couldn't find that message here"); return; }
+  row.scrollIntoView({ behavior: "smooth", block: "center" }); row.classList.remove("flash"); void row.offsetWidth; row.classList.add("flash");
+}
+async function runMsgFind() {
+  const q = $("msg-find-q").value.trim(), res = $("msg-find-res"), seq = ++mfSeq;
+  if (q.length < 2) { res.textContent = ""; return; }
+  try {
+    const { results } = await api("GET", `/api/conversations/${S.convoId}/search?q=${encodeURIComponent(q)}`);
+    if (seq !== mfSeq) return;
+    res.replaceChildren(...(results.length ? results.map((h) => el("button", { type: "button", class: "mf-hit", role: "listitem", onclick: () => { res.textContent = ""; jumpToMsg(h); } },
+      el("span", { class: "mf-who" }, el("b", { text: h.isYou ? "You" : h.senderName || "Member" }), el("time", { text: listTime(h.sentAt) })),
+      el("span", { class: "mf-t" }, ...markHit(h.body, q))))
+      : [el("p", { class: "muted small mf-none", text: "No messages match." })]));
+  } catch (e) { if (seq === mfSeq) res.replaceChildren(el("p", { class: "muted small mf-none", text: errText(e) })); }
+}
+$("btn-msearch").addEventListener("click", openMsgFind);
+$("msg-find-q").addEventListener("input", () => { clearTimeout(mfT); mfT = setTimeout(runMsgFind, 250); });
+$("msg-find-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeMsgFind(); } else if (e.key === "Enter") { e.preventDefault(); $("msg-find-res").querySelector(".mf-hit")?.click(); } });
+$("msg-find-x").addEventListener("click", closeMsgFind);
+queueMicrotask(() => $("msg-find-x").append(icon("x", 18)));
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); requestAnimationFrame(() => dispatchEvent(new Event("resize"))); });
 setTimeout(swapLabel, 0);
 
@@ -1206,7 +1245,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 
 // ---- One chat ----
 async function openConvo(id) {
-  flushNote();
+  flushNote(); closeMsgFind();
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
   S.msgPins = []; msgPinIdx = 0; renderMsgPin();
@@ -4935,7 +4974,10 @@ async function openSettings(goTo = null) {
   if (!$("drawer").classList.contains("settings")) return; // closed while loading
   if (prefs) S.prefs = prefs;
   const judge = !!S.me?.judge;
-  const row = (label, desc, control, cls = "") => el("div", { class: "setting" + (cls ? " " + cls : "") }, el("div", {}, el("b", { text: label }), desc ? el("div", { class: "d", text: desc }) : ""), control);
+  // Lean rows: the name, and its explanation behind an "i". A [state, explanation] pair keeps the state visible.
+  const lbl = (label, info) => el("div", { class: "set-lbl" }, el("b", { text: label }), info ? infoDot("About " + label, info) : "");
+  const row = (label, desc, control, cls = "") => { const [state, info] = Array.isArray(desc) ? desc : [null, desc];
+    return el("div", { class: "setting" + (cls ? " " + cls : "") }, el("div", {}, lbl(label, info), state ? el("div", { class: "d", text: state }) : ""), control); };
   const patch = (b, rowEl) => api("PATCH", "/api/sharing/settings", b).then(() => { loadSharing(); savedTick(rowEl); }).catch((e) => toast(errText(e)));
 
   // ---- Profile: your picture and name. The picker opens on demand, so settings start near the top. ----
@@ -4969,8 +5011,7 @@ async function openSettings(goTo = null) {
     picker.hidden = !picker.hidden; pickBtn.setAttribute("aria-expanded", String(!picker.hidden)); pickBtn.textContent = picker.hidden ? "Change picture" : "Done";
   } }, "Change picture");
   body.append(sec("profile", "Profile",
-    el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("b", { class: "set-name", text: name }),
-      el("div", { class: "d small muted", text: "Your WhatsApp name. Others see you under the name they saved you as." }), judge ? "" : pickBtn)),
+    el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("div", { class: "set-lbl" }, el("b", { class: "set-name", text: name }), infoDot("About your name", "Your WhatsApp name. Others see you under the name they saved you as.")), judge ? "" : pickBtn)),
     picker));
 
   // ---- Sharing: the rules, then every chat with its own switch, then coins you keep to yourself ----
@@ -4989,7 +5030,7 @@ async function openSettings(goTo = null) {
       onclick: async () => { const was = st.largeGroupLimit; st.largeGroupLimit = n; drawSizes();
         try { await api("PATCH", "/api/sharing/settings", { largeGroupLimit: n }); savedTick(limit); loadSharing(); drawChats(); } catch (e) { st.largeGroupLimit = was; drawSizes(); toast(errText(e)); } } }, label)));
     drawSizes();
-    const limit = el("div", { class: "setting set-limit" }, el("div", {}, el("b", { text: "Ask first in groups bigger than" }), el("div", { class: "d", text: "Members. Big groups are mostly strangers." })), sizes);
+    const limit = el("div", { class: "setting set-limit" }, el("div", {}, lbl("Ask first in groups bigger than", "Counted in members. Big groups are mostly strangers, so Maces asks you before sharing there, even with \u201cShare with every chat I follow\u201d on.")), sizes);
     limit.hidden = !st.shareWithAll;
     privacy.append(
       toggle("paused", "Pause sharing", "Nobody sees your portfolio while paused, in any chat."),
@@ -5117,11 +5158,11 @@ async function openSettings(goTo = null) {
     walletList(),
     row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next check.", syncBtn),
     row("Read past swaps", "Look back through older transactions for swaps made before you joined.", pastBtn),
-    row("WhatsApp", wa?.status === "connected" ? "Linked. Maces reads only the chats you follow." : "Not linked",
+    row("WhatsApp", wa?.status === "connected" ? ["Linked", "Maces reads only the chats you follow."] : ["Not linked"],
       wa?.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })),
-    tgOn() ? row("Telegram", S.tg.status === "connected" ? "Linked. Maces reads only the chats you follow." : "Not linked",
+    tgOn() ? row("Telegram", S.tg.status === "connected" ? ["Linked", "Maces reads only the chats you follow."] : ["Not linked"],
       S.tg.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/telegram/disconnect"); S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", disabled: judge, onclick: openLinkTg })) : "",

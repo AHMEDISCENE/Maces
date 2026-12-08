@@ -189,6 +189,11 @@ run("chats and sharing end to end", () => {
       { body: "[voice note]", kind: "placeholder", isYou: true },
     ]);
     expect((await db.query("SELECT count(*)::int AS n FROM messages")).rows[0].n).toBe(2);
+    // search finds text in this chat, any case; % is matched as a plain character
+    const found = (await get("Kunle", `/api/conversations/${convoId}/search?q=APED`)).json().results;
+    expect(found).toMatchObject([{ body: "just aped something new", senderName: "Ada", isYou: false }]);
+    expect((await get("Kunle", `/api/conversations/${convoId}/search?q=%25%25`)).json().results).toEqual([]);
+    expect((await get("Kunle", `/api/conversations/${convoId}/search?q=private`)).json().results).toEqual([]);
   });
 
   it("keeps both sides of a one-on-one chat when WhatsApp uses private ids", async () => {

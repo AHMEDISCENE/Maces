@@ -671,6 +671,29 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       tokens: Array.isArray(r.tokens) ? r.tokens.slice(0, 3) : [] })) };
   });
 
+  // Search one chat's messages by text, newest first. Only messages since you followed it, like the chat itself.
+  app.get<{ Params: { id: string }; Querystring: { q?: string } }>("/api/conversations/:id/search", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    const q = String(req.query.q ?? "").trim().slice(0, 100);
+    if (q.length < 2) return { results: [] };
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const like = "%" + q.replace(/[\\%_]/g, (c) => "\\" + c) + "%";
+    const { rows } = await db.query(
+      `SELECT msg.id::int AS id, msg.body, msg.sent_at,
+              COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), msg.sender_name) AS sender_name,
+              EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2
+                AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))) AS is_you
+       FROM messages msg JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       WHERE msg.conversation_id = $1 AND msg.sent_at >= f.created_at AND msg.body ILIKE $3
+       ORDER BY msg.sent_at DESC LIMIT 30`,
+      [p.data.id, uid, like],
+    );
+    return { results: rows.map((r) => ({ id: r.id, body: r.body, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you })) };
+  });
+
   // A sticker, GIF or voice note kept from a chat you follow (see wa_media).
   app.get<{ Params: { id: string } }>("/api/media/:id", async (req, reply) => {
     const uid = requireUser(req, reply);
