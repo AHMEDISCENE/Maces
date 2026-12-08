@@ -3464,3 +3464,15 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .msg-find input::-webkit-search-cancel-button { display: none; }
 @media (max-width: 640px) { .msg-find { padding: 8px 14px 4px; } .mf-res { left: 14px; right: 58px; } }
 .set-val { font-size: 14px; color: var(--muted); text-align: right; }
+/* Call details: tiny prices never push the card past the screen edge */
+.xc-figs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.xc-figs > div { min-width: 0; }
+.xc-figs b { line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xcard, .xc-body { min-width: 0; }
+@media (max-width: 640px) {
+  .xc-figs { grid-template-columns: 1fr; gap: 0; padding: 4px 12px; border-radius: var(--mr-ctl, 10px); background: var(--mk-soft, color-mix(in srgb, var(--ink) 5%, transparent)); }
+  .xc-figs > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 8px 0; background: none; border-radius: 0; }
+  .xc-figs > div + div { border-top: 1px solid var(--divider, #ebede7); }
+  .xc-figs small { font-size: 13px; }
+  .xc-figs b { font-size: 15px; overflow: visible; text-overflow: clip; }
+}
