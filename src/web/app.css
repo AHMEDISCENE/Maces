@@ -3247,3 +3247,18 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .mi-ic .swap-ic path { fill: currentColor; }
 .lev-tag { display: inline-flex; align-items: center; height: 18px; margin-left: 6px; padding: 0 6px; border-radius: var(--mr-chip, 6px); background: var(--mk-soft, #f2f5f7); color: var(--mk-muted, #536878); font-size: 11px; font-weight: 700; vertical-align: 2px; }
 .ps-coin.on .lev-tag, .mk-actions .ps-coin .lev-tag { background: var(--mk-btn, #e5edf1); }
+
+/* ---- Install card: floats above everything, once, until dismissed ---- */
+.inst { position: fixed; z-index: 70; right: 20px; bottom: 20px; width: min(360px, calc(100vw - 24px)); display: grid; grid-template-columns: 44px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 12px 10px 12px 12px;
+  border-radius: var(--mr-card, 14px); background: var(--card, #fff); color: var(--ink); border: 1px solid var(--border); box-shadow: 0 12px 32px -8px rgba(20,36,59,.28), 0 2px 6px rgba(20,36,59,.08); animation: inst-in .3s var(--ease-out, ease-out); }
+.inst.out { opacity: 0; transform: translateY(8px); transition: opacity .2s, transform .2s; }
+.inst-ic { width: 44px; height: 44px; border-radius: 10px; }
+.inst-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.inst-t b { font-size: 14px; }
+.inst-t small { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.inst-t small svg { vertical-align: -2px; }
+.inst-x { width: 36px; height: 36px; color: var(--muted); }
+@keyframes inst-in { from { opacity: 0; transform: translateY(8px); } }
+@media (max-width: 640px) { .inst { left: 12px; right: 12px; width: auto; bottom: calc(84px + env(safe-area-inset-bottom)); } .inst-x { width: 44px; height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .inst { animation: none; } .inst.out { transition: none; } }
+[data-theme="night"] .inst { box-shadow: 0 12px 32px -8px rgba(0,0,0,.6); }

@@ -4733,3 +4733,28 @@ setInterval(() => { if (S.convo && !document.hidden) renderMarketRow(); }, 60_00
   const d = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value");
   Object.defineProperty(t, "value", { get() { return d.get.call(this); }, set(v) { d.set.call(this, v); requestAnimationFrame(grow); } });
 })();
+
+// ---- Install as an app: Chrome, Edge and Android offer it; on iPhone we show how ----
+if ("serviceWorker" in navigator && location.protocol === "https:" || location.hostname === "localhost") navigator.serviceWorker?.register("/sw.js").catch(() => {});
+let installEvt = null;
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const installSnoozed = () => Date.now() - Number(localStorage.getItem("maces.installNo") || 0) < 14 * 86400e3;
+function installCard() {
+  if (installed() || installSnoozed() || document.querySelector(".inst") || !S.me) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !/crios|fxios/i.test(navigator.userAgent);
+  if (!installEvt && !ios) return;
+  const close = (snooze) => { if (snooze) localStorage.setItem("maces.installNo", String(Date.now())); card.classList.add("out"); setTimeout(() => card.remove(), 220); };
+  const card = el("aside", { class: "inst", role: "dialog", "aria-label": "Install Maces" },
+    el("img", { class: "inst-ic", src: "/assets/img/icon-192.png", alt: "" }),
+    el("span", { class: "inst-t" }, el("b", { text: "Install Maces" }),
+      el("small", {}, ...(ios ? ["Tap ", icon("share", 13), " Share, then Add to Home Screen."] : ["Opens in its own window, like an app."]))),
+    ios ? "" : el("button", { type: "button", class: "btn primary small", text: "Install", onclick: async () => {
+      const ev = installEvt; installEvt = null; if (!ev) return close(false);
+      ev.prompt(); const r = await ev.userChoice.catch(() => null); close(r?.outcome !== "accepted");
+    } }),
+    el("button", { type: "button", class: "icon-btn inst-x", "aria-label": "Not now", onclick: () => close(true) }, icon("x", 18)));
+  document.body.append(card);
+}
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; setTimeout(installCard, 4000); });
+addEventListener("appinstalled", () => { installEvt = null; document.querySelector(".inst")?.remove(); toast("Maces is installed. Open it from your home screen or apps."); });
+setTimeout(installCard, 6000);

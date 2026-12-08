@@ -153,7 +153,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
   const assets = new Map<string, { body: Buffer; type: string }>();
   for (const f of readdirSync(join(webDir, "img"))) {
-    const type = f.endsWith(".svg") ? "image/svg+xml" : f.endsWith(".jpg") ? "image/jpeg" : null;
+    const type = f.endsWith(".svg") ? "image/svg+xml" : f.endsWith(".jpg") ? "image/jpeg" : f.endsWith(".png") ? "image/png" : null;
     if (type) assets.set("img/" + f, { body: readFileSync(join(webDir, "img", f)), type });
   }
   for (const f of readdirSync(avatarDir)) if (f.endsWith(".webp")) assets.set("av/" + f, { body: readFileSync(join(avatarDir, f)), type: "image/webp" });
@@ -164,6 +164,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     return reply.header("content-type", a.type).header("x-content-type-options", "nosniff").header("cache-control", "public, max-age=86400")
       .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'").send(a.body);
   });
+  // Installable app: the manifest and a small service worker, so Chrome, Edge and phones offer "Install".
+  app.get("/manifest.webmanifest", page("manifest.webmanifest", "application/manifest+json; charset=utf-8", "default-src 'none'"));
+  app.get("/sw.js", async (_req, reply) =>
+    reply.header("content-type", "text/javascript; charset=utf-8").header("cache-control", "no-cache").header("service-worker-allowed", "/")
+      .header("x-content-type-options", "nosniff").send(readFileSync(join(webDir, "sw.js"), "utf8")));
+  app.get("/favicon.ico", async (_req, reply) => reply.redirect("/assets/img/favicon-32.png"));
   // The old plain setup page: its tools now live in Settings, Help & advanced.
   app.get("/setup", async (_req, reply) => reply.redirect("/"));
 

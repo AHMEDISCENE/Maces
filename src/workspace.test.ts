@@ -148,6 +148,15 @@ run("workspace", () => {
     expect((await app.inject({ method: "GET", url: "/setup" })).statusCode).toBe(302);
   });
 
+  it("can be installed as an app: manifest, service worker and icons", async () => {
+    const m = await app.inject({ method: "GET", url: "/manifest.webmanifest" });
+    expect(m.statusCode).toBe(200);
+    expect(m.json().display).toBe("standalone");
+    const sw = await app.inject({ method: "GET", url: "/sw.js" });
+    expect(sw.headers["content-type"]).toContain("javascript");
+    expect((await app.inject({ method: "GET", url: "/assets/img/icon-512.png" })).headers["content-type"]).toBe("image/png");
+  });
+
   it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {
     const r = (await req("Ada", "GET", "/api/market/search?q=wif")).json();
     expect(r.results.map((x: any) => [x.address, x.verified, x.possibleCopy])).toEqual([[REAL_WIF, true, false], [COPY_WIF, false, true]]);
