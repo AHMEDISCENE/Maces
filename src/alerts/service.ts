@@ -8,6 +8,7 @@ import { isLikelySpam } from "../portfolio/engine.js";
 import { cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenRisk, type Level } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
+import type { TelegramManager } from "../telegram/manager.js";
 import { bearish, DIRECTION_LABEL, type CallDirection } from "../calls/service.js";
 import { MAX_ALERTS_PER_RUN, MIN_VALUE_USD, MOVE_WINDOW_MS, priceMove, priceMoveMessage, riskWorse, riskWorseMessage } from "./rules.js";
 
@@ -31,7 +32,8 @@ interface Watched {
 /**
  * Checks the holdings of everyone who turned alerts on: one CoinGecko price call for all tokens
  * per check, token risk refreshed at most every 30 minutes. Alerts go to the person's own
- * WhatsApp ("Message yourself"), through the same slow, capped send queue as everything else.
+ * WhatsApp ("Message yourself"), or, with only Telegram linked, to their Telegram Saved Messages,
+ * through the same slow, capped send queue as everything else.
  */
 /** Active price alerts per person, so one account cannot make every check expensive. */
 export const MAX_ACTIVE_TARGETS = 10;
@@ -75,6 +77,7 @@ export class AlertService {
     private readonly wa: WhatsAppManager | null,
     private readonly log: Logger,
     private readonly now: () => Date = () => new Date(),
+    private readonly tg: TelegramManager | null = null,
   ) {}
 
   async settings(userId: number): Promise<AlertSettings> {
@@ -262,13 +265,14 @@ export class AlertService {
 
   private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
-    const me = this.wa?.status(userId).me;
-    if (this.wa && me?.pn) {
-      try {
-        delivery = await this.wa.sendText(userId, me.pn, body, "alert");
-      } catch (err) {
-        this.log.warn({ err: String(err), userId }, "alert not sent");
-      }
+    // WhatsApp first; someone who only linked Telegram gets it in their Telegram Saved Messages.
+    const wa = this.wa?.status(userId);
+    const tg = this.tg?.status(userId);
+    try {
+      if (this.wa && wa?.me?.pn) delivery = await this.wa.sendText(userId, wa.me.pn, body, "alert");
+      else if (this.tg && tg?.me?.pn) delivery = await this.tg.sendText(userId, tg.me.pn, body, "alert");
+    } catch (err) {
+      this.log.warn({ err: String(err), userId }, "alert not sent");
     }
     await this.db.query("INSERT INTO alerts (user_id, token_address, kind, body, delivery) VALUES ($1,$2,$3,$4,$5)", [userId, token, kind, body, delivery]);
   }

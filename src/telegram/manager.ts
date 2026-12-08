@@ -395,7 +395,8 @@ export class TelegramManager extends EventEmitter {
 
   /** Telegram needs to have seen a chat in this session before it can send there. */
   private async peer(userId: number, jid: string): Promise<Api.TypeInputPeer> {
-    const { client } = this.requireClient(userId);
+    const { s, client } = this.requireClient(userId);
+    if (jid === s.me.pn) return new Api.InputPeerSelf(); // your own Saved Messages (alerts)
     const id = bigInt(idOf(jid));
     try { return await client.getInputEntity(id); }
     catch { await client.getDialogs({ limit: 300 }); return client.getInputEntity(id); }

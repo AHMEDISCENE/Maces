@@ -4713,7 +4713,7 @@ function deleteAccount() {
   } });
   input.addEventListener("input", () => { go.disabled = input.value.trim().toUpperCase() !== "DELETE"; });
   m.append(el("div", { class: "card del-card" }, el("h2", { text: "Delete your account?" }),
-    el("p", { class: "muted", text: "This unlinks WhatsApp and removes your wallets, calls, notes, alerts and settings from Maces. It can't be undone. Your WhatsApp chats and your wallets themselves are not touched." }),
+    el("p", { class: "muted", text: "This unlinks WhatsApp and Telegram and removes your wallets, calls, notes, alerts and settings from Maces. It can't be undone. Your chats and your wallets themselves are not touched." }),
     el("label", { class: "del-l" }, el("span", { text: "Type DELETE to confirm" }), input), err,
     el("div", { class: "row", style: "margin-top:16px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
   showDialog(m); setTimeout(() => input.focus(), 50);
@@ -4869,8 +4869,8 @@ async function openSettings(goTo = null) {
   // ---- Alerts ----
   const alerts = sec("alerts", "Alerts");
   if (al) {
-    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "WhatsApp alerts to yourself", checked: al.settings.enabled, disabled: judge });
-    const r1 = row("WhatsApp alerts to yourself", "Messages your own chat when a coin you hold moves a lot within a day, or its risk gets worse.", on);
+    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Alerts to yourself", checked: al.settings.enabled, disabled: judge });
+    const r1 = row("Alerts to yourself", "Messages your own chat when a coin you hold moves a lot within a day, or its risk gets worse: WhatsApp 'Message yourself', or Telegram Saved Messages if you only use Telegram.", on);
     on.addEventListener("change", () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: al.settings.movePct }).then(() => savedTick(r1)).catch((e) => { on.checked = !on.checked; toast(errText(e)); }));
     alerts.append(r1, row("What counts as a big move", "For the coins you hold, within a day.",
       numField({ value: al.settings.movePct, min: 5, max: 90, unit: "%", label: "Big move in percent", onSave: async (v) => { await api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: v }); al.settings.movePct = v; } })));
@@ -4933,7 +4933,7 @@ async function openSettings(goTo = null) {
   // ---- Leaving: sign out, or delete everything ----
   body.append(el("section", { class: "set-sec set-leave", "aria-label": "Sign out or delete your account" },
     row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: signOut })),
-    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: deleteAccount })),
+    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: deleteAccount })),
     el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.

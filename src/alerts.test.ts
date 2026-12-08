@@ -4,6 +4,7 @@ import { CoinGecko } from "./coingecko/client.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { WalletSync } from "./trades/sync.js";
+import type { TelegramManager } from "./telegram/manager.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
 
 // Personal alerts end to end: real Postgres, fake CoinGecko, fake WhatsApp. Test values only.
@@ -148,5 +149,17 @@ run("personal alerts", () => {
     expect((await alerts.history(u3, conv)).map((h) => h.callId)).toEqual([call]);
     await alerts.hideHistory(u3, conv, null);
     expect(await alerts.history(u3, conv)).toEqual([]);
+  });
+  it("with only Telegram linked, alerts go to the person's Telegram Saved Messages", async () => {
+    const tgSent: { to: string; body: string }[] = [];
+    const noWa = { status: () => ({ status: "idle", me: null }) } as unknown as WhatsAppManager;
+    const fakeTg = { status: () => ({ status: "connected", me: { pn: "777@tg", lid: null } }),
+      sendText: async (_u: number, to: string, body: string) => { tgSent.push({ to, body }); return "queued" as const; } } as unknown as TelegramManager;
+    const sync = new WalletSync(db, new CoinGecko({ apiKey: "test", fetchImpl: fakeCg, sleep: async () => {} }), quiet, async () => {});
+    const tgOnly = new AlertService(db, new CoinGecko({ apiKey: "test", fetchImpl: fakeCg, sleep: async () => {} }), sync, noWa, quiet, () => now, fakeTg);
+    await (tgOnly as unknown as { deliver: (u: number, t: string, k: string, b: string) => Promise<void> }).deliver(uid, WIF, "price_move", "Sample alert");
+    expect(tgSent).toEqual([{ to: "777@tg", body: "Sample alert" }]);
+    const last = (await db.query("SELECT delivery FROM alerts WHERE user_id = $1 ORDER BY id DESC LIMIT 1", [uid])).rows[0];
+    expect(last.delivery).toBe("queued");
   });
 });
