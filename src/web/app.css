@@ -3327,7 +3327,9 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .bot-btn.busy { opacity: .6; cursor: progress; }
 .bot-btn svg { flex: none; opacity: .7; }
 .bot-reply { padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--ink, #172b39) 18%, transparent); }
-.bot-cmds { display: flex; gap: 6px; overflow-x: auto; padding: 0 2px 8px; scrollbar-width: none; }
+.bot-cmds { display: flex; flex: none; gap: 6px; overflow-x: auto; margin: 8px 24px 0; padding: 2px; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.bot-cmds + .composer { margin-top: 8px; }
+@media (max-width: 640px) { .bot-cmds { margin: 6px 16px 0; } }
 .bot-cmds[hidden] { display: none; }
 .bot-cmds::-webkit-scrollbar { display: none; }
 .bot-cmd { flex: none; min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ink, #172b39) 8%, transparent); color: var(--ink, #172b39); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .2s ease-out; }

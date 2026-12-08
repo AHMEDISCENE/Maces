@@ -1360,9 +1360,12 @@ async function botBar() {
   if (id !== S.convoId) return;
   if (!r.isBot) { bar.hidden = true; return; }
   const cmds = r.commands.length ? r.commands : [{ command: "start", description: "Start the bot" }];
+  // The bar arrives after the messages, so it shrinks the list: keep the newest message in view.
+  const box = $("messages"), pinned = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   bar.replaceChildren(...cmds.map((x) => el("button", { type: "button", class: "bot-cmd", title: x.description || "/" + x.command,
     onclick: (ev) => sendBotText("/" + x.command, ev.currentTarget) }, "/" + x.command)));
   bar.hidden = false;
+  if (pinned) box.scrollTop = box.scrollHeight;
 }
 // ---- Telegram bots: their buttons work here as they do in Telegram ----
 function botButtons(m, showReply) {
