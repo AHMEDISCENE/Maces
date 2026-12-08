@@ -37,6 +37,8 @@ interface Session {
   error: string | null;
   me: PersonIds;
   names: Map<string, string>;
+  /** Senders already looked up: true for bots (Rick, Phanes, buy bots, trading bots...). */
+  bots: Map<string, boolean>;
   chats?: { at: number; list: DiscoveredChat[] } | null;
   online: Map<string, boolean>;
   sendChain: Promise<unknown>;
@@ -149,7 +151,7 @@ export class TelegramManager extends EventEmitter {
     try { saved = rows[0]?.session ? this.sealer.open(rows[0].session) : ""; } catch { saved = ""; }
     const s: Session = {
       client: null, status: "connecting", qr: null, qrExpiresAt: 0, hint: null, error: null, me: { pn: null, lid: null },
-      names: new Map(), online: new Map(), sendChain: Promise.resolve(), stopping: false,
+      names: new Map(), bots: new Map(), online: new Map(), sendChain: Promise.resolve(), stopping: false,
     };
     this.sessions.set(userId, s);
     const client = new TelegramClient(new StringSession(saved), this.api.id, this.api.hash, {
@@ -251,9 +253,17 @@ export class TelegramManager extends EventEmitter {
     const conversationId = await store.followedConversationId(this.db, userId, externalId);
     if (!conversationId) return; // not followed: ignored and never stored
     let senderName: string | null = null;
+    let fromBot = false;
     if (!m.out) {
-      senderName = (sender.pn && s.names.get(sender.pn)) || nameOfEntity(await m.getSender().catch(() => undefined)) || m.postAuthor || null;
+      const known = sender.pn ? s.names.get(sender.pn) : undefined;
+      const seen = sender.pn ? s.bots.get(sender.pn) : undefined;
+      const ent = known && seen !== undefined ? undefined : await m.getSender().catch(() => undefined);
+      fromBot = seen ?? (ent instanceof Api.User && !!ent.bot);
+      if (sender.pn) s.bots.set(sender.pn, fromBot);
+      senderName = known || nameOfEntity(ent) || m.postAuthor || null;
       if (senderName && sender.pn) s.names.set(sender.pn, senderName);
+      // Bots stay in the chat, marked as bots, so nobody mistakes a buy bot for a person.
+      if (fromBot && senderName && !senderName.endsWith(" (bot)")) senderName += " (bot)";
     }
     const stored = {
       conversationId,
@@ -265,7 +275,9 @@ export class TelegramManager extends EventEmitter {
       sentAt: m.date ? new Date(m.date * 1000) : new Date(),
     };
     const id = await store.saveMessage(this.db, stored);
-    if (id != null) this.emit("message", conversationId, { id, ...stored });
+    // A bot's message is shown, but never counted as a call: bots repeat contracts people post and
+    // post every buy, which would flood Top callers and use up the chat's token lookups.
+    if (id != null) this.emit("message", conversationId, { id, ...stored, fromBot });
   }
 
   private requireClient(userId: number): { s: Session; client: TelegramClient } {

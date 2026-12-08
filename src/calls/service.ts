@@ -26,6 +26,8 @@ export interface StoredMessage {
   senderName: string | null;
   body: string;
   sentAt: Date;
+  /** Sent by a bot (Telegram). Shown in the chat, never counted as a call. */
+  fromBot?: boolean;
 }
 
 /** Buy and Long win when the price rises; Short and Sell win when it falls. */
@@ -127,6 +129,7 @@ export class CallService extends EventEmitter {
 
   /** Called for every new stored chat message. Records a call for each real token it mentions. */
   async onMessage(m: StoredMessage): Promise<CallRow[]> {
+    if (m.fromBot) return [];
     const mentions = findTokenMentions(m.body);
     const calls: CallRow[] = [];
     for (const candidate of mentions) {
