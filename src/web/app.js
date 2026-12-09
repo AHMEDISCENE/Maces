@@ -2798,11 +2798,34 @@ function bigCard(cls, title, sub, fill, action) {
   const m = $("modal"); m.textContent = ""; card.setAttribute("aria-modal", "true");
   m.append(card); showDialog(m); return body;
 }
+// The big Top callers card: last 30 days, or any calendar month this chat has calls in.
+const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
+const monthName = (m) => MONTH_FMT.format(new Date(m + "-01T00:00:00Z"));
 function openBoardBig() {
   const b = S.board; if (!b || b.failed || !b.callers.length) return;
-  bigCard("xc-board", "Top callers", `Every call in this chat from the last ${b.days || 30} days`, (body) => {
+  const convo = S.convoId; let view = b, pick = null;
+  const subOf = () => pick ? `Every call in this chat in ${monthName(pick)}` : `Every call in this chat from the last ${b.days || 30} days`;
+  const body = bigCard("xc-board", "Top callers", subOf(), () => {}, infoDot("How calls are scored", SCORE_NOTE));
+  const sub = body.parentElement?.querySelector(".xc-top p");
+  const tabs = el("div", { class: "cf-tabs set-app-tabs xb-periods", role: "radiogroup", "aria-label": "Period" });
+  const out = el("div", { "aria-live": "polite" });
+  const choose = async (m) => {
+    if (m === pick) return; pick = m; drawTabs(); if (sub) sub.textContent = subOf();
+    if (m == null) { view = b; return drawList(); }
+    out.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
+    try {
+      const r = await api("GET", `/api/conversations/${convo}/scoreboard?month=${m}`);
+      if (pick !== m) return; view = Array.isArray(r?.callers) ? r : { callers: [], failed: true };
+    } catch { if (pick !== m) return; view = { callers: [], failed: true }; }
+    drawList();
+  };
+  const tab = (m, label) => el("button", { type: "button", role: "radio", class: "cf-tab" + (pick === m ? " on" : ""), "aria-checked": String(pick === m), onclick: () => choose(m) }, label);
+  const drawTabs = () => tabs.replaceChildren(tab(null, "30 days"), ...(b.months || []).map((m) => tab(m, monthName(m))));
+  function drawList() {
+    if (view.failed) return out.replaceChildren(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => { const m = pick; pick = undefined; choose(m); } }));
+    if (!view.callers.length) return out.replaceChildren(el("p", { class: "muted", text: "No priced calls in this period." }));
     const list = el("ol", { class: "board xb-list", "aria-label": "Top callers" });
-    b.callers.forEach((c, i) => {
+    view.callers.forEach((c, i) => {
       const avg = Number(c.avgPct); const losses = c.calls - c.wins;
       const pc = (v) => `${Number(v) > 0 ? "+" : ""}${v}%`;
       list.append(el("li", { class: "xb-row" + (c.isYou ? " you" : "") },
@@ -2817,8 +2840,12 @@ function openBoardBig() {
           el("span", { text: `${dirLabel(r.direction || "long")} ${r.symbol || "?"}` }), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
-    body.append(list);
-  }, infoDot("How calls are scored", SCORE_NOTE));
+    out.replaceChildren(list);
+  }
+  drawTabs(); drawList();
+  // One month only covers 30 days already: show the picker once there is more than that to see.
+  if ((b.months || []).length > 1) body.append(tabs);
+  body.append(out);
 }
 let alertsBig = null;
 function openAlertsBig() {

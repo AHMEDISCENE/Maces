@@ -276,5 +276,11 @@ run("workspace", () => {
     expect(Array.isArray(callers)).toBe(true);
     for (const c of callers) { expect(c.calls).toBeGreaterThan(0); expect(c.winRatePct).toBeGreaterThanOrEqual(0); expect(c.winRatePct).toBeLessThanOrEqual(100); }
     expect((await req("Ada", "GET", "/api/conversations/999999/scoreboard")).statusCode).toBe(404);
+    expect(Array.isArray(r.json().months)).toBe(true);
+    const month = new Date().toISOString().slice(0, 7);
+    const m = await req("Ada", "GET", `/api/conversations/${convoId}/scoreboard?month=${month}`);
+    expect(m.statusCode).toBe(200);
+    expect(m.json().month).toBe(month);
+    expect((await req("Ada", "GET", `/api/conversations/${convoId}/scoreboard?month=2026-13`)).statusCode).toBe(400);
   });
 });

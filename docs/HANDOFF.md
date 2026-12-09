@@ -45,6 +45,7 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
+- Top callers by month: the big card has period chips (30 days, then each month with calls; UTC months). `GET /api/conversations/:id/scoreboard?month=YYYY-MM` returns `months` too. Chips show once a chat has calls in 2+ months.
 - No risk tag on SOL, USDC or USDT when paying; the portfolio name wraps clear of the close button.
 - Settings: chat options sit in one even row (open chat, unfollow, unpin calls).
 - Send to: explains why a member can't be paid.

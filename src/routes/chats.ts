@@ -541,14 +541,17 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   // ---- Messages: text only, since the viewer followed the chat ----
   // Calls: tokens posted in this chat, how they did since, and who followed them.
   // Who calls well here: results of every call in the last 30 days, by caller.
-  app.get<{ Params: { id: string } }>("/api/conversations/:id/scoreboard", async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { month?: string } }>("/api/conversations/:id/scoreboard", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.calls) return { callers: [], days: 30 };
-    return { callers: await ctx.calls.scoreboard(p.data.id, uid, 30), days: 30, attribution: "Data by CoinGecko" };
+    const month = req.query.month;
+    if (month != null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return reply.code(400).send({ error: "Pick a month like 2026-11" });
+    if (!ctx.calls) return { callers: [], days: 30, months: [] };
+    const [callers, months] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month), ctx.calls.callMonths(p.data.id)]);
+    return { callers, days: 30, month: month ?? null, months, attribution: "Data by CoinGecko" };
   });
 
   /** One chat's calls as the viewer sees them: prices now, and follows only where that person shares. */

@@ -294,7 +294,18 @@ export class CallService extends EventEmitter {
    * result (a short gains when the price falls). Ended calls use the price when they were unpinned;
    * live and expired ones use the price now. Callers are grouped by Maces account, else WhatsApp id.
    */
-  async scoreboard(conversationId: number, viewerId: number, days = 30) {
+  /** Calendar months (UTC, "YYYY-MM") that have priced calls in this chat, newest first, up to 12. */
+  async callMonths(conversationId: number): Promise<string[]> {
+    const { rows } = await this.db.query<{ m: string }>(
+      `SELECT DISTINCT to_char(called_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m FROM calls
+       WHERE conversation_id = $1 AND price_at_call_usd > 0 ORDER BY m DESC LIMIT 12`, [conversationId]);
+    return rows.map((r) => r.m);
+  }
+
+  /** Results by caller, for the last `days` days or, with `month` ("YYYY-MM", UTC), that calendar month. */
+  async scoreboard(conversationId: number, viewerId: number, days = 30, month?: string) {
+    let from = new Date(this.now() - days * 86400_000), to = new Date(this.now() + 86400_000);
+    if (month) { const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)); from = new Date(Date.UTC(y, mo - 1, 1)); to = new Date(Date.UTC(y, mo, 1)); }
     const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; symbol: string | null; token_address: string;
       direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date; pic_jid: string | null; avatar: string | null }>(
       `SELECT COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
@@ -307,9 +318,9 @@ export class CallService extends EventEmitter {
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
        LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
-       WHERE c.conversation_id = $1 AND c.called_at > $2 AND c.price_at_call_usd > 0
+       WHERE c.conversation_id = $1 AND c.called_at >= $2 AND c.called_at < $4 AND c.price_at_call_usd > 0
        ORDER BY c.called_at DESC LIMIT 500`,
-      [conversationId, new Date(this.now() - days * 86400_000), viewerId],
+      [conversationId, from, viewerId, to],
     );
     const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
     const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();

@@ -3483,3 +3483,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 /* Portfolio drawer: the name never runs under the close button */
 .drawer.pnl .head { padding-right: 48px; }
 .drawer.pnl .head h2 { overflow-wrap: anywhere; }
+
+/* Top callers: pick the last 30 days or one month; scrolls sideways when there are many months */
+.xb-periods { display: flex; max-width: 100%; overflow-x: auto; margin: 0 0 12px; scrollbar-width: none; }
+.xb-periods .cf-tab { flex: none; white-space: nowrap; }
