@@ -3,8 +3,12 @@
  * private key") and delete it a minute later in Telegram; Maces would otherwise keep a copy. Each
  * secret is swapped for a note before the message reaches the database. The rest of the message stays.
  */
-export const HIDDEN = "[private key hidden by Maces, open Telegram to see it]";
-export const HIDDEN_SEED = "[secret phrase hidden by Maces, open Telegram to see it]";
+export type App = "telegram" | "whatsapp";
+const APP_NAME: Record<App, string> = { telegram: "Telegram", whatsapp: "WhatsApp" };
+export const hiddenKey = (app: App = "telegram") => `[private key hidden by Maces, open ${APP_NAME[app]} to see it]`;
+export const hiddenSeed = (app: App = "telegram") => `[secret phrase hidden by Maces, open ${APP_NAME[app]} to see it]`;
+export const HIDDEN = hiddenKey();
+export const HIDDEN_SEED = hiddenSeed();
 
 const B58 = "1-9A-HJ-NP-Za-km-z";
 // A Solana private key: 64 bytes in base58, 85 to 88 characters. Same length as a transaction
@@ -19,7 +23,9 @@ const TALKS_KEY = /private\s*key|secret|export|\bpk\b/i;
 const TALKS_SEED = /seed|recovery|mnemonic|secret\s*phrase|passphrase/i;
 const SEED = /(?:(?:\b\d{1,2}[.)]\s*)?\b[a-z]{3,8}\b[ \t,]*\n?[ \t]*){12,24}/g;
 
-export function hideSecrets(body: string): string {
+/** `app` is where the message came from, so the note points to the right app. */
+export function hideSecrets(body: string, app: App = "telegram"): string {
+  const HIDDEN = hiddenKey(app), HIDDEN_SEED = hiddenSeed(app);
   if (body.length < 60 && !TALKS_SEED.test(body)) return body;
   let out = body.replace(SOL_KEY, HIDDEN).replace(BYTE_KEY, HIDDEN);
   if (TALKS_KEY.test(out)) out = out.replace(HEX_KEY, HIDDEN);

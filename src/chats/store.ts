@@ -70,6 +70,13 @@ export async function followedConversationId(db: Db, userId: number, externalId:
   return rows[0]?.id ?? null;
 }
 
+/** Hide wallet secrets, with a note naming the app this chat is on. Skips the lookup when there's nothing to hide. */
+async function hideFor(db: Db, conversationId: number, body: string): Promise<string> {
+  if (hideSecrets(body) === body) return body;
+  const { rows } = await db.query<{ platform: "telegram" | "whatsapp" }>("SELECT platform FROM conversations WHERE id = $1", [conversationId]);
+  return hideSecrets(body, rows[0]?.platform ?? "whatsapp");
+}
+
 export async function saveMessage(
   db: Db,
   m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date;
@@ -78,7 +85,7 @@ export async function saveMessage(
   // Returns the new row id, or null when the message was already stored (e.g. two followers got it).
   // A wallet key in the text is swapped for a note first; this changes the caller's copy on purpose,
   // so nothing passed on after saving (live updates, call checks) carries the key either.
-  m.body = hideSecrets(m.body);
+  m.body = await hideFor(db, m.conversationId, m.body);
   const r = await db.query<{ id: number }>(
     `INSERT INTO messages (conversation_id, wa_id, sender_pn, sender_lid, sender_name, body, kind, sent_at, markup, ext_owner, ext_msg_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (conversation_id, wa_id) DO NOTHING RETURNING id::int AS id`,
@@ -109,7 +116,7 @@ export async function updateMessage(
   db: Db, conversationId: number, where: { waId: string } | { owner: number; msgId: number },
   m: { body: string; kind: "text" | "placeholder"; markup: unknown },
 ): Promise<boolean> {
-  m = { ...m, body: hideSecrets(m.body) };
+  m = { ...m, body: await hideFor(db, conversationId, m.body) };
   const r = "waId" in where
     ? await db.query("UPDATE messages SET body = $3, kind = $4, markup = $5 WHERE conversation_id = $1 AND wa_id = $2", [conversationId, where.waId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null])
     : await db.query("UPDATE messages SET body = $4, kind = $5, markup = $6 WHERE conversation_id = $1 AND ext_owner = $2 AND ext_msg_id = $3", [conversationId, where.owner, where.msgId, m.body, m.kind, m.markup ? JSON.stringify(m.markup) : null]);

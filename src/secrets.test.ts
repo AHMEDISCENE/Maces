@@ -6,6 +6,9 @@ const SOL_KEY = "4Z7cXSyeFR8wNGMVXUE1TwtKn5D5Vu7FzEv69dokLv7KrQk7h6pu4LF8ZRR9yQB
 const SIG = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
 
 describe("hideSecrets", () => {
+  it("names the app the message came from", () => {
+    expect(hideSecrets(`Your private key: ${SOL_KEY}`, "whatsapp")).toBe("Your private key: [private key hidden by Maces, open WhatsApp to see it]");
+  });
   it("hides a Solana private key and keeps the rest", () => {
     expect(hideSecrets(`Your private key:\n${SOL_KEY}\n\nThis message will be deleted.`))
       .toBe(`Your private key:\n${HIDDEN}\n\nThis message will be deleted.`);
@@ -43,7 +46,7 @@ describe.skipIf(!url)("stored messages", () => {
     const db = createPool(url!);
     await migrate(db);
     const u = (await db.query<{ id: number }>("INSERT INTO users (display_name) VALUES ('Sample') RETURNING id::int AS id")).rows[0]!.id;
-    const c = (await db.query<{ id: number }>("INSERT INTO conversations (external_id, kind, title) VALUES ($1, 'direct', 'Sample bot') RETURNING id::int AS id", [`t${Date.now()}`])).rows[0]!.id;
+    const c = (await db.query<{ id: number }>("INSERT INTO conversations (platform, external_id, kind, title) VALUES ('telegram', $1, 'direct', 'Sample bot') RETURNING id::int AS id", [`t${Date.now()}`])).rows[0]!.id;
     const base = { conversationId: c, sender: { pn: "1@tg", lid: null }, kind: "text" as const, sentAt: new Date(), extOwner: u };
     await store.saveMessage(db, { ...base, waId: "a", senderName: "Sample (bot)", body: `key ${SOL_KEY}`, extMsgId: 1 });
     await store.saveMessage(db, { ...base, waId: "b", senderName: "Sample person", body: "hi", extMsgId: 2 });
