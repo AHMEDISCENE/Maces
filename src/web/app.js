@@ -5196,11 +5196,11 @@ async function openSettings(goTo = null) {
     row("Read past swaps", "Look back through older transactions for swaps made before you joined.", pastBtn),
     row("WhatsApp", wa?.status === "connected" ? ["Linked", "Maces reads only the chats you follow."] : ["Not linked"],
       wa?.status === "connected"
-        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/whatsapp/disconnect"); S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
+        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; try { await api("POST", "/api/whatsapp/disconnect"); } catch (e) { return toast(errText(e)); } S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", onclick: openLinkWa })),
     tgOn() ? row("Telegram", S.tg.status === "connected" ? ["Linked", "Maces reads only the chats you follow."] : ["Not linked"],
       S.tg.status === "connected"
-        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; await api("POST", "/api/telegram/disconnect"); S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
+        ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; try { await api("POST", "/api/telegram/disconnect"); } catch (e) { return toast(errText(e)); } S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", disabled: judge, onclick: openLinkTg })) : "",
     judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))));
 

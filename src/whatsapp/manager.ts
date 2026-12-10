@@ -813,10 +813,12 @@ export class WhatsAppManager extends EventEmitter {
     if (s) {
       s.stopping = true;
       try {
-        await s.sock?.logout();
+        // Don't wait forever on a dead socket: unlink here after 5 s whatever WhatsApp says.
+        await Promise.race([s.sock?.logout(), new Promise((r) => setTimeout(r, 5000))]);
       } catch {
         /* already closed */
       }
+      try { s.sock?.end(undefined); } catch { /* already closed */ }
       s.sock = null;
       s.status = "logged_out";
     }

@@ -631,8 +631,10 @@ export class TelegramManager extends EventEmitter {
     const s = this.sessions.get(userId);
     if (s) {
       s.stopping = true;
-      if (s.client && s.status === "connected") await s.client.invoke(new Api.auth.LogOut()).catch(() => {});
-      await s.client?.destroy().catch(() => {});
+      // Don't wait forever on a stuck connection: unlink here after 5 s whatever Telegram says.
+      const capped = (p: Promise<unknown> | undefined) => Promise.race([p?.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+      if (s.client && s.status === "connected") await capped(s.client.invoke(new Api.auth.LogOut()));
+      await capped(s.client?.destroy());
       s.client = null;
       s.status = "logged_out";
     }
