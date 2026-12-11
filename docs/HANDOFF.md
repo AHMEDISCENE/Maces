@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Confined popout blur to the panel surface and restored the visible pane-switch label. Live device verification is pending.
+
 - **11 Dec 2026:** Overview and Settings portfolio rows load coin logos, normalizing native SOL and sharing concurrent logo lookups. Chats gain an unread boundary and a jump-to-latest button. Kebab sharing text is shorter, pane switching uses opposing arrows, and popout backgrounds are blurred. Local previews checked; live phone verification pending.
 
 - **11 Dec 2026:** Mobile Follow more chats uses the same people icon as desktop, with each theme's accent color and a raised shadow. Local phone and desktop previews checked; live phone verification pending.

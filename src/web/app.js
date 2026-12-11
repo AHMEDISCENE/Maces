@@ -1218,7 +1218,7 @@ function applyTextSize(z) {
 applyTextSize(Number(localStorage.getItem("maces.textSize")) || 1);
 // Add chats from whichever app is linked; with neither linked, start by linking one.
 for (const id of ["btn-add-chats", "btn-follow"]) $(id).addEventListener("click", () => (S.wa?.status === "connected" || S.tg?.status === "connected" ? openAddChats() : openLinkWa()));
-function swapLabel() { const b = $("btn-swap"), label = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; b.setAttribute("aria-label", label); b.title = label; }
+function swapLabel() { const b = $("btn-swap"), label = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; b.querySelector("b").textContent = label; b.title = label; }
 // ---- Search this chat's messages (from the ⋮ menu). Results list under the bar; tap one to jump to it. ----
 let mfSeq = 0, mfT = 0;
 function openMsgFind() { closeMenu(); $("msg-find").hidden = false; $("msg-find-q").focus(); }
@@ -1268,8 +1268,9 @@ function toggleMenu(e) {
   e.stopPropagation();
   const m = $("chat-menu"), btn = e.currentTarget, open = m.hidden;
   if (!open) return closeMenu();
+  swapLabel();
   m.querySelector(".menu-h").textContent = S.convos.find((c) => c.id === S.convoId)?.title || "This chat";
-  m.hidden = false; $("menu-dim").hidden = false; btn.setAttribute("aria-expanded", "true");
+  m.hidden = false; btn.setAttribute("aria-expanded", "true");
   const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = Math.max(8, innerWidth - r.right) + "px";
   if (e.detail === 0) menuItems()[0]?.focus();
 }
