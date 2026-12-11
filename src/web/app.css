@@ -3765,3 +3765,4 @@ body.term-on { overflow: hidden; }
 @media (max-width: 640px) { .pin-row > .pin-go { grid-column: 1 / -1; } }
 .pl-every { height: 32px; }
 .set-push-kinds { padding-left: 12px; border-left: 2px solid var(--line, rgba(127,127,127,.25)); margin-left: 4px; }
+.set-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

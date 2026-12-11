@@ -542,6 +542,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.post("/api/push/test", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
+    // ?later=1: wait 15 seconds, so you can close Maces and check notifications arrive while it's closed.
+    if ((req.query as { later?: string }).later) {
+      const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM push_subs WHERE user_id = $1", [uid]);
+      setTimeout(() => void pushNow([uid], "test", { title: "Maces", body: "Works with Maces closed too.", tag: "test", url: "/" }).catch(() => {}), 15_000).unref();
+      return { devices: rows[0]?.n ?? 0, sent: rows[0]?.n ?? 0, failed: [], later: true };
+    }
     const r = await pushNow([uid], "test", { title: "Maces", body: "Notifications work on this device.", tag: "test", url: "/" });
     return { devices: r.length, sent: r.filter((x) => x.ok).length, failed: r.filter((x) => !x.ok).map((x) => x.code ?? 0) };
   });

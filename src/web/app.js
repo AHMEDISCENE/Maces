@@ -696,7 +696,8 @@ function notifySection(sec, row) {
   const kinds = el("div", { class: "set-push-kinds" });
   const test = el("button", { type: "button", class: "btn small", text: "Send a test", onclick: async () => { try { const r = await api("POST", "/api/push/test"); const mine = await pushSub().catch(() => null);
     toast(!r.devices ? "No device is turned on. Switch 'On this device' off and on again" : !mine ? `Sent to ${r.devices} other device${r.devices > 1 ? "s" : ""}, but not this one. Switch 'On this device' off and on again` : r.failed.length ? `Sent to ${r.sent} of ${r.devices} devices (error ${r.failed.join(", ")})` : `Sent to ${r.devices} device${r.devices > 1 ? "s" : ""}. It should appear in a few seconds`); } catch (e) { toast(errText(e)); } } });
-  const testRow = row("Check it works", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings.", test);
+  const later = el("button", { type: "button", class: "btn small", text: "Test in 15 s", onclick: async () => { try { await api("POST", "/api/push/test?later=1"); toast("Now close or minimise Maces. The test arrives in 15 seconds"); } catch (e) { toast(errText(e)); } } });
+  const testRow = row("Check it works", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings. \"Test in 15 s\" lets you close Maces first.", el("span", { class: "set-btns" }, test, later));
   box.append(mainRow, kinds);
   let prefs = {};
   const drawKinds = () => {
