@@ -50,11 +50,13 @@ export class Push {
       const n = typeof note === "function" ? note(s.preview) : note;
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ kind, ...n }), { TTL: 3600, urgency: "high" });
+        await this.db.query("UPDATE push_subs SET last_ok_at = now(), last_error = NULL WHERE id = $1", [s.id]);
         return { host, ok: true };
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
         if (code === 404 || code === 410) await this.db.query("DELETE FROM push_subs WHERE id = $1", [s.id]);
-        else this.log.warn({ err: String(e).slice(0, 200), code }, "push failed");
+        else await this.db.query("UPDATE push_subs SET last_error = $2 WHERE id = $1", [s.id, code ?? 0]);
+        if (code !== 404 && code !== 410) this.log.warn({ err: String(e).slice(0, 200), code }, "push failed");
         return { host, ok: false, code };
       }
     }));

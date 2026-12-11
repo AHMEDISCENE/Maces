@@ -520,7 +520,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (uid == null) return;
     const { rows } = await db.query<{ p: Record<string, boolean>; n: number }>(
       "SELECT push_prefs AS p, (SELECT count(*)::int FROM push_subs WHERE user_id = $1) AS n FROM users WHERE id = $1", [uid]);
-    return { publicKey: pushKey(), prefs: rows[0]?.p ?? {}, devices: rows[0]?.n ?? 0 };
+    const ep = typeof (req.query as { endpoint?: string }).endpoint === "string" ? (req.query as { endpoint: string }).endpoint : null;
+    const me = ep ? (await db.query<{ ok: Date | null; err: number | null }>("SELECT last_ok_at AS ok, last_error AS err FROM push_subs WHERE user_id = $1 AND endpoint = $2", [uid, ep])).rows[0] : undefined;
+    return { publicKey: pushKey(), prefs: rows[0]?.p ?? {}, devices: rows[0]?.n ?? 0, thisDevice: me ? { lastOkAt: me.ok, lastError: me.err } : null };
   });
   app.post("/api/push/subscribe", async (req, reply) => {
     const uid = requireUser(req, reply);

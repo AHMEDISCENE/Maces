@@ -695,14 +695,18 @@ function notifySection(sec, row) {
   const mainRow = row("On this device", "Off by default. Your browser asks once for permission.", main);
   const kinds = el("div", { class: "set-push-kinds" });
   const test = el("button", { type: "button", class: "btn small", text: "Send a test", onclick: async () => { try { const r = await api("POST", "/api/push/test"); const mine = await pushSub().catch(() => null);
-    toast(!r.devices ? "No device is turned on. Switch 'On this device' off and on again" : !mine ? `Sent to ${r.devices} other device${r.devices > 1 ? "s" : ""}, but not this one. Switch 'On this device' off and on again` : r.failed.length ? `Sent to ${r.sent} of ${r.devices} devices (error ${r.failed.join(", ")})` : `Sent to ${r.devices} device${r.devices > 1 ? "s" : ""}. It should appear in a few seconds`); } catch (e) { toast(errText(e)); } } });
+    recheck(); toast(!r.devices ? "No device is turned on. Switch 'On this device' off and on again" : !mine ? `Sent to ${r.devices} other device${r.devices > 1 ? "s" : ""}, but not this one. Switch 'On this device' off and on again` : r.failed.length ? `Sent to ${r.sent} of ${r.devices} devices (error ${r.failed.join(", ")})` : `Sent to ${r.devices} device${r.devices > 1 ? "s" : ""}. It should appear in a few seconds`); } catch (e) { toast(errText(e)); } } });
   const later = el("button", { type: "button", class: "btn small", text: "Test in 15 s", onclick: async () => { try { await api("POST", "/api/push/test?later=1"); toast("Now close or minimise Maces. The test arrives in 15 seconds"); } catch (e) { toast(errText(e)); } } });
+  const status = el("p", { class: "muted small", "aria-live": "polite" });
+  const lastSent = (d) => { status.textContent = !d ? "" : d.lastError ? `Last try for this device failed (error ${d.lastError}). Switch 'On this device' off and on again.` : d.lastOkAt ? `Last notification for this device was handed to your phone's push service ${noteWhen(d.lastOkAt)}. If it didn't show, your phone held it back.` : "Nothing sent to this device yet."; };
+  const recheck = () => setTimeout(async () => { const sub = await pushSub().catch(() => null); if (sub) lastSent((await api("GET", "/api/push?endpoint=" + encodeURIComponent(sub.endpoint)).catch(() => ({}))).thisDevice); }, 2500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && status.isConnected) recheck(); });
   const testRow = row("Check it works", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings. \"Test in 15 s\" lets you close Maces first.", el("span", { class: "set-btns" }, test, later));
   box.append(mainRow, kinds);
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(testRow, ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(testRow, status, ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
@@ -710,8 +714,9 @@ function notifySection(sec, row) {
     }));
   };
   (async () => {
-    try { const r = await api("GET", "/api/push"); prefs = r.prefs || {}; box.dataset.key = r.publicKey || ""; } catch { /* shown as off */ }
-    main.checked = Notification.permission === "granted" && !!(await pushSub().catch(() => null));
+    const sub = await pushSub().catch(() => null);
+    try { const r = await api("GET", "/api/push" + (sub ? "?endpoint=" + encodeURIComponent(sub.endpoint) : "")); prefs = r.prefs || {}; box.dataset.key = r.publicKey || ""; lastSent(r.thisDevice); } catch { /* shown as off */ }
+    main.checked = Notification.permission === "granted" && !!sub;
     drawKinds();
   })();
   main.addEventListener("change", async () => {
