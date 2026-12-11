@@ -1358,6 +1358,7 @@ function renderShareChip() {
   const state = paused ? "paused" : me.summary ? "on" : "off";
   b.hidden = false; b.dataset.state = state;
   b.querySelector("b").textContent = { on: "Stop sharing here", paused: "Resume sharing", off: "Share here" }[state];
+  b.querySelector("small").textContent = { on: "This chat sees your portfolio now", paused: "Sharing is paused in every chat", off: "This chat can't see your portfolio" }[state];
 
 }
 $("btn-share-here").addEventListener("click", async () => {
