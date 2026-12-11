@@ -45,14 +45,14 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
-- Market terminal (full-screen, live). Desktop: the Explore buttons (Overview header and the Market card) open it straight away. Phone: Explore opens the drawer, then "Full view".
+- Market terminal (full-screen, live). Opened from the Explore button on the Market card. A "Compact" switch (on by default) keeps Explore in the side panel; turning it off opens the full-screen terminal, and the choice is saved on the device (`maces.exploreFull`). The Overview header no longer has an Explore button.
   - One sortable table: price, 5m / 1h / 6h / 24h change, liquidity, 24h volume, FDV, buys/sells, age, risk tag, then Buy, Pin, Alert, Copy. The token column stays pinned while the table scrolls sideways on phones.
   - Live: refreshes every 30 s while the tab is visible ("Live · Ns ago"), a changed price flashes for 0.3 s. Esc closes it. The small Explore list in the drawer also refreshes itself every 30 s now.
   - Watchlist tab: the star on any row (kept in the browser, up to 30 coins), served by `GET /api/market/watch?a=addr,addr` (CoinGecko tokens/multi with top pools, cached 30 s).
   - Compare: tick up to 3 rows, then Compare. Chart of % change from the start of 1D or 1W (one shared scale, direct end labels, legend, hover crosshair) and a side-by-side table with Buy for each.
   - Actions open the normal Market drawer over the terminal; closing it returns to the terminal.
   - Buy, Pin, Alert and Copy stay pinned on the right; the numbers scroll under them (icon-only on phones).
-  - Compact switch (on by default): tighter rows, ticker only. The choice is saved on the device (`maces.termCompact`) and kept for every visit.
+  - Phones: once you swipe the table sideways, the name column scrolls away so the numbers get the room; it comes back at the left edge.
 - Settings: "Offer to buy after pinning" switch (Trading) and Text size, Small to Larger (Appearance). Both are kept in the browser.
 - Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks). Opened from the Explore button in the Overview header on desktop, or the Explore button on the Market card on phones:
   - Tabs: Trending, New, Gainers, Volume, with a 5m/1h/6h/24h window for Trending and Gainers.

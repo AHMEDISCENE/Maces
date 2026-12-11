@@ -1028,10 +1028,9 @@ queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
 $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
-queueMicrotask(() => { $("ov-explore").prepend(icon("chart", 16)); $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
+queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
-$("ov-explore").addEventListener("click", () => { EXP.view = "explore"; if (wide.matches) openTerminal(); else openMarket(); });
-$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (wide.matches) openTerminal(); else openMarket(); });
+$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
@@ -3654,12 +3653,11 @@ function openTerminal() {
   const head = el("header", { class: "tm-head" },
     el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
     el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }),
-      el("label", { class: "ex-safer tm-compact" }, el("input", { type: "checkbox", role: "switch", "aria-label": "Compact view", checked: termCompact(),
-        onchange: (ev) => { localStorage.setItem("maces.termCompact", ev.target.checked ? "1" : "0"); root.classList.toggle("compact", ev.target.checked); } }), el("span", { text: "Compact" })),
+      compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
       filter));
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
-  const root = el("div", { class: "term" + (termCompact() ? " compact" : ""), id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
+  const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small", text: "Tick the box beside up to 3 coins to compare them. Live from CoinGecko, refreshed every 30 seconds. Not financial advice." }));
   TERM.el = { root, head, wrap, bar, live, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
@@ -3683,8 +3681,13 @@ function drawLive() {
   TERM.el.live.lastChild.textContent = s == null ? "Loading…" : TERM.failed ? "Offline · retrying" : s < 5 ? "Live · just now" : `Live · ${s}s ago`;
   TERM.el.live.classList.toggle("off", !!TERM.failed);
 }
-// Compact is the default; the choice is remembered on this device for every visit.
-const termCompact = () => localStorage.getItem("maces.termCompact") !== "0";
+// Compact (the default) keeps Explore in the side panel; off opens it full screen. Remembered on this device for every visit.
+const exploreCompact = () => localStorage.getItem("maces.exploreFull") !== "1";
+function compactSwitch(on, go) {
+  return el("label", { class: "ex-safer tm-compact", title: "Compact keeps Explore in the side panel. Turn it off for the full-screen view." },
+    el("input", { type: "checkbox", role: "switch", "aria-label": "Compact view", checked: on,
+      onchange: (ev) => { localStorage.setItem("maces.exploreFull", ev.target.checked ? "0" : "1"); go(); } }), el("span", { text: "Compact" }));
+}
 function drawCtrl() {
   const c = TERM.el.ctrl; const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
   const go = () => { TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
@@ -3763,7 +3766,9 @@ function drawTerm() {
   const table = el("table", { class: "tm-table" },
     el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);
   const scroll = TERM.el.wrap.firstChild?.scrollLeft || 0;
-  const box = el("div", { class: "tm-scroll" }, table);
+  const box = el("div", { class: "tm-scroll" + (scroll > 8 ? " scrolled" : "") }, table);
+  // Phones: once you swipe sideways, the name column lets go and scrolls away, so the numbers get the room.
+  box.addEventListener("scroll", () => box.classList.toggle("scrolled", box.scrollLeft > 8), { passive: true });
   TERM.el.wrap.replaceChildren(box); box.scrollLeft = scroll;
   TERM.prev = new Map(TERM.rows.map((x) => [x.address, num(x.priceUsd)]));
   // Picked rows stay current with the newest numbers.
@@ -3938,7 +3943,7 @@ async function openMarket(query, address, focus) {
     const saferEl = el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
       infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe. Open a token for every risk check."));
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
-    const full = el("button", { type: "button", class: "link small ex-full", onclick: () => { closeDrawer(); openTerminal(); } }, icon("expand", 14), "Full view");
+    const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
     pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, saferEl, full), list);
     const key = `${EXP.tab}|${EXP.w}|${EXP.safer}`;
     let rows = EXP.cache[key] && Date.now() - EXP.cache[key].at < 30_000 ? EXP.cache[key].rows : null;

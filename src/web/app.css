@@ -3564,7 +3564,7 @@ html[data-fs] .menu { max-width: calc(100vw / var(--z) - 16px); }
 /* ---- Market terminal: Explore in full screen ---- */
 :root, [data-theme="blue"], [data-theme="pistachio"] { --cmp-1: #257de0; --cmp-2: #00b894; --cmp-3: #6a4ce2; }
 [data-theme="night"] { --cmp-1: #338ced; --cmp-2: #00a888; --cmp-3: #9887ef; }
-.ex-full { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.ex-bar .tm-compact { margin-left: 12px; }
 body.term-on { overflow: hidden; }
 .term { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); padding: 14px 16px 8px; gap: 10px; }
 .tm-head { display: flex; flex-direction: column; gap: 10px; }
@@ -3624,15 +3624,6 @@ body.term-on { overflow: hidden; }
 .tm-acts-in { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .tm-acts .ex-buy { margin-right: 4px; }
 .tm-compact { margin-left: 0; }
-/* Compact: tighter rows, icon-only Buy, smaller tools. */
-.term.compact .tm-table td { padding-top: 3px; padding-bottom: 3px; }
-.term.compact .tm-table td.tm-acts { padding: 2px 6px; }
-.term.compact .tm-lead { padding-top: 2px !important; padding-bottom: 2px !important; }
-.term.compact .tm-tok-t .muted { display: none; }
-.term.compact .tm-tok .mk-icon { width: 26px; height: 26px; min-width: 26px; font-size: 12px; }
-.term.compact .tm-acts .ex-buy { height: 28px; min-height: 0; padding: 0 10px; gap: 4px; }
-.term.compact .tm-acts .nt-tool { width: 28px; height: 28px; }
-.term.compact .tm-star { width: 24px; height: 24px; }
 .tm-foot { margin: 0; text-align: center; }
 .tm-cmpbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-m, 14px); }
 .tm-cmpbar[hidden] { display: none; }
@@ -3676,6 +3667,7 @@ body.term-on { overflow: hidden; }
   .tm-ctrl-l .ex-tabs .cf-tab { flex: none; }
   .tm-filter { width: 100%; }
   .tm-lead-in { min-width: 0; width: 36vw; }
+  .tm-scroll.scrolled .tm-lead, .tm-scroll.scrolled th.tm-sym { position: static; }
   .tm-compact { align-self: flex-end; margin-top: -2px; }
   /* Phones: the pinned actions are icon-only so the numbers keep room to scroll. */
   .tm-buy-t { display: none; }
