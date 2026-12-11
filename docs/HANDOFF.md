@@ -52,14 +52,14 @@ Point the test database URL at any local Postgres you have.
   - Compare: tick up to 3 rows, then Compare. Chart of % change from the start of 1D or 1W (one shared scale, direct end labels, legend, hover crosshair) and a side-by-side table with Buy for each.
   - Actions open the normal Market drawer over the terminal; closing it returns to the terminal.
   - Desktop: Buy, Pin, Alert and Copy stay pinned on the right; the numbers scroll under them.
+  - "Safer only" was removed (not needed); the Compact switch sits where it was, in both the side panel and the terminal.
   - Phones: each row keeps only a pinned one-tap Buy. Tapping a coin opens an action sheet: Buy, Open, Pin call, Alert, Copy, Watch, Compare.
   - Phones: once you swipe the table sideways, the name column scrolls away so the numbers get the room; it comes back at the left edge.
 - Settings: "Offer to buy after pinning" switch (Trading) and Text size, Small to Larger (Appearance). Both are kept in the browser.
 - Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks). Opened from the Explore button in the Overview header on desktop, or the Explore button on the Market card on phones:
   - Tabs: Trending, New, Gainers, Volume, with a 5m/1h/6h/24h window for Trending and Gainers.
-  - "Safer only" is off by default. When on, it sends `checks=no_honeypot,good_gt_score` and `reserve_in_usd_min=50000`.
   - Every row has Buy (opens the swap with a live quote), Pin call, Price alert and Copy contract. Tapping the row opens the full token page, and "Back to Explore" returns.
-  - Server: `GET /api/market/explore?tab&w&safer`, from CoinGecko Pools Megafilter (Analyst plan). One shared copy per combination, cached 60 s; the app keeps its own copy for 30 s.
+  - Server: `GET /api/market/explore?tab&w`, from CoinGecko Pools Megafilter (Analyst plan). One shared copy per combination, cached 60 s; the app keeps its own copy for 30 s.
   - The New tab replaces the old radar button. `/api/market/new-pools` still exists but nothing in the app uses it.
 - Swap sheet:
   - Route: each quote shows where it goes (for example "Raydium CLMM 71% + Whirlpool 29%"), from Jupiter's `routePlan`.

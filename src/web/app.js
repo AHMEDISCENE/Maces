@@ -3653,7 +3653,6 @@ function openTerminal() {
   const head = el("header", { class: "tm-head" },
     el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
     el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }),
-      compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
       filter));
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
@@ -3685,7 +3684,7 @@ function drawLive() {
 // Compact (the default) keeps Explore in the side panel; off opens it full screen. Remembered on this device for every visit.
 const exploreCompact = () => localStorage.getItem("maces.exploreFull") !== "1";
 function compactSwitch(on, go) {
-  return el("label", { class: "ex-safer tm-compact", title: "Compact keeps Explore in the side panel. Turn it off for the full-screen view." },
+  return el("label", { class: "ex-switch tm-compact", title: "Compact keeps Explore in the side panel. Turn it off for the full-screen view." },
     el("input", { type: "checkbox", role: "switch", "aria-label": "Compact view", checked: on,
       onchange: (ev) => { localStorage.setItem("maces.exploreFull", ev.target.checked ? "0" : "1"); go(); } }), el("span", { text: "Compact" }));
 }
@@ -3693,24 +3692,22 @@ function drawCtrl() {
   const c = TERM.el.ctrl; const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
   const go = () => { TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
   const timed = EXP.tab === "trending" || EXP.tab === "gainers";
-  const safer = el("input", { type: "checkbox", role: "switch", "aria-label": "Safer only", checked: EXP.safer, onchange: () => { EXP.safer = safer.checked; go(); } });
   c.replaceChildren(
     el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...tabs.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; go(); } }, w))) : "",
-    EXP.tab === "watch" ? "" : el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
-      infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe.")));
+    compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }));
 }
 async function loadTerm() {
   if (!TERM.el) return;
-  const tab = EXP.tab, key = `${tab}|${EXP.w}|${EXP.safer}`;
+  const tab = EXP.tab, key = `${tab}|${EXP.w}`;
   if (!TERM.rows.length) TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: "Loading…" }));
   try {
     let rows;
     if (tab === "watch") { const w = watchList(); rows = w.length ? (await api("GET", "/api/market/watch?a=" + w.join(","))).rows || [] : []; }
-    else rows = (await api("GET", `/api/market/explore?tab=${tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || [];
-    if (!TERM.el || key !== `${EXP.tab}|${EXP.w}|${EXP.safer}`) return;
+    else rows = (await api("GET", `/api/market/explore?tab=${tab}&w=${EXP.w}`)).rows || [];
+    if (!TERM.el || key !== `${EXP.tab}|${EXP.w}`) return;
     TERM.rows = rows; TERM.at = Date.now(); TERM.failed = false;
   } catch (e) {
     TERM.failed = true; drawLive();
@@ -3725,7 +3722,7 @@ function drawTerm() {
   if (TERM.filter) rows = rows.filter((x) => (x.symbol || "").toLowerCase().includes(TERM.filter) || (x.name || "").toLowerCase().includes(TERM.filter) || x.address === TERM.filter);
   if (TERM.sort) { const get = TERM_COLS.find((c) => c[0] === TERM.sort)[2]; rows.sort((a, b) => { const va = get(a), vb = get(b); if (va == null) return 1; if (vb == null) return -1; return (va < vb ? -1 : va > vb ? 1 : 0) * TERM.dir; }); }
   if (!rows.length) {
-    TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: EXP.tab === "watch" ? "Star coins with the ☆ in any list to watch them here, live." : TERM.filter ? "Nothing matches that filter." : EXP.safer ? "Nothing passes Safer only here right now." : "Nothing here right now." }));
+    TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: EXP.tab === "watch" ? "Star coins with the ☆ in any list to watch them here, live." : TERM.filter ? "Nothing matches that filter." : "Nothing here right now." }));
     return drawCmpBar();
   }
   const watched = new Set(watchList());
@@ -3892,8 +3889,8 @@ function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 
 // Jupiter's routers by their API names; anything new shows as Jupiter returns it.
 function routerName(r) { const k = String(r || "").toLowerCase(); return k === "iris" || k === "metis" ? "Jupiter" : k === "jupiterz" ? "JupiterZ market makers" : k === "dflow" ? "DFlow" : k === "okx" ? "OKX" : r ? String(r) : "Jupiter"; }
 function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
-// Explore state, kept while the app is open: view, tab, window, safer only, and a 30 s copy per list.
-const EXP = { view: "explore", tab: "trending", w: "1h", safer: false, cache: {} };
+// Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
+const EXP = { view: "explore", tab: "trending", w: "1h", cache: {} };
 async function openMarket(query, address, focus) {
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
@@ -3965,27 +3962,24 @@ async function openMarket(query, address, focus) {
     const timed = EXP.tab === "trending" || EXP.tab === "gainers";
     const winEl = timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; redraw(); } }, w))) : "";
-    const safer = el("input", { type: "checkbox", role: "switch", "aria-label": "Safer only", checked: EXP.safer, onchange: () => { EXP.safer = safer.checked; redraw(); } });
-    const saferEl = el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
-      infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe. Open a token for every risk check."));
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
     const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, saferEl, full), list);
-    const key = `${EXP.tab}|${EXP.w}|${EXP.safer}`;
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, full), list);
+    const key = `${EXP.tab}|${EXP.w}`;
     let rows = EXP.cache[key] && Date.now() - EXP.cache[key].at < 30_000 ? EXP.cache[key].rows : null;
     if (!rows) {
-      try { rows = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows }; }
+      try { rows = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows }; }
       catch (e) { return list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); }
     }
-    if (`${EXP.tab}|${EXP.w}|${EXP.safer}` !== key || !pane.isConnected) return;
+    if (`${EXP.tab}|${EXP.w}` !== key || !pane.isConnected) return;
     // Live: fetch fresh numbers in the background every 30 s, then redraw from the warm copy (no flicker).
     clearTimeout(EXP.live);
     EXP.live = setTimeout(async () => {
       if (!pane.isConnected || document.visibilityState !== "visible") return;
-      try { const r = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows: r }; } catch { /* keep the old rows */ }
-      if (pane.isConnected && `${EXP.tab}|${EXP.w}|${EXP.safer}` === key) redraw();
+      try { const r = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows: r }; } catch { /* keep the old rows */ }
+      if (pane.isConnected && `${EXP.tab}|${EXP.w}` === key) redraw();
     }, 30_000);
-    if (!rows.length) return list.replaceChildren(el("p", { class: "muted", text: EXP.safer ? "Nothing passes Safer only here right now. Switch it off to see everything." : "Nothing here right now. Try again in a minute." }));
+    if (!rows.length) return list.replaceChildren(el("p", { class: "muted", text: "Nothing here right now. Try again in a minute." }));
     const win = EXP.tab === "volume" ? "24h" : EXP.tab === "new" ? "24h" : EXP.w;
     list.replaceChildren(...rows.map((x) => {
       const liq = num(x.liquidityUsd);

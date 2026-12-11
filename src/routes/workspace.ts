@@ -89,15 +89,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
-  // Explore: browse Solana without searching. tab, window (w) and safer=1 are the only knobs.
-  app.get<{ Querystring: { tab?: string; w?: string; safer?: string } }>("/api/market/explore", async (req, reply) => {
+  // Explore: browse Solana without searching. tab and window (w) are the only knobs.
+  app.get<{ Querystring: { tab?: string; w?: string } }>("/api/market/explore", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
     const tab = (EXPLORE_TABS as readonly string[]).includes(req.query.tab ?? "") ? (req.query.tab as ExploreTab) : "trending";
     const w = (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
-    return { rows: await m.explore(tab, w, req.query.safer === "1"), tab, w, safer: req.query.safer === "1", attribution: "Data by CoinGecko" };
+    return { rows: await m.explore(tab, w), tab, w, attribution: "Data by CoinGecko" };
   });
 
   // Watchlist: live rows for the tokens you starred, up to 30 at a time.

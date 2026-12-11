@@ -270,17 +270,15 @@ export class MarketService {
 
   /**
    * Explore: what's moving on Solana without searching. One tab (trending, new, gainers, volume),
-   * one time window, and an optional "safer only" filter (no honeypot, good GeckoTerminal score,
-   * $50k+ liquidity). Shared by everyone and cached for a minute per combination.
+   * one time window. Shared by everyone and cached per combination.
    */
-  async explore(tab: ExploreTab, w: ExploreWindow, safer: boolean): Promise<ExploreRow[]> {
-    const key = `${tab}|${w}|${safer}`;
+  async explore(tab: ExploreTab, w: ExploreWindow): Promise<ExploreRow[]> {
+    const key = `${tab}|${w}`;
     const hit = this.explores.get(key);
     if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
     const mw = w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24";
     const sort = tab === "trending" ? `${mw}_trending` : tab === "new" ? "pool_created_at_desc" : tab === "gainers" ? `${mw}_price_change_percentage_desc` : "h24_volume_usd_desc";
     const params: Record<string, string | number> = { sort };
-    if (safer) Object.assign(params, { checks: "no_honeypot,good_gt_score", reserve_in_usd_min: 50000 });
     const raw = await this.cg.megafilter(params);
     const rows: ExploreRow[] = [];
     const seen = new Set<string>();

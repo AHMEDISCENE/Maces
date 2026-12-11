@@ -3511,7 +3511,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .ex-tabs .cf-tab { flex: none; }
 .ex-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
 .ex-bar .mk-tf { margin: 0; }
-.ex-safer { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
+.ex-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
 .ex-list { display: flex; flex-direction: column; }
 .ex-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider, var(--border)); }
 .ex-main { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
@@ -3520,7 +3520,8 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .ex-figs { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .ex-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; font-variant-numeric: tabular-nums; }
 .ex-acts { display: flex; align-items: center; gap: 4px; padding-left: 46px; }
-.ex-buy { height: 30px; padding: 0 12px; margin-right: 4px; }
+/* Buy: a slim pill, the same height as the tools beside it. */
+.btn.small.ex-buy { height: 32px; min-height: 0; padding: 0 14px 0 11px; margin-right: 6px; border-radius: 999px; font-size: 13px; gap: 5px; }
 .ex-back { margin: 4px 0 8px; }
 
 /* Swap: compare routes and cost by size, both on demand */
@@ -3564,7 +3565,7 @@ html[data-fs] .menu { max-width: calc(100vw / var(--z) - 16px); }
 /* ---- Market terminal: Explore in full screen ---- */
 :root, [data-theme="blue"], [data-theme="pistachio"] { --cmp-1: #257de0; --cmp-2: #00b894; --cmp-3: #6a4ce2; }
 [data-theme="night"] { --cmp-1: #338ced; --cmp-2: #00a888; --cmp-3: #9887ef; }
-.ex-bar .tm-compact { margin-left: 12px; }
+.ex-bar .tm-compact { margin-left: auto; }
 body.term-on { overflow: hidden; }
 .term { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); padding: 14px 16px 8px; gap: 10px; }
 .tm-head { display: flex; flex-direction: column; gap: 10px; }
@@ -3623,7 +3624,7 @@ body.term-on { overflow: hidden; }
 .tm-table th.tm-acts-h { z-index: 3; }
 .tm-acts-in { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .tm-acts .ex-buy { margin-right: 4px; }
-.tm-compact { margin-left: 0; }
+.tm-compact { margin-left: auto; }
 .tm-foot { margin: 0; text-align: center; }
 .tm-cmpbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-m, 14px); }
 .tm-cmpbar[hidden] { display: none; }
@@ -3673,7 +3674,6 @@ body.term-on { overflow: hidden; }
   .tm-table td.tm-acts { padding: 3px 6px 3px 4px; }
   .tm-acts .ex-buy { margin: 0; }
   .tm-scroll.scrolled .tm-lead, .tm-scroll.scrolled th.tm-sym { position: static; }
-  .tm-compact { align-self: flex-end; margin-top: -2px; }
   /* Phones: the pinned actions are icon-only so the numbers keep room to scroll. */
   .tm-buy-t { display: none; }
   .tm-acts .ex-buy { height: 30px; min-height: 0; padding: 0 9px; gap: 0; margin-right: 2px; }
