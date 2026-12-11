@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Restored the original popout styling by removing the shared blur and translucent surface override. Live device verification is pending.
+
 - Restored per-chat sharing descriptions and applied Gaussian blur to popout panels, including Top callers. Live device verification is pending.
 
 - Confined popout blur to the panel surface and restored the visible pane-switch label. Live device verification is pending.
