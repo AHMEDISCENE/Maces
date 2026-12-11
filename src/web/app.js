@@ -1063,6 +1063,14 @@ function showNavLabel() {
 // Shows while you scroll and fades out a moment after you stop. Its size follows your speed:
 // a slow scroll keeps it slim and short, a fast flick stretches it longer and wider, and it
 // eases back as you slow down. Drag it to move through a long chat quickly.
+// Text size zooms the whole page, and browsers disagree on whether a fixed element's transform is
+// zoomed too. A hidden probe at 100px tells us the real factor, so the thumb lands where it should.
+let zoomProbe = null;
+function zoomK() {
+  if (!document.documentElement.dataset.fs) return 1;
+  if (!zoomProbe) { zoomProbe = el("div", { "aria-hidden": "true", style: "position:fixed;left:0;top:0;width:100px;height:1px;visibility:hidden;pointer-events:none" }); document.body.append(zoomProbe); }
+  return zoomProbe.getBoundingClientRect().width / 100 || 1;
+}
 function fastThumb(scroller, when = () => true, opts = {}) {
   const isWin = scroller === window;
   const thumb = el("div", { class: "fthumb", "aria-hidden": "true" });
@@ -1081,8 +1089,9 @@ function fastThumb(scroller, when = () => true, opts = {}) {
     const len = Math.round(40 + k * 52), wide = 4 + k * 4, pad = 6;
     const track = x.r.height - len - pad * 2;
     const y = x.r.top + pad + Math.min(1, Math.max(0, x.top / range)) * track;
-    thumb.style.height = len + "px"; thumb.style.width = wide + "px";
-    thumb.style.transform = `translate3d(${opts.outside ? x.r.right + 4 : x.r.right - wide - 3}px, ${y}px, 0)`;
+    const zk = zoomK();
+    thumb.style.height = len / zk + "px"; thumb.style.width = wide / zk + "px";
+    thumb.style.transform = `translate3d(${(opts.outside ? x.r.right + 4 : x.r.right - wide - 3) / zk}px, ${y / zk}px, 0)`;
     thumb.classList.add("on");
   }
   const kick = () => { if (!raf) raf = requestAnimationFrame(place); };

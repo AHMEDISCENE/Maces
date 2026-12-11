@@ -3779,3 +3779,5 @@ body.term-on { overflow: hidden; }
   #btn-add-chats svg { width: 20px; height: 20px; }
   #btn-add-chats:active { transform: scale(.96); }
 }
+/* Phone: the page's own scroll bar is hidden; Maces' slim thumb shows instead (one bar, not two). */
+@media (max-width: 640px) { html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; } }
