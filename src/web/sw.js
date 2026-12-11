@@ -36,7 +36,7 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Maces", body: e.data ? e.data.text() : "" }; }
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
-    if (d.kind !== "test" && ws.some((w) => w.visibilityState === "visible" && w.focused)) return;
+    if (d.kind !== "test" && !/Android|iPhone|iPad/.test(self.navigator.userAgent) && ws.some((w) => w.visibilityState === "visible" && w.focused)) return;
     return self.registration.showNotification(d.title || "Maces", {
       body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "/assets/img/icon-192.png", badge: "/assets/img/icon-192.png",
       data: { url: d.url || "/", actions: d.actions || [] }, actions: (d.actions || []).slice(0, 2).map((a) => ({ action: a.action, title: a.title })),

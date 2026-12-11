@@ -1,4 +1,4 @@
-import { pushKey, pushTo } from "./lib/push.js";
+import { pushKey, pushNow } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -542,8 +542,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.post("/api/push/test", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    pushTo([uid], "test", { title: "Maces", body: "Notifications work on this device.", tag: "test", url: "/" });
-    return { ok: true };
+    const r = await pushNow([uid], "test", { title: "Maces", body: "Notifications work on this device.", tag: "test", url: "/" });
+    return { devices: r.length, sent: r.filter((x) => x.ok).length, failed: r.filter((x) => !x.ok).map((x) => x.code ?? 0) };
   });
   app.put("/api/push/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);

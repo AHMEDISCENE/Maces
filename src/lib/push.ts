@@ -17,6 +17,7 @@ export function pushTo(userIds: number[], kind: PushKind, note: PushNote | ((pre
 }
 export function setPush(p: Push | null): void { current = p; }
 export function pushKey(): string | null { return current?.publicKey || null; }
+export function pushNow(userIds: number[], kind: PushKind, note: PushNote) { return current ? current.send(userIds, kind, note) : Promise.resolve([]); }
 
 export class Push {
   publicKey = "";
@@ -39,19 +40,22 @@ export class Push {
     return this;
   }
 
-  async send(userIds: number[], kind: PushKind, note: PushNote | ((preview: boolean) => PushNote)): Promise<void> {
+  async send(userIds: number[], kind: PushKind, note: PushNote | ((preview: boolean) => PushNote)): Promise<{ host: string; ok: boolean; code?: number }[]> {
     const { rows } = await this.db.query<{ id: number; endpoint: string; p256dh: string; auth: string; preview: boolean }>(
       `SELECT s.id::int AS id, s.endpoint, s.p256dh, s.auth, COALESCE((u.push_prefs->>'preview')::boolean, true) AS preview
          FROM push_subs s JOIN users u ON u.id = s.user_id
         WHERE s.user_id = ANY($1::bigint[]) AND COALESCE((u.push_prefs->>$2)::boolean, true)`, [userIds, kind]);
-    await Promise.all(rows.map(async (s) => {
+    return Promise.all(rows.map(async (s) => {
+      const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();
       const n = typeof note === "function" ? note(s.preview) : note;
       try {
         await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ kind, ...n }), { TTL: 3600, urgency: "high" });
+        return { host, ok: true };
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
         if (code === 404 || code === 410) await this.db.query("DELETE FROM push_subs WHERE id = $1", [s.id]);
         else this.log.warn({ err: String(e).slice(0, 200), code }, "push failed");
+        return { host, ok: false, code };
       }
     }));
   }
