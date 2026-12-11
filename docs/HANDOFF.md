@@ -1,4 +1,6 @@
-# Maces handoff (8 Dec 2026)
+# Maces handoff (updated 12 Dec 2026)
+
+> Start here. This file is `docs/HANDOFF.md` in the repo AHMEDISCENE/maces, branch `main`. `AGENTS.md` at the repo root holds the short rules. If you can't see either file, pull the latest `main`: both were added or updated on 11 to 12 Dec 2026.
 
 Hackathon: CoinGecko × Superteam "Long Tail", Trading track. **Deadline 15 Dec 2026.**
 Live: https://maces-production.up.railway.app (Railway redeploys on every push to main and runs migrations when the server starts.)
@@ -30,7 +32,7 @@ Everything is pushed to main; `git log` shows the latest commit.
 - Phone wallet sign-in uses the Phantom and Solflare deeplink protocol: `src/auth/mobile-wallet.ts`, plus the `/api/auth/mobile/*` routes in `src/app.ts`.
 
 ## Tests
-There were 164 tests, all passing, at the last run.
+There were 177 tests in 29 files, all passing, at the last run (12 Dec 2026). Without `TEST_DATABASE_URL` about 77 database tests are skipped, not passed.
 ```bash
 TEST_DATABASE_URL=postgres://postgres@localhost:5499/postgres npx vitest run
 ```
@@ -42,9 +44,14 @@ Point the test database URL at any local Postgres you have.
    - no caution tag on SOL, USDC or USDT in Send;
    - the portfolio drawer name clears the close button.
 3. **Motion video (Remotion), not started:** the brief is in `docs/MOTION_VIDEO.md` (60s, 9:16). The user is collecting the James Wayne tweets, sounds and assets first.
-4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
+4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
+5. **Notifications on Android with Chrome closed:** they show while Chrome is open, not after it's closed (Samsung S24 Ultra). Settings, Notifications now shows when the server last handed a notification to this device (`push_subs.last_ok_at`, migration 031) or the error code. If it shows a recent hand-off, the phone is holding it back (Samsung sleeping apps / background data); if an error, fix server side. Desktop works. The site address in the notification is added by Chrome and can't be removed; a custom domain would look cleaner.
+6. **Next feature: NFTs (phase 1)**, on the roadmap. Card in chat with floor price and volume from CoinGecko NFT endpoints, NFT search in Explore, floor alerts. Additive only; first confirm which CoinGecko NFT endpoints our plan allows. Not built: buying/selling, wallet NFTs, NFT calls.
+7. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work
+
+- **12 Dec 2026:** `AGENTS.md` added for other coding agents. NFTs added to Coming next. Notes can be deleted from All notes and the Overview notes card. Notifications: Reply button (opens the chat, cursor in the message box) and Buy button on calls (opens the buy sheet), high priority delivery, white "M." status bar badge (`img/badge-96.png`), vibration, "Send a test" and "Test in 15 s" buttons (`POST /api/push/test`, `?later=1`), and the last hand-off status per device. A typed reply inside the notification isn't possible for websites.
 
 - **Notifications (Web Push)**, 11 Dec: Settings, Notifications, "On this device" (off by default). Kinds: chat messages, calls, price alerts, payments, plus "Show message text". `src/lib/push.ts` (VAPID keys made once and kept in `app_keys`, or set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY), migration 030, routes `/api/push*` in `src/app.ts`, hooks in `src/server.ts` (messages, calls), `alerts/service.ts`, `routes/pay.ts`. The sender is never notified. `sw.js` shows them only when no Maces window is focused; tapping opens `/?chat=N`. iPhone needs Maces added to the Home Screen first.
 
@@ -108,7 +115,7 @@ Point the test database URL at any local Postgres you have.
   - Tags: "Low liquidity" (red) under $10k, "Thin pool" (amber) under $50k, otherwise "Not checked". Nothing is shown as safe until it's opened, and opening one runs every risk check.
   - Code: `newPools` in `src/coingecko/client.ts` and `src/market/service.ts`; `showRadar` in `src/web/app.js`. Tested in `src/workspace.test.ts`.
   - Not yet checked on a phone or against live CoinGecko data.
-- Coming next (Settings, About, "See"): a planned-features list in `ROADMAP` in `src/web/app.js`. Items: multi-chain (Ethereum, Base, BNB), Hyperliquid, EVM wallets, Trending vs your chats, Caller alerts, Weekly recap, Discord, Bitcoin and Ordinals, Prediction odds, Chat summaries, Copy a caller, Tax export.
+- Coming next (Settings, About, "See"): a planned-features list in `ROADMAP` in `src/web/app.js`. Items: multi-chain (Ethereum, Base, BNB), Hyperliquid, EVM wallets, Trending vs your chats, Caller alerts, Weekly recap, Discord, NFTs, Bitcoin and Ordinals, Prediction odds, Chat summaries, Copy a caller, Tax export.
 - Sign out can't hang: each step waits 8 s at most. Unlinking WhatsApp or Telegram gives up waiting after 5 s and unlinks anyway.
 - A hidden private key's note names the chat's own app (WhatsApp or Telegram).
 - Top callers by month: the big card has period chips (30 days, then each month with calls; UTC months). `GET /api/conversations/:id/scoreboard?month=YYYY-MM` returns `months` too. Chips show once a chat has calls in 2+ months.
