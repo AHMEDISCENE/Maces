@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
   - Watchlist tab: the star on any row (kept in the browser, up to 30 coins), served by `GET /api/market/watch?a=addr,addr` (CoinGecko tokens/multi with top pools, cached 30 s).
   - Compare: tick up to 3 rows, then Compare. Chart of % change from the start of 1D or 1W (one shared scale, direct end labels, legend, hover crosshair) and a side-by-side table with Buy for each.
   - Actions open the normal Market drawer over the terminal; closing it returns to the terminal.
+  - Buy, Pin, Alert and Copy stay pinned on the right; the numbers scroll under them (icon-only on phones).
+  - Compact switch (on by default): tighter rows, ticker only. The choice is saved on the device (`maces.termCompact`) and kept for every visit.
 - Settings: "Offer to buy after pinning" switch (Trading) and Text size, Small to Larger (Appearance). Both are kept in the browser.
 - Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks). Opened from the Explore button in the Overview header on desktop, or the Explore button on the Market card on phones:
   - Tabs: Trending, New, Gainers, Volume, with a 5m/1h/6h/24h window for Trending and Gainers.

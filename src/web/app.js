@@ -3653,10 +3653,13 @@ function openTerminal() {
     oninput: () => { TERM.filter = filter.value.trim().toLowerCase(); drawTerm(); } });
   const head = el("header", { class: "tm-head" },
     el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
-    el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }), filter));
+    el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }),
+      el("label", { class: "ex-safer tm-compact" }, el("input", { type: "checkbox", role: "switch", "aria-label": "Compact view", checked: termCompact(),
+        onchange: (ev) => { localStorage.setItem("maces.termCompact", ev.target.checked ? "1" : "0"); root.classList.toggle("compact", ev.target.checked); } }), el("span", { text: "Compact" })),
+      filter));
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
-  const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
+  const root = el("div", { class: "term" + (termCompact() ? " compact" : ""), id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small", text: "Tick the box beside up to 3 coins to compare them. Live from CoinGecko, refreshed every 30 seconds. Not financial advice." }));
   TERM.el = { root, head, wrap, bar, live, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
@@ -3680,6 +3683,8 @@ function drawLive() {
   TERM.el.live.lastChild.textContent = s == null ? "Loading…" : TERM.failed ? "Offline · retrying" : s < 5 ? "Live · just now" : `Live · ${s}s ago`;
   TERM.el.live.classList.toggle("off", !!TERM.failed);
 }
+// Compact is the default; the choice is remembered on this device for every visit.
+const termCompact = () => localStorage.getItem("maces.termCompact") !== "0";
 function drawCtrl() {
   const c = TERM.el.ctrl; const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
   const go = () => { TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
@@ -3749,11 +3754,11 @@ function drawTerm() {
       el("td", { class: "tm-num" }, x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—"),
       el("td", { class: "tm-num muted" }, x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—"),
       el("td", {}, tag),
-      el("td", { class: "tm-acts" },
-        el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), "Buy"),
+      el("td", { class: "tm-acts" }, el("div", { class: "tm-acts-in" },
+        el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
         el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
         el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15)),
-        el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")) }, icon("copy", 15))));
+        el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")) }, icon("copy", 15)))));
   }));
   const table = el("table", { class: "tm-table" },
     el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);

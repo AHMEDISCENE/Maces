@@ -3617,8 +3617,22 @@ body.term-on { overflow: hidden; }
 .tm-price.down { animation: tmDown .3s ease-out; }
 @keyframes tmUp { from { background: color-mix(in srgb, var(--mk-up) 28%, transparent); } }
 @keyframes tmDown { from { background: color-mix(in srgb, var(--mk-down) 28%, transparent); } }
-.tm-acts { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
+/* Actions stay pinned on the right; the numbers scroll under them. */
+.tm-table td.tm-acts, .tm-table th.tm-acts-h { position: sticky; right: 0; background: var(--card); border-left: 1px solid var(--border); }
+.tm-table td.tm-acts { z-index: 1; padding: 4px 8px; }
+.tm-table th.tm-acts-h { z-index: 3; }
+.tm-acts-in { display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
 .tm-acts .ex-buy { margin-right: 4px; }
+.tm-compact { margin-left: 0; }
+/* Compact: tighter rows, icon-only Buy, smaller tools. */
+.term.compact .tm-table td { padding-top: 3px; padding-bottom: 3px; }
+.term.compact .tm-table td.tm-acts { padding: 2px 6px; }
+.term.compact .tm-lead { padding-top: 2px !important; padding-bottom: 2px !important; }
+.term.compact .tm-tok-t .muted { display: none; }
+.term.compact .tm-tok .mk-icon { width: 26px; height: 26px; min-width: 26px; font-size: 12px; }
+.term.compact .tm-acts .ex-buy { height: 28px; min-height: 0; padding: 0 10px; gap: 4px; }
+.term.compact .tm-acts .nt-tool { width: 28px; height: 28px; }
+.term.compact .tm-star { width: 24px; height: 24px; }
 .tm-foot { margin: 0; text-align: center; }
 .tm-cmpbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-m, 14px); }
 .tm-cmpbar[hidden] { display: none; }
@@ -3661,7 +3675,13 @@ body.term-on { overflow: hidden; }
   .tm-ctrl-l .ex-tabs { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
   .tm-ctrl-l .ex-tabs .cf-tab { flex: none; }
   .tm-filter { width: 100%; }
-  .tm-lead-in { min-width: 0; width: 44vw; }
+  .tm-lead-in { min-width: 0; width: 36vw; }
+  .tm-compact { align-self: flex-end; margin-top: -2px; }
+  /* Phones: the pinned actions are icon-only so the numbers keep room to scroll. */
+  .tm-buy-t { display: none; }
+  .tm-acts .ex-buy { height: 30px; min-height: 0; padding: 0 9px; gap: 0; margin-right: 2px; }
+  .tm-acts .nt-tool { width: 30px; height: 30px; }
+  .tm-table td.tm-acts { padding: 3px 4px; }
   .tm-n { display: none; }
   .tm-tok-t .muted { max-width: 22vw; }
   .tm-table { font-size: 13px; }
