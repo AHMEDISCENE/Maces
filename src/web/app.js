@@ -3607,8 +3607,31 @@ async function openMarket(query, address, focus) {
       ...(focus === "trade" ? [...levSec, ...mineSec] : [...mineSec, ...levSec]),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
+      sw ? "" : el("div", { class: "lv-h" }, el("h3", { text: "New pools radar" }), el("span", { class: "muted small", text: "Just launched on Solana" })),
+      sw ? "" : el("button", { type: "button", class: "btn small nr-open", onclick: () => showRadar() }, icon("search", 13), "See new pools"),
       sw ? "" : el("h3", { text: "Popular" }),
       sw ? "" : el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, payIcon(x), x.symbol)))));
+  };
+  // New pools radar: the newest Solana pools, newest first. Not risk checked until you open one.
+  const showRadar = async () => {
+    results.replaceChildren(el("p", { class: "muted small", text: "Loading new pools…" }));
+    let pools;
+    try { pools = (await api("GET", "/api/market/new-pools")).pools || []; } catch (e) { return results.replaceChildren(el("p", { class: "err", text: errText(e) })); }
+    const back = el("button", { type: "button", class: "link small", onclick: () => { results.textContent = ""; quick(); } }, "Back to Market");
+    const head = el("div", { class: "nr-head" }, back, el("span", { class: "rk-wrap" }, el("b", { text: "New pools radar" }),
+      infoDot("About the radar", "The newest pools on Solana, from CoinGecko. Brand-new tokens are where most rugs happen: nothing here is checked until you open it, and opening one runs every risk check.")));
+    if (!pools.length) return results.replaceChildren(head, el("p", { class: "muted", text: "No new pools right now. Try again in a minute." }));
+    const list = el("div", { class: "nr-list", role: "list" }, ...pools.map((x) => {
+      const liq = num(x.liquidityUsd);
+      const tag = liq == null ? badge("not_checked", "Not checked") : liq < 10000 ? badge("danger", "Low liquidity") : liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
+      return el("button", { type: "button", class: "res nr-row", role: "listitem", onclick: () => { results.textContent = ""; input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, focus); } },
+        tokenIcon(x),
+        el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: `${x.symbol || "?"} · ${x.name || ""}` }),
+          el("div", { class: "small muted nr-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "New" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
+            el("span", { text: `1h vol ${money(x.volume1hUsd)}` }), x.buys1h != null ? el("span", { text: `${x.buys1h} buys · ${x.sells1h ?? 0} sells` }) : "")),
+        el("span", { class: "nr-side" }, x.change1hPct != null ? pctEl(x.change1hPct) : "", tag));
+    }));
+    results.replaceChildren(head, list, el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
   };
   const run = async (q) => {
     results.textContent = "";
@@ -4956,10 +4979,14 @@ const ROADMAP = [
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
   ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],
   ["Trending vs your chats", "What's trending on CoinGecko next to what your groups are calling."],
-  ["New pools radar", "Freshly launched pools on the chains you follow, with risk checks before anyone apes."],
   ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
   ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
   ["Discord", "The same calls, checks and trades for Discord servers."],
+  ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
+  ["Prediction odds", "Polymarket odds beside calls about the same event."],
+  ["Chat summaries", "A short recap of what your group called while you were away."],
+  ["Copy a caller", "Follow a top caller's trades with your own limits, signed by your wallet."],
+  ["Tax export", "Your swaps and trades as a file for your accountant."],
 ];
 function openRoadmap() {
   const body = openDrawer();

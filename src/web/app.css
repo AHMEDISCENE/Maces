@@ -3491,3 +3491,9 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 /* Coming next: a plain list, one line of detail under each title */
 .rm-list { list-style: none; margin: 16px 0 0; padding: 0; }
 .rm-list li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--divider, var(--border)); }
+
+/* New pools radar */
+.nr-open { margin: 4px 0 8px; }
+.nr-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 8px; }
+.nr-row .nr-figs { display: flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+.nr-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-variant-numeric: tabular-nums; flex: none; }

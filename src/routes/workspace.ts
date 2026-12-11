@@ -89,6 +89,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).
+  app.get("/api/market/new-pools", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    return { pools: await m.newPools(), attribution: "Data by CoinGecko" };
+  });
+
   app.get<{ Params: { address: string } }>("/api/market/tokens/:address", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

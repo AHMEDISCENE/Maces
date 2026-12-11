@@ -73,6 +73,14 @@ run("workspace", () => {
         ],
       });
     }
+    if (p.endsWith("/new_pools")) {
+      // One new token paired with SOL, written quote-first, and one SOL/USDC pool that isn't a new token.
+      const np = (addr: string, base: string, quote: string) => ({ attributes: { address: addr, pool_created_at: new Date().toISOString(), reserve_in_usd: "4200.5",
+        volume_usd: { h1: "900" }, price_change_percentage: { h1: "12.5" }, transactions: { h1: { buys: 7, sells: 2 } } },
+        relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } } });
+      return json({ data: [np("NP1", SOL, FAKE_BONK), np("NP2", SOL, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")],
+        included: [{ id: `solana_${FAKE_BONK}`, type: "token", attributes: { address: FAKE_BONK, name: "Sample New", symbol: "NEWT" } }] });
+    }
     if (p.endsWith("/search/pools")) {
       const pool = (addr: string, base: string, quote: string, reserve: string) =>
         ({ attributes: { address: addr, name: "x", reserve_in_usd: reserve, volume_usd: { h24: "100" } }, relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } } });
@@ -163,6 +171,9 @@ run("workspace", () => {
   });
 
   it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {
+    const radar = (await req("Ada", "GET", "/api/market/new-pools")).json().pools;
+    expect(radar).toHaveLength(1);
+    expect(radar[0]).toMatchObject({ address: FAKE_BONK, symbol: "NEWT", liquidityUsd: "4201", buys1h: 7, sells1h: 2 });
     const r = (await req("Ada", "GET", "/api/market/search?q=wif")).json();
     expect(r.results.map((x: any) => [x.address, x.verified, x.possibleCopy])).toEqual([[REAL_WIF, true, false], [COPY_WIF, false, true]]);
   });

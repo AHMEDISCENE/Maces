@@ -121,11 +121,20 @@ function matchScore(q: string, symbol: string | null, name: string | null): numb
 
 export class RateLimited extends Error {}
 
+const RADAR_TTL_MS = 60_000;
+export interface NewPool {
+  address: string; symbol: string | null; name: string | null; imageUrl: string | null;
+  pool: string; dex: string | null; createdAt: string | null;
+  liquidityUsd: string | null; volume1hUsd: string | null; change1hPct: string | null;
+  buys1h: number | null; sells1h: number | null;
+}
+
 export class MarketService {
   private searches = new Map<string, { at: number; results: SearchResult[] }>();
   private tokens = new Map<string, { at: number; detail: TokenDetail }>();
   private candleCache = new Map<string, { at: number; candles: { t: number; o: number; h: number; l: number; c: number }[] }>();
   private perUser = new Map<number, number[]>();
+  private radar: { at: number; pools: NewPool[] } | null = null;
 
   private jupVerified = new Map<string, { at: number; ok: boolean }>();
   /** Optional second "verified" source; set by the app when swaps are on. */
@@ -218,6 +227,32 @@ export class MarketService {
   }
 
   /** Price, liquidity, volume and the full risk check for one token. */
+  /**
+   * New pools radar: the newest Solana pools from CoinGecko, shared by everyone and cached for a
+   * minute. The token is the side that isn't SOL, USDC or USDT. Nothing here is risk checked yet:
+   * the app says so, and opening a token runs the full checks.
+   */
+  async newPools(): Promise<NewPool[]> {
+    if (this.radar && this.now() - this.radar.at < RADAR_TTL_MS) return this.radar.pools;
+    const raw = await this.cg.newPools();
+    const pools: NewPool[] = [];
+    const seen = new Set<string>();
+    for (const p of raw) {
+      const t = QUOTES.has(p.base.address) && !QUOTES.has(p.quote.address) ? p.quote : p.base;
+      if (QUOTES.has(t.address) || seen.has(t.address)) continue;
+      seen.add(t.address);
+      pools.push({
+        address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
+        pool: p.pool, dex: p.dex, createdAt: p.createdAt,
+        liquidityUsd: p.reserveUsd != null ? new Decimal(p.reserveUsd).toFixed(0) : null,
+        volume1hUsd: p.volume1hUsd != null ? new Decimal(p.volume1hUsd).toFixed(0) : null,
+        change1hPct: p.change1hPct, buys1h: p.buys1h, sells1h: p.sells1h,
+      });
+    }
+    this.radar = { at: this.now(), pools };
+    return pools;
+  }
+
   async token(address: string): Promise<TokenDetail> {
     if (!SOLANA_KEY.test(address)) throw new Error("Not a Solana token address");
     const hit = this.tokens.get(address);
