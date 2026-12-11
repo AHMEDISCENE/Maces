@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- All notes supports editing in place with the existing note composer. Live device verification is pending.
+
 - Removed the caption below "Stop sharing here" and matched the chat options menu to the folder menu frost. Live device verification is pending.
 
 - Restored the original popout styling by removing the shared blur and translucent surface override. Live device verification is pending.
