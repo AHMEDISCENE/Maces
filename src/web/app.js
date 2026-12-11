@@ -1028,7 +1028,10 @@ queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
 $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
-queueMicrotask(() => { $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
+queueMicrotask(() => { $("ov-explore").prepend(icon("chart", 16)); $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
+// Explore: browse trending, new, gainers and volume without searching.
+$("ov-explore").addEventListener("click", () => { EXP.view = "explore"; openMarket(); });
+$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; openMarket(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));

@@ -45,7 +45,7 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
-- Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks):
+- Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks). Opened from the Explore button in the Overview header on desktop, or the Explore button on the Market card on phones:
   - Tabs: Trending, New, Gainers, Volume, with a 5m/1h/6h/24h window for Trending and Gainers.
   - "Safer only" is off by default. When on, it sends `checks=no_honeypot,good_gt_score` and `reserve_in_usd_min=50000`.
   - Every row has Buy (opens the swap with a live quote), Pin call, Price alert and Copy contract. Tapping the row opens the full token page, and "Back to Explore" returns.

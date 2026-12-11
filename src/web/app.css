@@ -3533,3 +3533,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .ps-route.on { border-color: var(--teal, #087f76); box-shadow: inset 0 0 0 1px var(--teal, #087f76); }
 .ps-route-r { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; flex: none; }
 .ps-ladder .ps-d { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; font-variant-numeric: tabular-nums; }
+
+/* Explore on the Market card: phones only, desktop has it in the Overview header */
+.mk-explore { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+@media (min-width: 641px) { .mk-explore { display: none; } }
