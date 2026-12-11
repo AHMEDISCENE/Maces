@@ -3658,10 +3658,11 @@ function openTerminal() {
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
-    el("p", { class: "tm-foot muted small", text: "Tick the box beside up to 3 coins to compare them. Live from CoinGecko, refreshed every 30 seconds. Not financial advice." }));
+    el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
+      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from CoinGecko, refreshed every 30 seconds. Not financial advice."));
   TERM.el = { root, head, wrap, bar, live, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
-  TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const c = root.querySelector(".tc"); if (c) c.remove(); else closeTerminal(); } };
+  TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
   addEventListener("keydown", TERM.onKey);
   TERM.onVis = () => { if (document.visibilityState === "visible" && Date.now() - TERM.at > 30_000) loadTerm(); };
   document.addEventListener("visibilitychange", TERM.onVis);
@@ -3749,7 +3750,7 @@ function drawTerm() {
         el("button", { type: "button", class: "tm-star" + (star ? " on" : ""), "aria-pressed": String(star), "aria-label": `${star ? "Remove" : "Add"} ${x.symbol || "token"} ${star ? "from" : "to"} your watchlist`,
           onclick: () => { toggleWatch(x.address); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
         el("span", { class: "tm-n", text: String(i + 1) }),
-        el("button", { type: "button", class: "tm-tok", onclick: () => openMarket(null, x.address) }, tokenIcon(x),
+        el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address)) }, tokenIcon(x),
           el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" }))))),
       el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
       el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
@@ -3774,6 +3775,31 @@ function drawTerm() {
   // Picked rows stay current with the newest numbers.
   for (const x of TERM.rows) if (TERM.picks.has(x.address)) TERM.picks.set(x.address, x);
   drawCmpBar();
+}
+// Phones: the row keeps one pinned Buy button; everything else lives in this sheet, so the numbers keep the screen.
+const narrowTerm = matchMedia("(max-width: 760px)");
+function termSheet(x) {
+  TERM.el?.root.querySelector(".tm-sheet-wrap")?.remove();
+  const sym = x.symbol || "this token";
+  const close = () => { wrap.remove(); };
+  const act = (ic, label, fn) => el("button", { type: "button", class: "tm-sheet-act", onclick: () => { close(); fn(); } }, icon(ic, 18), el("span", { text: label }));
+  const starred = watchList().includes(x.address), picked = TERM.picks.has(x.address);
+  const sheet = el("div", { class: "tm-sheet", role: "dialog", "aria-modal": "true", "aria-label": `${sym} actions` },
+    el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" })),
+      el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
+    el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
+    el("div", { class: "tm-sheet-grid" },
+      act("chart", "Open", () => openMarket(null, x.address)),
+      act("pin", "Pin call", () => openMarket(null, x.address, "pin")),
+      act("bell", "Alert", () => openMarket(null, x.address, "alert")),
+      act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
+      act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(x.address); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
+      act(picked ? "x" : "plus", picked ? "Uncompare" : "Compare", () => {
+        if (picked) TERM.picks.delete(x.address); else if (TERM.picks.size >= 3) return toast("Compare up to 3 coins"); else TERM.picks.set(x.address, x);
+        drawTerm(); })));
+  const wrap = el("div", { class: "tm-sheet-wrap", onclick: (ev) => { if (ev.target === wrap) close(); } }, sheet);
+  wrap.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } });
+  TERM.el.root.append(wrap); sheet.querySelector(".tm-sheet-buy").focus();
 }
 function compactN(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : String(n); }
 function drawCmpBar() {
