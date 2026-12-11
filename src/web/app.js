@@ -4522,7 +4522,7 @@ function planEditor(start, onChange, lev = false) {
           add("Buy lower", () => p.buys.push({ at: Math.min(-5, ...extra.map((b) => b.at)) - 10, part: 25 })),
           add("Buy higher", () => p.buys.push({ at: Math.max(5, ...extra.map((b) => b.at)) + 15, part: 25 }))) : ""),
       sec(lev ? "Close" : "Sell", lev ? "of the trade" : "of your coins", lev ? "Take profit and stop loss in profit or loss on the money you put in, in steps. A stop must fire before liquidation."
-        : "Take profit when the price is up, stop loss when it's down, both from your average entry. Each can be split into steps.",
+        : "Take profit when the price is up, stop loss when it's down, both from your average entry. Each can be split into steps. When both are split, each part of your coins gets one take profit and one stop: if the first take profit sells, the stop that went with that part is gone too, and the rest keeps its own.",
         ...p.sells.map((s, i) => row(true, W.up, s.up, (v) => { s.up = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Take profit ${i + 1}`, () => p.sells.splice(i, 1))),
         ...p.stops.map((s, i) => row(false, W.down, s.down, (v) => { s.down = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Stop loss ${i + 1}`, () => p.stops.splice(i, 1))),
         el("div", { class: "pl-adds" },
@@ -4617,7 +4617,7 @@ function planChoice(c) {
   const go = (opts) => () => { closeBig(); openTokenSheet(c.token.address, lev ? "trade" : "buy", { ...opts, side: lev ? c.direction : undefined }); };
   return el("section", { class: "pl-call" },
     el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` }),
-      infoDot("Trade plan", "Steps in percent, so they work with any amount. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
+      infoDot("Trade plan", "Steps in percent, so they work with any amount. When take profit and stop loss are both split, each part of the coins gets one of each, so a part that already sold at a take profit no longer has its stop. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
     planSteps(c.plan, lev),
     el("div", { class: "pl-acts" },
       el("button", { type: "button", class: "btn primary small", onclick: go({ plan: c.plan }) }, "Follow plan"),
