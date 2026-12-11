@@ -45,6 +45,7 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
+- Coming next gained "Trade plans" (spot take profit in steps and stop loss, in percent, attachable to a call) and "DCA into a coin". Not built. Plan: Jupiter Recurring API for DCA and Jupiter Trigger API for take-profit limit sells; both keep funds in Jupiter's program, signed by the user's wallet, cancellable. Open question to confirm before building: whether Jupiter's spot trigger orders support stop loss (a sell below price); if not, stop loss needs a different approach.
 - Market terminal (full-screen, live). Opened from the Explore button on the Market card. A "Compact" switch (on by default) keeps Explore in the side panel; turning it off opens the full-screen terminal, and the choice is saved on the device (`maces.exploreFull`). The Overview header no longer has an Explore button.
   - One sortable table: price, 5m / 1h / 6h / 24h change, liquidity, 24h volume, FDV, buys/sells, age, risk tag, then Buy, Pin, Alert, Copy. The token column stays pinned while the table scrolls sideways on phones.
   - Live: refreshes every 30 s while the tab is visible ("Live · Ns ago"), a changed price flashes for 0.3 s. Esc closes it. The small Explore list in the drawer also refreshes itself every 30 s now.
