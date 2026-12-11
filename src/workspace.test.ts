@@ -73,6 +73,16 @@ run("workspace", () => {
         ],
       });
     }
+    if (p.includes("/tokens/multi/")) {
+      // Watchlist: BONK is the base of its top pool; SOL is the quote side, so its pool numbers aren't its own.
+      return json({ data: [
+        { attributes: { address: BONK, name: "Bonk", symbol: "BONK", price_usd: "0.00002", total_reserve_in_usd: "1225640.4", volume_usd: { h24: "5000000" }, fdv_usd: "1500000000" }, relationships: { top_pools: { data: [{ id: "solana_WP1" }] } } },
+        { attributes: { address: SOL, name: "Wrapped SOL", symbol: "SOL", price_usd: "140", total_reserve_in_usd: "900000000" }, relationships: { top_pools: { data: [{ id: "solana_WP2" }] } } },
+      ], included: [
+        { id: "solana_WP1", type: "pool", attributes: { address: "WP1", pool_created_at: "2023-01-01T00:00:00Z", price_change_percentage: { m5: "0.1", h1: "1.5", h6: "-2", h24: "4.2" }, transactions: { h24: { buys: 900, sells: 700 } } }, relationships: { base_token: { data: { id: `solana_${BONK}` } } } },
+        { id: "solana_WP2", type: "pool", attributes: { address: "WP2", price_change_percentage: { h24: "9" } }, relationships: { base_token: { data: { id: "solana_OTHER" } } } },
+      ] });
+    }
     if (p.endsWith("/pools/megafilter")) {
       const q = new URL(String(input)).searchParams;
       const mp = (addr: string, base: string, quote: string, reserve: string) => ({ attributes: { address: addr, pool_created_at: new Date().toISOString(), reserve_in_usd: reserve,
@@ -185,6 +195,11 @@ run("workspace", () => {
     expect(ex.rows[0]).toMatchObject({ changePct: "8.1", liquidityUsd: "90000", buys: 5, sells: 3, volumeUsd: "500" });
     expect(hits.some((h) => h.endsWith("/pools/megafilter"))).toBe(true);
     expect((await req("Ada", "GET", "/api/market/explore?tab=gainers&w=1h&safer=1")).json().rows).toHaveLength(1);
+    const watch = (await req("Ada", "GET", `/api/market/watch?a=${BONK},${SOL},not-an-address`)).json().rows;
+    expect(watch).toHaveLength(2);
+    expect(watch.find((r: { address: string }) => r.address === BONK)).toMatchObject({ pool: "WP1", ch5m: "0.1", ch1h: "1.5", ch6h: "-2", ch24h: "4.2", liquidityUsd: "1225640", vol24hUsd: "5000000", buys24h: 900, sells24h: 700 });
+    expect(watch.find((r: { address: string }) => r.address === SOL)).toMatchObject({ ch24h: null, buys24h: null });
+    expect((await req("Ada", "GET", "/api/market/watch?a=" + Array(31).fill(BONK).join(","))).statusCode).toBe(400);
     const radar = (await req("Ada", "GET", "/api/market/new-pools")).json().pools;
     expect(radar).toHaveLength(1);
     expect(radar[0]).toMatchObject({ address: FAKE_BONK, symbol: "NEWT", liquidityUsd: "4201", buys1h: 7, sells1h: 2 });

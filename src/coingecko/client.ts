@@ -271,6 +271,24 @@ export class CoinGecko {
     }));
   }
 
+  /** Up to 30 tokens in one call, each with its deepest pool (price changes and trades live on pools). */
+  async tokensMulti(addresses: string[], network = "solana") {
+    type W = { m5?: string | null; h1?: string | null; h6?: string | null; h24?: string | null };
+    const res = await this.get<{
+      data?: { attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null; price_usd: string | null; total_reserve_in_usd: string | null;
+        volume_usd?: { h24?: string | null }; fdv_usd?: string | null }; relationships?: { top_pools?: { data?: { id: string }[] } } }[];
+      included?: { id: string; type: string; attributes: { address: string; pool_created_at?: string | null; price_change_percentage?: W; transactions?: Record<string, { buys?: number; sells?: number }> };
+        relationships?: { base_token?: { data?: { id?: string } } } }[];
+    }>("tokens_multi", `/onchain/networks/${network}/tokens/multi/${addresses.join(",")}`, { include: "top_pools" });
+    const pools = new Map((res.included ?? []).filter((x) => x.type === "pool").map((x) => [x.id, x]));
+    return (res.data ?? []).map((t) => {
+      const first = t.relationships?.top_pools?.data?.[0]?.id;
+      const p = first ? pools.get(first) : undefined;
+      return { ...t.attributes, pool: p ? { address: p.attributes.address, createdAt: p.attributes.pool_created_at ?? null, change: p.attributes.price_change_percentage ?? {},
+        txns: p.attributes.transactions ?? {}, tokenIsBase: p.relationships?.base_token?.data?.id === `${network}_${t.attributes.address}` } : null };
+    });
+  }
+
   /** One token's market data, with its top pools (for 24h change and the chart). */
   async token(address: string, network = "solana") {
     const res = await this.get<{

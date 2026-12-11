@@ -100,6 +100,17 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { rows: await m.explore(tab, w, req.query.safer === "1"), tab, w, safer: req.query.safer === "1", attribution: "Data by CoinGecko" };
   });
 
+  // Watchlist: live rows for the tokens you starred, up to 30 at a time.
+  app.get<{ Querystring: { a?: string } }>("/api/market/watch", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const list = String(req.query.a ?? "").split(",").filter(Boolean);
+    if (list.length > 30) return reply.code(400).send({ error: "Up to 30 coins at a time" });
+    return { rows: await m.watch(list), attribution: "Data by CoinGecko" };
+  });
+
   // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).
   app.get("/api/market/new-pools", async (req, reply) => {
     const uid = requireUser(req, reply);

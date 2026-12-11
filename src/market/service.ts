@@ -131,7 +131,11 @@ export interface ExploreRow {
   pool: string; createdAt: string | null; priceUsd: string | null;
   changePct: string | null; liquidityUsd: string | null; volumeUsd: string | null; fdvUsd: string | null;
   buys: number | null; sells: number | null;
+  /** Every window at once, for the full-screen terminal. Null when the token is the pool's quote side. */
+  ch5m: string | null; ch1h: string | null; ch6h: string | null; ch24h: string | null;
+  vol24hUsd: string | null; buys24h: number | null; sells24h: number | null;
 }
+const EXPLORE_TTL_MS = 30_000;
 export interface NewPool {
   address: string; symbol: string | null; name: string | null; imageUrl: string | null;
   pool: string; dex: string | null; createdAt: string | null;
@@ -272,7 +276,7 @@ export class MarketService {
   async explore(tab: ExploreTab, w: ExploreWindow, safer: boolean): Promise<ExploreRow[]> {
     const key = `${tab}|${w}|${safer}`;
     const hit = this.explores.get(key);
-    if (hit && this.now() - hit.at < RADAR_TTL_MS) return hit.rows;
+    if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
     const mw = w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24";
     const sort = tab === "trending" ? `${mw}_trending` : tab === "new" ? "pool_created_at_desc" : tab === "gainers" ? `${mw}_price_change_percentage_desc` : "h24_volume_usd_desc";
     const params: Record<string, string | number> = { sort };
@@ -294,8 +298,38 @@ export class MarketService {
         changePct: isBase ? (p.change[mw] ?? null) : null,
         liquidityUsd: usd(p.reserveUsd), volumeUsd: usd(tab === "volume" ? p.volume.h24 : p.volume[mw]), fdvUsd: usd(p.fdvUsd),
         buys: tx?.buys ?? null, sells: tx?.sells ?? null,
+        ch5m: isBase ? (p.change.m5 ?? null) : null, ch1h: isBase ? (p.change.h1 ?? null) : null,
+        ch6h: isBase ? (p.change.h6 ?? null) : null, ch24h: isBase ? (p.change.h24 ?? null) : null,
+        vol24hUsd: usd(p.volume.h24), buys24h: p.txns.h24?.buys ?? null, sells24h: p.txns.h24?.sells ?? null,
       });
     }
+    this.explores.set(key, { at: this.now(), rows });
+    return rows;
+  }
+
+  /**
+   * Watchlist rows for up to 30 tokens in one CoinGecko call, shaped like Explore rows and drawn
+   * from each token's deepest pool. Cached 30 s per list.
+   */
+  async watch(addresses: string[]): Promise<ExploreRow[]> {
+    const list = [...new Set(addresses.filter((a) => SOLANA_KEY.test(a)))].slice(0, 30).sort();
+    if (!list.length) return [];
+    const key = "w|" + list.join(",");
+    const hit = this.explores.get(key);
+    if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
+    const raw = await this.cg.tokensMulti(list);
+    const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
+    const rows: ExploreRow[] = raw.map((t) => {
+      const p = t.pool; const base = !!p?.tokenIsBase;
+      return {
+        address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
+        pool: p?.address ?? "", createdAt: p?.createdAt ?? null, priceUsd: t.price_usd,
+        changePct: base ? (p?.change.h24 ?? null) : null, liquidityUsd: usd(t.total_reserve_in_usd), volumeUsd: usd(t.volume_usd?.h24), fdvUsd: usd(t.fdv_usd),
+        buys: base ? (p?.txns.h24?.buys ?? null) : null, sells: base ? (p?.txns.h24?.sells ?? null) : null,
+        ch5m: base ? (p?.change.m5 ?? null) : null, ch1h: base ? (p?.change.h1 ?? null) : null, ch6h: base ? (p?.change.h6 ?? null) : null, ch24h: base ? (p?.change.h24 ?? null) : null,
+        vol24hUsd: usd(t.volume_usd?.h24), buys24h: base ? (p?.txns.h24?.buys ?? null) : null, sells24h: base ? (p?.txns.h24?.sells ?? null) : null,
+      };
+    });
     this.explores.set(key, { at: this.now(), rows });
     return rows;
   }

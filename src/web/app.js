@@ -1030,8 +1030,8 @@ $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(nu
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
 queueMicrotask(() => { $("ov-explore").prepend(icon("chart", 16)); $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
-$("ov-explore").addEventListener("click", () => { EXP.view = "explore"; openMarket(); });
-$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; openMarket(); });
+$("ov-explore").addEventListener("click", () => { EXP.view = "explore"; if (wide.matches) openTerminal(); else openMarket(); });
+$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (wide.matches) openTerminal(); else openMarket(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
@@ -3626,6 +3626,233 @@ const MAJOR_PICKS = [["SOL", "So11111111111111111111111111111111111111112"], ["c
   ["USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], ["USDT", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"], ["JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"],
   ["BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"], ["WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"]];
 let drawerToken = null;
+// ---- Market terminal: Explore in full screen, live ----
+// A sortable table that refreshes itself every 30 s while it's open and the tab is visible.
+// Changed prices flash for a moment. Star coins into a Watchlist, tick up to 3 to compare them
+// side by side, and Buy, Pin, Alert or Copy from any row. Data by CoinGecko.
+const TERM = { open: false, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), filter: "", timer: null, tick: null, at: 0, el: null };
+const watchList = () => { try { return JSON.parse(localStorage.getItem("maces.watch") || "[]").filter((a) => typeof a === "string").slice(0, 30); } catch { return []; } };
+function toggleWatch(a) {
+  const w = watchList(); const i = w.indexOf(a);
+  if (i >= 0) w.splice(i, 1); else if (w.length >= 30) { toast("Your watchlist holds 30 coins"); return false; } else w.push(a);
+  localStorage.setItem("maces.watch", JSON.stringify(w)); return i < 0;
+}
+const TERM_COLS = [
+  ["sym", "Token", (x) => (x.symbol || "").toLowerCase()],
+  ["price", "Price", (x) => num(x.priceUsd)],
+  ["ch5m", "5m", (x) => num(x.ch5m)], ["ch1h", "1h", (x) => num(x.ch1h)], ["ch6h", "6h", (x) => num(x.ch6h)], ["ch24h", "24h", (x) => num(x.ch24h)],
+  ["liq", "Liquidity", (x) => num(x.liquidityUsd)], ["vol", "Vol 24h", (x) => num(x.vol24hUsd)], ["fdv", "FDV", (x) => num(x.fdvUsd)],
+  ["tx", "Buys / sells", (x) => (x.buys24h ?? 0) + (x.sells24h ?? 0)], ["age", "Age", (x) => (x.createdAt ? -new Date(x.createdAt).getTime() : null)],
+];
+function openTerminal() {
+  if (TERM.open) return;
+  TERM.open = true; TERM.prev = new Map();
+  const close = el("button", { type: "button", class: "x-close", "aria-label": "Close the terminal", onclick: closeTerminal }, icon("x", 18));
+  const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
+  const filter = el("input", { type: "search", class: "field small tm-filter", placeholder: "Filter by name or ticker", "aria-label": "Filter the list", value: TERM.filter,
+    oninput: () => { TERM.filter = filter.value.trim().toLowerCase(); drawTerm(); } });
+  const head = el("header", { class: "tm-head" },
+    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
+    el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }), filter));
+  const wrap = el("div", { class: "tm-wrap" });
+  const bar = el("div", { class: "tm-cmpbar", hidden: true });
+  const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
+    el("p", { class: "tm-foot muted small", text: "Tick the box beside up to 3 coins to compare them. Live from CoinGecko, refreshed every 30 seconds. Not financial advice." }));
+  TERM.el = { root, head, wrap, bar, live, ctrl: head.querySelector(".tm-ctrl-l") };
+  document.body.append(root); document.body.classList.add("term-on");
+  TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const c = root.querySelector(".tc"); if (c) c.remove(); else closeTerminal(); } };
+  addEventListener("keydown", TERM.onKey);
+  TERM.onVis = () => { if (document.visibilityState === "visible" && Date.now() - TERM.at > 30_000) loadTerm(); };
+  document.addEventListener("visibilitychange", TERM.onVis);
+  TERM.timer = setInterval(() => { if (document.visibilityState === "visible") loadTerm(); }, 30_000);
+  TERM.tick = setInterval(drawLive, 1000);
+  drawCtrl(); loadTerm(); close.focus();
+}
+function closeTerminal() {
+  if (!TERM.open) return;
+  TERM.open = false; clearInterval(TERM.timer); clearInterval(TERM.tick);
+  removeEventListener("keydown", TERM.onKey); document.removeEventListener("visibilitychange", TERM.onVis);
+  TERM.el?.root.remove(); TERM.el = null; document.body.classList.remove("term-on");
+}
+function drawLive() {
+  if (!TERM.el) return;
+  const s = TERM.at ? Math.round((Date.now() - TERM.at) / 1000) : null;
+  TERM.el.live.lastChild.textContent = s == null ? "Loading…" : TERM.failed ? "Offline · retrying" : s < 5 ? "Live · just now" : `Live · ${s}s ago`;
+  TERM.el.live.classList.toggle("off", !!TERM.failed);
+}
+function drawCtrl() {
+  const c = TERM.el.ctrl; const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
+  const go = () => { TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
+  const timed = EXP.tab === "trending" || EXP.tab === "gainers";
+  const safer = el("input", { type: "checkbox", role: "switch", "aria-label": "Safer only", checked: EXP.safer, onchange: () => { EXP.safer = safer.checked; go(); } });
+  c.replaceChildren(
+    el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...tabs.map(([t, label]) =>
+      el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
+    timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
+      el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; go(); } }, w))) : "",
+    EXP.tab === "watch" ? "" : el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
+      infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe.")));
+}
+async function loadTerm() {
+  if (!TERM.el) return;
+  const tab = EXP.tab, key = `${tab}|${EXP.w}|${EXP.safer}`;
+  if (!TERM.rows.length) TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: "Loading…" }));
+  try {
+    let rows;
+    if (tab === "watch") { const w = watchList(); rows = w.length ? (await api("GET", "/api/market/watch?a=" + w.join(","))).rows || [] : []; }
+    else rows = (await api("GET", `/api/market/explore?tab=${tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || [];
+    if (!TERM.el || key !== `${EXP.tab}|${EXP.w}|${EXP.safer}`) return;
+    TERM.rows = rows; TERM.at = Date.now(); TERM.failed = false;
+  } catch (e) {
+    TERM.failed = true; drawLive();
+    if (!TERM.rows.length && TERM.el) TERM.el.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadTerm }));
+    return;
+  }
+  drawLive(); drawTerm();
+}
+function drawTerm() {
+  if (!TERM.el) return;
+  let rows = TERM.rows.slice();
+  if (TERM.filter) rows = rows.filter((x) => (x.symbol || "").toLowerCase().includes(TERM.filter) || (x.name || "").toLowerCase().includes(TERM.filter) || x.address === TERM.filter);
+  if (TERM.sort) { const get = TERM_COLS.find((c) => c[0] === TERM.sort)[2]; rows.sort((a, b) => { const va = get(a), vb = get(b); if (va == null) return 1; if (vb == null) return -1; return (va < vb ? -1 : va > vb ? 1 : 0) * TERM.dir; }); }
+  if (!rows.length) {
+    TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: EXP.tab === "watch" ? "Star coins with the ☆ in any list to watch them here, live." : TERM.filter ? "Nothing matches that filter." : EXP.safer ? "Nothing passes Safer only here right now." : "Nothing here right now." }));
+    return drawCmpBar();
+  }
+  const watched = new Set(watchList());
+  const th = (k, label) => {
+    const on = TERM.sort === k;
+    return el("th", { scope: "col", class: "tm-" + k, "aria-sort": on ? (TERM.dir > 0 ? "ascending" : "descending") : null },
+      el("button", { type: "button", class: "tm-sort" + (on ? " on" : ""), onclick: () => { if (TERM.sort === k) TERM.dir = -TERM.dir; else { TERM.sort = k; TERM.dir = k === "sym" ? 1 : -1; } drawTerm(); } },
+        label, on ? icon(TERM.dir > 0 ? "tri-up" : "tri-down", 8) : ""));
+  };
+  const pc = (v) => (v == null ? el("span", { class: "muted", text: "—" }) : pctEl(v));
+  const body = el("tbody", {}, ...rows.map((x, i) => {
+    const was = TERM.prev.get(x.address); const now = num(x.priceUsd);
+    const flash = was != null && now != null && now !== was ? (now > was ? " up" : " down") : "";
+    const liq = num(x.liquidityUsd);
+    const tag = liq != null && liq < 10000 ? badge("danger", "Low liquidity") : liq != null && liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
+    const star = watched.has(x.address);
+    const picked = TERM.picks.has(x.address);
+    return el("tr", { class: picked ? "picked" : null },
+      el("td", { class: "tm-lead" }, el("div", { class: "tm-lead-in" },
+        el("input", { type: "checkbox", class: "tm-pick", checked: picked, title: "Compare", "aria-label": `Compare ${x.symbol || "token"}`,
+          onchange: (ev) => { if (ev.target.checked) { if (TERM.picks.size >= 3) { ev.target.checked = false; return toast("Compare up to 3 coins"); } TERM.picks.set(x.address, x); } else TERM.picks.delete(x.address); drawTerm(); } }),
+        el("button", { type: "button", class: "tm-star" + (star ? " on" : ""), "aria-pressed": String(star), "aria-label": `${star ? "Remove" : "Add"} ${x.symbol || "token"} ${star ? "from" : "to"} your watchlist`,
+          onclick: () => { toggleWatch(x.address); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
+        el("span", { class: "tm-n", text: String(i + 1) }),
+        el("button", { type: "button", class: "tm-tok", onclick: () => openMarket(null, x.address) }, tokenIcon(x),
+          el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" }))))),
+      el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
+      el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
+      el("td", { class: "tm-num" }, money(x.liquidityUsd)), el("td", { class: "tm-num" }, money(x.vol24hUsd)), el("td", { class: "tm-num" }, money(x.fdvUsd)),
+      el("td", { class: "tm-num" }, x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—"),
+      el("td", { class: "tm-num muted" }, x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—"),
+      el("td", {}, tag),
+      el("td", { class: "tm-acts" },
+        el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), "Buy"),
+        el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
+        el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15)),
+        el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")) }, icon("copy", 15))));
+  }));
+  const table = el("table", { class: "tm-table" },
+    el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);
+  const scroll = TERM.el.wrap.firstChild?.scrollLeft || 0;
+  const box = el("div", { class: "tm-scroll" }, table);
+  TERM.el.wrap.replaceChildren(box); box.scrollLeft = scroll;
+  TERM.prev = new Map(TERM.rows.map((x) => [x.address, num(x.priceUsd)]));
+  // Picked rows stay current with the newest numbers.
+  for (const x of TERM.rows) if (TERM.picks.has(x.address)) TERM.picks.set(x.address, x);
+  drawCmpBar();
+}
+function compactN(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : String(n); }
+function drawCmpBar() {
+  const bar = TERM.el.bar; const n = TERM.picks.size;
+  bar.hidden = !n;
+  bar.replaceChildren(el("span", { class: "tm-cmp-names" }, ...[...TERM.picks.values()].map((x, i) => el("span", { class: "tm-chip" }, el("i", { class: "tm-sw c" + (i + 1) }), x.symbol || "?"))),
+    el("button", { type: "button", class: "link small", onclick: () => { TERM.picks.clear(); drawTerm(); } }, "Clear"),
+    el("button", { type: "button", class: "btn small primary", disabled: n < 2, onclick: openCompare }, n < 2 ? "Pick one more to compare" : `Compare ${n}`));
+}
+// Compare: % change from the start of the range for each coin (one shared axis), plus key numbers side by side.
+async function openCompare() {
+  TERM.el.root.querySelector(".tc")?.remove();
+  const picks = [...TERM.picks.values()];
+  let frame = "1d";
+  const chart = el("div", { class: "tc-chart", role: "img" });
+  const frames = el("div", { class: "mk-tf", role: "group", "aria-label": "Range" });
+  const drawFrames = () => frames.replaceChildren(...[["1d", "1D"], ["1w", "1W"]].map(([f, l]) => el("button", { type: "button", class: frame === f ? "on" : null, "aria-pressed": String(frame === f), onclick: () => { frame = f; drawFrames(); load(); } }, l)));
+  drawFrames();
+  const stat = (label, f) => el("tr", {}, el("th", { scope: "row", text: label }), ...picks.map((x) => el("td", {}, f(x))));
+  const table = el("table", { class: "tc-table" },
+    el("thead", {}, el("tr", {}, el("th", {}), ...picks.map((x, i) => el("th", { scope: "col" }, el("i", { class: "tm-sw c" + (i + 1) }), x.symbol || "?")))),
+    el("tbody", {}, stat("Price", (x) => (x.priceUsd ? price(x.priceUsd) : "—")), stat("1h", (x) => (x.ch1h == null ? "—" : pctEl(x.ch1h))), stat("24h", (x) => (x.ch24h == null ? "—" : pctEl(x.ch24h))),
+      stat("Liquidity", (x) => money(x.liquidityUsd)), stat("Vol 24h", (x) => money(x.vol24hUsd)), stat("FDV", (x) => money(x.fdvUsd)),
+      stat("Buys / sells 24h", (x) => (x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—")), stat("Age", (x) => (x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—")),
+      stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), "Buy"))));
+  const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
+    el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
+    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. Data by CoinGecko." }));
+  TERM.el.root.append(panel);
+  async function load() {
+    chart.replaceChildren(el("p", { class: "muted small", text: "Loading charts…" }));
+    const series = await Promise.all(picks.map(async (x) => {
+      try {
+        let pool = x.pool;
+        if (!pool) pool = (await api("GET", `/api/market/tokens/${x.address}`)).token?.chartPool;
+        if (!pool) return null;
+        const cs = (await api("GET", `/api/market/tokens/${x.address}/candles?pool=${pool}&frame=${frame}`)).candles || [];
+        const base = cs.find((c) => c.c > 0)?.c;
+        return base ? cs.filter((c) => c.c > 0).map((c) => ({ t: c.t, v: (c.c / base - 1) * 100 })) : null;
+      } catch { return null; }
+    }));
+    if (!panel.isConnected) return;
+    drawCompareChart(chart, picks, series);
+  }
+  load();
+}
+function drawCompareChart(box, picks, series) {
+  const ok = series.map((s, i) => ({ s, i })).filter((x) => x.s && x.s.length > 1);
+  if (!ok.length) return box.replaceChildren(el("p", { class: "muted small", text: "No chart data for these coins yet." }));
+  // Drawn at the box's real width so text stays a readable size on phones.
+  const W = Math.max(300, Math.round(box.clientWidth || 640)), H = W < 500 ? 190 : 230, L = 40, R = 92, T = 10, B = 12;
+  const ts = ok.flatMap((x) => x.s.map((p) => p.t)), vs = ok.flatMap((x) => x.s.map((p) => p.v));
+  const t0 = Math.min(...ts), t1 = Math.max(...ts); let v0 = Math.min(0, ...vs), v1 = Math.max(0, ...vs); if (v1 - v0 < 1) { v0 -= 0.5; v1 += 0.5; }
+  const X = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R), Y = (v) => T + (1 - (v - v0) / (v1 - v0)) * (H - T - B);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "tc-svg", "aria-hidden": "true" });
+  const step = niceStep((v1 - v0) / 4);
+  for (let g = Math.ceil(v0 / step) * step; g <= v1 + 1e-9; g += step) {
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: Y(g), y2: Y(g), class: Math.abs(g) < 1e-9 ? "tc-zero" : "tc-grid" }));
+    const lab = svgEl("text", { x: L - 6, y: Y(g) + 4, class: "tc-ax", "text-anchor": "end" }); lab.textContent = `${g > 0 ? "+" : ""}${+g.toFixed(Math.abs(step) < 1 ? 1 : 0)}%`; svg.append(lab);
+  }
+  const ends = [];
+  for (const { s, i } of ok) {
+    svg.append(svgEl("path", { d: s.map((p, k) => `${k ? "L" : "M"}${X(p.t).toFixed(1)},${Y(p.v).toFixed(1)}`).join(""), class: "tc-line c" + (i + 1) }));
+    const last = s[s.length - 1]; ends.push({ i, y: Y(last.v), v: last.v });
+  }
+  // Direct labels at the line ends, nudged apart so they never overlap.
+  ends.sort((a, b) => a.y - b.y); for (let k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 14) ends[k].y = ends[k - 1].y + 14;
+  for (const e of ends) { const t = svgEl("text", { x: W - R + 6, y: e.y + 4, class: "tc-end" }); t.textContent = `${picks[e.i].symbol || "?"} ${e.v > 0 ? "+" : ""}${e.v.toFixed(1)}%`; svg.append(t); }
+  // Hover: a crosshair and every coin's value at that time.
+  const cross = svgEl("line", { y1: T, y2: H - B, class: "tc-cross", visibility: "hidden" }); svg.append(cross);
+  const tip = el("div", { class: "tc-tip", hidden: true });
+  const legend = el("div", { class: "tc-legend" }, ...picks.map((x, i) => el("span", {}, el("i", { class: "tm-sw c" + (i + 1) }), x.symbol || "?", series[i] ? "" : el("span", { class: "muted", text: " (no chart)" }))));
+  const hit = el("div", { class: "tc-hit" });
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(); const px = ((ev.clientX - r.left) / r.width) * W;
+    if (px < L || px > W - R) { cross.setAttribute("visibility", "hidden"); tip.hidden = true; return; }
+    const t = t0 + ((px - L) / (W - L - R)) * (t1 - t0);
+    cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
+    const near = (s) => s.reduce((a, p) => (Math.abs(p.t - t) < Math.abs(a.t - t) ? p : a), s[0]);
+    tip.replaceChildren(el("b", { text: new Date((t > 1e12 ? t : t * 1000)).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) }),
+      ...ok.map(({ s, i }) => { const p = near(s); return el("span", {}, el("i", { class: "tm-sw c" + (i + 1) }), `${picks[i].symbol || "?"} `, el("b", { text: `${p.v > 0 ? "+" : ""}${p.v.toFixed(2)}%` })); }));
+    tip.hidden = false; tip.style.left = Math.min(r.width - 150, Math.max(0, ev.clientX - r.left + 12)) + "px";
+  };
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move);
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  box.setAttribute("aria-label", "Percent change: " + ends.map((e) => `${picks[e.i].symbol} ${e.v.toFixed(1)}%`).join(", "));
+  box.replaceChildren(legend, el("div", { class: "tc-plot" }, svg, hit, tip));
+}
+function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-6)))); const m = x / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
 // Jupiter's routers by their API names; anything new shows as Jupiter returns it.
 function routerName(r) { const k = String(r || "").toLowerCase(); return k === "iris" || k === "metis" ? "Jupiter" : k === "jupiterz" ? "JupiterZ market makers" : k === "dflow" ? "DFlow" : k === "okx" ? "OKX" : r ? String(r) : "Jupiter"; }
 function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
@@ -3633,7 +3860,7 @@ function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerNa
 const EXP = { view: "explore", tab: "trending", w: "1h", safer: false, cache: {} };
 async function openMarket(query, address, focus) {
   const body = openDrawer(); $("drawer").classList.add("market");
-  if (wide.matches) dockDrawer();
+  if (wide.matches && !TERM.open) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
@@ -3706,7 +3933,8 @@ async function openMarket(query, address, focus) {
     const saferEl = el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
       infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe. Open a token for every risk check."));
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, saferEl), list);
+    const full = el("button", { type: "button", class: "link small ex-full", onclick: () => { closeDrawer(); openTerminal(); } }, icon("expand", 14), "Full view");
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, saferEl, full), list);
     const key = `${EXP.tab}|${EXP.w}|${EXP.safer}`;
     let rows = EXP.cache[key] && Date.now() - EXP.cache[key].at < 30_000 ? EXP.cache[key].rows : null;
     if (!rows) {
@@ -3714,6 +3942,13 @@ async function openMarket(query, address, focus) {
       catch (e) { return list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); }
     }
     if (`${EXP.tab}|${EXP.w}|${EXP.safer}` !== key || !pane.isConnected) return;
+    // Live: fetch fresh numbers in the background every 30 s, then redraw from the warm copy (no flicker).
+    clearTimeout(EXP.live);
+    EXP.live = setTimeout(async () => {
+      if (!pane.isConnected || document.visibilityState !== "visible") return;
+      try { const r = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows: r }; } catch { /* keep the old rows */ }
+      if (pane.isConnected && `${EXP.tab}|${EXP.w}|${EXP.safer}` === key) redraw();
+    }, 30_000);
     if (!rows.length) return list.replaceChildren(el("p", { class: "muted", text: EXP.safer ? "Nothing passes Safer only here right now. Switch it off to see everything." : "Nothing here right now. Try again in a minute." }));
     const win = EXP.tab === "volume" ? "24h" : EXP.tab === "new" ? "24h" : EXP.w;
     list.replaceChildren(...rows.map((x) => {
