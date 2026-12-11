@@ -2261,6 +2261,58 @@ $("composer").addEventListener("submit", async (ev) => {
   try { await api("POST", `/api/conversations/${S.convoId}/messages`, realReply ? { body, replyTo: S.quoteMsg } : { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); } finally { input.disabled = S.wa?.status !== "connected"; input.focus(); }
 });
+// Type $ and a name in the composer ("buy $fis") to find a token. Picking one writes $TICKER and its
+// contract, so the message shows as a token card here and anyone in WhatsApp or Telegram can copy it.
+const tokPick = { box: null, items: [], at: 0, timer: null, q: "" };
+function tokQuery() {
+  const i = $("msg-input"); const before = i.value.slice(0, i.selectionStart ?? i.value.length);
+  const m = before.match(/(^|\s)\$([A-Za-z][A-Za-z0-9]{0,14})$/);
+  return m ? { q: m[2], from: before.length - m[2].length - 1 } : null;
+}
+function closeTokPick() { tokPick.box?.remove(); tokPick.box = null; tokPick.items = []; clearTimeout(tokPick.timer); $("msg-input").removeAttribute("aria-activedescendant"); }
+function drawTokPick(results, note) {
+  if (!tokPick.box) {
+    tokPick.box = el("div", { class: "cpop tok-pop", id: "tok-pop", role: "listbox", "aria-label": "Tokens" });
+    document.querySelector("#composer .cbox").append(tokPick.box);
+  }
+  tokPick.items = results.slice(0, 5); tokPick.at = 0;
+  if (!tokPick.items.length) return tokPick.box.replaceChildren(el("p", { class: "muted small tp-note", text: note || "No token found on Solana." }));
+  tokPick.box.replaceChildren(...tokPick.items.map((x, n) => el("button", { type: "button", role: "option", id: "tp-" + n, class: "tp-row" + (n === 0 ? " on" : ""), "aria-selected": String(n === 0),
+    onmousedown: (ev) => ev.preventDefault(), onclick: () => useTokPick(n) },
+    tokenIcon(x), el("span", { class: "grow" }, el("b", {}, x.symbol || "?", x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: " " + (x.name || "") })),
+    num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : "")));
+  $("msg-input").setAttribute("aria-activedescendant", "tp-0");
+}
+function moveTokPick(d) {
+  if (!tokPick.items.length) return;
+  tokPick.at = (tokPick.at + d + tokPick.items.length) % tokPick.items.length;
+  tokPick.box.querySelectorAll(".tp-row").forEach((b, n) => { b.classList.toggle("on", n === tokPick.at); b.setAttribute("aria-selected", String(n === tokPick.at)); });
+  $("msg-input").setAttribute("aria-activedescendant", "tp-" + tokPick.at);
+}
+function useTokPick(n) {
+  const x = tokPick.items[n]; const q = tokQuery(); if (!x || !q) return closeTokPick();
+  const i = $("msg-input"); const end = i.selectionStart ?? i.value.length;
+  const text = `$${(x.symbol || "").replace(/^\$/, "") || "token"} ${x.address} `;
+  i.value = i.value.slice(0, q.from) + text + i.value.slice(end);
+  i.selectionStart = i.selectionEnd = q.from + text.length; i.focus(); closeTokPick();
+}
+$("msg-input").addEventListener("input", () => {
+  const q = tokQuery(); clearTimeout(tokPick.timer);
+  if (!q) return closeTokPick();
+  if (q.q.length < 2) return drawTokPick([], "Keep typing a token name…");
+  tokPick.q = q.q;
+  tokPick.timer = setTimeout(async () => {
+    try { const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.q)); if (tokPick.q === q.q && tokQuery()) drawTokPick(r.results || []); }
+    catch (e) { if (tokQuery()) drawTokPick([], errText(e)); }
+  }, 300);
+});
+$("msg-input").addEventListener("keydown", (ev) => {
+  if (!tokPick.box) return;
+  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { if (!tokPick.items.length) return; ev.preventDefault(); moveTokPick(ev.key === "ArrowDown" ? 1 : -1); }
+  else if ((ev.key === "Enter" || ev.key === "Tab") && tokPick.items.length) { ev.preventDefault(); ev.stopImmediatePropagation(); useTokPick(tokPick.at); }
+  else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeTokPick(); }
+});
+$("msg-input").addEventListener("blur", () => setTimeout(closeTokPick, 150));
 $("msg-input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("composer").requestSubmit(); } });
 
 // ---- Activity strip (newest member trade, with its risk) ----
