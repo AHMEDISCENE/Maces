@@ -18,13 +18,16 @@ Not an experienced developer. Explain plainly, flag problems as "⚠️ Alert: [
 ## Stack
 Fastify 5 + TypeScript (ESM) + Postgres + zod on the server (`src/`). Vanilla JS frontend in `src/web/app.js`, `app.css`, `app.html` under a strict CSP (no inline scripts). Service worker `src/web/sw.js`. Migrations in `src/db/migrations/NNN_name.sql`, run in order on start.
 
-## Check your work
-```bash
-npm install
-npx tsc --noEmit
-TEST_DATABASE_URL=postgres://USER@localhost:PORT/DB npx vitest run
-```
-Without `TEST_DATABASE_URL` the database tests are skipped, not passed. Look at UI changes in a browser on a phone width (390px) and a desktop width before committing.
+## Check your work (cheaply: don't waste tokens)
+Test only what you changed, and read only summary lines.
+1. After each frontend edit: `node --check src/web/app.js` (or the file you touched).
+2. After server edits: `npx tsc --noEmit` (silent when clean).
+3. While building a feature: run only its test file, e.g. `npx vitest run src/plans.test.ts`.
+4. Once, right before pushing: the full suite, filtered:
+   `TEST_DATABASE_URL=postgres://USER@localhost:PORT/DB npx vitest run 2>&1 | grep -E "Tests |Test Files|FAIL"`
+   Without `TEST_DATABASE_URL` the database tests are skipped, not passed; say so if you can't run them.
+5. Only for screen changes: one screenshot at 390px and one at desktop width of the part you changed. No screenshots for server-only work.
+Don't re-run the whole suite after every small edit, don't print full test logs, and don't re-read big files you already know: search them with grep.
 
 ## Before you finish
 Add a short entry to "Recent work" in `docs/HANDOFF.md` and mention anything not yet tested live.
