@@ -3933,7 +3933,7 @@ function walletList() {
         input.addEventListener("blur", () => { if (!input.disabled) save(); });
         t.replaceWith(input); input.focus(); input.select(); } }, icon("note", 15)),
       ws.length > 1 ? el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
-        if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later.", ok: "Remove" }))) return;
+        if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later. Your wallet app still lists Maces as connected: to remove it there too, open your wallet app's settings, then Connected apps (in Phantom: Settings, Connected apps).", ok: "Remove" }))) return;
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)) : ""));
   });
   box.append(el("button", { type: "button", class: "btn small wl-add", onclick: openAddWallet }, icon("plus", 15), "Add a wallet"));
