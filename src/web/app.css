@@ -3487,3 +3487,7 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 /* Top callers: pick the last 30 days or one month; scrolls sideways when there are many months */
 .xb-periods { display: flex; max-width: 100%; overflow-x: auto; margin: 0 0 12px; scrollbar-width: none; }
 .xb-periods .cf-tab { flex: none; white-space: nowrap; }
+
+/* Coming next: a plain list, one line of detail under each title */
+.rm-list { list-style: none; margin: 16px 0 0; padding: 0; }
+.rm-list li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-top: 1px solid var(--divider, var(--border)); }

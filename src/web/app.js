@@ -44,13 +44,12 @@ function confirmBox({ title, body, ok, cancel = "Cancel" }) {
 // Sign out. If WhatsApp or Telegram is linked, offer to unlink them too, so the next sign-in starts from scratch.
 async function signOut() {
   const linked = [S.wa?.status === "connected" ? "WhatsApp" : null, S.tg?.status === "connected" ? "Telegram" : null].filter(Boolean);
+  // Each step gets 8 seconds at most, so a slow WhatsApp or Telegram can't leave you stuck on "Signing out…".
+  const step = (path) => Promise.race([api("POST", path).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
   const leave = async (unlink) => {
-    if (unlink) {
-      if (S.wa?.status === "connected") await api("POST", "/api/whatsapp/disconnect").catch(() => {});
-      if (S.tg?.status === "connected") await api("POST", "/api/telegram/disconnect").catch(() => {});
-    }
-    await api("POST", "/api/auth/logout").catch(() => {});
-    location.reload();
+    if (unlink) await Promise.all([S.wa?.status === "connected" ? step("/api/whatsapp/disconnect") : null, S.tg?.status === "connected" ? step("/api/telegram/disconnect") : null]);
+    await step("/api/auth/logout");
+    location.replace("/");
   };
   if (S.me?.judge || !linked.length) return leave(false);
   const names = linked.join(" and ");
@@ -3894,7 +3893,7 @@ async function signWithWallet(txB64, want = swapWallet()?.address) {
 function walletList() {
   const ws = S.me?.wallets || [];
   const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Solana wallets" }),
-    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address." })));
+    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address. This is how you sign in, so link another wallet before removing it." })));
   const reload = async () => { S.me = await api("GET", "/api/me"); openSettings("accounts"); };
   ws.forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `Count ${walletName(w, i)} in my portfolio` }); sw.checked = w.enabled !== false;
@@ -4951,6 +4950,24 @@ function openRiskHelp() {
   body.append(el("p", { class: "drawer-foot", text: "These are Maces' own rules, not financial advice. Data by CoinGecko." }));
 }
 
+// ---- Coming next: planned features, kept out of the main screens ----
+const ROADMAP = [
+  ["Ethereum, Base and BNB Chain", "Calls, prices and risk checks for tokens on more chains, from CoinGecko's onchain data."],
+  ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
+  ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],
+  ["Trending vs your chats", "What's trending on CoinGecko next to what your groups are calling."],
+  ["New pools radar", "Freshly launched pools on the chains you follow, with risk checks before anyone apes."],
+  ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
+  ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
+  ["Discord", "The same calls, checks and trades for Discord servers."],
+];
+function openRoadmap() {
+  const body = openDrawer();
+  body.append(el("h2", { text: "Coming next" }), el("p", { class: "muted", text: "Planned, not live yet. The order may change." }),
+    el("ul", { class: "rm-list" }, ...ROADMAP.map(([t, d]) => el("li", {}, el("b", { text: t }), el("span", { class: "muted small", text: d })))),
+    el("p", { class: "drawer-foot", text: "Data by CoinGecko" }));
+}
+
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
@@ -5206,6 +5223,7 @@ async function openSettings(goTo = null) {
 
   // ---- About ----
   body.append(sec("about", "About",
+    row("Coming next", "What we're building after the hackathon.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
     row("Data", us ? `Credits used today: ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()}` + (us.backgroundPaused ? ". Background checks are paused until tomorrow." : ".") : null, el("span", { class: "set-val", text: "CoinGecko" })),
     row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
