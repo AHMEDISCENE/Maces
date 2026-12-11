@@ -3612,6 +3612,9 @@ const MAJOR_PICKS = [["SOL", "So11111111111111111111111111111111111111112"], ["c
   ["USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], ["USDT", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"], ["JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"],
   ["BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"], ["WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"]];
 let drawerToken = null;
+// Jupiter's routers by their API names; anything new shows as Jupiter returns it.
+function routerName(r) { const k = String(r || "").toLowerCase(); return k === "iris" || k === "metis" ? "Jupiter" : k === "jupiterz" ? "JupiterZ market makers" : k === "dflow" ? "DFlow" : k === "okx" ? "OKX" : r ? String(r) : "Jupiter"; }
+function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
 // Explore state, kept while the app is open: view, tab, window, safer only, and a 30 s copy per list.
 const EXP = { view: "explore", tab: "trending", w: "1h", safer: false, cache: {} };
 async function openMarket(query, address, focus) {
@@ -4226,12 +4229,61 @@ function swapForm(tk, chat) {
         }
         if (quote.slippageBps != null) rows.push(row("Slippage", `${(quote.slippageBps / 100).toFixed(2)}%`));
         if (quote.feeBps != null) rows.push(row("Jupiter fee", `${(quote.feeBps / 100).toFixed(2)}%`));
-        rows.push(row("Route", "Jupiter"));
-        details.replaceChildren(...rows);
+        rows.push(row("Route", routeText(quote)));
+        details.replaceChildren(...rows, quote.transaction || !quote.taker ? extras() : "");
         if (!quote.transaction) status.replaceChildren(el("span", { class: "err small", text: quote.errorMessage || (quote.taker ? "Jupiter could not build this swap." : "Connect a wallet to swap.") }));
       } catch (e) { if (my === seq) { outAmt.textContent = ""; status.replaceChildren(el("span", { class: "err small", text: errText(e) })); } }
       sync();
     }, 450);
+  }
+  // Two checks on demand under the quote: other routes you can pick, and what bigger orders cost.
+  function extras() {
+    const box = el("div", { class: "ps-more" });
+    const amt = toBase(amount.value, pay.decimals); const forSeq = seq;
+    const routesBtn = el("button", { type: "button", class: "link small", onclick: async () => {
+      routesBtn.disabled = true; box.replaceChildren(el("p", { class: "muted small", text: "Asking Jupiter for other routes…" }));
+      try {
+        const r = await api("GET", `/api/swap/routes?inputMint=${pay.address}&outputMint=${get.address}&amount=${amt}` + (swapWallet() ? `&walletId=${swapWallet().id}` : ""));
+        if (forSeq !== seq) return;
+        const opts = r.options || [];
+        routesBtn.disabled = false;
+        if (opts.length < 2) return box.replaceChildren(el("p", { class: "muted small", text: "Jupiter found only one route for this swap right now." }));
+        const best = Math.max(...opts.map((o) => Number(o.outAmount)));
+        const list = el("div", { class: "ps-routes", role: "radiogroup", "aria-label": "Pick a route" }, ...opts.map((o, i) => {
+          const diff = best ? (Number(o.outAmount) / best - 1) * 100 : 0;
+          const on = o.requestId === quote?.requestId || (i === 0 && !opts.some((x) => x.requestId === quote?.requestId));
+          return el("button", { type: "button", role: "radio", class: "ps-route" + (on ? " on" : ""), "aria-checked": String(on), onclick: () => {
+            quote = o; quotedAt = Date.now(); outAmt.textContent = fmtAmt(o.outAmount, get.decimals);
+            if (num(get.priceUsd)) getUsd.textContent = usd(Number(fromBase(o.outAmount, get.decimals)) * num(get.priceUsd));
+            list.querySelectorAll(".ps-route").forEach((b) => { const me = b === list.children[i]; b.classList.toggle("on", me); b.setAttribute("aria-checked", String(me)); });
+            const rr = [...details.querySelectorAll(".ps-d")].find((d) => d.firstChild?.textContent === "Route"); if (rr) rr.lastChild.textContent = routeText(o);
+            sync(); } },
+            el("span", { class: "grow" }, el("b", { text: routerName(o.router) + (i === 0 ? " · best" : "") }), el("span", { class: "muted small", text: routeText(o) })),
+            el("span", { class: "ps-route-r" }, el("b", { text: `${fmtAmt(o.outAmount, get.decimals)} ${get.symbol || ""}` }), el("span", { class: "small" + (diff < -0.5 ? " neg" : " muted"), text: i === 0 ? "most" : `${diff.toFixed(2)}%` })));
+        }));
+        routesBtn.disabled = false;
+        box.replaceChildren(el("h4", { class: "ps-h", text: "Pick a route" }), list, el("p", { class: "muted small", text: "Each is a real quote from Jupiter. Your wallet signs whichever you pick." }));
+      } catch (e) { box.replaceChildren(el("p", { class: "err small", text: errText(e) })); routesBtn.disabled = false; }
+    } }, "Compare routes");
+    const sizeBtn = el("button", { type: "button", class: "link small", onclick: async () => {
+      const p = num(pay.priceUsd), g = num(get.priceUsd);
+      if (!p || !g) return box.replaceChildren(el("p", { class: "muted small", text: "Needs CoinGecko prices for both coins." }));
+      sizeBtn.disabled = true; box.replaceChildren(el("p", { class: "muted small", text: "Quoting bigger orders…" }));
+      const sizes = [100, 1000, 10000];
+      const res = await Promise.all(sizes.map(async (u) => {
+        const a = toBase(String(+(u / p).toFixed(Math.min(pay.decimals, 9))), pay.decimals);
+        try { const r = await api("GET", `/api/swap/quote?inputMint=${pay.address}&outputMint=${get.address}&amount=${a}`); const out = Number(fromBase(r.quote.outAmount, get.decimals)); return { u, out, gap: ((out * g) / u - 1) * 100 }; }
+        catch { return { u, out: null, gap: null }; }
+      }));
+      sizeBtn.disabled = false;
+      if (forSeq !== seq) return;
+      box.replaceChildren(el("h4", { class: "ps-h", text: "Cost by size" }),
+        el("div", { class: "ps-ladder" }, ...res.map((x) => el("div", { class: "ps-d" + (x.gap != null && x.gap < -5 ? " warn" : "") },
+          el("span", { text: `$${x.u.toLocaleString()}` }), el("span", { class: "muted small", text: x.out != null ? `${fmtNum(x.out)} ${get.symbol || ""}` : "no route" }),
+          el("b", { text: x.gap == null ? "—" : Math.abs(x.gap) < 0.05 ? "At market" : `${Math.abs(x.gap).toFixed(2)}% ${x.gap > 0 ? "better" : "worse"}` })))),
+        el("p", { class: "muted small", text: "What Jupiter would give at each size, against CoinGecko's price. The gap grows as pools get thin." }));
+    } }, "Cost by size");
+    return el("div", { class: "ps-extra" }, el("div", { class: "ps-extra-btns" }, routesBtn, sizeBtn), box);
   }
   // The coin picker: your coins with balances, popular coins, and search for anything on Solana.
   function openPick(side) {

@@ -73,6 +73,37 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  // Compare routes: Jupiter's best order, then the best without that router, and so on (up to 3).
+  // Router names come from Jupiter's own answers, so a renamed router needs no code change.
+  // Every option is a real, signable order; the user picks which one to send.
+  app.get<{ Querystring: Record<string, string | undefined> }>("/api/swap/routes", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const jup = jupiterOr503(reply);
+    if (!jup) return;
+    const q = z.object({ inputMint: MINT, outputMint: MINT, amount: z.string().regex(/^[1-9]\d{0,29}$/), walletId: z.coerce.number().int().positive().optional() }).safeParse(req.query);
+    if (!q.success || q.data.inputMint === q.data.outputMint) return reply.code(400).send({ error: "Pick two different tokens and an amount above zero" });
+    if (limited(uid)) return reply.code(429).send({ error: "Too many quotes, wait a few seconds" });
+    const wallet = await walletOf(uid, q.data.walletId);
+    if (q.data.walletId && !wallet) return reply.code(404).send({ error: "Wallet not found" });
+    const options = [];
+    const excluded: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      let order;
+      try { order = await jup.order({ inputMint: q.data.inputMint, outputMint: q.data.outputMint, amount: q.data.amount, taker: wallet?.address ?? null, excludeRouters: excluded }); }
+      catch (e) { if (i === 0 && e instanceof JupiterError) return reply.code(e.status >= 500 ? 502 : 400).send({ error: e.message }); break; }
+      if (!order.outAmount || order.outAmount === "0") break;
+      if (order.transaction && order.requestId && wallet) {
+        orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });
+      }
+      options.push({ ...order, taker: wallet?.address ?? null });
+      if (!order.router || excluded.includes(order.router)) break;
+      excluded.push(order.router);
+    }
+    sweep();
+    return { options, via: "Jupiter" };
+  });
+
   app.post("/api/swap/execute", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

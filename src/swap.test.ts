@@ -32,7 +32,11 @@ run("swaps", () => {
       n++;
       return new Response(JSON.stringify({ requestId: "req-" + n, transaction: u.searchParams.get("taker") ? "AQID" + "A".repeat(60) : null,
         inputMint: u.searchParams.get("inputMint"), outputMint: u.searchParams.get("outputMint"), inAmount: u.searchParams.get("amount"),
-        outAmount: "1234567", priceImpactPct: "0.01", slippageBps: 50, feeBps: 10, router: "test-router" }), { status: 200 });
+        // Routers in order of best price; each excluded one steps aside for the next.
+        ...(() => { const ex = (u.searchParams.get("excludeRouters") || "").split(",").filter(Boolean); const rs = ["r1", "r2", "r3", "r4"].filter((r) => !ex.includes(r));
+          return { outAmount: String(1234567 - ex.length * 1000), router: ex.length ? rs[0] : "test-router",
+            routePlan: [{ percent: 70, swapInfo: { label: "Raydium CLMM" } }, { percent: 30, swapInfo: { label: "Whirlpool" } }] }; })(),
+        priceImpactPct: "0.01", slippageBps: 50, feeBps: 10 }), { status: 200 });
     }
     if (u.pathname === "/tokens/v2/search") {
       const asked = (u.searchParams.get("query") || "").split(",");
@@ -81,6 +85,15 @@ run("swaps", () => {
     expect((await app.inject({ method: "GET", url: `/api/swap/quote?inputMint=${SOL}&outputMint=${USDC}&amount=5` })).statusCode).toBe(401);
   });
 
+  it("compares up to three routes, each a real order the same person can send", async () => {
+    const r = await req("Ada", "GET", `/api/swap/routes?inputMint=${SOL}&outputMint=${USDC}&amount=1000000`);
+    expect(r.statusCode).toBe(200);
+    const { options } = r.json();
+    expect(options).toHaveLength(3);
+    expect(options[0]).toMatchObject({ router: "test-router", route: ["Raydium CLMM 70%", "Whirlpool 30%"] });
+    expect(options.map((o: { router: string }) => o.router)).toEqual(["test-router", "r1", "r2"]);
+    expect((await req("Tobi", "POST", "/api/swap/execute", { requestId: options[1].requestId, signedTransaction: "AQID" + "A".repeat(60) })).statusCode).not.toBe(200);
+  });
   it("only the person who got the order can send it, once, and the swap is recorded", async () => {
     const q = (await req("Ada", "GET", `/api/swap/quote?inputMint=${SOL}&outputMint=${USDC}&amount=20000000`)).json().quote;
     const signed = "AQID" + "B".repeat(60);

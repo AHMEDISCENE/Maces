@@ -31,6 +31,8 @@ export interface SwapOrder {
   gasless: boolean;
   /** Jupiter's reason when it could not build a transaction (e.g. not enough balance). */
   errorMessage: string | null;
+  /** Where the order goes, e.g. ["Raydium CLMM 71%", "Whirlpool 29%"], when Jupiter says. */
+  route: string[];
 }
 
 export interface SwapResult {
@@ -102,9 +104,10 @@ export class Jupiter {
   }
 
   /** A quote and, with a taker, the transaction for that wallet to sign. Amount is in base units. */
-  async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null }): Promise<SwapOrder> {
+  async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null; excludeRouters?: string[] }): Promise<SwapOrder> {
     const q: Record<string, string> = { inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount };
     if (p.taker) q.taker = p.taker;
+    if (p.excludeRouters?.length) q.excludeRouters = p.excludeRouters.join(",");
     const d = await this.call<any>("GET", "/ultra/v1/order", q);
     if (!d || (d.outAmount == null && !d.errorMessage && !d.error)) throw new JupiterError("Jupiter returned no route for this pair", 502);
     return {
@@ -120,6 +123,7 @@ export class Jupiter {
       router: d.router ?? d.swapType ?? null,
       gasless: d.gasless === true,
       errorMessage: d.errorMessage ?? d.error ?? null,
+      route: routeOf(d.routePlan),
     };
   }
 
@@ -135,4 +139,18 @@ export class Jupiter {
       outputAmount: d?.outputAmountResult ?? d?.totalOutputAmount ?? null,
     };
   }
+}
+
+/** "Raydium CLMM 71%" per step of Jupiter's route plan; venues with the same name are added up. */
+export function routeOf(plan: unknown): string[] {
+  if (!Array.isArray(plan)) return [];
+  const by = new Map<string, number>();
+  for (const st of plan) {
+    const label = typeof st?.swapInfo?.label === "string" ? st.swapInfo.label.slice(0, 40) : null;
+    if (!label) continue;
+    const share = Number.isFinite(Number(st.percent)) ? Number(st.percent) : Number.isFinite(Number(st.bps)) ? Number(st.bps) / 100 : 0;
+    by.set(label, (by.get(label) ?? 0) + share);
+  }
+  const parts = [...by.entries()].sort((a, b) => b[1] - a[1]);
+  return parts.length === 1 ? [parts[0]![0]] : parts.map(([l, v]) => (v > 0 ? `${l} ${Math.round(v)}%` : l));
 }

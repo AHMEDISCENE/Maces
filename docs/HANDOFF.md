@@ -45,6 +45,17 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
+- Market Explore (default view of the Market drawer; "Shortcuts" holds the old quick picks):
+  - Tabs: Trending, New, Gainers, Volume, with a 5m/1h/6h/24h window for Trending and Gainers.
+  - "Safer only" is off by default. When on, it sends `checks=no_honeypot,good_gt_score` and `reserve_in_usd_min=50000`.
+  - Every row has Buy (opens the swap with a live quote), Pin call, Price alert and Copy contract. Tapping the row opens the full token page, and "Back to Explore" returns.
+  - Server: `GET /api/market/explore?tab&w&safer`, from CoinGecko Pools Megafilter (Analyst plan). One shared copy per combination, cached 60 s; the app keeps its own copy for 30 s.
+  - The New tab replaces the old radar button. `/api/market/new-pools` still exists but nothing in the app uses it.
+- Swap sheet:
+  - Route: each quote shows where it goes (for example "Raydium CLMM 71% + Whirlpool 29%"), from Jupiter's `routePlan`.
+  - "Compare routes": `GET /api/swap/routes` asks Jupiter for the best order, then the best without that router, up to 3. Router names come from Jupiter's own answers, using `excludeRouters` on Ultra `/order`. Every option is a real, signable order, and the user picks one.
+  - "Cost by size": quotes at $100, $1k and $10k, compared with CoinGecko's price.
+  - Not yet tried against live Jupiter. Jupiter's docs disagree on router names ("iris" or "metis"), which is why nothing is hard-coded. Jupiter also marks Ultra as superseded by Swap V2.
 - $ token search in the chat box: type `$` plus 2+ letters (`buy $fis`) for up to 5 Solana tokens (`/api/market/search`). Picking one writes `$TICKER <contract>`, which shows as a token card. Arrow keys, Enter or Tab pick; Escape closes. `$100` doesn't trigger it (a letter must follow `$`). Code: `tokQuery`/`drawTokPick`/`useTokPick` in `src/web/app.js`.
 - Remove wallet: every wallet now has a bin icon. On your only wallet it explains you must add a new wallet first (it's how you sign in) and offers "Add a wallet".
 - Remove wallet: the confirm box now says the wallet app still lists Maces as connected, and to remove it there too (Phantom: Settings, Connected apps).
