@@ -1,4 +1,4 @@
-import { pushKey } from "./lib/push.js";
+import { pushKey, pushTo } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -537,6 +537,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const b = z.object({ endpoint: z.string().max(1000) }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Missing endpoint" });
     await db.query("DELETE FROM push_subs WHERE user_id = $1 AND endpoint = $2", [uid, b.data.endpoint]);
+    return { ok: true };
+  });
+  app.post("/api/push/test", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    pushTo([uid], "test", { title: "Maces", body: "Notifications work on this device.", tag: "test", url: "/" });
     return { ok: true };
   });
   app.put("/api/push/prefs", async (req, reply) => {

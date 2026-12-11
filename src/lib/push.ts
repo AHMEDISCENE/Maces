@@ -6,8 +6,8 @@ import type { Db as Pool } from "../db/pool.js";
  * Off by default: nothing is sent until a person turns them on in Settings, which subscribes that browser.
  * Payloads are end-to-end encrypted to the browser by the Web Push standard; the push service can't read them.
  */
-export type PushKind = "messages" | "calls" | "alerts" | "payments";
-export interface PushNote { title: string; body: string; tag?: string; url?: string }
+export type PushKind = "messages" | "calls" | "alerts" | "payments" | "test";
+export interface PushNote { title: string; body: string; tag?: string; url?: string; actions?: { action: string; title: string; url: string }[] }
 export const PUSH_KINDS: PushKind[] = ["messages", "calls", "alerts", "payments"];
 
 let current: Push | null = null;
@@ -47,7 +47,7 @@ export class Push {
     await Promise.all(rows.map(async (s) => {
       const n = typeof note === "function" ? note(s.preview) : note;
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ kind, ...n }), { TTL: 3600, urgency: kind === "messages" ? "normal" : "high" });
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify({ kind, ...n }), { TTL: 3600, urgency: "high" });
       } catch (e) {
         const code = (e as { statusCode?: number }).statusCode;
         if (code === 404 || code === 410) await this.db.query("DELETE FROM push_subs WHERE id = $1", [s.id]);

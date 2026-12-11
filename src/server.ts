@@ -57,14 +57,16 @@ async function notifyMessage(msg: { conversationId: number; sender?: { pn?: stri
     title: c?.kind === "group" ? `${name} in ${chat}` : (msg.senderName || chat),
     body: preview ? (text.length > 140 ? text.slice(0, 139) + "…" : text) : "New message",
     tag: `c${msg.conversationId}`, url: `/?chat=${msg.conversationId}`,
+    actions: [{ action: "reply", title: "Reply", url: `/?chat=${msg.conversationId}&reply=1` }],
   }));
 }
-calls.on("call", (call: { conversationId: number; symbol: string | null; direction: string | null; callerName: string | null; callerPn?: string | null; pinnedBy?: number | null }) => {
+calls.on("call", (call: { conversationId: number; tokenAddress: string; symbol: string | null; direction: string | null; callerName: string | null; callerPn?: string | null; pinnedBy?: number | null }) => {
   void (async () => {
     const who = await chatAudience(db, call.conversationId, { userId: call.pinnedBy, pn: call.callerPn });
     const t = (await db.query<{ title: string | null }>("SELECT title FROM conversations WHERE id = $1", [call.conversationId])).rows[0]?.title || "a chat";
     const dir = ({ buy: "Buy", sell: "Sell", long: "Long", short: "Short" } as Record<string, string>)[call.direction ?? ""] ?? "New";
-    pushTo(who, "calls", { title: `${dir} call: ${call.symbol || "a coin"}`, body: `${call.callerName || "Someone"} in ${t}`, tag: `call${call.conversationId}`, url: `/?chat=${call.conversationId}` });
+    pushTo(who, "calls", { title: `${dir} call: ${call.symbol || "a coin"}`, body: `${call.callerName || "Someone"} in ${t}`, tag: `call${call.conversationId}`, url: `/?chat=${call.conversationId}`,
+      actions: [{ action: "buy", title: "Buy", url: `/?chat=${call.conversationId}&buy=${call.tokenAddress}` }] });
   })().catch(() => {});
 });
 sync.on("trade", (e: NewTradeEvent) => {

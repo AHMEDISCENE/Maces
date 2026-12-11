@@ -694,11 +694,13 @@ function notifySection(sec, row) {
   const main = el("input", { type: "checkbox", role: "switch", "aria-label": "Notifications on this device" });
   const mainRow = row("On this device", "Off by default. Your browser asks once for permission.", main);
   const kinds = el("div", { class: "set-push-kinds" });
+  const test = el("button", { type: "button", class: "btn small", text: "Send a test", onclick: async () => { try { await api("POST", "/api/push/test"); toast("Test sent. It should appear in a few seconds"); } catch (e) { toast(errText(e)); } } });
+  const testRow = row("Check it works", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings.", test);
   box.append(mainRow, kinds);
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(testRow, ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
@@ -733,18 +735,23 @@ function notifySection(sec, row) {
   });
   return box;
 }
+// A notification's button: Reply puts the cursor in that chat's message box; Buy opens the coin's buy sheet.
+function notifAction(qs) {
+  if (qs.get("reply")) { if (phone.matches) setMView("chat"); $("composer")?.querySelector("textarea, input, [contenteditable]")?.focus(); }
+  const buy = qs.get("buy"); if (buy && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(buy)) openTokenSheet(buy, "buy");
+}
 // Tapping a notification while Maces is open: jump to that chat.
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if (e.data?.type !== "open") return;
   const id = Number(new URL(e.data.url, location.origin).searchParams.get("chat"));
-  if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); }
+  if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); setTimeout(() => notifAction(new URL(e.data.url, location.origin).searchParams), 400); }
 });
 // ================= Workspace =================
 function showWorkspace() {
   $("onboarding").hidden = true; $("workspace").hidden = false;
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
-  const asked = Number(new URLSearchParams(location.search).get("chat"));
-  if (asked) { S.convoId = asked; history.replaceState(null, "", location.pathname + location.hash); }
+  const qs = new URLSearchParams(location.search), asked = Number(qs.get("chat"));
+  if (asked) { S.convoId = asked; history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => notifAction(qs), 600); }
   if (!S.convos.some((c) => c.id === S.convoId)) S.convoId = S.convos[0]?.id ?? null;
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
