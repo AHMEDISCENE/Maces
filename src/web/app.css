@@ -3775,9 +3775,10 @@ body.term-on { overflow: hidden; }
 .cf-menu .cf-menu-edit { width: 40px; flex: none; justify-content: center; padding: 0; }
 .cf-menu .cf-menu-new { border-top: 1px solid var(--border); margin-top: 4px; border-radius: 0 0 var(--r-s) var(--r-s); }
 @media (max-width: 640px) {
-  #btn-add-chats { position: fixed; right: 20px; bottom: calc(90px + env(safe-area-inset-bottom)); z-index: 7; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; border-radius: 50%; background: var(--t-ink); color: var(--t-surface); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
+  #btn-add-chats { position: fixed; right: 20px; bottom: calc(90px + env(safe-area-inset-bottom)); z-index: 7; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; border-radius: 50%; background: var(--t-accent); color: var(--t-accent-ink); box-shadow: 0 8px 20px rgba(8, 20, 36, .32), 0 2px 5px rgba(8, 20, 36, .18); transition: transform .2s ease, box-shadow .2s ease; }
   #btn-add-chats svg { width: 20px; height: 20px; }
-  #btn-add-chats:active { transform: scale(.96); }
+  #btn-add-chats:focus-visible { outline: 2px solid var(--t-ink); outline-offset: 4px; }
+  #btn-add-chats:active { transform: scale(.96); box-shadow: 0 3px 8px rgba(8, 20, 36, .24); }
 }
 /* Phone: the page's own scroll bar is hidden; Maces' slim thumb shows instead (one bar, not two). */
 @media (max-width: 640px) { html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; } }

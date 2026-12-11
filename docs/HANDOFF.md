@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- **11 Dec 2026:** Mobile Follow more chats uses the same people icon as desktop, with each theme's accent color and a raised shadow. Local phone and desktop previews checked; live phone verification pending.
+
 - **11 Dec 2026:** Folder dropdown stays beside the scrolling chips and lists folders with edit and create controls. Mobile Follow more chats is a compact floating plus above the dock. Focused control checks and syntax check passed. Live phone verification still pending.
 
 - **12 Dec 2026:** `AGENTS.md` added for other coding agents. NFTs added to Coming next. Notes can be deleted from All notes and the Overview notes card. Notifications: Reply button (opens the chat, cursor in the message box) and Buy button on calls (opens the buy sheet), high priority delivery, white "M." status bar badge (`img/badge-96.png`), vibration, "Send a test" and "Test in 15 s" buttons (`POST /api/push/test`, `?later=1`), and the last hand-off status per device. A typed reply inside the notification isn't possible for websites.
