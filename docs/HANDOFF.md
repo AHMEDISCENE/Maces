@@ -2,7 +2,7 @@
 
 Hackathon: CoinGecko × Superteam "Long Tail", Trading track. **Deadline 15 Dec 2026.**
 Live: https://maces-production.up.railway.app (Railway redeploys on every push to main and runs migrations when the server starts.)
-Last commit: `adc8a42`. The working tree is clean and everything is pushed.
+Everything is pushed to main; `git log` shows the latest commit.
 
 ## Working rules
 - Commit straight to main and push.
@@ -38,15 +38,24 @@ Point the test database URL at any local Postgres you have.
 
 ## Open items
 1. **Mercy missing from Send:** she signed in, linked WhatsApp and followed the chat. The `/api/pay/people` response now includes `missing: [{name, why}]`, and `why` is `not_following` or `other_copy`. The empty state shows the reason. **Waiting for the user to report the message they see**, then fix the root cause. If it says `other_copy`, check the server logs.
-2. **Check the latest UI fixes on a phone:**
+2. **Check on a phone:** the New pools radar, sign out with unlink on, and the remove-wallet note. Also the earlier fixes:
    - no caution tag on SOL, USDC or USDT in Send;
    - the portfolio drawer name clears the close button.
 3. **Motion video (Remotion), not started:** the brief is in `docs/MOTION_VIDEO.md` (60s, 9:16). The user is collecting the James Wayne tweets, sounds and assets first.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
-- New pools radar: Market drawer, "See new pools". `GET /api/market/new-pools` (CoinGecko `new_pools`, cached 1 min, shared). Rows are "Not checked" or a liquidity warning; opening one runs the full risk checks.
-- Coming next list: Settings, About. Sign out can't hang.
+- Remove wallet: the confirm box now says the wallet app still lists Maces as connected, and to remove it there too (Phantom: Settings, Connected apps). The only wallet can't be removed (it's how you sign in); the wallet list says so.
+- New pools radar (the Long Tail demo moment):
+  - Where: Market drawer with no token picked, "See new pools".
+  - Server: `GET /api/market/new-pools`, from CoinGecko `/onchain/networks/solana/new_pools`. One shared copy, refreshed at most once a minute.
+  - Each row: age, liquidity, 1h volume, 1h buys and sells, 1h change.
+  - Tags: "Low liquidity" (red) under $10k, "Thin pool" (amber) under $50k, otherwise "Not checked". Nothing is shown as safe until it's opened, and opening one runs every risk check.
+  - Code: `newPools` in `src/coingecko/client.ts` and `src/market/service.ts`; `showRadar` in `src/web/app.js`. Tested in `src/workspace.test.ts`.
+  - Not yet checked on a phone or against live CoinGecko data.
+- Coming next (Settings, About, "See"): a planned-features list in `ROADMAP` in `src/web/app.js`. Items: multi-chain (Ethereum, Base, BNB), Hyperliquid, EVM wallets, Trending vs your chats, Caller alerts, Weekly recap, Discord, Bitcoin and Ordinals, Prediction odds, Chat summaries, Copy a caller, Tax export.
+- Sign out can't hang: each step waits 8 s at most. Unlinking WhatsApp or Telegram gives up waiting after 5 s and unlinks anyway.
+- A hidden private key's note names the chat's own app (WhatsApp or Telegram).
 - Top callers by month: the big card has period chips (30 days, then each month with calls; UTC months). `GET /api/conversations/:id/scoreboard?month=YYYY-MM` returns `months` too. Chips show once a chat has calls in 2+ months.
 - No risk tag on SOL, USDC or USDT when paying; the portfolio name wraps clear of the close button.
 - Settings: chat options sit in one even row (open chat, unfollow, unpin calls).
