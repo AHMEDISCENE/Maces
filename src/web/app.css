@@ -3535,5 +3535,28 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .ps-ladder .ps-d { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; font-variant-numeric: tabular-nums; }
 
 /* Explore on the Market card: phones only, desktop has it in the Overview header */
-.mk-explore { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-@media (min-width: 641px) { .mk-explore { display: none; } }
+.market-top .mk-explore { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; min-height: 0; padding: 0 10px; border: 0; border-radius: 999px; background: none; box-shadow: none;
+  color: var(--t-ink, var(--ink)); font-size: 13px; font-weight: 700; transition: background-color .2s var(--ease-out, ease-out); }
+.market-top .mk-explore:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.market-top .mk-explore svg { opacity: .8; }
+
+/* ---- Text size (Settings, Appearance) ----
+   The whole app is zoomed, which also grows viewport units, so every full-height or
+   full-width panel divides them back by the zoom (--z). */
+html[data-fs] { zoom: var(--z); }
+html[data-fs] .ws, html[data-fs] .chat, html[data-fs] .data { height: calc(100vh / var(--z)); }
+html[data-fs] .onb { min-height: calc(100dvh / var(--z)); }
+html[data-fs] .judge-signin { min-height: calc(100vh / var(--z)); }
+html[data-fs] body.judge .ws, html[data-fs] body.judge .chat, html[data-fs] body.judge .data { height: calc(100vh / var(--z) - 48px); }
+html[data-fs] .drawer { width: min(666px, calc(100vw / var(--z))); }
+html[data-fs] .drawer.market { width: min(632px, calc(100vw / var(--z))); }
+html[data-fs] .rk-pop { max-height: calc(100vh / var(--z) - 16px); }
+html[data-fs] .menu { max-width: calc(100vw / var(--z) - 16px); }
+@media (max-width: 640px) {
+  html[data-fs] .ws, html[data-fs] .ws.swapped { height: auto; min-height: calc(100vh / var(--z)); }
+  html[data-fs] .left { min-height: calc(100vh / var(--z)); }
+  html[data-fs] .chat { height: calc(100dvh / var(--z) - 137px - 84px); }
+  html[data-fs] body[data-mview="chat"] .chat { height: calc(100dvh / var(--z) - 137px); }
+  html[data-fs] .drawer.market, html[data-fs] .drawer:not(.market) { width: calc(100vw / var(--z)); }
+}
+@media (max-width: 640px) { .market-top .mk-explore { margin-left: auto; } }

@@ -1087,6 +1087,17 @@ function nextTheme(ev) {
 $("btn-theme").addEventListener("click", nextTheme);
 $("m-theme").addEventListener("click", nextTheme);
 applyTheme(localStorage.getItem("maces.theme"));
+// After pinning a Buy or Sell call, open the swap to do it for real. Off in Settings, Trading.
+const askTradeAfterPin = () => localStorage.getItem("maces.tradeAfterPin") !== "0";
+// Text size: a zoom on the whole app, remembered on this device. 1 is the normal size.
+const TEXT_SIZES = [[0.9, "Small"], [1, "Default"], [1.1, "Large"], [1.25, "Larger"]];
+function applyTextSize(z) {
+  z = TEXT_SIZES.some(([v]) => v === z) ? z : 1;
+  const h = document.documentElement;
+  if (z === 1) { delete h.dataset.fs; h.style.removeProperty("--z"); } else { h.dataset.fs = String(z); h.style.setProperty("--z", String(z)); }
+  localStorage.setItem("maces.textSize", String(z));
+}
+applyTextSize(Number(localStorage.getItem("maces.textSize")) || 1);
 // Add chats from whichever app is linked; with neither linked, start by linking one.
 for (const id of ["btn-add-chats", "btn-follow"]) $(id).addEventListener("click", () => (S.wa?.status === "connected" || S.tg?.status === "connected" ? openAddChats() : openLinkWa()));
 function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; }
@@ -3824,7 +3835,7 @@ async function showToken(box, address, focus) {
   // Forms that the action bar opens
   const pin = callPinForm(tk, chat, (dir) => {
     // Buy and Sell offer the real trade next; nothing happens unless you swap.
-    if (dir === "buy" || dir === "sell") { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
     else closeDrawer();
   });
   const pinForm = pin.form, note = pin.note;
@@ -3933,7 +3944,7 @@ async function openTokenSheet(address, mode) {
   const pm = phxFor(tk);
   const perp = phxForm(pm?.symbol || null, chat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still buy it, or trade any Phoenix market below.`);
   const pin = callPinForm(tk, chat, (dir) => {
-    if (dir === "buy" || dir === "sell") { swap.setMode(dir); go("buy"); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); go("buy"); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
     else closeModal();
   });
   const forms = { pin: pin.form, buy: swap.form, trade: perp.form };
@@ -5360,6 +5371,10 @@ async function openSettings(goTo = null) {
     const draw = () => seg.replaceChildren(...steps.map((bps) => el("button", { type: "button", role: "radio", class: "set-seg-o" + (S.prefs.perpSlippageBps === bps ? " on" : ""), "aria-checked": String(S.prefs.perpSlippageBps === bps), disabled: judge,
       onclick: async () => { try { await api("PATCH", "/api/me/prefs", { perpSlippageBps: bps }); S.prefs.perpSlippageBps = bps; draw(); savedTick(r); } catch (e) { toast(errText(e)); } } }, `${bps / 100}%`)));
     draw();
+    const afterPin = el("input", { type: "checkbox", role: "switch", "aria-label": "Offer to buy or sell after pinning", checked: askTradeAfterPin(),
+      onchange: () => { localStorage.setItem("maces.tradeAfterPin", afterPin.checked ? "1" : "0"); savedTick(afterPinRow); } });
+    const afterPinRow = row("Offer to buy after pinning", "After you pin a Buy or Sell call, the swap opens so you can do the trade too. Switch off to just pin.", afterPin);
+    trading.append(afterPinRow);
     trading.append(r, row("Slippage on swaps", "Set by Jupiter for each swap, from the coin and the market at that moment. The quote shows it before you sign.", el("span", { class: "set-tag", text: "Automatic" })));
   } else trading.append(el("p", { class: "muted small", text: "Couldn't load your trading settings." }));
   body.append(trading);
@@ -5370,7 +5385,12 @@ async function openSettings(goTo = null) {
   for (const [k, label] of Object.entries(THEMES)) themeSeg.append(el("button", { type: "button", role: "radio", class: "theme-opt" + (k === cur ? " on" : ""), "aria-checked": String(k === cur), onclick: (ev) => {
     applyTheme(k, true, ev.currentTarget); themeSeg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
   } }, icon(THEME_ICON[k], 18), el("span", { text: label })));
-  body.append(sec("appearance", "Appearance", themeSeg));
+  const curFs = Number(localStorage.getItem("maces.textSize")) || 1;
+  const fsSeg = el("div", { class: "cf-tabs set-app-tabs", role: "radiogroup", "aria-label": "Text size" });
+  const drawFs = (v) => fsSeg.replaceChildren(...TEXT_SIZES.map(([z, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (z === v ? " on" : ""), "aria-checked": String(z === v),
+    onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
+  drawFs(curFs);
+  body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col")));
 
   // ---- Accounts ----
   const syncBtn = el("button", { class: "btn small", text: "Sync now", disabled: judge, onclick: async (ev) => {
