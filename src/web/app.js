@@ -2428,6 +2428,7 @@ function callRow(c, all) {
             c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
             c.expiresAt ? el("span", { class: "mpin-exp" }, icon("clock", 12), el("span", { text: endsIn(c).replace(" · ends", "Ends") })) : "") : "",
           drawdownChip(c),
+          c.plan ? el("span", { class: "pl-tag", title: "This call has a trade plan. Tap to see it." }, icon("target", 12), "Plan") : "",
           c.note ? el("span", { class: "mpin-note", text: "“" + c.note + "”" }) : ""),
         sparkSlot(c),
         el("span", { class: "mpin-fig" },
@@ -2458,6 +2459,7 @@ function openCallBig(c, all) {
         el("div", {}, el("small", { text: "Result" }), el("b", { class: "mpin-pct" + (r == null || r === 0 ? "" : r > 0 ? " win" : " loss") }, since(callResult(c))))),
       spark,
       c.note ? el("p", { class: "xc-note", text: "“" + c.note + "”" }) : "",
+      c.plan ? planChoice(c) : "",
       el("div", { class: "xc-risk-h" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, el("span", { class: "xc-lvl" }), riskKey())),
       el("div", { class: "xc-checks" }, el("p", { class: "muted small", text: "Checking…" })),
       el("div", { class: "xc-acts" },
@@ -2597,6 +2599,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  target: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 12h.01"],
   star: ["M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"],
   // Chat apps, drawn as 2px line marks: WhatsApp's bubble with a handset, Telegram's paper plane.
   wa: ["M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21", "M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"],
@@ -4077,6 +4080,11 @@ async function showToken(box, address, focus) {
     riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
+  // Your running trade plans on this coin, if any. Nothing shows otherwise.
+  const planSlot = el("div", { class: "mk-plans" });
+  box.append(planSlot);
+  const fillPlans = () => myPlans().then((r) => { if (planSlot.isConnected) planSlot.replaceChildren(...r.plans.filter((x) => x.token === address).map((x) => el("div", { class: "mk-card" }, planCard(x, fillPlans)))); });
+  fillPlans();
 
   // Stats
   const liqLvl = (tk.risk.checks.find((c) => c.id === "liquidity") || {}).level;
@@ -4173,10 +4181,17 @@ function callPinForm(tk, chat, after) {
   let dir = "buy";
   const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
   for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
-    dir = d; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    dir = d; planWrap.hidden = d !== "buy"; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
     pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls only. Nothing is bought or sold.";
   } }));
   const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
+  // A Buy call can carry a plan: members see it and choose to follow it, change it or just buy.
+  let plan = null;
+  let ed = null;
+  ed = planEditor(null, (p) => { if (ed && !ed.el.hidden) plan = p; });
+  ed.el.hidden = true;
+  const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { ed.el.hidden = !ed.el.hidden; plan = ed.el.hidden ? null : ed.get(); planTog.lastChild.textContent = ed.el.hidden ? "Add a trade plan" : "Remove the plan"; } }, icon("target", 13), el("span", { text: "Add a trade plan" }));
+  const planWrap = el("div", { class: "pl-pin" }, planTog, ed.el);
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
   const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
     el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
@@ -4184,20 +4199,21 @@ function callPinForm(tk, chat, after) {
   const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
     pinGo.disabled = true;
     try {
-      await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null });
+      if (dir === "buy" && !ed.el.hidden && !plan) throw new Error("Fix the plan, or remove it");
+      await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null, plan: dir === "buy" ? plan : null });
       toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
       after(dir);
     }
     catch (e) { toast(errText(e)); pinGo.disabled = false; }
   } });
   const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    seg, pinHint, el("div", { class: "row pin-row" }, note, expiry, pinGo),
+    seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry, pinGo),
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   return { form, note };
 }
 // Pin a call, buy, or trade with leverage, straight from a token card in the chat. Opens over the
 // chat and stays there: confirm, sign, done, without going to Market.
-async function openTokenSheet(address, mode) {
+async function openTokenSheet(address, mode, opts = {}) {
   const md = $("modal"); md.textContent = "";
   const body = el("div", { class: "tks-body" }, el("p", { class: "muted", text: "Loading token…" }));
   const card = el("div", { class: "card tks", role: "document" }, body);
@@ -4207,7 +4223,7 @@ async function openTokenSheet(address, mode) {
   catch (e) { body.replaceChildren(el("p", { class: "err", text: errText(e) }), el("div", { class: "row" }, el("button", { class: "btn", text: "Close", onclick: closeModal }))); return; }
   if (md.hidden || !md.contains(card)) return;
   const chat = S.convos.find((c) => c.id === S.convoId) || null;
-  const swap = swapForm(tk, chat);
+  const swap = swapForm(tk, chat, opts);
   const pm = phxFor(tk);
   const perp = phxForm(pm?.symbol || null, chat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still buy it, or trade any Phoenix market below.`);
   const pin = callPinForm(tk, chat, (dir) => {
@@ -4358,15 +4374,15 @@ function swapWallet() {
 const walletName = (w, i) => w.label || (i === 0 ? "Main wallet" : `Wallet ${i + 1}`);
 // After a swap or trade made while looking at a chat: offer to share it there as a call.
 // Never asked from the General overview (no chat), and never after "pin, then buy" (already a call).
-function askCallAfter(done, chat, tk, direction, note, what) {
+function askCallAfter(done, chat, tk, direction, note, what, plan = null) {
   if (!chat) return;
   const word = dirLabel(direction);
   const row = el("div", { class: "sw-ask", role: "group", "aria-label": "Share as a call" },
-    el("span", { text: `Share this ${what} as a ${word} call in ${chat.title}?` }),
+    el("span", { text: `Share this ${what}${plan ? " and its plan" : ""} as a ${word} call in ${chat.title}?` }),
     el("span", { class: "sw-ask-b" },
       el("button", { type: "button", class: "btn primary small", onclick: async (ev) => {
         ev.currentTarget.disabled = true;
-        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction, note, expiresInHours: null });
+        try { await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction, note, expiresInHours: null, plan });
           row.replaceChildren(el("span", {}, icon("check", 14), ` Pinned as a ${word} call in ${chat.title}`)); loadCalls(); }
         catch (e) { ev.currentTarget.disabled = false; toast("Couldn't pin it: " + errText(e)); }
       } }, `Pin ${word} call`),
@@ -4406,8 +4422,173 @@ function coinRow(x, onPick, on) {
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }
-function swapForm(tk, chat) {
+// ---- Trade plans: take profit, stop loss and buy-the-dip steps in percent ----
+// The same plan fits any amount. Jupiter runs each step as a trigger order; your wallet signs.
+const PLAN_START = { buys: [{ down: 0, part: 100 }], sells: [{ up: 100, part: 100 }], stop: 40 };
+const clonePlan = (p) => JSON.parse(JSON.stringify(p));
+// Same rules as the server (src/plans/plan.ts), so mistakes show while typing.
+function planCheck(p) {
+  const sum = (a) => a.reduce((s, x) => s + x.part, 0);
+  if (p.buys.slice(1).some((b) => !(b.down > 0 && b.down <= 90 && b.part >= 1))) return "Each dip needs a drop and a share above 0";
+  if (p.buys[0].part < 1) return "Keep some to buy now";
+  for (let i = 2; i < p.buys.length; i++) if (p.buys[i].down <= p.buys[i - 1].down) return "Each dip must be deeper than the one before";
+  if (p.sells.some((s) => !(s.up >= 1 && s.part >= 1))) return "Each take profit needs a rise and a share above 0";
+  if (sum(p.sells) > 100) return "You can't sell more than 100%";
+  for (let i = 1; i < p.sells.length; i++) if (p.sells[i].up <= p.sells[i - 1].up) return "Each take profit must be higher than the one before";
+  if (p.stop != null && !(p.stop >= 1 && p.stop <= 95)) return "Stop loss must be between 1% and 95%";
+  if (!p.sells.length && p.stop == null) return "Add a take profit or a stop loss";
+  if (p.stop != null && p.stop <= p.buys[p.buys.length - 1].down) return "Stop loss must sit below your deepest dip";
+  return null;
+}
+function planWords(p) {
+  const total = p.sells.reduce((s, x) => s + x.part, 0);
+  const buys = p.buys.length === 1 ? "Buy now" : p.buys.map((b) => (b.down ? `${b.part}% at -${b.down}%` : `${b.part}% now`)).join(", ");
+  const sells = p.sells.map((s, i) => (i === p.sells.length - 1 && total === 100 && p.sells.length > 1 ? `rest at +${s.up}%` : `${s.part}% at +${s.up}%`)).join(", ");
+  return [buys, sells && `Sell ${sells}`, p.stop != null && `Stop -${p.stop}%`].filter(Boolean).join(" · ");
+}
+// A plan as short steps, for a call card's plan sheet.
+function planSteps(p) {
+  const total = p.sells.reduce((s, x) => s + x.part, 0);
+  const row = (ic, cls, a, b) => el("li", { class: "pl-step " + cls }, icon(ic, 13), el("b", { text: a }), el("span", { text: b }));
+  return el("ol", { class: "pl-steps" },
+    ...p.buys.map((b) => row("plus", "buy", b.down ? `-${b.down}%` : "Now", `buy ${p.buys.length > 1 ? b.part + "% of the money" : "it"}`)),
+    ...p.sells.map((s, i) => row("tri-up", "tp", `+${s.up}%`, i === p.sells.length - 1 && total === 100 && p.sells.length > 1 ? "sell the rest" : `sell ${s.part}%`)),
+    p.stop != null ? row("tri-down", "sl", `-${p.stop}%`, "sell what's left") : "");
+}
+// The editor: rows of small number boxes. Buy now takes whatever the dip steps leave.
+// lev: exits for a leveraged trade (percent of profit on the money in it; no dip buys).
+function planEditor(start, onChange, lev = false) {
+  const p = clonePlan(start || PLAN_START);
+  const box = el("div", { class: "pl-ed" });
+  const msg = el("p", { class: "pl-msg", "aria-live": "polite" });
+  const numIn = (v, label, set) => {
+    const i = el("input", { class: "field pl-n", inputmode: "decimal", value: String(v), "aria-label": label, maxlength: "5" });
+    i.addEventListener("input", () => { set(Number(i.value.replace(",", ".")) || 0); changed(); });
+    return i;
+  };
+  const del = (label, fn) => el("button", { type: "button", class: "pl-x", "aria-label": label, onclick: () => { fn(); draw(); } }, icon("x", 14));
+  const add = (text, fn) => el("button", { type: "button", class: "link small pl-add", onclick: () => { fn(); draw(); box.querySelector(".pl-sec:last-of-type .pl-n")?.focus(); } }, icon("plus", 13), text);
+  const sec = (title, tip, ...rows) => el("div", { class: "pl-sec" }, el("div", { class: "pl-h" }, el("b", { text: title }), infoDot(title, tip)), ...rows);
+  function changed() {
+    p.buys[0].part = 100 - p.buys.slice(1).reduce((s, b) => s + b.part, 0);
+    const now = box.querySelector(".pl-now"); if (now) now.textContent = `Buys ${p.buys[0].part}% now`;
+    const err = planCheck(p);
+    msg.textContent = err || (lev ? "" : planWords(p)); msg.classList.toggle("err", !!err);
+    onChange?.(err ? null : clonePlan(p));
+  }
+  function draw() {
+    box.replaceChildren(
+      sec("Take profit", lev ? "Close part of the trade when its profit reaches this much of the money you put in. Up to 4 steps." : "Sell part of your coins when the price is up this much from your average entry. Up to 4 steps.",
+        ...p.sells.map((s, i) => el("div", { class: "pl-row" }, el("span", { text: "At +" }), numIn(s.up, `Take profit ${i + 1}: ${lev ? "profit" : "rise"} in percent`, (v) => { s.up = v; }), el("span", { text: lev ? "% close" : "% sell" }),
+          numIn(s.part, `Take profit ${i + 1}: share to sell`, (v) => { s.part = Math.round(v); }), el("span", { text: "%" }), del(`Remove take profit ${i + 1}`, () => p.sells.splice(i, 1)))),
+        p.sells.length < 4 ? add("Take profit", () => { const last = p.sells[p.sells.length - 1]; p.sells.push({ up: last ? last.up * 2 : 50, part: Math.max(1, 100 - p.sells.reduce((s, x) => s + x.part, 0)) || 50 }); }) : ""),
+      sec("Stop loss", lev ? "Close what's left if the trade loses this much of the money you put in. It must fire before liquidation." : "Sell everything left if the price falls this far below your average entry.",
+        p.stop != null ? el("div", { class: "pl-row" }, el("span", { text: "At -" }), numIn(p.stop, "Stop loss: drop in percent", (v) => { p.stop = v; }), el("span", { text: lev ? "% close the rest" : "% sell the rest" }), del("Remove stop loss", () => { p.stop = null; }))
+          : add("Stop loss", () => { p.stop = Math.max(40, (p.buys[p.buys.length - 1].down || 0) + 10); })),
+      lev ? "" : sec("Buy the dip", "Keep part of the money for lower prices, measured from the price when the plan starts. Your targets follow the new average once you confirm.",
+        ...p.buys.slice(1).map((b, i) => el("div", { class: "pl-row" }, el("span", { text: "At -" }), numIn(b.down, `Dip ${i + 1}: drop in percent`, (v) => { b.down = v; }), el("span", { text: "% buy" }),
+          numIn(b.part, `Dip ${i + 1}: share of the money`, (v) => { b.part = Math.round(v); }), el("span", { text: "%" }), del(`Remove dip ${i + 1}`, () => p.buys.splice(i + 1, 1)))),
+        p.buys.length > 1 ? el("p", { class: "muted small pl-now" }) : "",
+        p.buys.length < 5 ? add("Dip buy", () => { const last = p.buys[p.buys.length - 1]; p.buys.push({ down: (last.down || 0) + 15, part: 25 }); }) : ""),
+      msg);
+    changed();
+  }
+  draw();
+  return { el: box, get: () => (planCheck(p) ? null : clonePlan(p)) };
+}
+// Sign a plain message with a chosen wallet (Jupiter's sign-in).
+async function signMessageWith(text, want) {
+  for (const w of WALLETS.values()) {
+    if (!w.features?.["solana:signMessage"]) continue;
+    let accounts = w.accounts?.length ? w.accounts : null;
+    if (!accounts?.some((a) => a.address === want)) accounts = (await w.features["standard:connect"].connect()).accounts;
+    const account = accounts.find((a) => a.address === want);
+    if (!account) continue;
+    const [out] = await w.features["solana:signMessage"].signMessage({ account, message: new TextEncoder().encode(text) });
+    return bytesToB64(out.signature);
+  }
+  throw new Error(`Switch your wallet app to ${short(want || "")}, then try again.`);
+}
+// Sign several transactions in one wallet prompt.
+async function signAllWith(txs, want) {
+  for (const w of WALLETS.values()) {
+    if (!w.features?.["solana:signTransaction"]) continue;
+    let accounts = w.accounts?.length ? w.accounts : null;
+    if (!accounts?.some((a) => a.address === want)) accounts = (await w.features["standard:connect"].connect()).accounts;
+    const account = accounts.find((a) => a.address === want);
+    if (!account) continue;
+    const outs = await w.features["solana:signTransaction"].signTransaction(...txs.map((t) => ({ account, transaction: b64ToBytes(t), chain: "solana:mainnet" })));
+    return outs.map((o) => bytesToB64(o.signedTransaction));
+  }
+  throw new Error(`Switch your wallet app to ${short(want || "")}, then try again.`);
+}
+// Jupiter sign-in, once per wallet while the server runs: a free message, no transaction.
+async function planSignIn(walletId) {
+  const a = await api("POST", "/api/plans/auth", walletId ? { walletId } : {});
+  if (!a.signedIn) await api("POST", "/api/plans/auth/verify", { wallet: a.wallet, signature: await signMessageWith(a.challenge, a.wallet) });
+  return a.wallet;
+}
+// After the buy: place the plan's orders. `say` shows each step.
+async function startPlan(body, say) {
+  try {
+    say("Plan: sign in to Jupiter orders (free, no transaction)…");
+    const wallet = await planSignIn(body.walletId);
+    say("Plan: building your orders…");
+    const p = await api("POST", "/api/plans/prepare", body);
+    say(`Plan: approve ${p.transactions.length} order${p.transactions.length > 1 ? "s" : ""} in your wallet…`);
+    const signed = await signAllWith(p.transactions, wallet);
+    const r = await api("POST", "/api/plans/submit", { key: p.key, signed });
+    S.plans = null;
+    say(r.error ? `Plan started with ${r.placed} of ${r.of} orders. Jupiter refused one: ${r.error}` : `Plan running: ${r.placed} order${r.placed > 1 ? "s" : ""} placed with Jupiter.`, !r.error);
+  } catch (e) { say("Plan not started: " + walletErr(e) + " Your coins are in your wallet.", false, true); }
+}
+// Your plans, newest first. Cached until something changes.
+S.plans = null;
+const myPlans = () => (S.plans ??= api("GET", "/api/plans").catch(() => { S.plans = null; return { enabled: false, plans: [] }; }));
+const ORDER_WORD = { open: "Waiting", pending: "Waiting", executing: "Filling", filled: "Done", cancelled: "Cancelled", expired: "Expired", failed: "Failed", pending_withdraw: "Returning" };
+// "Your plan" on a token: what's waiting, the one-tap update after a dip, and stop.
+function planCard(pl, redraw) {
+  const out = el("p", { class: "small pl-out", "aria-live": "polite" });
+  const act = async (btn, fn) => { btn.disabled = true; try { await fn(); } catch (e) { out.replaceChildren(errP(walletErr(e))); } btn.disabled = false; };
+  const stopAt = pl.orders.find((o) => o.kind === "exit" && o.sl != null)?.sl;
+  const orderLine = (o) => el("li", {}, el("span", { text: o.kind === "dip" ? `Dip buy at ${price(o.price)}` : o.tp != null ? `Take profit at ${price(o.tp)}` : `Stop loss on the rest` }),
+    el("b", { class: "pl-st", text: o.state ? ORDER_WORD[o.state] || o.state : "—" }));
+  const signInBtn = el("button", { type: "button", class: "btn small", onclick: (ev) => act(ev.currentTarget, async () => { await planSignIn(); S.plans = null; redraw(); }) }, "Show order status");
+  const updBtn = el("button", { type: "button", class: "btn primary small", onclick: (ev) => act(ev.currentTarget, async () => {
+    const u = await api("POST", `/api/plans/${pl.id}/update`);
+    if (u.transactions?.length) { out.textContent = "Approve the new orders in your wallet…"; await api("POST", "/api/plans/submit", { key: u.key, signed: await signAllWith(u.transactions, pl.wallet) }); }
+    S.plans = null; toast("Targets moved to your new average entry"); redraw();
+  }) }, "Update targets");
+  const stopBtn = el("button", { type: "button", class: "btn small", onclick: (ev) => act(ev.currentTarget, async () => {
+    if (!(await confirmBox({ title: "Stop this plan?", body: "Every waiting order is cancelled and its coins or money go back to your wallet. Your wallet asks you to approve.", ok: "Stop plan" }))) return;
+    const c = await api("POST", `/api/plans/${pl.id}/cancel`);
+    if (c.transactions.length) { const r = await api("POST", `/api/plans/${pl.id}/cancel/confirm`, { signed: await signAllWith(c.transactions, pl.wallet) }); if (!r.closed) throw new Error(`${r.failed} order${r.failed > 1 ? "s" : ""} didn't cancel. Try again.`); }
+    S.plans = null; toast("Plan stopped"); redraw();
+  }) }, "Stop plan");
+  return el("section", { class: "pl-card" },
+    el("div", { class: "pl-h" }, el("b", { text: "Your plan" }), infoDot("Your plan", "Jupiter holds the coins and money for each waiting order in your wallet's Jupiter vault, so they don't show in your portfolio until an order fills or you stop the plan. Fills can be partial and aren't guaranteed in fast moves. Orders renew monthly.")),
+    el("p", { class: "small", text: pl.text }),
+    el("p", { class: "muted small", text: `Average entry ${price(pl.averageUsd)}${stopAt != null ? ` · stop loss at ${price(stopAt)}` : ""}` }),
+    pl.needsUpdate ? el("p", { class: "pl-note small", text: "A dip buy filled. Update to move your targets to the new average and protect the new coins." }) : "",
+    el("ul", { class: "pl-orders" }, ...pl.orders.filter((o) => !["cancelled", "expired"].includes(o.state)).map(orderLine)),
+    el("div", { class: "pl-acts" }, pl.needsUpdate ? updBtn : "", pl.signedIn ? "" : signInBtn, stopBtn), out);
+}
+// A call with a plan: the steps, then follow it, change it, or just buy.
+function planChoice(c) {
+  const go = (opts) => () => { closeBig(); openTokenSheet(c.token.address, "buy", opts); };
+  return el("section", { class: "pl-call" },
+    el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` }),
+      infoDot("Trade plan", "Steps in percent, so they work with any amount. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
+    planSteps(c.plan),
+    el("div", { class: "pl-acts" },
+      el("button", { type: "button", class: "btn primary small", onclick: go({ plan: c.plan }) }, "Follow plan"),
+      el("button", { type: "button", class: "btn small", onclick: go({ plan: c.plan, edit: true }) }, "Edit plan"),
+      el("button", { type: "button", class: "btn small", onclick: go({}) }, "Just buy")));
+}
+function swapForm(tk, chat, opts = {}) {
   let asked = true, quote = null, quotedAt = 0, timer = null, seq = 0, picking = null;
+  // A trade plan rides along with a buy: off unless you add one, or follow a call's plan.
+  let plan = opts.plan ? clonePlan(opts.plan) : null, planned = null;
   const baseOf = (a) => ({ address: a, symbol: a === SOL_MINT ? "SOL" : "USDC", decimals: a === SOL_MINT ? 9 : 6, priceUsd: a === USDC_MINT ? "1" : S.sol?.priceUsd, risk: { level: "ok" } });
   const other = (a) => baseOf(a === SOL_MINT ? USDC_MINT : SOL_MINT);
   // Buying the token by default: pay SOL (or USDC when the token is SOL).
@@ -4437,6 +4618,23 @@ function swapForm(tk, chat) {
   const riskBox = el("div", { class: "ps-risk" });
   const go = el("button", { class: "btn primary sw-go ps-go", disabled: true, onclick: () => doSwap() }, "Swap");
   const done = el("div", { class: "sw-done", hidden: true });
+  const planSum = el("span", { class: "pl-sum" });
+  const planBtn = el("button", { type: "button", class: "link small", onclick: () => { planEd.el.hidden = !planEd.el.hidden; if (!plan) plan = planEd.get(); drawPlan(); requote(); } });
+  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); requote(); } }, icon("x", 14));
+  let planEd = null;
+  planEd = planEditor(plan, (p) => { if (planEd && (!planEd.el.hidden || plan)) { plan = p; drawPlan(); requote(); } });
+  planEd.el.hidden = !opts.edit;
+  const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
+  const buying = () => isBase(pay.address) && !isBase(get.address);
+  const dipsIn = () => plan && plan.buys.length > 1;
+  function drawPlan() {
+    planBox.hidden = !buying();
+    const open = !planEd.el.hidden;
+    planSum.textContent = plan ? planWords(plan) : open ? "Fix the plan below" : "None";
+    planSum.classList.toggle("muted", !plan);
+    planBtn.textContent = open ? "Done" : plan ? "Edit" : "Add";
+    planOff.hidden = !plan && !open;
+  }
   const ws = S.me?.wallets || [];
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }),
     el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
@@ -4448,7 +4646,7 @@ function swapForm(tk, chat) {
     flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)),
       el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
-    status, details, riskBox, go, done,
+    planBox, status, details, riskBox, go, done,
     el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
   const pick = el("div", { class: "ps-pick", hidden: true });
   const form = el("section", { class: "mk-form sw ps", hidden: true }, el("div", { class: "sw-top" }, el("h3", { text: "Swap" }), payFrom), main, pick);
@@ -4469,6 +4667,7 @@ function swapForm(tk, chat) {
     payBal.textContent = hp ? `${compact(hp.amount)} ${pay.symbol || ""}` : coins.length ? `0 ${pay.symbol || ""}` : "";
     getBal.textContent = hg ? `${compact(hg.amount)} ${get.symbol || ""}` : "";
     half.hidden = max.hidden = !hp;
+    drawPlan();
     const v = Number(amount.value.replace(/,/g, ""));
     payUsd.textContent = v && num(pay.priceUsd) ? usd(v * num(pay.priceUsd)) : "";
     // Danger on what you receive: the reasons, and a deliberate tick. Caution: a plain warning.
@@ -4485,8 +4684,12 @@ function swapForm(tk, chat) {
   function requote() {
     clearTimeout(timer); quote = null; details.textContent = ""; outAmt.textContent = ""; getUsd.textContent = ""; done.hidden = true; status.textContent = ""; draw();
     if (pay.decimals == null || get.decimals == null) { status.textContent = `Swaps need ${pay.decimals == null ? pay.symbol : get.symbol}'s decimals, and CoinGecko has none for it.`; return; }
-    const amt = toBase(amount.value, pay.decimals);
-    if (!amt) { if (amount.value.trim()) status.textContent = "Type an amount, like 0.5"; return; }
+    const total = toBase(amount.value, pay.decimals);
+    if (!total) { planned = null; if (amount.value.trim()) status.textContent = "Type an amount, like 0.5"; return; }
+    // With dip steps, only the "now" share is swapped; the rest waits in Jupiter orders.
+    const amt = buying() && dipsIn() ? String((BigInt(total) * BigInt(plan.buys[0].part)) / 100n) : total;
+    planned = { total, now: amt };
+    if (amt !== total) status.replaceChildren(el("span", { class: "muted small", text: `Buys ${fmtAmt(amt, pay.decimals)} ${pay.symbol} now. ${fmtAmt(String(BigInt(total) - BigInt(amt)), pay.decimals)} ${pay.symbol} waits for the dips.` }));
     const hp = heldOf(pay);
     if (coins.length && num(amount.value) > (num(hp?.amount) || 0)) status.replaceChildren(el("span", { class: "err small", text: `You have ${compact(hp?.amount || 0)} ${pay.symbol || ""}.` }));
     outAmt.textContent = "…";
@@ -4610,7 +4813,7 @@ function swapForm(tk, chat) {
     if (!quote?.transaction) return;
     if (Date.now() - quotedAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
     go.dataset.busy = "1"; sync();
-    const q = quote, p = pay, g = get;
+    const q = quote, p = pay, g = get, pl = buying() ? plan : null, pa = planned;
     try {
       const signed = await signWithWallet(q.transaction);
       go.textContent = "Sending…";
@@ -4622,8 +4825,13 @@ function swapForm(tk, chat) {
       done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Swapped. Got ${got} ${g.symbol}.` }), " ",
         result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
       toast(`Swap done: ${got} ${g.symbol}`);
+      if (pl) {
+        const line = el("p", { class: "pl-prog small" }); done.append(line);
+        startPlan({ walletId: swapWallet()?.id, token: g.address, payMint: p.address, plan: pl, coins: result.outputAmount || q.outAmount, dipBudget: String(BigInt(pa?.total || "0") - BigInt(pa?.now || "0")) },
+          (t, ok, bad) => { line.replaceChildren(ok ? icon("check", 14) : "", el("span", { class: bad ? "err" : "", text: t })); });
+      }
       // Offer it as a call: a buy of what you got, or a sell of what you gave up for SOL or USDC.
-      if (asked && !isBase(g.address)) askCallAfter(done, chat, g, "buy", "Bought via Maces", "swap");
+      if (asked && !isBase(g.address)) askCallAfter(done, chat, g, "buy", "Bought via Maces", "swap", pl);
       else if (asked && !isBase(p.address)) askCallAfter(done, chat, p, "sell", "Sold via Maces", "swap");
       amount.value = ""; quote = null; myCoinsP = null; myCoins().then((c) => { coins = c; draw(); }); sync();
     } catch (e) {
@@ -5123,6 +5331,24 @@ function renderPerps() {
   if (!n) box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, null, "trade") }, icon("plus", 13), "Open a trade"));
 }
 
+// Laddered exits on a Phoenix trade: take profit in steps, then a stop loss. Phoenix runs them on-chain.
+function phxExits(p) {
+  const lev = Math.max(1, num(p.leverage) || 1), long = p.side === "long";
+  const at = (pc) => p.entryPrice * (1 + ((long ? 1 : -1) * pc) / 100 / lev);
+  const prices = el("p", { class: "muted small pl-px" });
+  const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  let plan = null;
+  const show = (x) => { plan = x; prices.textContent = x ? [...x.sells.map((s) => `+${s.up}% at ${price(at(s.up))}`), x.stop != null ? `stop at ${price(at(-x.stop))}` : ""].filter(Boolean).join(" · ") : ""; go.disabled = !x; };
+  const go = el("button", { class: "btn primary small", text: "Set exits", onclick: () => plan && phxAct("/api/phoenix/exits", { walletId: S.phx?.walletId, subaccountIndex: p.subaccountIndex, sells: plan.sells, stop: plan.stop }, go, out, "Exits set") });
+  const ed = planEditor({ buys: [{ down: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stop: 40 }, show, true);
+  ed.el.hidden = true;
+  const tog = el("button", { type: "button", class: "link small", onclick: () => { ed.el.hidden = !ed.el.hidden; acts.hidden = ed.el.hidden; tog.textContent = ed.el.hidden ? "Add" : "Hide"; } }, "Add");
+  const acts = el("div", { hidden: true }, prices, el("div", { class: "pl-acts" }, go));
+  show(ed.get());
+  return el("section", { class: "mk-card pp-sec" },
+    el("div", { class: "pl-line" }, el("h3", { text: "Take profit and stop loss" }), infoDot("Exits", "Percent is profit or loss on the money in this trade, so at " + levText(lev) + " a 10% price move is " + Math.round(10 * lev) + "%. Phoenix holds the orders on-chain and fires them itself. Fills aren't guaranteed in fast moves."), el("span", { class: "grow" }), tog),
+    ed.el, acts, out);
+}
 // One Phoenix trade: the numbers, and close.
 function openPhxPosition(p) {
   const body = openDrawer(); $("drawer").classList.add("perp-pos");
@@ -5139,6 +5365,7 @@ function openPhxPosition(p) {
       stat("Entry price", price(p.entryPrice)), stat("Price now", price(p.markPrice)),
       stat("Liquidation price", price(p.liquidationPrice), "lvl-danger"), stat("Collateral", p.subaccountIndex > 0 ? usd(p.collateralUsd) : "Shared"))));
   const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
+  if (p.subaccountIndex > 0 && p.entryPrice) body.append(phxExits(p));
   if (p.subaccountIndex > 0) {
     const btn = el("button", { class: "btn primary pp-close", text: "Close trade", onclick: async () => {
       if (await phxAct("/api/phoenix/close", { subaccountIndex: p.subaccountIndex, walletId: S.phx?.walletId }, btn, out, "Trade closed")) {
@@ -5396,7 +5623,6 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["Trade plans", "Set it when you buy: sell half at +50%, the rest at +100%, get out at -40%. In percent, on whatever you put in, and attachable to a call. Runs on Jupiter's trigger orders."],
   ["DCA into a coin", "Spread a buy over time, like $50 in five parts, instead of going in all at once."],
   ["Ethereum, Base and BNB Chain", "Calls, prices and risk checks for tokens on more chains, from CoinGecko's onchain data."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],

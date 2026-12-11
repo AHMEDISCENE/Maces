@@ -191,6 +191,56 @@ export class Phoenix {
     return { ...(await this.compile(authority, flow.instructions, 500_000, true)), symbol: m.symbol };
   }
 
+  /**
+   * Laddered exits on an open isolated trade, in one signature: take profit in steps ("at +50%
+   * profit close half") and a stop loss on whatever is left. Percentages are profit or loss on the
+   * money in the trade, so they are divided by the leverage to get the price move. Phoenix keeps
+   * them on-chain and fires them itself. Checked on Solana first: a request Phoenix would refuse
+   * never reaches the wallet.
+   */
+  async buildExits(authority: string, subaccountIndex: number, plan: { sells: { up: number; part: number }[]; stop: number | null }): Promise<Built & { prices: { tp: number[]; sl: number | null } }> {
+    const st = await this.state(authority);
+    const pos = st.positions.find((p) => p.subaccountIndex === subaccountIndex);
+    if (!pos) throw new PhoenixError("That trade isn't open any more", 404);
+    if (subaccountIndex < 1) throw new PhoenixError("Maces only sets exits on trades it opened.");
+    const m = await this.market(pos.symbol);
+    const lev = Math.max(1, pos.leverage ?? 1);
+    const long = pos.side === "long";
+    const at = (pnlPct: number) => pos.entryPrice * (1 + ((long ? 1 : -1) * pnlPct) / 100 / lev);
+    const params = { tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
+    const lots = baseUnitsToBaseLotsWithMarketParams(pos.size.toFixed(Math.max(0, m.baseLotsDecimals)), params);
+    const side = long ? "ask" : "bid";
+    // Fill at up to 2% past the trigger, so a fast move still closes.
+    const trig = (price: number) => ({ side, triggerPrice: price, executionPrice: price * (long ? 1 - SLIPPAGE : 1 + SLIPPAGE), orderKind: "ioc" });
+    const base = { authority, traderPdaIndex: 0, symbol: m.symbol, isIsolated: true, traderSubaccountIndex: subaccountIndex, feePayer: authority };
+    const reqs: Record<string, unknown>[] = [];
+    const total = plan.sells.reduce((s, x) => s + x.part, 0);
+    let used = 0n;
+    const tp: number[] = [];
+    plan.sells.forEach((x, i) => {
+      const n = i === plan.sells.length - 1 && total === 100 ? lots - used : (lots * BigInt(x.part)) / 100n;
+      used += n;
+      if (n <= 0n) return;
+      const price = at(x.up); tp.push(price);
+      reqs.push({ ...base, numBaseLots: Number(n), [long ? "greaterTrigger" : "lessTrigger"]: trig(price) });
+    });
+    const sl = plan.stop != null ? at(-plan.stop) : null;
+    if (sl != null && pos.liquidationPrice != null && (long ? sl <= pos.liquidationPrice : sl >= pos.liquidationPrice)) {
+      throw new PhoenixError(`At ${lev.toFixed(1)}x, a ${plan.stop}% stop sits past your liquidation price. Use a smaller stop.`);
+    }
+    // The stop closes whatever is left when it fires.
+    if (sl != null) reqs.push({ ...base, sizePercent: 100, [long ? "lessTrigger" : "greaterTrigger"]: trig(sl) });
+    if (!reqs.length) throw new PhoenixError("Add a take profit or a stop loss");
+    type Ix = { programId: string; data: number[]; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[] };
+    const ixs: Instruction[] = [];
+    for (const r of reqs) {
+      const out = await this.post<Ix[]>("/v1/ix/place-position-conditional-order", r);
+      ixs.push(...out.map((i) => ({ programAddress: address(i.programId), data: new Uint8Array(i.data),
+        accounts: i.keys.map((k) => ({ address: address(k.pubkey), role: (k.isSigner ? 2 : 0) + (k.isWritable ? 1 : 0) })) })) as Instruction[]);
+    }
+    return { ...(await this.compile(authority, ixs, 400_000, true)), prices: { tp, sl } };
+  }
+
   /** Move USDC from the Phoenix balance back to the wallet. */
   async buildWithdraw(authority: string, amountUsd: number): Promise<Built> {
     const amount = BigInt(Math.floor(amountUsd * USDC));

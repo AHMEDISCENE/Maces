@@ -30,6 +30,8 @@ import type { HeliusApi } from "./trades/helius-api.js";
 import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
 import type { TelegramManager } from "./telegram/manager.js";
+import { Trigger } from "./plans/trigger.js";
+import { registerPlanRoutes } from "./routes/plans.js";
 import { BudgetError, type UsageMeter } from "./lib/usage.js";
 import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
 
@@ -54,9 +56,11 @@ export interface AppDeps {
   giphy?: Giphy | null;
   /** Sending and requesting tokens. Omitted: built from config (PAYMENTS=off turns it off). */
   transfers?: Transfers | null;
+  /** Trade plans through Jupiter trigger orders. Omitted: built when JUPITER_API_KEY is set. */
+  trigger?: Trigger | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, phoenix, giphy, transfers }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger }: AppDeps) {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -555,6 +559,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
+  const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
+  await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });
   const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
   const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });

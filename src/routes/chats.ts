@@ -609,6 +609,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         riskAtCall: { level: c.riskLevelAtCall, reasons: c.riskReasonsAtCall },
         direction: c.direction,
         note: c.note,
+        plan: c.plan,
         expiresAt: c.expiresAt,
         drawdownAlertedAt: c.drawdownAlertedAt,
         followers,

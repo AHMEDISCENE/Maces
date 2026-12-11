@@ -55,6 +55,8 @@ export interface CallRow {
   /** Set for calls pinned from the market drawer; null for tokens posted in the chat. */
   direction: CallDirection | null;
   note: string | null;
+  /** The caller's trade plan (take profit, stop loss, dip buys), if they attached one. */
+  plan: unknown | null;
   /** When the call stops showing, if the caller chose an expiry. */
   expiresAt: Date | null;
   /** When the caller was told this call is down 70%; null until then. */
@@ -100,7 +102,7 @@ export class CallService extends EventEmitter {
    * A call pinned on purpose from the market drawer: "Long SOL". Price and risk are saved at this
    * moment and can't be edited later.
    */
-  async pin(p: { conversationId: number; userId: number; tokenAddress: string; direction: CallDirection; note: string | null; expiresInHours?: number | null }): Promise<CallRow | null> {
+  async pin(p: { conversationId: number; userId: number; tokenAddress: string; direction: CallDirection; note: string | null; expiresInHours?: number | null; plan?: unknown | null }): Promise<CallRow | null> {
     const token = await this.resolve(p.tokenAddress);
     if (!token) return null;
     const { price, reserve } = await this.price(token.address, true);
@@ -114,12 +116,12 @@ export class CallService extends EventEmitter {
     const me = await this.db.query<{ display_name: string | null }>("SELECT display_name FROM users WHERE id = $1", [p.userId]);
     const { rows } = await this.db.query<{ id: number }>(
       `INSERT INTO calls (conversation_id, message_id, caller_pn, caller_lid, caller_name, token_address, symbol, name,
-         called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call, direction, note, pinned_by, expires_at)
-       VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id::int AS id`,
+         called_at, price_at_call_usd, reserve_at_call_usd, risk_level_at_call, risk_reasons_at_call, direction, note, pinned_by, expires_at, plan)
+       VALUES ($1,NULL,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id::int AS id`,
       [p.conversationId, ident.rows[0]?.pn_jid ?? null, ident.rows[0]?.lid_jid ?? null, me.rows[0]?.display_name ?? null,
        token.address, cleanTokenText(token.info.symbol, 16), cleanTokenText(token.info.name, 48), now, price, reserve,
        risk.level, JSON.stringify(risk.reasons), p.direction, p.note, p.userId,
-       p.expiresInHours ? new Date(now.getTime() + p.expiresInHours * 3600_000) : null],
+       p.expiresInHours ? new Date(now.getTime() + p.expiresInHours * 3600_000) : null, p.plan ? JSON.stringify(p.plan) : null],
     );
     const call = (await this.byIds([rows[0]!.id]))[0]!;
     this.emit("call", call);
@@ -449,7 +451,7 @@ export class CallService extends EventEmitter {
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
               COALESCE(cm.display_name, c.caller_name) AS caller_name, COALESCE(c.pinned_by, ci.user_id)::int AS caller_user_id,
               c.caller_pn, c.caller_lid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS caller_avatar,
-              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.expires_at, c.drawdown_alerted_at
+              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.plan, c.expires_at, c.drawdown_alerted_at
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
@@ -475,6 +477,7 @@ export class CallService extends EventEmitter {
       riskReasonsAtCall: r.risk_reasons_at_call,
       direction: r.direction,
       note: r.note,
+      plan: r.plan ?? null,
       expiresAt: r.expires_at ?? null,
       drawdownAlertedAt: r.drawdown_alerted_at ?? null,
     }));

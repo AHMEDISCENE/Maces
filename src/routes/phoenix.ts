@@ -20,7 +20,7 @@ interface Ctx {
 }
 
 interface Wallet { id: number; address: string }
-type Kind = "register" | "open" | "close" | "withdraw";
+type Kind = "register" | "open" | "close" | "withdraw" | "exits";
 const PENDING_TTL_MS = 2 * 60_000;
 export const PHOENIX_REQUESTS_PER_MINUTE = 30;
 const SYMBOL = z.string().regex(/^[A-Za-z0-9._-]{1,24}$/);
@@ -126,6 +126,21 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       const built = await s.p.buildClose(s.w.address, s.b.subaccountIndex);
       return { id: hold(s.uid, "close", built), tx: built.tx, wallet: s.w.address, symbol: built.symbol, via: "Phoenix" };
+    } catch (e) { return fail(reply, e); }
+  });
+
+  // Laddered exits on an open trade: take profit in steps and a stop loss, in profit percent.
+  app.post("/api/phoenix/exits", async (req, reply) => {
+    const s = await begin(req, reply, z.object({ walletId: WALLET, subaccountIndex: z.number().int().min(1).max(255),
+      sells: z.array(z.object({ up: z.number().min(1).max(10_000), part: z.number().int().min(1).max(100) })).max(4),
+      stop: z.number().min(1).max(99).nullable() }));
+    if (!s) return;
+    const { sells, stop } = s.b;
+    if (sells.reduce((t, x) => t + x.part, 0) > 100) return reply.code(400).send({ error: "You can't close more than 100%" });
+    if (sells.some((x, i) => i && x.up <= sells[i - 1]!.up)) return reply.code(400).send({ error: "Each take profit must be higher than the one before" });
+    try {
+      const built = await s.p.buildExits(s.w.address, s.b.subaccountIndex, { sells, stop });
+      return { id: hold(s.uid, "exits", built), tx: built.tx, wallet: s.w.address, prices: built.prices, via: "Phoenix" };
     } catch (e) { return fail(reply, e); }
   });
 

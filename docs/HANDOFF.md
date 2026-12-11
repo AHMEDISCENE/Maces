@@ -45,6 +45,14 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
+- **Trade plans built (11 Dec 2026). Not tested against live Jupiter or Phoenix:** no key, wallet or network access from the build machine. Needs `JUPITER_API_KEY` (create it at developers.jup.ag/portal) in Railway Variables; without it `/api/plans/*` answers 503 and nothing else changes.
+  - Server: `src/plans/plan.ts` (plan shape, checks, order maths), `src/plans/trigger.ts` (Jupiter Trigger V2 client; access tokens live in server memory only, so a restart means one more sign-in message), `src/routes/plans.ts`, migration `029_trade_plans.sql` (`trade_plans` table, `calls.plan`). Tests: `src/plans.test.ts` with a fake Jupiter.
+  - Routes: `GET /api/plans`, `POST /api/plans/auth` + `/auth/verify`, `/prepare`, `/submit`, `/:id/update`, `/:id/cancel` + `/cancel/confirm`.
+  - Swap box: a collapsed "Plan · None · Add" row shows only when buying a coin with SOL or USDC. With dip steps, only the "now" share is swapped; the rest is deposited into buy-below orders. After the swap: sign-in message (once), then one wallet prompt for all orders.
+  - Calls: the pin form's Buy call has "Add a trade plan". A call with a plan shows a small "Plan" tag; its detail card lists the steps with Follow plan, Edit plan, Just buy.
+  - Token page: "Your plan" card (order states, average entry, stop price, "Update targets" after a dip fills, "Stop plan").
+  - Leverage: "Take profit and stop loss" on Phoenix trades Maces opened (`POST /api/phoenix/exits`, `place-position-conditional-order`, side `ask`/`bid`, orderKind `ioc`, confirmed in Phoenix's OpenAPI). Take-profit steps use exact lots; the stop uses `sizePercent: 100`. Percent is profit on the money in the trade (divided by leverage). Checked on Solana before the wallet sees it. Not built yet: removing exits from Maces, and Jupiter Perps partial take profit (field name unconfirmed).
+  - Known limits: coins in waiting orders sit in Jupiter's vault (not in the portfolio); dip-bought coins are unprotected until "Update targets"; fills are not guaranteed.
 - Coming next gained "Trade plans" and "DCA into a coin". Not built. Checked against Jupiter's docs (developers.jup.ag/docs/trigger, 11 Dec 2026):
   - Use Trigger API V2 (beta). Trigger V1 is deprecated and the Recurring API is unmaintained; DCA now lives in Trigger V2.
   - Stop loss is supported: `single` orders fire above or below a USD price, plus trailing stop loss (`trailingBps` 0.5% to 90%). `oco` pairs a take profit and stop loss; `otoco` buys first, then arms a TP/SL pair.
