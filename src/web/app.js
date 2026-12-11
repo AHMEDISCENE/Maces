@@ -4017,7 +4017,9 @@ async function openMarket(query, address, focus) {
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
   if (query) run(query); else quick();
   if (address) showToken(detail, address, focus);
-  if (!address) input.focus();
+  // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
+  // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
+  if (!address && !(EXP.view === "explore" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
 }
 // $294.68M, $1.17B: short money for the stat tiles.
 function money(s) {
