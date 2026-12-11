@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import type { MarketService } from "../market/service.js";
-import { averageAfter, dipOrders, exitOrders, MIN_ORDER_USD, PlanSchema, planProblem, planText, type Plan } from "../plans/plan.js";
+import { averageOf, buyOrders, exitOrders, MIN_ORDER_USD, PlanSchema, planProblem, planText, slPrice, tpPrice, upgradePlan, type Plan } from "../plans/plan.js";
 import { Trigger, TriggerError, type TriggerOrder } from "../plans/trigger.js";
 
 /**
@@ -32,8 +32,11 @@ const EXPIRES_MS = 30 * 86_400_000;
 const SLIP = 300;
 const PENDING_MS = 5 * 60_000;
 
-interface Saved { id: string; kind: "exit" | "dip"; step: number | null; amount: string; tp: number | null; sl: number | null; price: number | null }
-interface Pending { uid: number; wallet: string; planId: number | null; token: string; symbol: string | null; pay: string; plan: Plan; start: number; callId: number | null; covered: number; at: number;
+// An exit keeps which take-profit and stop step it carries, so targets can follow the average entry.
+// A buy order is "covered" once exits protect the coins it bought.
+interface Saved { id: string; kind: "exit" | "dip"; step: number | null; amount: string; tp: number | null; sl: number | null; price: number | null;
+  tpStep?: number | null; slStep?: number | null; above?: boolean; covered?: boolean }
+interface Pending { uid: number; wallet: string; planId: number | null; token: string; symbol: string | null; pay: string; plan: Plan; start: number; callId: number | null; covers: string[]; at: number;
   orders: (Omit<Saved, "id"> & { orderType: "oco" | "single"; requestId: string })[] }
 interface PlanRow { id: number; wallet_address: string; token_address: string; symbol: string | null; pay_mint: string; plan: Plan; start_price_usd: string; orders: Saved[]; covered: number; status: string; call_id: number | null; created_at: Date }
 
@@ -63,8 +66,12 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
   async function planOf(uid: number, id: number): Promise<PlanRow | null> {
     const { rows } = await db.query<PlanRow>(
       "SELECT id::int AS id, wallet_address, token_address, symbol, pay_mint, plan, start_price_usd::text, orders, covered, status, call_id::int AS call_id, created_at FROM trade_plans WHERE id = $1 AND user_id = $2", [id, uid]);
-    return rows[0] ?? null;
+    return rows[0] ? fix(rows[0]) : null;
   }
+  // Older rows: plan shape from before 12 Dec 2026, and exits saved without their steps.
+  const fix = (r: PlanRow): PlanRow => ({ ...r, plan: upgradePlan(r.plan),
+    orders: r.orders.map((o) => (o.kind === "exit" && o.tpStep === undefined ? { ...o, tpStep: o.tp != null ? o.step : null, slStep: o.sl != null ? 0 : null } : o)) });
+  const filledBuys = (r: PlanRow, live: Map<string, TriggerOrder>) => r.orders.filter((o) => o.kind === "dip" && live.get(o.id)?.orderState === "filled");
   const usd = (raw: bigint, decimals: number, price: number) => (Number(raw) / 10 ** decimals) * price;
   function fail(reply: FastifyReply, e: unknown) {
     if (e instanceof TriggerError) return reply.code(e.status === 401 ? 401 : e.status >= 500 ? 502 : 400).send({ error: e.message, signIn: e.status === 401 });
@@ -72,14 +79,15 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /** Crafts a deposit for each order; the wallet signs them all in one prompt. */
-  async function craft(t: Trigger, p: Omit<Pending, "orders" | "at">, list: (ReturnType<typeof exitOrders>[number] | ReturnType<typeof dipOrders>[number])[]) {
+  async function craft(t: Trigger, p: Omit<Pending, "orders" | "at">, list: (ReturnType<typeof exitOrders>[number] | ReturnType<typeof buyOrders>[number])[]) {
     await t.ensureVault(p.wallet);
     const orders: Pending["orders"] = [];
     const transactions: string[] = [];
     for (const o of list) {
       const exit = o.kind === "exit";
       const d = await t.craftDeposit(p.wallet, { inputMint: exit ? p.token : p.pay, outputMint: exit ? p.pay : p.token, amount: o.amount.toString(), subType: o.orderType });
-      orders.push({ kind: o.kind, step: o.step, amount: o.amount.toString(), tp: exit ? o.tp : null, sl: exit ? o.sl : null, price: exit ? null : o.price, orderType: o.orderType, requestId: d.requestId });
+      orders.push(exit ? { kind: "exit", step: o.tpStep, amount: o.amount.toString(), tp: o.tp, sl: o.sl, price: null, tpStep: o.tpStep, slStep: o.slStep, orderType: o.orderType, requestId: d.requestId }
+        : { kind: "dip", step: o.step, amount: o.amount.toString(), tp: null, sl: null, price: o.price, above: o.above, orderType: o.orderType, requestId: d.requestId });
       transactions.push(d.transaction);
     }
     sweep();
@@ -99,13 +107,14 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
       if (!t?.signedIn(w)) continue;
       try { live.set(w, new Map((await t.orders(w)).map((o) => [o.id, o]))); } catch { /* shown as unknown */ }
     }
-    const plans = rows.map((r) => {
+    const plans = rows.map(fix).map((r) => {
       const states = live.get(r.wallet_address);
       const orders = r.orders.map((o) => ({ ...o, state: states?.get(o.id)?.orderState ?? null }));
-      const dipsFilled = orders.filter((o) => o.kind === "dip" && o.state === "filled").length;
+      const covered = r.orders.filter((o) => o.kind === "dip" && o.covered).map((o) => o.step ?? 0);
       const start = Number(r.start_price_usd);
       return { id: r.id, wallet: r.wallet_address, token: r.token_address, symbol: r.symbol, plan: r.plan, text: planText(r.plan), startPriceUsd: start,
-        averageUsd: averageAfter(r.plan, start, r.covered), orders, signedIn: !!states, needsUpdate: !!states && 1 + dipsFilled > r.covered, createdAt: r.created_at };
+        averageUsd: averageOf(r.plan, start, covered), orders, signedIn: !!states,
+        needsUpdate: orders.some((o) => o.kind === "dip" && o.state === "filled" && !o.covered), createdAt: r.created_at };
     });
     return { enabled: !!t, plans };
   });
@@ -153,10 +162,10 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
       if (coin.decimals == null) return reply.code(400).send({ error: "This coin's decimals are unknown, so a plan can't size its orders" });
       const plan = b.data.plan;
       const exits = exitOrders(plan, BigInt(b.data.coins), coin.price);
-      const dips = plan.buys.length > 1 ? dipOrders(plan, BigInt(b.data.dipBudget), coin.price) : [];
+      const dips = plan.buys.length > 1 ? buyOrders(plan, BigInt(b.data.dipBudget), coin.price) : [];
       const small = exits.some((o) => usd(o.amount, coin.decimals!, coin.price) < MIN_ORDER_USD) || dips.some((o) => usd(o.amount, PAY[b.data.payMint]!, pay.price) < MIN_ORDER_USD);
       if (small) return reply.code(400).send({ error: `Each step must be worth at least $${MIN_ORDER_USD}. Use fewer steps or a bigger amount.` });
-      return await craft(t, { uid, wallet, planId: null, token: b.data.token, symbol: coin.symbol, pay: b.data.payMint, plan, start: coin.price, callId: b.data.callId ?? null, covered: 1 }, [...exits, ...dips]);
+      return await craft(t, { uid, wallet, planId: null, token: b.data.token, symbol: coin.symbol, pay: b.data.payMint, plan, start: coin.price, callId: b.data.callId ?? null, covers: [] }, [...exits, ...dips]);
     } catch (e) { return fail(reply, e); }
   });
 
@@ -181,10 +190,11 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
       if (o.orderType === "oco") Object.assign(body, { tpPriceUsd: o.tp, slPriceUsd: o.sl, tpSlippageBps: SLIP, slSlippageBps: SLIP });
       else if (exit && o.tp != null) Object.assign(body, { triggerCondition: "above", triggerPriceUsd: o.tp, slippageBps: SLIP });
       else if (exit) Object.assign(body, { triggerCondition: "below", triggerPriceUsd: o.sl, slippageBps: SLIP });
-      else Object.assign(body, { triggerCondition: "below", triggerPriceUsd: o.price, slippageBps: SLIP });
+      else Object.assign(body, { triggerCondition: o.above ? "above" : "below", triggerPriceUsd: o.price, slippageBps: SLIP });
       try {
         const r = await t.createOrder(p.wallet, body);
-        placed.push({ id: r.id, kind: o.kind, step: o.step, amount: o.amount, tp: o.tp, sl: o.sl, price: o.price });
+        const { orderType: _t, requestId: _r, ...keep } = o;
+        placed.push({ id: r.id, ...keep });
       } catch (e) { error = e instanceof Error ? e.message : "Jupiter refused an order"; break; }
     }
     if (!placed.length) return reply.code(502).send({ error: error ?? "No order was placed" });
@@ -193,10 +203,14 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
       const { rows } = await db.query<{ id: number }>(
         `INSERT INTO trade_plans (user_id, wallet_address, token_address, symbol, pay_mint, plan, start_price_usd, call_id, orders, covered)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id::int AS id`,
-        [uid, p.wallet, p.token, p.symbol, p.pay, JSON.stringify(p.plan), p.start, p.callId, JSON.stringify(placed), p.covered]);
+        [uid, p.wallet, p.token, p.symbol, p.pay, JSON.stringify(p.plan), p.start, p.callId, JSON.stringify(placed), 1]);
       id = rows[0]!.id;
     } else {
-      await db.query("UPDATE trade_plans SET orders = orders || $1::jsonb, covered = $2 WHERE id = $3 AND user_id = $4", [JSON.stringify(placed), p.covered, id, uid]);
+      const r = await planOf(uid, id);
+      if (r) {
+        const orders = [...r.orders.map((o) => (p.covers.includes(o.id) ? { ...o, covered: true } : o)), ...placed];
+        await db.query("UPDATE trade_plans SET orders = $1 WHERE id = $2", [JSON.stringify(orders), id]);
+      }
     }
     // Some orders placed and one refused: the plan runs with what was placed, and says so.
     return { id, placed: placed.length, of: p.orders.length, error };
@@ -213,31 +227,30 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!r || r.status !== "active") return reply.code(404).send({ error: "Plan not found" });
     try {
       const live = new Map((await t.orders(r.wallet_address)).map((o) => [o.id, o]));
-      const dips = r.orders.filter((o) => o.kind === "dip" && live.get(o.id)?.orderState === "filled").sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
-      const filled = 1 + dips.length;
-      if (filled <= r.covered) return { updated: 0 };
+      const filled = filledBuys(r, live);
+      const fresh = filled.filter((o) => !o.covered);
+      if (!fresh.length) return { updated: 0 };
       const start = Number(r.start_price_usd);
-      const avg = averageAfter(r.plan, start, filled);
+      const avg = averageOf(r.plan, start, filled.map((o) => o.step ?? 0));
       // Open exits move to the new average: same steps, new prices. Editing needs no signature.
-      const next = exitOrders(r.plan, 10n ** 9n, avg);
       let updated = 0;
-      const orders = r.orders.map((o) => {
-        const n = o.kind === "exit" ? next.find((x) => x.step === o.step) : undefined;
-        return n ? { ...o, tp: n.tp, sl: n.sl } : o;
-      });
+      const orders = r.orders.map((o) => (o.kind === "exit" ? { ...o, tp: o.tpStep != null ? tpPrice(r.plan, o.tpStep, avg) : null, sl: o.slStep != null ? slPrice(r.plan, o.slStep, avg) : null } : o));
       for (const o of orders) {
         if (o.kind !== "exit" || !["open", "pending"].includes(live.get(o.id)?.orderState ?? "")) continue;
         await t.updateOrder(r.wallet_address, o.id, o.tp != null && o.sl != null ? { orderType: "oco", tpPriceUsd: o.tp, slPriceUsd: o.sl } : { orderType: "single", triggerPriceUsd: o.tp ?? o.sl });
         updated++;
       }
-      await db.query("UPDATE trade_plans SET orders = $1 WHERE id = $2", [JSON.stringify(orders), r.id]);
-      // Coins the dip buys brought in get their own exits, which the wallet signs.
-      const newCoins = dips.slice(r.covered - 1).reduce((s, o) => s + BigInt(live.get(o.id)?.outputAmount ?? "0"), 0n);
-      if (newCoins === 0n) { await db.query("UPDATE trade_plans SET covered = $1 WHERE id = $2", [filled, r.id]); return { updated }; }
+      // Coins the extra buys brought in get their own exits, which the wallet signs.
+      const newCoins = fresh.reduce((s2, o) => s2 + BigInt(live.get(o.id)?.outputAmount ?? "0"), 0n);
       const coin = await priceOf(r.token_address);
-      const exits = exitOrders(r.plan, newCoins, avg).filter((o) => coin.decimals == null || usd(o.amount, coin.decimals, coin.price) >= MIN_ORDER_USD);
-      if (!exits.length) { await db.query("UPDATE trade_plans SET covered = $1 WHERE id = $2", [filled, r.id]); return { updated, note: `The new coins are worth less than $${MIN_ORDER_USD} per step, so they stay in your wallet.` }; }
-      const c = await craft(t, { uid, wallet: r.wallet_address, planId: r.id, token: r.token_address, symbol: r.symbol, pay: r.pay_mint, plan: r.plan, start, callId: r.call_id, covered: filled }, exits);
+      const exits = newCoins > 0n ? exitOrders(r.plan, newCoins, avg).filter((o) => coin.decimals == null || usd(o.amount, coin.decimals, coin.price) >= MIN_ORDER_USD) : [];
+      const covers = fresh.map((o) => o.id);
+      if (!exits.length) {
+        await db.query("UPDATE trade_plans SET orders = $1 WHERE id = $2", [JSON.stringify(orders.map((o) => (covers.includes(o.id) ? { ...o, covered: true } : o))), r.id]);
+        return { updated, note: newCoins > 0n ? `The new coins are worth less than $${MIN_ORDER_USD} per step, so they stay in your wallet.` : undefined };
+      }
+      await db.query("UPDATE trade_plans SET orders = $1 WHERE id = $2", [JSON.stringify(orders), r.id]);
+      const c = await craft(t, { uid, wallet: r.wallet_address, planId: r.id, token: r.token_address, symbol: r.symbol, pay: r.pay_mint, plan: r.plan, start, callId: r.call_id, covers }, exits);
       return { updated, ...c };
     } catch (e) { return fail(reply, e); }
   });

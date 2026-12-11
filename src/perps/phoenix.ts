@@ -198,7 +198,7 @@ export class Phoenix {
    * them on-chain and fires them itself. Checked on Solana first: a request Phoenix would refuse
    * never reaches the wallet.
    */
-  async buildExits(authority: string, subaccountIndex: number, plan: { sells: { up: number; part: number }[]; stop: number | null }): Promise<Built & { prices: { tp: number[]; sl: number | null } }> {
+  async buildExits(authority: string, subaccountIndex: number, plan: { sells: { up: number; part: number }[]; stops: { down: number; part: number }[] }): Promise<Built & { prices: { tp: number[]; sl: number[] } }> {
     const st = await this.state(authority);
     const pos = st.positions.find((p) => p.subaccountIndex === subaccountIndex);
     if (!pos) throw new PhoenixError("That trade isn't open any more", 404);
@@ -214,22 +214,26 @@ export class Phoenix {
     const trig = (price: number) => ({ side, triggerPrice: price, executionPrice: price * (long ? 1 - SLIPPAGE : 1 + SLIPPAGE), orderKind: "ioc" });
     const base = { authority, traderPdaIndex: 0, symbol: m.symbol, isIsolated: true, traderSubaccountIndex: subaccountIndex, feePayer: authority };
     const reqs: Record<string, unknown>[] = [];
-    const total = plan.sells.reduce((s, x) => s + x.part, 0);
-    let used = 0n;
-    const tp: number[] = [];
-    plan.sells.forEach((x, i) => {
-      const n = i === plan.sells.length - 1 && total === 100 ? lots - used : (lots * BigInt(x.part)) / 100n;
-      used += n;
-      if (n <= 0n) return;
-      const price = at(x.up); tp.push(price);
-      reqs.push({ ...base, numBaseLots: Number(n), [long ? "greaterTrigger" : "lessTrigger"]: trig(price) });
-    });
-    const sl = plan.stop != null ? at(-plan.stop) : null;
-    if (sl != null && pos.liquidationPrice != null && (long ? sl <= pos.liquidationPrice : sl >= pos.liquidationPrice)) {
-      throw new PhoenixError(`At ${lev.toFixed(1)}x, a ${plan.stop}% stop sits past your liquidation price. Use a smaller stop.`);
+    // Each step closes its share of the trade in exact lots. The last step of a set that adds up
+    // to 100% closes whatever is left, so nothing is stranded once earlier steps have fired.
+    const ladder = (steps: { pct: number; part: number }[], greater: boolean) => {
+      const total = steps.reduce((t, x) => t + x.part, 0);
+      const prices: number[] = [];
+      steps.forEach((x, i) => {
+        const price = at(x.pct); prices.push(price);
+        const rest = i === steps.length - 1 && total === 100;
+        const n = (lots * BigInt(x.part)) / 100n;
+        if (!rest && n <= 0n) return;
+        reqs.push({ ...base, ...(rest ? { sizePercent: 100 } : { numBaseLots: Number(n) }), [greater ? "greaterTrigger" : "lessTrigger"]: trig(price) });
+      });
+      return prices;
+    };
+    const tp = ladder(plan.sells.map((x) => ({ pct: x.up, part: x.part })), long);
+    const deepest = plan.stops.length ? at(-plan.stops[plan.stops.length - 1]!.down) : null;
+    if (deepest != null && pos.liquidationPrice != null && (long ? deepest <= pos.liquidationPrice : deepest >= pos.liquidationPrice)) {
+      throw new PhoenixError(`At ${lev.toFixed(1)}x, a ${plan.stops[plan.stops.length - 1]!.down}% stop sits past your liquidation price. Use a smaller stop.`);
     }
-    // The stop closes whatever is left when it fires.
-    if (sl != null) reqs.push({ ...base, sizePercent: 100, [long ? "lessTrigger" : "greaterTrigger"]: trig(sl) });
+    const sl = ladder(plan.stops.map((x) => ({ pct: -x.down, part: x.part })), !long);
     if (!reqs.length) throw new PhoenixError("Add a take profit or a stop loss");
     type Ix = { programId: string; data: number[]; keys: { pubkey: string; isSigner: boolean; isWritable: boolean }[] };
     const ixs: Instruction[] = [];

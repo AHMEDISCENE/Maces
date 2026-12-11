@@ -4108,9 +4108,9 @@ async function showToken(box, address, focus) {
   box.append(risk);
 
   // Forms that the action bar opens
-  const pin = callPinForm(tk, chat, (dir) => {
+  const pin = callPinForm(tk, chat, (dir, plan) => {
     // Buy and Sell offer the real trade next; nothing happens unless you swap.
-    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); show(swap.form); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); show(swap.form); swap.skipAsk(); if (plan) swap.setPlan(plan); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
     else closeDrawer();
   });
   const pinForm = pin.form, note = pin.note;
@@ -4181,33 +4181,56 @@ function callPinForm(tk, chat, after) {
   let dir = "buy";
   const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
   for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
-    dir = d; planWrap.hidden = d !== "buy"; seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
-    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls only. Nothing is bought or sold.";
+    dir = d; drawPlanPick(); seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
+    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls. Nothing is traded unless members choose to, with your plan or their own.";
   } }));
   const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
-  // A Buy call can carry a plan: members see it and choose to follow it, change it or just buy.
-  let plan = null;
-  let ed = null;
-  ed = planEditor(null, (p) => { if (ed && !ed.el.hidden) plan = p; });
-  ed.el.hidden = true;
-  const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { ed.el.hidden = !ed.el.hidden; plan = ed.el.hidden ? null : ed.get(); planTog.lastChild.textContent = ed.el.hidden ? "Add a trade plan" : "Remove the plan"; } }, icon("target", 13), el("span", { text: "Add a trade plan" }));
-  const planWrap = el("div", { class: "pl-pin" }, planTog, ed.el);
+  // Buy, Long and Short calls can carry a plan: members see it and choose to follow it, change it,
+  // or just buy or trade. Long and Short plans are exits only, in profit on the money put in.
+  let planOn = false;
+  const plans = { buy: null, lev: null };
+  const eds = {};
+  for (const k of ["buy", "lev"]) { eds[k] = planEditor(k === "lev" ? { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] } : null, (x) => { plans[k] = x; }, k === "lev"); }
+  const kind = () => (dir === "buy" ? "buy" : dir === "long" || dir === "short" ? "lev" : null);
+  const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { planOn = !planOn; drawPlanPick(); } }, icon("target", 13), el("span"));
+  const planWrap = el("div", { class: "pl-pin" }, planTog, eds.buy.el, eds.lev.el);
+  function drawPlanPick() {
+    planWrap.hidden = !kind();
+    eds.buy.el.hidden = !planOn || kind() !== "buy"; eds.lev.el.hidden = !planOn || kind() !== "lev";
+    planTog.lastChild.textContent = planOn ? "Remove the plan" : "Add a trade plan";
+  }
+  drawPlanPick();
+  // Pin the same call in more chats: the open chat is ticked; the arrow shows the others.
+  const picked = new Set(chat ? [chat.id] : []);
+  const others = el("div", { class: "pin-more", hidden: true, role: "group", "aria-label": "Also pin in" });
+  // The chat name can be cut short; the "+2" for the other chats never is.
+  const label = () => { const n = picked.size - (chat && picked.has(chat.id) ? 1 : 0);
+    return [el("span", { class: "pin-t", text: !chat ? "Pin call" : picked.has(chat.id) ? `Pin to ${chat.title}` : `Pin to ${picked.size} chat${picked.size === 1 ? "" : "s"}` }), n && picked.has(chat.id) ? el("b", { class: "pin-n", text: `+${n}` }) : ""]; };
+  const fillOthers = () => others.replaceChildren(el("p", { class: "muted small", text: "Also pin this call in" }),
+    ...S.convos.filter((c) => !c.archived).map((c) => { const box = el("input", { type: "checkbox", checked: picked.has(c.id), onchange: () => { box.checked ? picked.add(c.id) : picked.delete(c.id); pinGo.replaceChildren(...label()); pinGo.disabled = !picked.size; } });
+      return el("label", { class: "pin-chat nt-check" }, box, el("span", { text: c.title || "Chat" })); }));
+  const moreBtn = el("button", { type: "button", class: "btn primary pin-arrow", "aria-label": "Pin in more chats", "aria-expanded": "false", disabled: !chat, onclick: () => { others.hidden = !others.hidden; moreBtn.setAttribute("aria-expanded", String(!others.hidden)); if (!others.hidden) fillOthers(); } }, icon("chev", 16));
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
   const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
     el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
     el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
-  const pinGo = el("button", { class: "btn primary", text: chat ? `Pin to ${chat.title}` : "Pin call", disabled: !chat, onclick: async () => {
+  const pinGo = el("button", { class: "btn primary", disabled: !chat, onclick: async () => {
     pinGo.disabled = true;
-    try {
-      if (dir === "buy" && !ed.el.hidden && !plan) throw new Error("Fix the plan, or remove it");
-      await api("POST", `/api/conversations/${chat.id}/calls`, { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null, plan: dir === "buy" ? plan : null });
-      toast(`${dirLabel(dir)} call pinned in ${chat.title}`); loadCalls(); loadPriceAlerts();
-      after(dir);
-    }
-    catch (e) { toast(errText(e)); pinGo.disabled = false; }
-  } });
+    const k = kind(), plan = planOn && k ? plans[k] : null;
+    if (planOn && k && !plan) { toast("Fix the plan, or remove it"); pinGo.disabled = false; return; }
+    const body = { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null, plan };
+    const chats = S.convos.filter((c) => picked.has(c.id));
+    const failed = [];
+    for (const c of chats) { try { await api("POST", `/api/conversations/${c.id}/calls`, body); } catch (e) { failed.push(`${c.title}: ${errText(e)}`); } }
+    const ok = chats.length - failed.length;
+    if (failed.length) toast(ok ? `Pinned in ${ok}. Not in ${failed.join("; ")}` : failed.join("; "));
+    else toast(`${dirLabel(dir)} call pinned in ${chats.length === 1 ? chats[0].title : chats.length + " chats"}`);
+    if (!ok) { pinGo.disabled = false; return; }
+    loadCalls(); loadPriceAlerts();
+    after(dir, plan);
+  } }, ...label());
   const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry, pinGo),
+    seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry, el("span", { class: "pin-go" }, pinGo, moreBtn)), others,
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   return { form, note };
 }
@@ -4223,11 +4246,11 @@ async function openTokenSheet(address, mode, opts = {}) {
   catch (e) { body.replaceChildren(el("p", { class: "err", text: errText(e) }), el("div", { class: "row" }, el("button", { class: "btn", text: "Close", onclick: closeModal }))); return; }
   if (md.hidden || !md.contains(card)) return;
   const chat = S.convos.find((c) => c.id === S.convoId) || null;
-  const swap = swapForm(tk, chat, opts);
+  const swap = swapForm(tk, chat, opts.side ? {} : opts);
   const pm = phxFor(tk);
-  const perp = phxForm(pm?.symbol || null, chat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still buy it, or trade any Phoenix market below.`);
-  const pin = callPinForm(tk, chat, (dir) => {
-    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); go("buy"); swap.skipAsk(); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
+  const perp = phxForm(pm?.symbol || null, chat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still buy it, or trade any Phoenix market below.`, opts);
+  const pin = callPinForm(tk, chat, (dir, plan) => {
+    if ((dir === "buy" || dir === "sell") && askTradeAfterPin()) { swap.setMode(dir); go("buy"); swap.skipAsk(); if (plan) swap.setPlan(plan); swap.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` })); }
     else closeModal();
   });
   const forms = { pin: pin.form, buy: swap.form, trade: perp.form };
@@ -4422,43 +4445,50 @@ function coinRow(x, onPick, on) {
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }
-// ---- Trade plans: take profit, stop loss and buy-the-dip steps in percent ----
+// ---- Trade plans: take profit, stop loss and extra buys, in percent ----
 // The same plan fits any amount. Jupiter runs each step as a trigger order; your wallet signs.
-const PLAN_START = { buys: [{ down: 0, part: 100 }], sells: [{ up: 100, part: 100 }], stop: 40 };
+const PLAN_START = { buys: [{ at: 0, part: 100 }], sells: [{ up: 100, part: 100 }], stops: [{ down: 40, part: 100 }] };
 const clonePlan = (p) => JSON.parse(JSON.stringify(p));
+const partSum = (a) => a.reduce((s, x) => s + x.part, 0);
 // Same rules as the server (src/plans/plan.ts), so mistakes show while typing.
 function planCheck(p) {
-  const sum = (a) => a.reduce((s, x) => s + x.part, 0);
-  if (p.buys.slice(1).some((b) => !(b.down > 0 && b.down <= 90 && b.part >= 1))) return "Each dip needs a drop and a share above 0";
+  const extra = p.buys.slice(1);
+  if (extra.some((b) => !b.at || b.at < -90 || b.at > 1000 || !(b.part >= 1))) return "Each extra buy needs a move (up to -90%) and a share above 0";
   if (p.buys[0].part < 1) return "Keep some to buy now";
-  for (let i = 2; i < p.buys.length; i++) if (p.buys[i].down <= p.buys[i - 1].down) return "Each dip must be deeper than the one before";
-  if (p.sells.some((s) => !(s.up >= 1 && s.part >= 1))) return "Each take profit needs a rise and a share above 0";
-  if (sum(p.sells) > 100) return "You can't sell more than 100%";
+  if (new Set(extra.map((b) => b.at)).size !== extra.length) return "Two buys can't share the same move";
+  if ([...p.sells, ...p.stops].some((s) => !(s.part >= 1) || !((s.up ?? s.down) >= 1))) return "Each step needs a move and a share above 0";
+  if (partSum(p.sells) > 100) return "Take profit can't sell more than 100%";
+  if (partSum(p.stops) > 100) return "Stop loss can't sell more than 100%";
+  if (p.stops.some((s) => s.down > 99)) return "Stop loss must be under 100%";
   for (let i = 1; i < p.sells.length; i++) if (p.sells[i].up <= p.sells[i - 1].up) return "Each take profit must be higher than the one before";
-  if (p.stop != null && !(p.stop >= 1 && p.stop <= 95)) return "Stop loss must be between 1% and 95%";
-  if (!p.sells.length && p.stop == null) return "Add a take profit or a stop loss";
-  if (p.stop != null && p.stop <= p.buys[p.buys.length - 1].down) return "Stop loss must sit below your deepest dip";
+  for (let i = 1; i < p.stops.length; i++) if (p.stops[i].down <= p.stops[i - 1].down) return "Each stop loss must be deeper than the one before";
+  if (!p.sells.length && !p.stops.length) return "Add a take profit or a stop loss";
+  const deepest = Math.min(0, ...extra.map((b) => b.at));
+  if (p.stops.length && deepest < 0 && -p.stops[0].down >= deepest) return "Stop loss must sit below your lowest buy";
   return null;
 }
+const sgn = (n) => (n > 0 ? "+" : "") + n + "%";
 function planWords(p) {
-  const total = p.sells.reduce((s, x) => s + x.part, 0);
-  const buys = p.buys.length === 1 ? "Buy now" : p.buys.map((b) => (b.down ? `${b.part}% at -${b.down}%` : `${b.part}% now`)).join(", ");
-  const sells = p.sells.map((s, i) => (i === p.sells.length - 1 && total === 100 && p.sells.length > 1 ? `rest at +${s.up}%` : `${s.part}% at +${s.up}%`)).join(", ");
-  return [buys, sells && `Sell ${sells}`, p.stop != null && `Stop -${p.stop}%`].filter(Boolean).join(" · ");
+  const steps = (a, w) => a.map((x, i) => (i === a.length - 1 && partSum(a) === 100 && a.length > 1 ? `rest at ${w(x)}` : `${x.part}% at ${w(x)}`)).join(", ");
+  const buys = p.buys.length === 1 ? "Buy now" : p.buys.map((b) => (b.at ? `${b.part}% at ${sgn(b.at)}` : `${b.part}% now`)).join(", ");
+  const sells = steps(p.sells, (x) => `+${x.up}%`);
+  const stops = p.stops.length === 1 && p.stops[0].part === 100 ? `-${p.stops[0].down}%` : steps(p.stops, (x) => `-${x.down}%`);
+  return [buys, sells && `Sell ${sells}`, stops && `Stop ${stops}`].filter(Boolean).join(" · ");
 }
-// A plan as short steps, for a call card's plan sheet.
-function planSteps(p) {
-  const total = p.sells.reduce((s, x) => s + x.part, 0);
+// A plan as short steps, for a call's detail card. lev: a Long or Short call (profit on the money in).
+function planSteps(p, lev = false) {
   const row = (ic, cls, a, b) => el("li", { class: "pl-step " + cls }, icon(ic, 13), el("b", { text: a }), el("span", { text: b }));
+  const rest = (a, i) => i === a.length - 1 && partSum(a) === 100 && a.length > 1;
   return el("ol", { class: "pl-steps" },
-    ...p.buys.map((b) => row("plus", "buy", b.down ? `-${b.down}%` : "Now", `buy ${p.buys.length > 1 ? b.part + "% of the money" : "it"}`)),
-    ...p.sells.map((s, i) => row("tri-up", "tp", `+${s.up}%`, i === p.sells.length - 1 && total === 100 && p.sells.length > 1 ? "sell the rest" : `sell ${s.part}%`)),
-    p.stop != null ? row("tri-down", "sl", `-${p.stop}%`, "sell what's left") : "");
+    ...(lev ? [] : p.buys.map((b) => row(b.at > 0 ? "tri-up" : b.at < 0 ? "tri-down" : "plus", "buy", b.at ? sgn(b.at) : "Now", `buy ${p.buys.length > 1 ? b.part + "% of the money" : "it"}`))),
+    ...p.sells.map((s, i, a) => row("tri-up", "tp", `+${s.up}%`, `${lev ? "close" : "sell"} ${rest(a, i) ? "the rest" : s.part + "%"}`)),
+    ...p.stops.map((s, i, a) => row("tri-down", "sl", `-${s.down}%`, `${lev ? "close" : "sell"} ${rest(a, i) || s.part === 100 ? "the rest" : s.part + "%"}`)));
 }
-// The editor: rows of small number boxes. Buy now takes whatever the dip steps leave.
-// lev: exits for a leveraged trade (percent of profit on the money in it; no dip buys).
+// The editor. Every row reads as a sentence: "▼ Down 15% → buy 25%". Buy now takes what the extra
+// buys leave. lev: exits for a leveraged trade, in profit or loss on the money in it, no buys.
 function planEditor(start, onChange, lev = false) {
   const p = clonePlan(start || PLAN_START);
+  if (lev) p.buys = [{ at: 0, part: 100 }];
   const box = el("div", { class: "pl-ed" });
   const msg = el("p", { class: "pl-msg", "aria-live": "polite" });
   const numIn = (v, label, set) => {
@@ -4467,29 +4497,37 @@ function planEditor(start, onChange, lev = false) {
     return i;
   };
   const del = (label, fn) => el("button", { type: "button", class: "pl-x", "aria-label": label, onclick: () => { fn(); draw(); } }, icon("x", 14));
-  const add = (text, fn) => el("button", { type: "button", class: "link small pl-add", onclick: () => { fn(); draw(); box.querySelector(".pl-sec:last-of-type .pl-n")?.focus(); } }, icon("plus", 13), text);
-  const sec = (title, tip, ...rows) => el("div", { class: "pl-sec" }, el("div", { class: "pl-h" }, el("b", { text: title }), infoDot(title, tip)), ...rows);
+  const add = (text, fn) => el("button", { type: "button", class: "link small pl-add", onclick: () => { fn(); draw(); } }, icon("plus", 13), text);
+  // A new step takes what's left; with nothing left, it splits the last step.
+  const push = (list, make) => { const left = 100 - partSum(list); if (left > 0) return list.push(make(left)); const last = list[list.length - 1]; const half = Math.floor(last.part / 2); last.part -= half; list.push(make(half)); };
+  const row = (up, word, v, setV, verb, part, setPart, label, remove) => el("div", { class: "pl-row " + (up ? "up" : "down") },
+    icon(up ? "tri-up" : "tri-down", 10), el("span", { class: "pl-w", text: word }), numIn(v, `${label}: ${word.toLowerCase()} in percent`, setV), el("span", { text: "%" }),
+    el("span", { class: "pl-arrow", "aria-hidden": "true", text: "→" }), el("span", { text: verb }), numIn(part, `${label}: share`, setPart), el("span", { text: "%" }), del(`Remove ${label.toLowerCase()}`, remove));
+  const sec = (title, sub, tip, ...rows) => el("div", { class: "pl-sec" }, el("div", { class: "pl-h" }, el("b", { text: title }), el("span", { class: "muted", text: sub }), infoDot(title, tip)), ...rows);
   function changed() {
-    p.buys[0].part = 100 - p.buys.slice(1).reduce((s, b) => s + b.part, 0);
-    const now = box.querySelector(".pl-now"); if (now) now.textContent = `Buys ${p.buys[0].part}% now`;
+    p.buys[0].part = 100 - partSum(p.buys.slice(1));
+    const now = box.querySelector(".pl-nowv"); if (now) now.textContent = p.buys[0].part + "%";
     const err = planCheck(p);
     msg.textContent = err || (lev ? "" : planWords(p)); msg.classList.toggle("err", !!err);
     onChange?.(err ? null : clonePlan(p));
   }
   function draw() {
+    const extra = p.buys.slice(1);
+    const W = lev ? { up: "Profit", down: "Loss", verb: "close" } : { up: "Up", down: "Down", verb: "sell" };
     box.replaceChildren(
-      sec("Take profit", lev ? "Close part of the trade when its profit reaches this much of the money you put in. Up to 4 steps." : "Sell part of your coins when the price is up this much from your average entry. Up to 4 steps.",
-        ...p.sells.map((s, i) => el("div", { class: "pl-row" }, el("span", { text: "At +" }), numIn(s.up, `Take profit ${i + 1}: ${lev ? "profit" : "rise"} in percent`, (v) => { s.up = v; }), el("span", { text: lev ? "% close" : "% sell" }),
-          numIn(s.part, `Take profit ${i + 1}: share to sell`, (v) => { s.part = Math.round(v); }), el("span", { text: "%" }), del(`Remove take profit ${i + 1}`, () => p.sells.splice(i, 1)))),
-        p.sells.length < 4 ? add("Take profit", () => { const last = p.sells[p.sells.length - 1]; p.sells.push({ up: last ? last.up * 2 : 50, part: Math.max(1, 100 - p.sells.reduce((s, x) => s + x.part, 0)) || 50 }); }) : ""),
-      sec("Stop loss", lev ? "Close what's left if the trade loses this much of the money you put in. It must fire before liquidation." : "Sell everything left if the price falls this far below your average entry.",
-        p.stop != null ? el("div", { class: "pl-row" }, el("span", { text: "At -" }), numIn(p.stop, "Stop loss: drop in percent", (v) => { p.stop = v; }), el("span", { text: lev ? "% close the rest" : "% sell the rest" }), del("Remove stop loss", () => { p.stop = null; }))
-          : add("Stop loss", () => { p.stop = Math.max(40, (p.buys[p.buys.length - 1].down || 0) + 10); })),
-      lev ? "" : sec("Buy the dip", "Keep part of the money for lower prices, measured from the price when the plan starts. Your targets follow the new average once you confirm.",
-        ...p.buys.slice(1).map((b, i) => el("div", { class: "pl-row" }, el("span", { text: "At -" }), numIn(b.down, `Dip ${i + 1}: drop in percent`, (v) => { b.down = v; }), el("span", { text: "% buy" }),
-          numIn(b.part, `Dip ${i + 1}: share of the money`, (v) => { b.part = Math.round(v); }), el("span", { text: "%" }), del(`Remove dip ${i + 1}`, () => p.buys.splice(i + 1, 1)))),
-        p.buys.length > 1 ? el("p", { class: "muted small pl-now" }) : "",
-        p.buys.length < 5 ? add("Dip buy", () => { const last = p.buys[p.buys.length - 1]; p.buys.push({ down: (last.down || 0) + 15, part: 25 }); }) : ""),
+      lev ? "" : sec("Buy", "of your money", "Buy now, and keep a share for later: lower if it dips, or more if it rises. Moves are from the price when the plan starts.",
+        el("div", { class: "pl-row pl-nowrow" }, icon("plus", 10), el("span", { class: "pl-w", text: "Now" }), el("b", { class: "pl-nowv" })),
+        ...extra.map((b, i) => row(b.at > 0, b.at > 0 ? "Up" : "Down", Math.abs(b.at), (v) => { b.at = b.at > 0 ? v : -v; }, "buy", b.part, (v) => { b.part = Math.round(v); }, `Extra buy ${i + 1}`, () => p.buys.splice(i + 1, 1))),
+        extra.length < 4 ? el("div", { class: "pl-adds" },
+          add("Buy lower", () => p.buys.push({ at: Math.min(-5, ...extra.map((b) => b.at)) - 10, part: 25 })),
+          add("Buy higher", () => p.buys.push({ at: Math.max(5, ...extra.map((b) => b.at)) + 15, part: 25 }))) : ""),
+      sec(lev ? "Close" : "Sell", lev ? "of the trade" : "of your coins", lev ? "Take profit and stop loss in profit or loss on the money you put in, in steps. A stop must fire before liquidation."
+        : "Take profit when the price is up, stop loss when it's down, both from your average entry. Each can be split into steps.",
+        ...p.sells.map((s, i) => row(true, W.up, s.up, (v) => { s.up = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Take profit ${i + 1}`, () => p.sells.splice(i, 1))),
+        ...p.stops.map((s, i) => row(false, W.down, s.down, (v) => { s.down = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Stop loss ${i + 1}`, () => p.stops.splice(i, 1))),
+        el("div", { class: "pl-adds" },
+          p.sells.length < 4 ? add("Take profit", () => push(p.sells, (part) => ({ up: (p.sells[p.sells.length - 1]?.up || 25) * 2, part }))) : "",
+          p.stops.length < 3 ? add("Stop loss", () => push(p.stops, (part) => ({ down: p.stops.length ? Math.min(95, p.stops[p.stops.length - 1].down + 20) : Math.max(40, 10 - Math.min(0, ...extra.map((b) => b.at))), part }))) : "")),
       msg);
     changed();
   }
@@ -4575,15 +4613,16 @@ function planCard(pl, redraw) {
 }
 // A call with a plan: the steps, then follow it, change it, or just buy.
 function planChoice(c) {
-  const go = (opts) => () => { closeBig(); openTokenSheet(c.token.address, "buy", opts); };
+  const lev = c.direction === "long" || c.direction === "short";
+  const go = (opts) => () => { closeBig(); openTokenSheet(c.token.address, lev ? "trade" : "buy", { ...opts, side: lev ? c.direction : undefined }); };
   return el("section", { class: "pl-call" },
     el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` }),
       infoDot("Trade plan", "Steps in percent, so they work with any amount. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
-    planSteps(c.plan),
+    planSteps(c.plan, lev),
     el("div", { class: "pl-acts" },
       el("button", { type: "button", class: "btn primary small", onclick: go({ plan: c.plan }) }, "Follow plan"),
       el("button", { type: "button", class: "btn small", onclick: go({ plan: c.plan, edit: true }) }, "Edit plan"),
-      el("button", { type: "button", class: "btn small", onclick: go({}) }, "Just buy")));
+      el("button", { type: "button", class: "btn small", onclick: go({}) }, lev ? "Just trade" : "Just buy")));
 }
 function swapForm(tk, chat, opts = {}) {
   let asked = true, quote = null, quotedAt = 0, timer = null, seq = 0, picking = null;
@@ -4625,7 +4664,8 @@ function swapForm(tk, chat, opts = {}) {
   planEd = planEditor(plan, (p) => { if (planEd && (!planEd.el.hidden || plan)) { plan = p; drawPlan(); requote(); } });
   planEd.el.hidden = !opts.edit;
   const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
-  const buying = () => isBase(pay.address) && !isBase(get.address);
+  // A buy: paying SOL or USDC for anything else, including SOL bought with USDC.
+  const buying = () => isBase(pay.address) && get.address !== USDC_MINT && get.address !== pay.address;
   const dipsIn = () => plan && plan.buys.length > 1;
   function drawPlan() {
     planBox.hidden = !buying();
@@ -4825,13 +4865,13 @@ function swapForm(tk, chat, opts = {}) {
       done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Swapped. Got ${got} ${g.symbol}.` }), " ",
         result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
       toast(`Swap done: ${got} ${g.symbol}`);
-      if (pl) {
+      if (pl && result.status === "Success") {
         const line = el("p", { class: "pl-prog small" }); done.append(line);
         startPlan({ walletId: swapWallet()?.id, token: g.address, payMint: p.address, plan: pl, coins: result.outputAmount || q.outAmount, dipBudget: String(BigInt(pa?.total || "0") - BigInt(pa?.now || "0")) },
           (t, ok, bad) => { line.replaceChildren(ok ? icon("check", 14) : "", el("span", { class: bad ? "err" : "", text: t })); });
       }
       // Offer it as a call: a buy of what you got, or a sell of what you gave up for SOL or USDC.
-      if (asked && !isBase(g.address)) askCallAfter(done, chat, g, "buy", "Bought via Maces", "swap", pl);
+      if (asked && (!isBase(g.address) || pl)) askCallAfter(done, chat, g, "buy", "Bought via Maces", "swap", pl);
       else if (asked && !isBase(p.address)) askCallAfter(done, chat, p, "sell", "Sold via Maces", "swap");
       amount.value = ""; quote = null; myCoinsP = null; myCoins().then((c) => { coins = c; draw(); }); sync();
     } catch (e) {
@@ -4846,7 +4886,9 @@ function swapForm(tk, chat, opts = {}) {
   const setMode = (m) => { if (!tk) return; const tkIsPay = pay.address === tk.address; if ((m === "sell") !== tkIsPay) flip.click(); };
   // Start from one of your coins, e.g. tapped in the list under the swap.
   const setPay = async (x) => { try { const t = x.decimals != null ? x : await swapTok(x.address); if (t.address === get.address) [pay, get] = [get, pay]; else pay = t; amount.value = ""; requote(); amount.focus({ preventScroll: true }); } catch (e) { toast(errText(e)); } };
-  return { form, amount, setMode, setPay, skipAsk: () => { asked = false; } };
+  // A plan chosen elsewhere, e.g. the one you just pinned with a Buy call.
+  const setPlan = (x) => { plan = clonePlan(x); drawPlan(); requote(); };
+  return { form, amount, setMode, setPay, setPlan, skipAsk: () => { asked = false; } };
 }
 // ---- Leveraged trading on Jupiter Perps: long or short SOL, ETH and BTC ----
 // Jupiter builds each transaction for the user's own wallet; the wallet signs it here; Maces checks
@@ -4970,9 +5012,9 @@ function phxPicker(onPick, cur) {
 
 // The trade panel: market, long or short, dollars in, leverage, then one signature.
 // `sym` preselects a market; `note` explains when the coin you came from isn't on Phoenix.
-function phxForm(sym, chat, tk, note) {
+function phxForm(sym, chat, tk, note, opts = {}) {
   let m = (S.phxM || []).find((x) => x.symbol === sym) || (sym ? { symbol: sym, maxLeverage: 10 } : null);
-  let side = "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false, needsSetup = false, picking = !m;
+  let side = opts.side === "short" ? "short" : "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false, needsSetup = false, picking = !m;
   const maxLev = () => m?.maxLeverage || 10;
   const mktBtn = el("button", { type: "button", class: "px-mkt", "aria-haspopup": "listbox", onclick: () => setPicking(true) });
   const pickBox = el("div", { class: "px-pickbox", hidden: true });
@@ -4996,11 +5038,26 @@ function phxForm(sym, chat, tk, note) {
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
     el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
       ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  // Exits ride along with the trade: set right after it opens, in one more signature.
+  let plan = opts.plan ? clonePlan(opts.plan) : null;
+  const planSum = el("span", { class: "pl-sum" });
+  let planEd = null;
+  const planBtn = el("button", { type: "button", class: "link small", onclick: () => { planEd.el.hidden = !planEd.el.hidden; if (!plan) plan = planEd.get(); drawPlan(); } });
+  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); } }, icon("x", 14));
+  planEd = planEditor(plan || { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] }, (x) => { if (planEd && (!planEd.el.hidden || plan)) { plan = x; drawPlan(); } }, true);
+  planEd.el.hidden = !opts.edit;
+  const drawPlan = () => {
+    const open = !planEd.el.hidden;
+    planSum.textContent = plan ? [...plan.sells.map((x) => `+${x.up}%`), ...plan.stops.map((x) => `-${x.down}%`)].join(" · ") + " of the money in" : open ? "Fix the plan below" : "None";
+    planSum.classList.toggle("muted", !plan); planBtn.textContent = open ? "Done" : plan ? "Edit" : "Add"; planOff.hidden = !plan && !open;
+  };
+  const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
+  drawPlan();
   main.append(seg, sideHint,
     el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in $" }), amount, el("span", { class: "px-unit", text: "USDC" })),
     el("p", { class: "small muted pf-min", text: "This is your collateral, paid in USDC from your wallet. Leverage multiplies it into the trade size, and it's what you can lose." }),
     el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
-    warn, riskRow, out, el("div", { class: "row sw-foot" }, go), done);
+    planBox, warn, riskRow, out, el("div", { class: "row sw-foot" }, go), done);
   const form = el("section", { class: "mk-form sw pf px", hidden: true },
     el("div", { class: "sw-top" }, el("h3", { text: "Trade with leverage" }), payFrom),
     note ? el("p", { class: "small px-note", text: note }) : "", mktBtn, pickBox, main,
@@ -5106,7 +5163,8 @@ function phxForm(sym, chat, tk, note) {
       toast(`${L} ${sideWord(s)} ${mk.symbol} opened`);
       amount.value = ""; q = null; out.textContent = ""; sync();
       setTimeout(loadPerps, 3000); setTimeout(loadPerps, 12000);
-      if (tk && phxFor(tk)?.symbol === mk.symbol) askCallAfter(done, chat, tk, s, `Opened ${L} ${sideWord(s)} via Maces`, "trade");
+      if (plan) setExitsAfterOpen(mk.symbol, s, plan, done);
+      if (tk && phxFor(tk)?.symbol === mk.symbol) askCallAfter(done, chat, tk, s, `Opened ${L} ${sideWord(s)} via Maces`, "trade", plan);
     } catch (e) {
       busy = false; sync();
       done.hidden = false; done.replaceChildren(el("p", { class: "err", text: walletErr(e) }));
@@ -5331,6 +5389,24 @@ function renderPerps() {
   if (!n) box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, null, "trade") }, icon("plus", 13), "Open a trade"));
 }
 
+// After opening with a plan: find the new trade (the newest one on that market and side), then
+// set its exits. One more wallet prompt. If it can't be found yet, say where to set them by hand.
+async function setExitsAfterOpen(symbol, side, plan, done) {
+  const line = el("p", { class: "pl-prog small", text: "Plan: waiting for Phoenix to show the trade…" }); done.append(line);
+  const btn = el("button", { class: "btn primary small", text: "Set exits" });
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 2500));
+    let st; try { st = await api("GET", `/api/phoenix/state${swapWallet() ? `?walletId=${swapWallet().id}` : ""}`); } catch { continue; }
+    const pos = (st.positions || []).filter((x) => x.symbol === symbol && x.side === side && x.subaccountIndex > 0).sort((a, b) => b.subaccountIndex - a.subaccountIndex)[0];
+    if (!pos) continue;
+    // A tap, not automatic: wallets only open for something the person pressed.
+    line.replaceChildren(el("span", { text: "Trade open. Last step: " }), btn);
+    const out = el("span"); line.append(out);
+    btn.onclick = () => phxAct("/api/phoenix/exits", { walletId: swapWallet()?.id, subaccountIndex: pos.subaccountIndex, sells: plan.sells, stops: plan.stops }, btn, out, "Exits set").then((ok) => { if (ok) btn.hidden = true; });
+    return;
+  }
+  line.textContent = "Plan: the trade isn't showing yet. Open it under Leveraged trades and use Take profit and stop loss.";
+}
 // Laddered exits on a Phoenix trade: take profit in steps, then a stop loss. Phoenix runs them on-chain.
 function phxExits(p) {
   const lev = Math.max(1, num(p.leverage) || 1), long = p.side === "long";
@@ -5338,9 +5414,9 @@ function phxExits(p) {
   const prices = el("p", { class: "muted small pl-px" });
   const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
   let plan = null;
-  const show = (x) => { plan = x; prices.textContent = x ? [...x.sells.map((s) => `+${s.up}% at ${price(at(s.up))}`), x.stop != null ? `stop at ${price(at(-x.stop))}` : ""].filter(Boolean).join(" · ") : ""; go.disabled = !x; };
-  const go = el("button", { class: "btn primary small", text: "Set exits", onclick: () => plan && phxAct("/api/phoenix/exits", { walletId: S.phx?.walletId, subaccountIndex: p.subaccountIndex, sells: plan.sells, stop: plan.stop }, go, out, "Exits set") });
-  const ed = planEditor({ buys: [{ down: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stop: 40 }, show, true);
+  const show = (x) => { plan = x; prices.textContent = x ? [...x.sells.map((s) => `+${s.up}% at ${price(at(s.up))}`), ...x.stops.map((s) => `-${s.down}% at ${price(at(-s.down))}`)].join(" · ") : ""; go.disabled = !x; };
+  const go = el("button", { class: "btn primary small", text: "Set exits", onclick: () => plan && phxAct("/api/phoenix/exits", { walletId: S.phx?.walletId, subaccountIndex: p.subaccountIndex, sells: plan.sells, stops: plan.stops }, go, out, "Exits set") });
+  const ed = planEditor({ buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] }, show, true);
   ed.el.hidden = true;
   const tog = el("button", { type: "button", class: "link small", onclick: () => { ed.el.hidden = !ed.el.hidden; acts.hidden = ed.el.hidden; tog.textContent = ed.el.hidden ? "Add" : "Hide"; } }, "Add");
   const acts = el("div", { hidden: true }, prices, el("div", { class: "pl-acts" }, go));

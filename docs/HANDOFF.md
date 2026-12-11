@@ -45,6 +45,15 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
+- **Trade plans, round 2 (12 Dec 2026), from the user's feedback:**
+  - Plan shape is now `{ buys: [{at, part}], sells: [{up, part}], stops: [{down, part}] }`. `at` is signed: extra buys can be lower (dip) or higher ("buy more if it jumps 20%", a trigger order with `triggerCondition: "above"`). Stop loss can be split into up to 3 steps. Old saved plans (`down`, single `stop`) are read through `upgradePlan`.
+  - Exits are cut into slices so each slice has at most one take profit and one stop (one OCO order). Sells 30/70 with stops 50/50 make three orders: (tp1, sl1), (tp2, sl1), (tp2, sl2).
+  - Each exit order remembers its `tpStep`/`slStep`, so "Update targets" re-prices it from the new average. Extra-buy orders get `covered: true` once exits protect their coins.
+  - Editor rewritten to read as sentences: "▼ Down 15% → buy 25%", grouped as "Buy · of your money" and "Sell · of your coins". Leverage version: "Profit 50% → close 50%", "Loss 40% → close 100%".
+  - Plans on Long and Short calls (exits only). Follow plan opens the leverage form with the plan; after the trade opens, a "Set exits" button appears (a tap, because wallets only open for a press). The trade form has its own Plan row too.
+  - Buying SOL with USDC now offers a plan (SOL was wrongly treated as a pay-only coin).
+  - Pin a call in several chats: the open chat is the default; the arrow beside "Pin to …" lists the other chats with tick boxes. One request per chat.
+  - Phoenix exits: several stop steps; take-profit and stop steps use exact lots, the last step of a set that adds to 100% uses `sizePercent: 100`.
 - **Trade plans built (11 Dec 2026). Not tested against live Jupiter or Phoenix:** no key, wallet or network access from the build machine. Needs `JUPITER_API_KEY` (create it at developers.jup.ag/portal) in Railway Variables; without it `/api/plans/*` answers 503 and nothing else changes.
   - Server: `src/plans/plan.ts` (plan shape, checks, order maths), `src/plans/trigger.ts` (Jupiter Trigger V2 client; access tokens live in server memory only, so a restart means one more sign-in message), `src/routes/plans.ts`, migration `029_trade_plans.sql` (`trade_plans` table, `calls.plan`). Tests: `src/plans.test.ts` with a fake Jupiter.
   - Routes: `GET /api/plans`, `POST /api/plans/auth` + `/auth/verify`, `/prepare`, `/submit`, `/:id/update`, `/:id/cancel` + `/cancel/confirm`.

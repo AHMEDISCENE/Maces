@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import QRCode from "qrcode";
 import { z } from "zod";
+import { upgradePlan } from "../plans/plan.js";
 import { changePct, type CallRow, type CallService } from "../calls/service.js";
 import * as store from "../chats/store.js";
 import type { Db } from "../db/pool.js";
@@ -609,7 +610,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         riskAtCall: { level: c.riskLevelAtCall, reasons: c.riskReasonsAtCall },
         direction: c.direction,
         note: c.note,
-        plan: c.plan,
+        plan: c.plan ? upgradePlan(c.plan) : null,
         expiresAt: c.expiresAt,
         drawdownAlertedAt: c.drawdownAlertedAt,
         followers,

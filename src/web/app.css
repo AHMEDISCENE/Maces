@@ -3741,3 +3741,25 @@ body.term-on { overflow: hidden; }
 @media (max-width: 640px) { .pl-n { font-size: 16px; width: 60px; } }
 .pp-sec .pl-line h3 { margin: 0; }
 .pl-px { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+/* Plan rows read as sentences: "▼ Down 15% → buy 25%" */
+.pl-h .muted { font-weight: 400; }
+.pl-row svg { flex: none; color: var(--muted); }
+.pl-row.up > svg { color: #13a36b; }
+.pl-row.down > svg { color: #34557a; }
+.pl-w { min-width: 44px; font-weight: 600; }
+.pl-arrow { color: var(--muted); }
+.pl-nowrow { min-height: 32px; }
+.pl-nowrow b { font-variant-numeric: tabular-nums; }
+.pl-adds { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.pl-row .pl-x { margin-left: auto; }
+/* Pin to this chat, or more: a split button */
+.pin-go { display: inline-flex; flex: 1 1 auto; min-width: 0; }
+.pin-go .btn.primary:first-child { flex: 1; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.pin-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pin-n { flex: none; font-variant-numeric: tabular-nums; }
+.pin-go .pin-arrow { flex: none; width: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: 1px; }
+.pin-more { display: grid; gap: 6px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--mr-ctl, 10px); max-height: 220px; overflow: auto; }
+.pin-more p { margin: 0; }
+.pin-chat { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+@media (max-width: 640px) { .pl-w { min-width: 38px; } .pl-row { gap: 5px; } .pl-n { width: 52px; } }
+@media (max-width: 640px) { .pin-row > .pin-go { grid-column: 1 / -1; } }

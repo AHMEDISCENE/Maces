@@ -7,29 +7,46 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import type { MarketService } from "./market/service.js";
-import { averageAfter, exitOrders, planProblem, planText, type Plan } from "./plans/plan.js";
+import { averageOf, buyOrders, exitOrders, planProblem, planText, upgradePlan, type Plan } from "./plans/plan.js";
 import { Trigger } from "./plans/trigger.js";
 import { WalletSync } from "./trades/sync.js";
 
 // Trade plans with a fake Jupiter Trigger API. All prices, amounts and ids are test values.
-const PLAN: Plan = { buys: [{ down: 0, part: 50 }, { down: 20, part: 50 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stop: 40 };
+const PLAN: Plan = { buys: [{ at: 0, part: 50 }, { at: -20, part: 50 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] };
 
 describe("plan math", () => {
   it("checks a plan and reads it back in words", () => {
     expect(planProblem(PLAN)).toBeNull();
-    expect(planProblem({ ...PLAN, stop: 10 })).toMatch(/below your deepest dip/);
-    expect(planProblem({ ...PLAN, buys: [{ down: 5, part: 100 }] })).toMatch(/buy now/);
-    expect(planProblem({ buys: [{ down: 0, part: 100 }], sells: [], stop: null })).toMatch(/take profit or a stop/);
+    expect(planProblem({ ...PLAN, stops: [{ down: 10, part: 100 }] })).toMatch(/below your deepest dip/);
+    expect(planProblem({ ...PLAN, buys: [{ at: 5, part: 100 }] })).toMatch(/buy now/);
+    expect(planProblem({ buys: [{ at: 0, part: 100 }], sells: [], stops: [] })).toMatch(/take profit or a stop/);
+    expect(planProblem({ ...PLAN, stops: [{ down: 60, part: 50 }, { down: 50, part: 50 }] })).toMatch(/deeper/);
     expect(planText(PLAN)).toBe("50% now, 50% at -20% · Sell 50% at +50%, rest at +100% · Stop -40%");
+    expect(planText({ buys: [{ at: 0, part: 70 }, { at: 20, part: 30 }], sells: [], stops: [{ down: 40, part: 50 }, { down: 60, part: 50 }] }))
+      .toBe("70% now, 30% at +20% · Stop 50% at -40%, rest at -60%");
   });
-  it("averages down after a dip and splits exits without dust", () => {
-    expect(averageAfter(PLAN, 1, 1)).toBe(1);
-    expect(averageAfter(PLAN, 1, 2)).toBeCloseTo(0.888889, 5); // $50 at 1 and $50 at 0.8
+  it("reads plans saved in the old shape", () => {
+    expect(upgradePlan({ buys: [{ down: 0, part: 60 }, { down: 15, part: 40 }], sells: [], stop: 40 }))
+      .toEqual({ buys: [{ at: 0, part: 60 }, { at: -15, part: 40 }], sells: [], stops: [{ down: 40, part: 100 }] });
+  });
+  it("averages after extra buys and splits exits without dust", () => {
+    expect(averageOf(PLAN, 1, [])).toBe(1);
+    expect(averageOf(PLAN, 1, [1])).toBeCloseTo(0.888889, 5); // $50 at 1 and $50 at 0.8
     const ex = exitOrders(PLAN, 1001n, 2);
     expect(ex.map((o) => o.amount)).toEqual([500n, 501n]);
-    expect(ex[0]).toMatchObject({ orderType: "oco", tp: 3, sl: 1.2 });
+    expect(ex[0]).toMatchObject({ orderType: "oco", tp: 3, sl: 1.2, tpStep: 0, slStep: 0 });
     const partial = exitOrders({ ...PLAN, sells: [{ up: 100, part: 50 }] }, 1000n, 1);
     expect(partial.map((o) => [o.orderType, o.amount, o.tp, o.sl])).toEqual([["oco", 500n, 2, 0.6], ["single", 500n, null, 0.6]]);
+  });
+  it("pairs take-profit steps with stop steps slice by slice", () => {
+    const p: Plan = { buys: [{ at: 0, part: 100 }], sells: [{ up: 100, part: 30 }, { up: 200, part: 70 }], stops: [{ down: 40, part: 50 }, { down: 60, part: 50 }] };
+    expect(exitOrders(p, 1000n, 1).map((o) => [o.amount, o.tp, o.sl])).toEqual([[300n, 2, 0.6], [200n, 3, 0.6], [500n, 3, 0.4]]);
+    const onlyStops: Plan = { buys: [{ at: 0, part: 100 }], sells: [], stops: [{ down: 40, part: 50 }] };
+    expect(exitOrders(onlyStops, 1000n, 1).map((o) => [o.orderType, o.amount])).toEqual([["single", 500n]]);
+  });
+  it("buys higher as well as lower", () => {
+    const p: Plan = { buys: [{ at: 0, part: 50 }, { at: -20, part: 25 }, { at: 20, part: 25 }], sells: [{ up: 50, part: 100 }], stops: [] };
+    expect(buyOrders(p, 1000n, 1).map((o) => [o.amount, o.price, o.above])).toEqual([[500n, 0.8, false], [500n, 1.2, true]]);
   });
 });
 
