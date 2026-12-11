@@ -5308,6 +5308,18 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   } }));
   const sideHint = el("p", { class: "small muted pf-hint" });
   const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0", autocomplete: "off", "aria-label": "Dollars of USDC to put in" });
+  // Not enough USDC? One tap opens a SOL to USDC swap. Holdings are read once; null means unknown (no hint).
+  let usdcHave = null;
+  api("GET", "/api/me/portfolio").then((r) => { const h = (r?.portfolio?.holdings || []).filter((x) => x.address === USDC_MINT); usdcHave = h.reduce((t, x) => t + num(x.amount), 0); checkUsdc(); }).catch(() => {});
+  const usdcShort = el("div", { class: "pf-short", hidden: true });
+  function checkUsdc() {
+    const want = num(amount.value.trim());
+    if (usdcHave == null || !(want > 0) || want <= usdcHave) { usdcShort.hidden = true; return; }
+    usdcShort.hidden = false;
+    usdcShort.replaceChildren(el("span", { class: "small", text: `You have ${usdcHave > 0 ? usd(usdcHave) : "no"} USDC.` }),
+      el("button", { type: "button", class: "btn small", onclick: () => openTokenSheet(USDC_MINT, "buy") }, icon("swap", 14), "Swap SOL to USDC"));
+  }
+  amount.addEventListener("input", checkUsdc);
   const levOut = el("output", { class: "pf-lev-v" });
   const slider = el("input", { type: "range", class: "pf-slider", min: "0", max: "1000", step: "1", "aria-label": "Leverage" });
   const chips = el("div", { class: "pf-chips", role: "group", "aria-label": "Quick leverage" });
@@ -5338,7 +5350,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   drawPlan();
   main.append(seg, sideHint,
     el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in $" }), amount, el("span", { class: "px-unit", text: "USDC" })),
-    el("p", { class: "small muted pf-min", text: "This is your collateral, paid in USDC from your wallet. Leverage multiplies it into the trade size, and it's what you can lose." }),
+    el("p", { class: "small muted pf-min", text: "This is your collateral, paid in USDC from your wallet. Leverage multiplies it into the trade size, and it's what you can lose." }), usdcShort,
     el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
     planBox, warn, riskRow, out, el("div", { class: "row sw-foot" }, go), done);
   const form = el("section", { class: "mk-form sw pf px", hidden: true },
