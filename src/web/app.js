@@ -5396,7 +5396,7 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["Trade plans", "Set it when you buy: sell part at +50%, the rest at +100%, get out at -40%. Works in percent on whatever you put in, and can be attached to a call for others to copy."],
+  ["Trade plans", "Set it when you buy: sell half at +50%, the rest at +100%, get out at -40%. In percent, on whatever you put in, and attachable to a call. Runs on Jupiter's trigger orders."],
   ["DCA into a coin", "Spread a buy over time, like $50 in five parts, instead of going in all at once."],
   ["Ethereum, Base and BNB Chain", "Calls, prices and risk checks for tokens on more chains, from CoinGecko's onchain data."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],

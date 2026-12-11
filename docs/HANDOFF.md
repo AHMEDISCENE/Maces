@@ -45,7 +45,14 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
-- Coming next gained "Trade plans" (spot take profit in steps and stop loss, in percent, attachable to a call) and "DCA into a coin". Not built. Plan: Jupiter Recurring API for DCA and Jupiter Trigger API for take-profit limit sells; both keep funds in Jupiter's program, signed by the user's wallet, cancellable. Open question to confirm before building: whether Jupiter's spot trigger orders support stop loss (a sell below price); if not, stop loss needs a different approach.
+- Coming next gained "Trade plans" and "DCA into a coin". Not built. Checked against Jupiter's docs (developers.jup.ag/docs/trigger, 11 Dec 2026):
+  - Use Trigger API V2 (beta). Trigger V1 is deprecated and the Recurring API is unmaintained; DCA now lives in Trigger V2.
+  - Stop loss is supported: `single` orders fire above or below a USD price, plus trailing stop loss (`trailingBps` 0.5% to 90%). `oco` pairs a take profit and stop loss; `otoco` buys first, then arms a TP/SL pair.
+  - A laddered plan (sell 50% at +50%, rest at +100%, all at -40%) = split the coins into one OCO order per take-profit step, each with the same stop loss.
+  - Minimums: 10 USD per price order; DCA 10 USD per round, 2+ rounds, interval 1 minute to 1 year, max 10 active DCA orders.
+  - Price orders must expire (renew by editing; about 30 days is the suggested long expiry). DCA has no expiry.
+  - Funds sit in a Privy-managed custodial vault per wallet (Jupiter's, not Maces'). Must be said plainly in the app.
+  - Auth: wallet signs a challenge for a JWT, plus an api.jup.ag API key. Orders are private off-chain until they fire. Fills are not guaranteed, partial fills happen. No integrator fees.
 - Market terminal (full-screen, live). Opened from the Explore button on the Market card. A "Compact" switch (on by default) keeps Explore in the side panel; turning it off opens the full-screen terminal, and the choice is saved on the device (`maces.exploreFull`). The Overview header no longer has an Explore button.
   - One sortable table: price, 5m / 1h / 6h / 24h change, liquidity, 24h volume, FDV, buys/sells, age, risk tag, then Buy, Pin, Alert, Copy. The token column stays pinned while the table scrolls sideways on phones.
   - Live: refreshes every 30 s while the tab is visible ("Live · Ns ago"), a changed price flashes for 0.3 s. Esc closes it. The small Explore list in the drawer also refreshes itself every 30 s now.
