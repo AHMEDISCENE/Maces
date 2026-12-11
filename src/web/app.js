@@ -840,6 +840,7 @@ const appOf = (x) => (tgOn() ? x?.platform || "whatsapp" : S.app);
 const appFolders = (app = S.app) => S.folders.filter((f) => appOf(f) === app);
 const appChats = (app = S.app) => S.convos.filter((c) => appOf(c) === app);
 function folderTabs() {
+  closeFolderMenu?.();
   let bar = $("chat-folders");
   if (!bar) { bar = el("div", { id: "chat-folders", class: "cf-tabs", role: "tablist", "aria-label": "Chat folders" }); $("chat-find-row").before(bar); }
   bar.textContent = "";
@@ -850,11 +851,46 @@ function folderTabs() {
   const inApp = appChats().map((c) => c.id);
   if (tgOn()) bar.append(appSwitch(() => { if (S.folder && !appFolders().some((f) => f.id === S.folder)) S.folder = 0; renderChatList(); }));
   bar.append(el("div", { class: "cf-scroll" }, tab(0, "All", unread(inApp)), ...appFolders().map((f) => tab(f.id, f.name, unread(f.chatIds), folderTone(f)))));
-  // + and Edit ride at the end of the chips, so they never sit on top of a folder's name.
-  const scroll = bar.querySelector(".cf-scroll");
-  scroll.append(el("button", { type: "button", class: "cf-add", "aria-label": "New folder", title: "New folder", onclick: () => editFolder(null) }, icon("plus", 15)));
-  if (S.folder) scroll.append(el("button", { type: "button", class: "cf-add cf-edit", "aria-label": "Edit this folder", title: "Edit folder", onclick: () => editFolder(S.folders.find((f) => f.id === S.folder)) }, icon("note", 15)));
+  bar.append(el("button", { type: "button", class: "cf-add cf-manage", "aria-label": "View and manage folders", title: "Folders", "aria-haspopup": "menu", "aria-expanded": "false", onclick: (ev) => folderMenu(ev.currentTarget) }, icon("chev", 16)));
 }
+let closeFolderMenu = null;
+function folderMenu(anchor) {
+  if (closeFolderMenu) { closeFolderMenu(); return; }
+  const events = new AbortController();
+  const close = (restore = false) => {
+    events.abort(); menu.remove(); anchor.setAttribute("aria-expanded", "false");
+    closeFolderMenu = null;
+    if (restore) anchor.focus();
+  };
+  const pick = (id, label, tone = "") => el("button", { type: "button", class: "ci-mi cf-choice", role: "menuitemradio", "aria-checked": String(S.folder === id), onclick: () => { close(); setFolder(id); $("chat-folders").querySelector(".cf-manage")?.focus(); } },
+    tone ? el("i", { class: "cf-dot " + tone, "aria-hidden": "true" }) : icon("users", 16), el("span", { class: "grow", text: label }), S.folder === id ? icon("check", 16) : "");
+  const menu = el("div", { class: "ci-menu cf-menu", role: "menu", "aria-label": "Chat folders" },
+    pick(0, "All chats"),
+    ...appFolders().map((f) => el("div", { class: "cf-menu-row", role: "none" }, pick(f.id, f.name, folderTone(f)),
+      el("button", { type: "button", class: "ci-mi cf-menu-edit", role: "menuitem", "aria-label": `Edit ${f.name}`, title: `Edit ${f.name}`, onclick: () => { close(); editFolder(f); } }, icon("note", 16)))),
+    el("button", { type: "button", class: "ci-mi cf-menu-new", role: "menuitem", onclick: () => { close(); editFolder(null); } }, icon("plus", 16), "New folder"));
+  closeFolderMenu = close;
+  anchor.setAttribute("aria-expanded", "true");
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - 8)) + "px";
+  menu.querySelector("button")?.focus();
+  const options = { signal: events.signal };
+  document.addEventListener("pointerdown", (ev) => { if (!menu.contains(ev.target) && !anchor.contains(ev.target)) close(); }, { ...options, capture: true });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") { ev.preventDefault(); close(true); }
+    else if (ev.key === "Tab") close();
+    else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(ev.key)) {
+      ev.preventDefault();
+      const buttons = [...menu.querySelectorAll("button")], i = buttons.indexOf(document.activeElement);
+      buttons[ev.key === "Home" ? 0 : ev.key === "End" ? buttons.length - 1 : (i + (ev.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length].focus();
+    }
+  }, options);
+  document.addEventListener("scroll", (ev) => { if (!menu.contains(ev.target)) close(); }, { ...options, capture: true });
+  window.addEventListener("resize", () => close(), options);
+}
+
 function editFolder(f, preselect = null) {
   const m = $("modal"); m.textContent = "";
   const name = el("input", { class: "field", value: f?.name || "", maxlength: 24, placeholder: "e.g. Degens", "aria-label": "Folder name" });
