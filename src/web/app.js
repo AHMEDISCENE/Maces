@@ -3043,7 +3043,7 @@ function noteComposer(convoId, d, editing) {
         tool("quote", "Link a call or message", () => { if (editing) d.editBody = ta.value; pickNoteQuote((q) => { cur.quote = q; redraw(); }); }),
         editing ? el("button", { type: "button", class: "btn small", onclick: () => { d.editing = null; redraw(); } }, "Cancel") : "", btn)));
 }
-function noteItem(n, all) {
+function noteItem(n, all, onGone) {
   const body = el("div", { class: "nt-body" });
   n.body.split("\n").forEach((line, i, lines) => {
     const m = line.match(/^\[( |x)\] (.*)$/i);
@@ -3059,22 +3059,23 @@ function noteItem(n, all) {
   const t = n.token;
   const chg = t && t.priceAtUsd != null && t.priceNowUsd != null && Number(t.priceAtUsd) ? String((Number(t.priceNowUsd) / Number(t.priceAtUsd) - 1) * 100) : null;
   const q = n.quote ? parseQuote(n.quote) : null;
-  return el("article", { class: "nt-item" },
+  const item = el("article", { class: "nt-item" },
     el("header", { class: "nt-meta" },
       n.tag ? el("span", { class: `nt-chip tag-${n.tag} on static` }, TAG_NAME[n.tag]) : "",
       all ? el("b", { class: "nt-chat", text: n.chatTitle || "Chat" }) : "",
       el("time", { datetime: n.createdAt, title: n.updatedAt !== n.createdAt ? "Edited " + noteWhen(n.updatedAt) : "", text: noteWhen(n.createdAt) + (new Date(n.updatedAt) - new Date(n.createdAt) > 60_000 ? " · edited" : "") }),
-      all ? "" : el("span", { class: "nt-acts" },
-        el("button", { type: "button", "aria-label": "Edit note", title: "Edit", onclick: () => { const d = draftFor(S.convoId); d.editing = n.id; d.editBody = n.body; d.edit = { tag: n.tag, token: n.token, quote: n.quote }; renderNotes(); } }, icon("note", 15)),
+      el("span", { class: "nt-acts" },
+        all ? "" : el("button", { type: "button", "aria-label": "Edit note", title: "Edit", onclick: () => { const d = draftFor(S.convoId); d.editing = n.id; d.editBody = n.body; d.edit = { tag: n.tag, token: n.token, quote: n.quote }; renderNotes(); } }, icon("note", 15)),
         el("button", { type: "button", "aria-label": "Delete note", title: "Delete", onclick: async () => {
           if (!(await confirmBox({ title: "Delete this note?", body: "It can't be brought back.", ok: "Delete" }))) return;
-          try { await api("DELETE", `/api/notes/${n.id}`); S.notes = S.notes.filter((x) => x.id !== n.id); renderNotes(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)))),
+          try { await api("DELETE", `/api/notes/${n.id}`); S.notes = (S.notes || []).filter((x) => x.id !== n.id); if (all) { item.remove(); onGone?.(n.id); toast("Note deleted"); } else renderNotes(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)))),
     n.body.trim() ? body : "",
     t ? el("button", { type: "button", class: "nt-tok", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol || "token"} in Market` },
       el("span", { class: "qc-ic" }, icon("coin", 14)), el("b", { text: t.symbol || short(t.address) }),
       el("span", { class: "muted small", text: t.priceAtUsd != null ? `${price(t.priceAtUsd)} then · ${t.priceNowUsd != null ? price(t.priceNowUsd) + " now" : "no price now"}` : "No price when linked" }),
       chg != null ? el("span", { class: "nt-chg" }, pctEl(chg)) : "") : "",
     q ? (q.address || callFromQuote(n.quote) ? el("button", { type: "button", class: "quote qc " + q.kind, onclick: () => openMarket(null, q.address || callFromQuote(n.quote).token.address) }, ...quoteCard(q)) : el("div", { class: "quote qc " + q.kind }, ...quoteCard(q))) : "");
+  return item;
 }
 // Pickers open as a small dialog, so they work the same in the side column and on a phone.
 function pickerDialog(title, fill) {
@@ -3130,7 +3131,7 @@ async function openAllNotes() {
     chips.replaceChildren(el("button", { type: "button", class: "nt-chip" + (!tag ? " on" : ""), onclick: () => { tag = null; draw(); } }, "All"),
       ...NOTE_TAGS.map(([k, l]) => el("button", { type: "button", class: `nt-chip tag-${k}` + (tag === k ? " on" : ""), "aria-pressed": String(tag === k), onclick: () => { tag = tag === k ? null : k; draw(); } }, l)));
     const shown = notes.filter((n) => !tag || n.tag === tag);
-    list.replaceChildren(...(shown.length ? shown.map((n) => noteItem(n, true)) : [el("p", { class: "nt-empty", text: q || tag ? "No notes match." : "No notes yet. Write one from any chat's Notes card." })]));
+    list.replaceChildren(...(shown.length ? shown.map((n) => noteItem(n, true, (gone) => { notes = notes.filter((x) => x.id !== gone); draw(); })) : [el("p", { class: "nt-empty", text: q || tag ? "No notes match." : "No notes yet. Write one from any chat's Notes card." })]));
   };
   const load = async () => { try { notes = (await api("GET", "/api/notes" + (q ? "?q=" + encodeURIComponent(q) : ""))).notes; } catch (e) { list.replaceChildren(el("p", { class: "err", text: errText(e) })); return; } draw(); };
   input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => { q = input.value.trim(); load(); }, 300); });
