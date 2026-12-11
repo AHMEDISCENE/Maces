@@ -5844,6 +5844,7 @@ const ROADMAP = [
   ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
   ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
   ["Discord", "The same calls, checks and trades for Discord servers."],
+  ["NFTs", "NFT cards in chat with floor price and volume from CoinGecko, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Prediction odds", "Polymarket odds beside calls about the same event."],
   ["Chat summaries", "A short recap of what your group called while you were away."],
