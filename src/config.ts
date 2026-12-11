@@ -8,6 +8,9 @@ const schema = z.object({
   HELIUS_WEBHOOK_SECRET: z.string().default(""),
   /** Optional. Lets Maces fill in swaps made before the wallet was linked (Helius history API). */
   HELIUS_API_KEY: z.string().default(""),
+  /** Optional: push signing keys. Left empty, the server makes a pair once and keeps it in the database. */
+  VAPID_PUBLIC_KEY: z.string().default(""),
+  VAPID_PRIVATE_KEY: z.string().default(""),
   SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters"),
   APP_ORIGIN: z.string().url().default("http://localhost:3000"),
   PORT: z.coerce.number().int().positive().default(3000),

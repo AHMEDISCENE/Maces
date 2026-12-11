@@ -31,3 +31,24 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => save(req, res))));
   }
 });
+
+// Notifications (only after you turn them on in Settings). Like WhatsApp, none show while you're looking at Maces.
+self.addEventListener("push", (e) => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = { title: "Maces", body: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
+    if (ws.some((w) => w.visibilityState === "visible" && w.focused)) return;
+    return self.registration.showNotification(d.title || "Maces", {
+      body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "/assets/img/icon-192.png", badge: "/assets/img/icon-192.png",
+      data: { url: d.url || "/" },
+    });
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "/", location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
+    const w = ws.find((x) => new URL(x.url).origin === location.origin);
+    if (w) { w.postMessage({ type: "open", url }); return w.focus(); }
+    return self.clients.openWindow(url);
+  }));
+});

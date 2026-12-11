@@ -1,3 +1,4 @@
+import { chatAudience, pushTo } from "../lib/push.js";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
@@ -81,6 +82,10 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query<{ id: number; address: string }>(
       "SELECT id::int AS id, address FROM wallets WHERE user_id = $1 AND network = 'solana' AND ($2::bigint IS NULL OR id = $2) ORDER BY id LIMIT 1", [uid, walletId ?? null]);
     return rows[0] ?? null;
+  }
+  async function notePay(from: number, to: number[], conversationId: number, what: string) {
+    const n = (await db.query<{ n: string | null }>("SELECT display_name AS n FROM users WHERE id = $1", [from])).rows[0]?.n || "Someone";
+    pushTo(to, "payments", { title: "Maces payment", body: `${n} ${what}`, tag: `p${conversationId}`, url: `/?chat=${conversationId}` });
   }
   async function load(id: number): Promise<Pay | null> {
     return (await db.query<Pay>("SELECT * FROM payments WHERE id = $1", [id])).rows[0] ?? null;
@@ -191,6 +196,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
          VALUES ('send',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id::int AS id`,
         [b.data.conversationId, uid, b.data.toUserId, dest.id, b.data.mint, b.data.symbol ?? null, decimals, raw.toString(), b.data.note || null, dest.id ? "ready" : "choosing"]);
       changed(b.data.conversationId, "messages");
+      void notePay(uid, [b.data.toUserId], b.data.conversationId, `is sending you ${b.data.amount} ${b.data.symbol ?? ""}`.trim());
       return { id: rows[0]!.id, status: dest.id ? "ready" : "choosing" };
     } catch (e) { return fail(reply, e); }
   });
@@ -216,6 +222,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
          VALUES ('request',$1,$2,$3,$4,$5,$6,$7,$8,'ready') RETURNING id::int AS id`,
         [b.data.conversationId, uid, b.data.walletId, b.data.mint, b.data.symbol ?? null, decimals, raw.toString(), b.data.note || null]);
       changed(b.data.conversationId, "messages");
+      void chatAudience(db, b.data.conversationId, { userId: uid }).then((who) => notePay(uid, who, b.data.conversationId, `requested ${b.data.amount} ${b.data.symbol ?? ""}`.trim())).catch(() => {});
       return { id: rows[0]!.id, status: "ready" };
     } catch (e) { return fail(reply, e); }
   });

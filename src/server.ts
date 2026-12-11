@@ -12,6 +12,7 @@ import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
 import { TelegramManager } from "./telegram/manager.js";
+import { chatAudience, Push, pushTo, setPush } from "./lib/push.js";
 
 const config = loadConfig();
 const db = createPool(config.DATABASE_URL);
@@ -30,6 +31,8 @@ const logger = {
   error: (o: unknown, m?: string) => console.error(m ?? "", o),
 };
 const sync = new WalletSync(db, cg, logger);
+const push = await new Push(db, logger).init(config).catch((e) => { logger.warn({ err: String(e) }, "push notifications are off"); return null; });
+setPush(push);
 const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
 if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
 // Telegram logins are sealed with the same key as WhatsApp's.
@@ -40,6 +43,29 @@ const calls = new CallService(db, cg.background(), logger); // calls are Maces' 
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
+  void notifyMessage(msg).catch(() => {});
+});
+// A new message, like WhatsApp: "Name in Group" and the text (or just "New message" with previews off).
+const MEDIA: Record<string, string> = { image: "Photo", video: "Video", audio: "Voice message", sticker: "Sticker", document: "Document", gif: "GIF" };
+async function notifyMessage(msg: { conversationId: number; sender?: { pn?: string | null; lid?: string | null }; senderName?: string | null; body?: string | null; kind?: string; fromBot?: boolean }) {
+  const who = await chatAudience(db, msg.conversationId, { pn: msg.sender?.pn, lid: msg.sender?.lid });
+  if (!who.length) return;
+  const c = (await db.query<{ title: string | null; kind: string }>("SELECT title, kind FROM conversations WHERE id = $1", [msg.conversationId])).rows[0];
+  const chat = c?.title || "Chat", name = msg.senderName || "Someone";
+  const text = (msg.body || "").trim() || MEDIA[msg.kind ?? ""] || "Message";
+  pushTo(who, "messages", (preview) => ({
+    title: c?.kind === "group" ? `${name} in ${chat}` : (msg.senderName || chat),
+    body: preview ? (text.length > 140 ? text.slice(0, 139) + "…" : text) : "New message",
+    tag: `c${msg.conversationId}`, url: `/?chat=${msg.conversationId}`,
+  }));
+}
+calls.on("call", (call: { conversationId: number; symbol: string | null; direction: string | null; callerName: string | null; callerPn?: string | null; pinnedBy?: number | null }) => {
+  void (async () => {
+    const who = await chatAudience(db, call.conversationId, { userId: call.pinnedBy, pn: call.callerPn });
+    const t = (await db.query<{ title: string | null }>("SELECT title FROM conversations WHERE id = $1", [call.conversationId])).rows[0]?.title || "a chat";
+    const dir = ({ buy: "Buy", sell: "Sell", long: "Long", short: "Short" } as Record<string, string>)[call.direction ?? ""] ?? "New";
+    pushTo(who, "calls", { title: `${dir} call: ${call.symbol || "a coin"}`, body: `${call.callerName || "Someone"} in ${t}`, tag: `call${call.conversationId}`, url: `/?chat=${call.conversationId}` });
+  })().catch(() => {});
 });
 sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));

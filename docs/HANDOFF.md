@@ -46,6 +46,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- **Notifications (Web Push)**, 11 Dec: Settings, Notifications, "On this device" (off by default). Kinds: chat messages, calls, price alerts, payments, plus "Show message text". `src/lib/push.ts` (VAPID keys made once and kept in `app_keys`, or set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY), migration 030, routes `/api/push*` in `src/app.ts`, hooks in `src/server.ts` (messages, calls), `alerts/service.ts`, `routes/pay.ts`. The sender is never notified. `sw.js` shows them only when no Maces window is focused; tapping opens `/?chat=N`. iPhone needs Maces added to the Home Screen first.
+
 - **DCA ("Spread it")**, 11 Dec: in the buy box, "Spread it" splits a SOL or USDC buy into 2 to 100 equal parts, one every hour, 4 hours, day or week, through Jupiter Trigger V2 (`/orders/dca`). Each part must be $10 or more; at most 10 active per wallet. Routes `/api/dca/prepare|submit`, `GET /api/dca?token=`, `/api/dca/:id/cancel(/confirm)` in `src/routes/plans.ts`. The token page shows "Spreading a buy" cards with progress and Stop. Not yet tested with real money. (newest first)
 - **Trade plans, round 2 (12 Dec 2026), from the user's feedback:**
   - Plan shape is now `{ buys: [{at, part}], sells: [{up, part}], stops: [{down, part}] }`. `at` is signed: extra buys can be lower (dip) or higher ("buy more if it jumps 20%", a trigger order with `triggerCondition: "above"`). Stop loss can be split into up to 3 steps. Old saved plans (`down`, single `stop`) are read through `upgradePlan`.

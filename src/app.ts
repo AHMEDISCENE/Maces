@@ -1,3 +1,4 @@
+import { pushKey } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -510,6 +511,41 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (uid == null) return;
     if (!usage) return reply.code(503).send({ error: "Usage is not tracked on this server" });
     return usage.snapshot();
+  });
+
+  // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
+  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
+  app.get("/api/push", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const { rows } = await db.query<{ p: Record<string, boolean>; n: number }>(
+      "SELECT push_prefs AS p, (SELECT count(*)::int FROM push_subs WHERE user_id = $1) AS n FROM users WHERE id = $1", [uid]);
+    return { publicKey: pushKey(), prefs: rows[0]?.p ?? {}, devices: rows[0]?.n ?? 0 };
+  });
+  app.post("/api/push/subscribe", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const b = z.object({ endpoint: z.string().url().max(1000).refine((u) => u.startsWith("https://")), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "This browser's notification details look wrong" });
+    await db.query(`INSERT INTO push_subs (user_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4)
+      ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`, [uid, b.data.endpoint, b.data.keys.p256dh, b.data.keys.auth]);
+    return { ok: true };
+  });
+  app.post("/api/push/unsubscribe", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const b = z.object({ endpoint: z.string().max(1000) }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Missing endpoint" });
+    await db.query("DELETE FROM push_subs WHERE user_id = $1 AND endpoint = $2", [uid, b.data.endpoint]);
+    return { ok: true };
+  });
+  app.put("/api/push/prefs", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const b = PushPrefs.safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Check the settings" });
+    const { rows } = await db.query<{ p: Record<string, boolean> }>("UPDATE users SET push_prefs = push_prefs || $2::jsonb WHERE id = $1 RETURNING push_prefs AS p", [uid, JSON.stringify(b.data)]);
+    return { prefs: rows[0]?.p ?? {} };
   });
 
   // ---- Personal alerts (WhatsApp to yourself) ----

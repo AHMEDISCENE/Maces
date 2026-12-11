@@ -681,10 +681,70 @@ $("ob-continue").addEventListener("click", async () => {
 $("ob-skip").addEventListener("click", showWorkspace);
 $("ob-use-tg").addEventListener("click", () => { setApp("telegram"); showOnboarding(3); });
 
+// ================= Notifications (Web Push) =================
+// Off until switched on here. Each device is its own switch: turning it on asks the browser's permission
+// and subscribes just this browser. Then the kinds below choose what comes through.
+const pushOk = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const b64u = (s) => { const b = atob((s + "=".repeat((4 - (s.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
+async function pushSub() { const reg = await navigator.serviceWorker?.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }
+function notifySection(sec, row) {
+  const box = sec("notifications", "Notifications");
+  box.querySelector("h3").append(infoDot("About notifications", "Like WhatsApp's: they reach this phone or computer even when Maces is closed. None show while you're looking at Maces. Each device has its own switch. The content is encrypted on its way to your device. Turn off 'Show message text' to see only who wrote."));
+  if (!pushOk()) { box.append(el("p", { class: "muted small", text: /iPhone|iPad/.test(navigator.userAgent) ? "On iPhone, first add Maces to your Home Screen (Share, then Add to Home Screen), open it from there, then turn this on." : "This browser can't show notifications." })); return box; }
+  const main = el("input", { type: "checkbox", role: "switch", "aria-label": "Notifications on this device" });
+  const mainRow = row("On this device", "Off by default. Your browser asks once for permission.", main);
+  const kinds = el("div", { class: "set-push-kinds" });
+  box.append(mainRow, kinds);
+  let prefs = {};
+  const drawKinds = () => {
+    kinds.hidden = !main.checked;
+    kinds.replaceChildren(...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+      const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
+      const r = row(t, d, sw);
+      sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
+      return r;
+    }));
+  };
+  (async () => {
+    try { const r = await api("GET", "/api/push"); prefs = r.prefs || {}; box.dataset.key = r.publicKey || ""; } catch { /* shown as off */ }
+    main.checked = Notification.permission === "granted" && !!(await pushSub().catch(() => null));
+    drawKinds();
+  })();
+  main.addEventListener("change", async () => {
+    main.disabled = true;
+    try {
+      if (main.checked) {
+        if (!box.dataset.key) throw new Error("Notifications aren't set up on the server yet");
+        const perm = await Notification.requestPermission();
+        if (perm !== "granted") throw new Error(perm === "denied" ? "Notifications are blocked for Maces. Allow them in your browser's site settings, then try again." : "Permission wasn't given");
+        const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register("/sw.js"));
+        await navigator.serviceWorker.ready;
+        const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(box.dataset.key) }));
+        await api("POST", "/api/push/subscribe", sub.toJSON());
+        toast("Notifications on for this device");
+      } else {
+        const sub = await pushSub();
+        if (sub) { await api("POST", "/api/push/unsubscribe", { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+        toast("Notifications off for this device");
+      }
+      savedTick(mainRow);
+    } catch (e) { main.checked = !main.checked; toast(e.message || errText(e)); }
+    main.disabled = false; drawKinds();
+  });
+  return box;
+}
+// Tapping a notification while Maces is open: jump to that chat.
+navigator.serviceWorker?.addEventListener("message", (e) => {
+  if (e.data?.type !== "open") return;
+  const id = Number(new URL(e.data.url, location.origin).searchParams.get("chat"));
+  if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); }
+});
 // ================= Workspace =================
 function showWorkspace() {
   $("onboarding").hidden = true; $("workspace").hidden = false;
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
+  const asked = Number(new URLSearchParams(location.search).get("chat"));
+  if (asked) { S.convoId = asked; history.replaceState(null, "", location.pathname + location.hash); }
   if (!S.convos.some((c) => c.id === S.convoId)) S.convoId = S.convos[0]?.id ?? null;
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
@@ -5786,7 +5846,7 @@ function openRoadmap() {
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["accounts", "Accounts"], ["about", "About"]];
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["accounts", "Accounts"], ["about", "About"]];
 // A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
 function savedTick(row) {
   if (!row) return;
@@ -5982,6 +6042,9 @@ async function openSettings(goTo = null) {
       judge ? "" : row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   }
   body.append(chats);
+
+  // ---- Notifications ----
+  if (!judge) body.append(notifySection(sec, row));
 
   // ---- Alerts ----
   const alerts = sec("alerts", "Alerts");
