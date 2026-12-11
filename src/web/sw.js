@@ -38,7 +38,7 @@ self.addEventListener("push", (e) => {
   e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((ws) => {
     if (d.kind !== "test" && !/Android|iPhone|iPad/.test(self.navigator.userAgent) && ws.some((w) => w.visibilityState === "visible" && w.focused)) return;
     return self.registration.showNotification(d.title || "Maces", {
-      body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "/assets/img/icon-192.png", badge: "/assets/img/icon-192.png",
+      body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, icon: "/assets/img/icon-192.png", badge: "/assets/img/badge-96.png", vibrate: [120, 60, 120], timestamp: Date.now(),
       data: { url: d.url || "/", actions: d.actions || [] }, actions: (d.actions || []).slice(0, 2).map((a) => ({ action: a.action, title: a.title })),
     });
   }));
