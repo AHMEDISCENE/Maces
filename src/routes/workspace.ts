@@ -9,7 +9,7 @@ import { DEFAULT_MOVE_PCT, distancePct, MAX_ACTIVE_TARGETS, TargetLimitError, ty
 import type { CallService } from "../calls/service.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
-import { MarketService, RateLimited, type Timeframe } from "../market/service.js";
+import { EXPLORE_TABS, EXPLORE_WINDOWS, MarketService, RateLimited, type ExploreTab, type ExploreWindow, type Timeframe } from "../market/service.js";
 import { PnlHistory } from "../portfolio/history.js";
 import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, type RiskResult } from "../risk/rules.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
@@ -87,6 +87,17 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });
       throw e;
     }
+  });
+
+  // Explore: browse Solana without searching. tab, window (w) and safer=1 are the only knobs.
+  app.get<{ Querystring: { tab?: string; w?: string; safer?: string } }>("/api/market/explore", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const tab = (EXPLORE_TABS as readonly string[]).includes(req.query.tab ?? "") ? (req.query.tab as ExploreTab) : "trending";
+    const w = (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
+    return { rows: await m.explore(tab, w, req.query.safer === "1"), tab, w, safer: req.query.safer === "1", attribution: "Data by CoinGecko" };
   });
 
   // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).

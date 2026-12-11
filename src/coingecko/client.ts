@@ -242,6 +242,35 @@ export class CoinGecko {
     }));
   }
 
+  /**
+   * Pools Megafilter (Analyst plan): Solana pools sorted and filtered by CoinGecko, 20 per page.
+   * `params` go straight through (sort, checks, reserve_in_usd_min, ...).
+   */
+  async megafilter(params: Record<string, string | number>) {
+    type W = { m5?: string | null; h1?: string | null; h6?: string | null; h24?: string | null };
+    const res = await this.get<{
+      data?: { attributes: { address: string; pool_created_at?: string | null; reserve_in_usd: string | null; base_token_price_usd?: string | null; fdv_usd?: string | null;
+        volume_usd?: W; price_change_percentage?: W; transactions?: Record<string, { buys?: number; sells?: number }> };
+        relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[];
+      included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null } }[];
+    }>("pools_megafilter", "/onchain/pools/megafilter", { networks: "solana", include: "base_token,quote_token", page: 1, ...params });
+    const strip = (id: string) => (id.startsWith("solana_") ? id.slice(7) : id);
+    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.attributes.address, t.attributes]));
+    const tok = (id: string) => tokens.get(strip(id)) ?? { address: strip(id), name: null, symbol: null, image_url: null };
+    return (res.data ?? []).map((p) => ({
+      pool: p.attributes.address,
+      createdAt: p.attributes.pool_created_at ?? null,
+      reserveUsd: p.attributes.reserve_in_usd,
+      priceUsd: p.attributes.base_token_price_usd ?? null,
+      fdvUsd: p.attributes.fdv_usd ?? null,
+      volume: p.attributes.volume_usd ?? {},
+      change: p.attributes.price_change_percentage ?? {},
+      txns: p.attributes.transactions ?? {},
+      base: tok(p.relationships.base_token.data.id),
+      quote: tok(p.relationships.quote_token.data.id),
+    }));
+  }
+
   /** One token's market data, with its top pools (for 24h change and the chart). */
   async token(address: string, network = "solana") {
     const res = await this.get<{

@@ -73,6 +73,14 @@ run("workspace", () => {
         ],
       });
     }
+    if (p.endsWith("/pools/megafilter")) {
+      const q = new URL(String(input)).searchParams;
+      const mp = (addr: string, base: string, quote: string, reserve: string) => ({ attributes: { address: addr, pool_created_at: new Date().toISOString(), reserve_in_usd: reserve,
+        base_token_price_usd: "0.002", price_change_percentage: { h1: "8.1" }, volume_usd: { h1: "500", h24: "9000" }, transactions: { h1: { buys: 5, sells: 3 } } },
+        relationships: { base_token: { data: { id: `solana_${base}` } }, quote_token: { data: { id: `solana_${quote}` } } } });
+      const data = q.get("checks") ? [mp("MF1", BONK, SOL, "90000")] : [mp("MF1", BONK, SOL, "90000"), mp("MF2", FAKE_BONK, SOL, "800")];
+      return json({ data, included: [] , sortSeen: q.get("sort") });
+    }
     if (p.endsWith("/new_pools")) {
       // One new token paired with SOL, written quote-first, and one SOL/USDC pool that isn't a new token.
       const np = (addr: string, base: string, quote: string) => ({ attributes: { address: addr, pool_created_at: new Date().toISOString(), reserve_in_usd: "4200.5",
@@ -171,6 +179,12 @@ run("workspace", () => {
   });
 
   it("search shows verified (CoinGecko-listed) tokens first, even with less liquidity", async () => {
+    const ex = (await req("Ada", "GET", "/api/market/explore?tab=gainers&w=1h")).json();
+    expect(ex).toMatchObject({ tab: "gainers", w: "1h", safer: false });
+    expect(ex.rows.map((r: { address: string }) => r.address)).toEqual([BONK, FAKE_BONK]);
+    expect(ex.rows[0]).toMatchObject({ changePct: "8.1", liquidityUsd: "90000", buys: 5, sells: 3, volumeUsd: "500" });
+    expect(hits.some((h) => h.endsWith("/pools/megafilter"))).toBe(true);
+    expect((await req("Ada", "GET", "/api/market/explore?tab=gainers&w=1h&safer=1")).json().rows).toHaveLength(1);
     const radar = (await req("Ada", "GET", "/api/market/new-pools")).json().pools;
     expect(radar).toHaveLength(1);
     expect(radar[0]).toMatchObject({ address: FAKE_BONK, symbol: "NEWT", liquidityUsd: "4201", buys1h: 7, sells1h: 2 });

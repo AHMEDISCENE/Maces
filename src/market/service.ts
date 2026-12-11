@@ -122,6 +122,16 @@ function matchScore(q: string, symbol: string | null, name: string | null): numb
 export class RateLimited extends Error {}
 
 const RADAR_TTL_MS = 60_000;
+export const EXPLORE_TABS = ["trending", "new", "gainers", "volume"] as const;
+export const EXPLORE_WINDOWS = ["5m", "1h", "6h", "24h"] as const;
+export type ExploreTab = (typeof EXPLORE_TABS)[number];
+export type ExploreWindow = (typeof EXPLORE_WINDOWS)[number];
+export interface ExploreRow {
+  address: string; symbol: string | null; name: string | null; imageUrl: string | null;
+  pool: string; createdAt: string | null; priceUsd: string | null;
+  changePct: string | null; liquidityUsd: string | null; volumeUsd: string | null; fdvUsd: string | null;
+  buys: number | null; sells: number | null;
+}
 export interface NewPool {
   address: string; symbol: string | null; name: string | null; imageUrl: string | null;
   pool: string; dex: string | null; createdAt: string | null;
@@ -135,6 +145,7 @@ export class MarketService {
   private candleCache = new Map<string, { at: number; candles: { t: number; o: number; h: number; l: number; c: number }[] }>();
   private perUser = new Map<number, number[]>();
   private radar: { at: number; pools: NewPool[] } | null = null;
+  private explores = new Map<string, { at: number; rows: ExploreRow[] }>();
 
   private jupVerified = new Map<string, { at: number; ok: boolean }>();
   /** Optional second "verified" source; set by the app when swaps are on. */
@@ -251,6 +262,42 @@ export class MarketService {
     }
     this.radar = { at: this.now(), pools };
     return pools;
+  }
+
+  /**
+   * Explore: what's moving on Solana without searching. One tab (trending, new, gainers, volume),
+   * one time window, and an optional "safer only" filter (no honeypot, good GeckoTerminal score,
+   * $50k+ liquidity). Shared by everyone and cached for a minute per combination.
+   */
+  async explore(tab: ExploreTab, w: ExploreWindow, safer: boolean): Promise<ExploreRow[]> {
+    const key = `${tab}|${w}|${safer}`;
+    const hit = this.explores.get(key);
+    if (hit && this.now() - hit.at < RADAR_TTL_MS) return hit.rows;
+    const mw = w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24";
+    const sort = tab === "trending" ? `${mw}_trending` : tab === "new" ? "pool_created_at_desc" : tab === "gainers" ? `${mw}_price_change_percentage_desc` : "h24_volume_usd_desc";
+    const params: Record<string, string | number> = { sort };
+    if (safer) Object.assign(params, { checks: "no_honeypot,good_gt_score", reserve_in_usd_min: 50000 });
+    const raw = await this.cg.megafilter(params);
+    const rows: ExploreRow[] = [];
+    const seen = new Set<string>();
+    for (const p of raw) {
+      const t = QUOTES.has(p.base.address) && !QUOTES.has(p.quote.address) ? p.quote : p.base;
+      if (QUOTES.has(t.address) || seen.has(t.address)) continue;
+      seen.add(t.address);
+      // The pool's price and change are for its base token; when the token is the quote side they don't apply.
+      const isBase = t.address === p.base.address;
+      const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
+      const tx = p.txns[w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24"];
+      rows.push({
+        address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
+        pool: p.pool, createdAt: p.createdAt, priceUsd: isBase ? p.priceUsd : null,
+        changePct: isBase ? (p.change[mw] ?? null) : null,
+        liquidityUsd: usd(p.reserveUsd), volumeUsd: usd(tab === "volume" ? p.volume.h24 : p.volume[mw]), fdvUsd: usd(p.fdvUsd),
+        buys: tx?.buys ?? null, sells: tx?.sells ?? null,
+      });
+    }
+    this.explores.set(key, { at: this.now(), rows });
+    return rows;
   }
 
   async token(address: string): Promise<TokenDetail> {

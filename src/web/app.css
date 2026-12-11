@@ -3504,3 +3504,21 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .tp-row .grow { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tp-row.on, .tp-row:hover { background: rgba(100,117,126,.12); }
 .tp-note { margin: 4px 8px; }
+
+/* ---- Market: Explore ---- */
+.ex-views { margin: 4px 0 12px; }
+.ex-tabs { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; }
+.ex-tabs .cf-tab { flex: none; }
+.ex-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.ex-bar .mk-tf { margin: 0; }
+.ex-safer { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
+.ex-list { display: flex; flex-direction: column; }
+.ex-row { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--divider, var(--border)); }
+.ex-main { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ex-main .grow { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.ex-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ex-figs { display: flex; flex-wrap: wrap; gap: 2px 10px; font-variant-numeric: tabular-nums; }
+.ex-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex: none; font-variant-numeric: tabular-nums; }
+.ex-acts { display: flex; align-items: center; gap: 4px; padding-left: 46px; }
+.ex-buy { height: 30px; padding: 0 12px; margin-right: 4px; }
+.ex-back { margin: 4px 0 8px; }

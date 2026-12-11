@@ -3612,6 +3612,8 @@ const MAJOR_PICKS = [["SOL", "So11111111111111111111111111111111111111112"], ["c
   ["USDC", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], ["USDT", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"], ["JUP", "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"],
   ["BONK", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"], ["WIF", "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"]];
 let drawerToken = null;
+// Explore state, kept while the app is open: view, tab, window, safer only, and a 30 s copy per list.
+const EXP = { view: "explore", tab: "trending", w: "1h", safer: false, cache: {} };
 async function openMarket(query, address, focus) {
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches) dockDrawer();
@@ -3654,36 +3656,65 @@ async function openMarket(query, address, focus) {
       mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, sw ? (c) => { sw.setPay(c); sw.form.scrollIntoView({ block: "nearest", behavior: "smooth" }); } : open)));
     });
     const popular = MAJOR_PICKS.filter(([, a]) => a !== SOL_MINT && a !== USDC_MINT).map(([sym, a]) => ({ address: a, symbol: sym }));
-    results.append(el("div", { class: "mk-quick" + (focus === "trade" ? " lv-first" : "") },
+    const shortcuts = (el("div", { class: "mk-quick" + (focus === "trade" ? " lv-first" : "") },
       sw ? sw.form : "",
       ...(focus === "trade" ? [...levSec, ...mineSec] : [...mineSec, ...levSec]),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
-      sw ? "" : el("div", { class: "lv-h" }, el("h3", { text: "New pools radar" }), el("span", { class: "muted small", text: "Just launched on Solana" })),
-      sw ? "" : el("button", { type: "button", class: "btn small nr-open", onclick: () => showRadar() }, icon("search", 13), "See new pools"),
       sw ? "" : el("h3", { text: "Popular" }),
       sw ? "" : el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, payIcon(x), x.symbol)))));
+    // Swap, Trade and Add coins keep their own shortcuts. Plain Market opens on Explore: browse without searching.
+    if (focus) return results.append(shortcuts);
+    const pane = el("div", { class: "ex-pane" });
+    const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
+      onclick: () => { EXP.view = v; results.textContent = ""; quick(); } }, label);
+    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Explore"), viewBtn("mine", "Shortcuts")), pane);
+    if (EXP.view === "mine") pane.append(shortcuts); else drawExplore(pane);
   };
-  // New pools radar: the newest Solana pools, newest first. Not risk checked until you open one.
-  const showRadar = async () => {
-    results.replaceChildren(el("p", { class: "muted small", text: "Loading new pools…" }));
-    let pools;
-    try { pools = (await api("GET", "/api/market/new-pools")).pools || []; } catch (e) { return results.replaceChildren(el("p", { class: "err", text: errText(e) })); }
-    const back = el("button", { type: "button", class: "link small", onclick: () => { results.textContent = ""; quick(); } }, "Back to Market");
-    const head = el("div", { class: "nr-head" }, back, el("span", { class: "rk-wrap" }, el("b", { text: "New pools radar" }),
-      infoDot("About the radar", "The newest pools on Solana, from CoinGecko. Brand-new tokens are where most rugs happen: nothing here is checked until you open it, and opening one runs every risk check.")));
-    if (!pools.length) return results.replaceChildren(head, el("p", { class: "muted", text: "No new pools right now. Try again in a minute." }));
-    const list = el("div", { class: "nr-list", role: "list" }, ...pools.map((x) => {
+  // Explore: trending, new, gainers or volume on Solana, from CoinGecko. Every row can be bought,
+  // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
+  const openFrom = (x, f) => {
+    results.replaceChildren(el("button", { type: "button", class: "link small ex-back", onclick: () => { detail.textContent = ""; drawerToken = null; input.value = ""; body.querySelector(".mk-clear").hidden = true; results.textContent = ""; quick(); } }, "Back to Explore"));
+    input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f);
+  };
+  const drawExplore = async (pane) => {
+    const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"]];
+    const redraw = () => { pane.textContent = ""; drawExplore(pane); };
+    const tabEl = el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...tabs.map(([t, label]) =>
+      el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; redraw(); } }, label)));
+    const timed = EXP.tab === "trending" || EXP.tab === "gainers";
+    const winEl = timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
+      el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; redraw(); } }, w))) : "";
+    const safer = el("input", { type: "checkbox", role: "switch", "aria-label": "Safer only", checked: EXP.safer, onchange: () => { EXP.safer = safer.checked; redraw(); } });
+    const saferEl = el("label", { class: "ex-safer" }, safer, el("span", { text: "Safer only" }),
+      infoDot("About Safer only", "Hides tokens CoinGecko flags as honeypots, needs a good GeckoTerminal score, and at least $50k liquidity. It narrows the list; it doesn't make anything safe. Open a token for every risk check."));
+    const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, saferEl), list);
+    const key = `${EXP.tab}|${EXP.w}|${EXP.safer}`;
+    let rows = EXP.cache[key] && Date.now() - EXP.cache[key].at < 30_000 ? EXP.cache[key].rows : null;
+    if (!rows) {
+      try { rows = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}${EXP.safer ? "&safer=1" : ""}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows }; }
+      catch (e) { return list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); }
+    }
+    if (`${EXP.tab}|${EXP.w}|${EXP.safer}` !== key || !pane.isConnected) return;
+    if (!rows.length) return list.replaceChildren(el("p", { class: "muted", text: EXP.safer ? "Nothing passes Safer only here right now. Switch it off to see everything." : "Nothing here right now. Try again in a minute." }));
+    const win = EXP.tab === "volume" ? "24h" : EXP.tab === "new" ? "24h" : EXP.w;
+    list.replaceChildren(...rows.map((x) => {
       const liq = num(x.liquidityUsd);
-      const tag = liq == null ? badge("not_checked", "Not checked") : liq < 10000 ? badge("danger", "Low liquidity") : liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
-      return el("button", { type: "button", class: "res nr-row", role: "listitem", onclick: () => { results.textContent = ""; input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, focus); } },
-        tokenIcon(x),
-        el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: `${x.symbol || "?"} · ${x.name || ""}` }),
-          el("div", { class: "small muted nr-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "New" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
-            el("span", { text: `1h vol ${money(x.volume1hUsd)}` }), x.buys1h != null ? el("span", { text: `${x.buys1h} buys · ${x.sells1h ?? 0} sells` }) : "")),
-        el("span", { class: "nr-side" }, x.change1hPct != null ? pctEl(x.change1hPct) : "", tag));
-    }));
-    results.replaceChildren(head, list, el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
+      const tag = liq != null && liq < 10000 ? badge("danger", "Low liquidity") : liq != null && liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
+      return el("div", { class: "ex-row", role: "listitem" },
+        el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
+          tokenIcon(x),
+          el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: x.symbol || "?" }), el("span", { class: "muted small ex-name", text: x.name || "" }),
+            el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
+              el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
+          el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
+        el("span", { class: "ex-acts" },
+          el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
+          el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
+          el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
+          el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: () => { navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")); } }, icon("copy", 15))));
+    }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
   };
   const run = async (q) => {
     results.textContent = "";
