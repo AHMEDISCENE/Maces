@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- **11 Dec 2026:** Overview and Settings portfolio rows load coin logos, normalizing native SOL and sharing concurrent logo lookups. Chats gain an unread boundary and a jump-to-latest button. Kebab sharing text is shorter, pane switching uses opposing arrows, and popout backgrounds are blurred. Local previews checked; live phone verification pending.
+
 - **11 Dec 2026:** Mobile Follow more chats uses the same people icon as desktop, with each theme's accent color and a raised shadow. Local phone and desktop previews checked; live phone verification pending.
 
 - **11 Dec 2026:** Folder dropdown stays beside the scrolling chips and lists folders with edit and create controls. Mobile Follow more chats is a compact floating plus above the dock. Focused control checks and syntax check passed. Live phone verification still pending.

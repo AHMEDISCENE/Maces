@@ -190,7 +190,7 @@
     <div id="msg-pin" class="msg-pin" hidden></div>
     <div id="pin-bar" class="pin-bar" hidden></div>
     <div id="msg-find" class="msg-find" role="search" hidden><div class="mf-row"><label class="search"><img class="i" src="/assets/img/icon-search.svg" alt=""><input id="msg-find-q" type="search" placeholder="Search this chat" aria-label="Search messages in this chat" autocomplete="off" enterkeyhint="search"></label><button type="button" class="icon-btn mf-x" id="msg-find-x" aria-label="Close search"></button></div><div id="msg-find-res" class="mf-res" role="list" aria-live="polite"></div></div>
-    <div id="messages" class="messages"></div>
+    <div class="messages-wrap"><div id="messages" class="messages"></div><button type="button" id="chat-jump" class="chat-jump" aria-label="Jump to latest message" hidden><span class="jump-count" hidden></span></button></div>
     <form id="composer" class="composer">
       <div class="cbox">
         <div id="quote-chip" class="quote-chip" hidden></div>
@@ -260,8 +260,8 @@
     <a id="open-wa" role="menuitem" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer"><i class="mi-ic" data-icon="whatsapp"></i><span class="mi-t"><b>Open in WhatsApp</b></span><i class="mi-end" data-icon="out"></i></a>
     <button id="btn-msearch" role="menuitem"><i class="mi-ic" data-icon="search"></i><span class="mi-t"><b>Search messages</b></span></button>
     <div class="menu-sep" role="separator"></div>
-    <button id="btn-share-here" role="menuitem" hidden><i class="mi-ic" data-icon="share"></i><span class="mi-t"><b></b><small></small></span></button>
-    <button id="btn-swap" role="menuitem"><i class="mi-ic" data-icon="swap"></i><span class="mi-t"><b><span>Switch to right</span></b></span></button>
+    <button id="btn-share-here" role="menuitem" hidden><i class="mi-ic" data-icon="share"></i><span class="mi-t"><b></b></span></button>
+    <button id="btn-swap" class="menu-swap" role="menuitem" aria-label="Switch to right" title="Switch to right"><i class="mi-ic" data-icon="arrows"></i></button>
     <button id="btn-share-toggle" role="menuitem" hidden><i class="mi-ic" data-icon="pause"></i><span class="mi-t"><b><span>Pause sharing</span></b><small>Nobody sees your portfolio while paused</small></span></button>
   </div>
 <div id="dim" class="dim" hidden></div>

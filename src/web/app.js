@@ -1051,7 +1051,7 @@ function setMView(v, scope) {
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
   syncHeadBtn(v);
-  if (v === "chat" && phone.matches) { const m = $("messages"); m.scrollTop = m.scrollHeight; }
+  if (v === "chat" && phone.matches) requestAnimationFrame(updateChatJump);
 }
 let navLabelTimer = null;
 function showNavLabel() {
@@ -1218,7 +1218,7 @@ function applyTextSize(z) {
 applyTextSize(Number(localStorage.getItem("maces.textSize")) || 1);
 // Add chats from whichever app is linked; with neither linked, start by linking one.
 for (const id of ["btn-add-chats", "btn-follow"]) $(id).addEventListener("click", () => (S.wa?.status === "connected" || S.tg?.status === "connected" ? openAddChats() : openLinkWa()));
-function swapLabel() { $("btn-swap").querySelector("b span").textContent = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; }
+function swapLabel() { const b = $("btn-swap"), label = $("workspace").classList.contains("swapped") ? "Switch to left" : "Switch to right"; b.setAttribute("aria-label", label); b.title = label; }
 // ---- Search this chat's messages (from the ⋮ menu). Results list under the bar; tap one to jump to it. ----
 let mfSeq = 0, mfT = 0;
 function openMsgFind() { closeMenu(); $("msg-find").hidden = false; $("msg-find-q").focus(); }
@@ -1234,7 +1234,7 @@ async function jumpToMsg(hit) {
   if (!row) {
     // Older than what's loaded: load the page that ends at it.
     const id = S.convoId, before = new Date(new Date(hit.sentAt).getTime() + 1).toISOString();
-    try { const r = await api("GET", `/api/conversations/${id}/messages?before=${encodeURIComponent(before)}`); if (id !== S.convoId) return; renderMessages(r.messages); }
+    try { const r = await api("GET", `/api/conversations/${id}/messages?before=${encodeURIComponent(before)}`); if (id !== S.convoId) return; renderMessages(r.messages, false); }
     catch (e) { toast(errText(e)); return; }
     row = $("messages").querySelector(`[data-mid="${hit.id}"]`);
   }
@@ -1269,7 +1269,7 @@ function toggleMenu(e) {
   const m = $("chat-menu"), btn = e.currentTarget, open = m.hidden;
   if (!open) return closeMenu();
   m.querySelector(".menu-h").textContent = S.convos.find((c) => c.id === S.convoId)?.title || "This chat";
-  m.hidden = false; btn.setAttribute("aria-expanded", "true");
+  m.hidden = false; $("menu-dim").hidden = false; btn.setAttribute("aria-expanded", "true");
   const r = btn.getBoundingClientRect(); m.style.top = r.bottom + 6 + "px"; m.style.right = Math.max(8, innerWidth - r.right) + "px";
   if (e.detail === 0) menuItems()[0]?.focus();
 }
@@ -1357,7 +1357,7 @@ function renderShareChip() {
   const state = paused ? "paused" : me.summary ? "on" : "off";
   b.hidden = false; b.dataset.state = state;
   b.querySelector("b").textContent = { on: "Stop sharing here", paused: "Resume sharing", off: "Share here" }[state];
-  b.querySelector("small").textContent = { on: "This chat sees your portfolio now", paused: "Sharing is paused in every chat", off: "This chat can't see your portfolio" }[state];
+
 }
 $("btn-share-here").addEventListener("click", async () => {
   closeMenu();
@@ -1380,6 +1380,8 @@ $("btn-share-toggle").addEventListener("click", async () => {
 // ---- One chat ----
 async function openConvo(id) {
   flushNote(); closeMsgFind();
+  chatUnread = { id, first: null, count: S.convos.find((c) => c.id === id)?.unread || 0, labelCount: 0, initialized: false, ids: new Set() };
+  delete $("messages").dataset.seen; S.messageHistory = false; $("chat-jump").hidden = true;
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
   S.convo = null; S.activity = []; S.calls = []; S.coins = null; S.alertsAll = false; S.callSel = 0;
   S.msgPins = []; msgPinIdx = 0; renderMsgPin();
@@ -1493,6 +1495,29 @@ function renderFetched() {
 }
 setInterval(renderFetched, 5000);
 
+// Unread boundary stays put for this visit; new arrivals are counted while reading above the end.
+let chatUnread = { id: null, first: null, count: 0, labelCount: 0, initialized: false, ids: new Set() };
+function firstUnreadMessage(messages, count) {
+  if (!(count > 0)) return null;
+  return messages.filter((m) => !m.isYou).slice(-count)[0]?.id ?? null;
+}
+function updateChatJump() {
+  const box = $("messages"), b = $("chat-jump");
+  const away = box.scrollHeight - box.scrollTop - box.clientHeight > 100;
+  b.hidden = !away && !S.messageHistory;
+  if (!away && chatUnread.initialized && box.dataset.seen) chatUnread.count = 0;
+  const count = b.querySelector(".jump-count");
+  count.hidden = !chatUnread.count;
+  count.textContent = chatUnread.count > 99 ? "99+" : String(chatUnread.count);
+  b.setAttribute("aria-label", chatUnread.count ? `Jump to latest, ${chatUnread.count} unread messages` : "Jump to latest message");
+}
+$("messages").addEventListener("scroll", updateChatJump, { passive: true });
+$("chat-jump").addEventListener("click", async () => {
+  if (S.messageHistory) await loadMessages();
+  const box = $("messages"); box.scrollTo({ top: box.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+});
+queueMicrotask(() => $("chat-jump").prepend(icon("chev", 20)));
+new ResizeObserver(() => updateChatJump()).observe($("messages"));
 // ---- Messages ----
 async function loadMessages() {
   const id = S.convoId;
@@ -1504,9 +1529,25 @@ async function loadMessages() {
   } catch (e) { $("messages").replaceChildren(el("div", { class: "empty err", text: errText(e) })); }
 }
 const PLACE = { image: "[image]", video: "[video]", audio: "[voice note]", sticker: "[sticker]", document: "[document]" };
-function renderMessages(messages) {
+function renderMessages(messages, latest = true) {
+  S.messageHistory = !latest;
   const box = $("messages");
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const firstRender = !box.dataset.seen;
+  const oldTop = box.scrollTop;
+  if (!chatUnread.initialized) {
+    chatUnread.first = firstUnreadMessage(messages, chatUnread.count);
+    chatUnread.labelCount = chatUnread.count;
+    chatUnread.initialized = true;
+  } else if (latest && !atBottom) {
+    const lastAt = chatUnread.lastAt;
+    const arrivals = messages.filter((m) => !m.isYou && !chatUnread.ids.has(m.id) && lastAt && new Date(m.sentAt) >= new Date(lastAt));
+    if (arrivals.length) {
+      if (!chatUnread.count) { chatUnread.first = arrivals[0].id; chatUnread.labelCount = 0; }
+      chatUnread.count += arrivals.length; chatUnread.labelCount += arrivals.length;
+    }
+  }
+  if (latest) { chatUnread.ids = new Set(messages.map((m) => m.id)); chatUnread.lastAt = messages.at(-1)?.sentAt; }
   box.textContent = ""; S.messages = messages;
   // Maces notices (danger and caution trades by others) are shown in the flow, only to you.
   const notices = S.activity.filter((a) => !a.isYou && (a.risk.level === "danger" || a.risk.level === "caution")).map((a) => ({ notice: a, sentAt: a.at }));
@@ -1527,6 +1568,7 @@ function renderMessages(messages) {
         el("button", { type: "button", class: "link small notice-act", onclick: () => openMarket(null, a.token.address) }, icon("chart", 14), `Check ${a.token.symbol || "this token"} in Market`)));
       continue;
     }
+    if (m.id === chatUnread.first) box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` })));
     const who = m.isYou ? "You" : (m.senderName || "Member");
     const caTok = m.media ? null : tokenOfMsg(m);
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
@@ -1549,7 +1591,12 @@ function renderMessages(messages) {
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
-  if (atBottom || !box.dataset.seen) { box.scrollTop = box.scrollHeight; box.dataset.seen = "1"; }
+  const divider = box.querySelector(".unread-divider");
+  if (firstRender && divider) box.scrollTop += divider.getBoundingClientRect().top - box.getBoundingClientRect().top - 24;
+  else if (atBottom || firstRender) box.scrollTop = box.scrollHeight;
+  else box.scrollTop = oldTop;
+  box.dataset.seen = "1";
+  updateChatJump();
   // A bot asked a question that needs a reply ("Enter the amount"): answer it like Telegram does, as a reply.
   const last = messages[messages.length - 1];
   if (last && !last.isYou && last.buttons?.force && S.forcedFor !== last.id) { S.forcedFor = last.id; replyTo(last); }
@@ -1685,16 +1732,22 @@ function payCard(p) {
     acts.childNodes.length ? acts : "");
 }
 // Token logos: holdings don't carry one, so ask Market once per token and remember it.
-const PAY_LOGOS = new Map();
+const PAY_LOGOS = new Map(), PAY_LOGO_REQUESTS = new Map();
 function payIcon(x) {
-  if (x.imageUrl || PAY_LOGOS.get(x.address)) return tokenIcon({ ...x, imageUrl: x.imageUrl || PAY_LOGOS.get(x.address) });
-  const ic = tokenIcon(x);
-  if (!PAY_LOGOS.has(x.address)) {
-    PAY_LOGOS.set(x.address, null);
-    api("GET", "/api/market/tokens/" + x.address).then((r) => { const u = r?.token?.imageUrl; if (u) { PAY_LOGOS.set(x.address, u); x.imageUrl = u; ic.replaceWith(tokenIcon(x)); } }).catch(() => {});
+  const address = x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address;
+  const tk = { ...x, address: address || "", imageUrl: x.imageUrl || PAY_LOGOS.get(address) };
+  const ic = tokenIcon(tk);
+  if (tk.imageUrl || !address) return ic;
+  if (!PAY_LOGO_REQUESTS.has(address)) {
+    const request = api("GET", "/api/market/tokens/" + encodeURIComponent(address)).then((r) => {
+      const u = r?.token?.imageUrl; if (u) PAY_LOGOS.set(address, u); return u;
+    }).catch(() => null).finally(() => PAY_LOGO_REQUESTS.delete(address));
+    PAY_LOGO_REQUESTS.set(address, request);
   }
+  PAY_LOGO_REQUESTS.get(address).then((u) => { if (u) ic.replaceWith(tokenIcon({ ...tk, imageUrl: u })); });
   return ic;
 }
+
 async function payNow(p, walletId) {
   const ws = S.me?.wallets || [];
   const w = walletId ? ws.find((x) => x.id === walletId) : swapWallet();
@@ -2718,6 +2771,7 @@ let pinIdx = 0;
 let pinBusy = false;
 // Drawn icons (Lucide, 2px stroke), matching the chat bar's icons. Never text glyphs.
 const ICONS = {
+  arrows: ["M4 8h16", "m16 4 4 4-4 4", "M20 16H4", "m8 12-4 4 4 4"],
   target: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M12 12h.01"],
   star: ["M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"],
   // Chat apps, drawn as 2px line marks: WhatsApp's bubble with a handset, Telegram's paper plane.
@@ -5523,7 +5577,7 @@ async function loadMyPortfolio() {
       p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""),
     top.length ? el("ul", { class: "pf-list" }, ...top.map((x) => el("li", {},
       el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, x.address) },
-        tokenIcon({ symbol: x.symbol, address: x.address }),
+        payIcon(x),
         el("span", { class: "pf-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
         el("span", { class: "pf-val" }, el("b", { text: money(x.valueUsd) }), x.change24hPct != null ? el("small", {}, pctEl(x.change24hPct), " 24h") : ""))))) :
       el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
@@ -6031,7 +6085,7 @@ async function openSettings(goTo = null) {
   const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Portfolio coins others can see" });
   const sumText = () => held.length ? `${held.filter((x) => !hidden.has(x.address)).length} of ${held.length} coins show in chats you share with` : "Coins in your wallets show here";
   for (const x of held) {
-    const r = el("div", { class: "setting set-chat", role: "listitem" }, payIcon({ symbol: x.symbol, address: x.address, imageUrl: x.imageUrl }),
+    const r = el("div", { class: "setting set-chat", role: "listitem" }, payIcon(x),
       el("div", {}, el("b", { text: x.symbol || short(x.address) }), el("div", { class: "d", text: hidden.has(x.address) ? "Hidden from everyone" : "Shown in chats you share with" })));
     const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(x.address), disabled: judge, onchange: async () => {
       box.disabled = true;
