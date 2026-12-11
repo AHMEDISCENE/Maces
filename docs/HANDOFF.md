@@ -45,7 +45,9 @@ Point the test database URL at any local Postgres you have.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
 ## Recent work (newest first)
-- Remove wallet: the confirm box now says the wallet app still lists Maces as connected, and to remove it there too (Phantom: Settings, Connected apps). The only wallet can't be removed (it's how you sign in); the wallet list says so.
+- $ token search in the chat box: type `$` plus 2+ letters (`buy $fis`) for up to 5 Solana tokens (`/api/market/search`). Picking one writes `$TICKER <contract>`, which shows as a token card. Arrow keys, Enter or Tab pick; Escape closes. `$100` doesn't trigger it (a letter must follow `$`). Code: `tokQuery`/`drawTokPick`/`useTokPick` in `src/web/app.js`.
+- Remove wallet: every wallet now has a bin icon. On your only wallet it explains you must add a new wallet first (it's how you sign in) and offers "Add a wallet".
+- Remove wallet: the confirm box now says the wallet app still lists Maces as connected, and to remove it there too (Phantom: Settings, Connected apps).
 - New pools radar (the Long Tail demo moment):
   - Where: Market drawer with no token picked, "See new pools".
   - Server: `GET /api/market/new-pools`, from CoinGecko `/onchain/networks/solana/new_pools`. One shared copy, refreshed at most once a minute.

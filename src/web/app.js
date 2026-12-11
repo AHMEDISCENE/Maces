@@ -3968,7 +3968,7 @@ async function signWithWallet(txB64, want = swapWallet()?.address) {
 function walletList() {
   const ws = S.me?.wallets || [];
   const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Solana wallets" }),
-    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address. This is how you sign in, so link another wallet before removing it." })));
+    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address." })));
   const reload = async () => { S.me = await api("GET", "/api/me"); openSettings("accounts"); };
   ws.forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `Count ${walletName(w, i)} in my portfolio` }); sw.checked = w.enabled !== false;
@@ -3984,9 +3984,14 @@ function walletList() {
         input.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); save(); } if (k.key === "Escape") { k.stopPropagation(); reload(); } });
         input.addEventListener("blur", () => { if (!input.disabled) save(); });
         t.replaceWith(input); input.focus(); input.select(); } }, icon("note", 15)),
-      ws.length > 1 ? el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
+      el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
+        // Your only wallet is how you sign in: add the new one first, then remove this one.
+        if (ws.length < 2) {
+          if (await confirmBox({ title: "Add a wallet first", body: "This is your only wallet, and it's how you sign in to Maces. Add your new wallet, then come back and remove this one. Your calls, notes and settings stay.", ok: "Add a wallet" })) openAddWallet();
+          return;
+        }
         if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later. Your wallet app still lists Maces as connected: to remove it there too, open your wallet app's settings, then Connected apps (in Phantom: Settings, Connected apps).", ok: "Remove" }))) return;
-        try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)) : ""));
+        try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15))));
   });
   box.append(el("button", { type: "button", class: "btn small wl-add", onclick: openAddWallet }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
@@ -4002,7 +4007,7 @@ function walletList() {
         text: w.isDefault ? "Default" : "Make default", onclick: () => put(w, { isDefault: !w.isDefault }) }) : "",
       el("label", { class: "wl-sw", title: "Can receive payments" }, sw)));
   });
-  rc.append(el("p", { class: "muted small", text: "Wallet compromised? Unlink it above, so nothing is paid into it and its trades leave your portfolio." }));
+  rc.append(el("p", { class: "muted small", text: "Wallet compromised? Add a new wallet, then remove the old one with its bin icon above. Nothing is paid into it after that, and its trades leave your portfolio." }));
   box.append(rc);
   return box;
 }
