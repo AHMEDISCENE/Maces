@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Removed the caption below "Stop sharing here" and matched the chat options menu to the folder menu frost. Live device verification is pending.
+
 - Restored the original popout styling by removing the shared blur and translucent surface override. Live device verification is pending.
 
 - Restored per-chat sharing descriptions and applied Gaussian blur to popout panels, including Top callers. Live device verification is pending.

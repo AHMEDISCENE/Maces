@@ -2777,7 +2777,7 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (max-width: 640px) { .drawer:not(.market)::before { top: 8px; background: var(--mk-line, #c9d3da); } }
 
 /* Every pop-out menu is frosted glass, like the chat field's panels. */
-.ci-menu:not(.sheet) {
+.ci-menu:not(.sheet), #chat-menu {
   background: color-mix(in srgb, var(--t-surface, var(--card, #fff)) 72%, transparent);
   -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
   border-color: color-mix(in srgb, var(--t-line, #deeaf2) 70%, transparent);
