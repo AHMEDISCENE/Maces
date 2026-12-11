@@ -16,6 +16,10 @@ export interface TriggerOrder {
   id: string; orderType: string; orderState: string; inputMint: string; outputMint: string;
   initialInputAmount?: string; remainingInputAmount?: string; outputAmount?: string | null; triggerPriceUsd?: number; fillPercent?: number | null;
 }
+export interface DcaOrder {
+  id: string; inputMint: string; outputMint: string; inputAmountInitial: string; inputAmountUsed?: string; outputAmountTotal?: string;
+  amountPerRound?: string; numberOfRounds?: number; roundsFilled?: number; intervalSeconds?: number; nextFillAt?: string | null; state?: string; displayState?: string; createdAt?: string;
+}
 type Fetch = typeof fetch;
 
 export class Trigger {
@@ -99,6 +103,26 @@ export class Trigger {
   }
   async confirmCancel(wallet: string, id: string, signedTransaction: string, cancelRequestId: string): Promise<void> {
     await this.authed(wallet, "POST", `/orders/price/confirm-cancel/${encodeURIComponent(id)}`, { signedTransaction, cancelRequestId });
+  }
+  // ---- DCA: one deposit split into equal rounds, swapped every interval; output goes to the wallet ----
+  async craftDcaDeposit(wallet: string, d: { inputMint: string; outputMint: string; amount: string }): Promise<{ transaction: string; requestId: string }> {
+    const r = await this.authed<{ transaction?: string; requestId?: string }>(wallet, "POST", "/deposit/craft",
+      { inputMint: d.inputMint, outputMint: d.outputMint, userAddress: wallet, amount: d.amount, orderType: "dca" });
+    if (!r.transaction || !r.requestId) throw new TriggerError(502, "Jupiter didn't build the deposit");
+    return { transaction: r.transaction, requestId: r.requestId };
+  }
+  async createDca(wallet: string, body: Record<string, unknown>): Promise<{ id: string; txSignature: string }> {
+    return this.authed(wallet, "POST", "/orders/dca", { ...body, userPubkey: wallet, orderType: "time_based" });
+  }
+  async dcaOrders(wallet: string, state: "active" | "past"): Promise<DcaOrder[]> {
+    const r = await this.authed<{ orders?: DcaOrder[] }>(wallet, "GET", `/orders/history/dca?state=${state}&limit=50`);
+    return r.orders ?? [];
+  }
+  async cancelDca(wallet: string, id: string): Promise<{ transaction: string; requestId: string; refundAmount: string }> {
+    return this.authed(wallet, "POST", `/orders/dca/cancel/${encodeURIComponent(id)}`, {});
+  }
+  async confirmCancelDca(wallet: string, id: string, signedTransaction: string, cancelRequestId: string): Promise<void> {
+    await this.authed(wallet, "POST", `/orders/dca/confirm-cancel/${encodeURIComponent(id)}`, { signedTransaction, cancelRequestId });
   }
   /** Every price order this wallet has (active and past), newest first. */
   async orders(wallet: string): Promise<TriggerOrder[]> {

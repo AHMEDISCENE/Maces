@@ -4083,7 +4083,10 @@ async function showToken(box, address, focus) {
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
   box.append(planSlot);
-  const fillPlans = () => myPlans().then((r) => { if (planSlot.isConnected) planSlot.replaceChildren(...r.plans.filter((x) => x.token === address).map((x) => el("div", { class: "mk-card" }, planCard(x, fillPlans)))); });
+  const fillPlans = () => Promise.all([myPlans(), api("GET", `/api/dca?token=${address}`).catch(() => ({ orders: [] }))]).then(([r, d]) => {
+    if (planSlot.isConnected) planSlot.replaceChildren(...r.plans.filter((x) => x.token === address).map((x) => el("div", { class: "mk-card" }, planCard(x, fillPlans))),
+      ...d.orders.map((o) => el("div", { class: "mk-card" }, dcaCard(o, tk, fillPlans))));
+  });
   fillPlans();
 
   // Stats
@@ -4611,6 +4614,24 @@ function planCard(pl, redraw) {
     el("ul", { class: "pl-orders" }, ...pl.orders.filter((o) => !["cancelled", "expired"].includes(o.state)).map(orderLine)),
     el("div", { class: "pl-acts" }, pl.needsUpdate ? updBtn : "", pl.signedIn ? "" : signInBtn, stopBtn), out);
 }
+// A buy being spread over time: how far along it is, and Stop (the rest comes back to the wallet).
+function dcaCard(o, tk, redraw) {
+  const out = el("p", { class: "small pl-out", "aria-live": "polite" });
+  const total = o.numberOfRounds || 0, doneN = o.roundsFilled || 0;
+  const pay = o.inputMint === USDC_MINT ? { s: "USDC", d: 6 } : { s: "SOL", d: 9 };
+  const every = { 3600: "hour", 14400: "4 hours", 86400: "day", 604800: "week" }[o.intervalSeconds] || `${Math.round((o.intervalSeconds || 0) / 3600)} hours`;
+  const stop = el("button", { type: "button", class: "btn small", onclick: async () => {
+    if (!(await confirmBox({ title: "Stop spreading this buy?", body: "Parts already bought stay in your wallet. The money for the rest comes back to your wallet. Your wallet asks you to approve.", ok: "Stop" }))) return;
+    stop.disabled = true;
+    try { const c = await api("POST", `/api/dca/${o.id}/cancel`, { wallet: o.wallet }); await api("POST", `/api/dca/${o.id}/cancel/confirm`, { signed: await signWithWallet(c.transaction, o.wallet) }); toast("Stopped. The rest is on its way back"); redraw(); }
+    catch (e) { out.replaceChildren(errP(walletErr(e))); stop.disabled = false; }
+  } }, "Stop");
+  return el("section", { class: "pl-card" },
+    el("div", { class: "pl-h" }, icon("clock", 14), el("b", { text: `Spreading a ${tk.symbol || ""} buy` })),
+    el("p", { class: "small", text: `${doneN} of ${total} parts bought · ${o.amountPerRound ? fmtAmt(o.amountPerRound, pay.d) + " " + pay.s + " each" : ""}, one every ${every}` }),
+    o.nextFillAt && doneN < total ? el("p", { class: "muted small", text: `Next part ${new Date(o.nextFillAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}` }) : "",
+    el("div", { class: "pl-acts" }, stop), out);
+}
 // A call with a plan: the steps, then follow it, change it, or just buy.
 function planChoice(c) {
   const lev = c.direction === "long" || c.direction === "short";
@@ -4664,11 +4685,32 @@ function swapForm(tk, chat, opts = {}) {
   planEd = planEditor(plan, (p) => { if (planEd && (!planEd.el.hidden || plan)) { plan = p; drawPlan(); requote(); } });
   planEd.el.hidden = !opts.edit;
   const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
+  // Spread the buy over time (DCA): Jupiter buys equal parts on a schedule; the coins land in your wallet.
+  let dcaOn = false;
+  const EVERY = [["3600", "hour"], ["14400", "4 hours"], ["86400", "day"], ["604800", "week"]];
+  const dcaRounds = el("input", { class: "field pl-n", inputmode: "numeric", value: "5", maxlength: "3", "aria-label": "How many parts" });
+  const dcaEvery = el("select", { class: "field small pl-every", "aria-label": "How often" }, ...EVERY.map(([v, t]) => el("option", { value: v, text: t })));
+  dcaEvery.value = "86400";
+  const dcaNote = el("p", { class: "pl-msg" });
+  const dcaEd = el("div", { class: "pl-ed", hidden: true }, el("div", { class: "pl-row" }, el("span", { text: "Buy in" }), dcaRounds, el("span", { text: "parts, one every" }), dcaEvery), dcaNote);
+  const dcaSum = el("span", { class: "pl-sum" });
+  const dcaBtn = el("button", { type: "button", class: "link small", onclick: () => { dcaOn = !dcaOn; drawPlan(); sync(); } });
+  const dcaBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("clock", 14), "Spread it"), dcaSum,
+    infoDot("Spread it (DCA)", "Instead of buying all at once, Jupiter buys an equal part on a schedule, for example one part a day for 5 days. Each part must be worth at least $10. The money waits in your wallet's Jupiter vault and each part's coins land in your wallet. Stop any time to get the rest back."), dcaBtn), dcaEd);
+  for (const x of [dcaRounds, dcaEvery]) x.addEventListener(x === dcaEvery ? "change" : "input", () => { drawPlan(); sync(); });
+  const dcaParts = () => Math.round(Number(dcaRounds.value));
   // A buy: paying SOL or USDC for anything else, including SOL bought with USDC.
   const buying = () => isBase(pay.address) && get.address !== USDC_MINT && get.address !== pay.address;
   const dipsIn = () => plan && plan.buys.length > 1;
   function drawPlan() {
-    planBox.hidden = !buying();
+    dcaBox.hidden = !buying();
+    const n = dcaParts(), every = EVERY.find(([v]) => v === dcaEvery.value)?.[1] || "";
+    dcaEd.hidden = !dcaOn; dcaBtn.textContent = dcaOn ? "Off" : "Set";
+    dcaSum.textContent = dcaOn ? `${n} parts, one every ${every}` : "Off"; dcaSum.classList.toggle("muted", !dcaOn);
+    const v = num(amount.value), pu = num(pay.priceUsd);
+    dcaNote.classList.toggle("err", dcaOn && (!(n >= 2) || (v && pu && (v * pu) / n < 10)));
+    dcaNote.textContent = !(n >= 2) ? "At least 2 parts" : v ? `${fmtNum(v / n)} ${pay.symbol} a part${pu ? ` (about ${usd((v * pu) / n)})` : ""}. Each part must be $10 or more.` : "Type the total amount above.";
+    planBox.hidden = !buying() || dcaOn;
     const open = !planEd.el.hidden;
     planSum.textContent = plan ? planWords(plan) : open ? "Fix the plan below" : "None";
     planSum.classList.toggle("muted", !plan);
@@ -4686,7 +4728,7 @@ function swapForm(tk, chat, opts = {}) {
     flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)),
       el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
-    planBox, status, details, riskBox, go, done,
+    planBox, dcaBox, status, details, riskBox, go, done,
     el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
   const pick = el("div", { class: "ps-pick", hidden: true });
   const form = el("section", { class: "mk-form sw ps", hidden: true }, el("div", { class: "sw-top" }, el("h3", { text: "Swap" }), payFrom), main, pick);
@@ -4718,6 +4760,11 @@ function swapForm(tk, chat, opts = {}) {
   }
   function sync() {
     const gated = !isBase(get.address) && get.risk?.level === "danger" && !riskOk.checked;
+    if (dcaOn && buying()) {
+      go.disabled = gated || go.dataset.busy === "1" || !toBase(amount.value, pay.decimals) || !(dcaParts() >= 2);
+      go.textContent = go.dataset.busy === "1" ? "Check your wallet…" : `Start: ${dcaParts() >= 2 ? dcaParts() : "?"} parts`;
+      return;
+    }
     go.disabled = !quote?.transaction || gated || go.dataset.busy === "1";
     go.textContent = go.dataset.busy === "1" ? "Check your wallet…" : quote?.transaction ? `Swap ${pay.symbol || ""} for ${get.symbol || ""}` : amount.value.trim() ? "Swap" : "Type an amount";
   }
@@ -4849,7 +4896,23 @@ function swapForm(tk, chat, opts = {}) {
     main.hidden = true; pick.hidden = false; q.focus({ preventScroll: true });
   }
   function closePick() { const was = picking; picking = null; pick.hidden = true; main.hidden = false; draw(); (was === "get" ? getTok : payTok).focus({ preventScroll: true }); }
+  async function doDca() {
+    const total = toBase(amount.value, pay.decimals), n = dcaParts(), every = EVERY.find(([v]) => v === dcaEvery.value)?.[1];
+    go.dataset.busy = "1"; sync(); done.hidden = true;
+    try {
+      await planSignIn(swapWallet()?.id);
+      const p = await api("POST", "/api/dca/prepare", { walletId: swapWallet()?.id, token: get.address, payMint: pay.address, amount: total, rounds: n, intervalSeconds: Number(dcaEvery.value) });
+      const signed = await signWithWallet(p.transaction, p.wallet);
+      const r = await api("POST", "/api/dca/submit", { key: p.key, signed });
+      done.hidden = false;
+      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Started: ${n} parts of ${get.symbol || "it"}, one every ${every}.` }), " Each part's coins land in your wallet. ", r.signature ? txLink(r.signature) : ""));
+      toast(`Spreading your ${get.symbol || ""} buy over ${n} parts`);
+      amount.value = ""; dcaOn = false; drawPlan();
+    } catch (e) { done.hidden = false; done.replaceChildren(el("p", { class: "err", text: walletErr(e) })); }
+    go.dataset.busy = ""; sync();
+  }
   async function doSwap() {
+    if (dcaOn && buying()) return doDca();
     if (!quote?.transaction) return;
     if (Date.now() - quotedAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
     go.dataset.busy = "1"; sync();
@@ -5699,7 +5762,6 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["DCA into a coin", "Spread a buy over time, like $50 in five parts, instead of going in all at once."],
   ["Ethereum, Base and BNB Chain", "Calls, prices and risk checks for tokens on more chains, from CoinGecko's onchain data."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
   ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],

@@ -44,7 +44,9 @@ Point the test database URL at any local Postgres you have.
 3. **Motion video (Remotion), not started:** the brief is in `docs/MOTION_VIDEO.md` (60s, 9:16). The user is collecting the James Wayne tweets, sounds and assets first.
 4. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
 
-## Recent work (newest first)
+## Recent work
+
+- **DCA ("Spread it")**, 11 Dec: in the buy box, "Spread it" splits a SOL or USDC buy into 2 to 100 equal parts, one every hour, 4 hours, day or week, through Jupiter Trigger V2 (`/orders/dca`). Each part must be $10 or more; at most 10 active per wallet. Routes `/api/dca/prepare|submit`, `GET /api/dca?token=`, `/api/dca/:id/cancel(/confirm)` in `src/routes/plans.ts`. The token page shows "Spreading a buy" cards with progress and Stop. Not yet tested with real money. (newest first)
 - **Trade plans, round 2 (12 Dec 2026), from the user's feedback:**
   - Plan shape is now `{ buys: [{at, part}], sells: [{up, part}], stops: [{down, part}] }`. `at` is signed: extra buys can be lower (dip) or higher ("buy more if it jumps 20%", a trigger order with `triggerCondition: "above"`). Stop loss can be split into up to 3 steps. Old saved plans (`down`, single `stop`) are read through `upgradePlan`.
   - Exits are cut into slices so each slice has at most one take profit and one stop (one OCO order). Sells 30/70 with stops 50/50 make three orders: (tp1, sl1), (tp2, sl1), (tp2, sl2).

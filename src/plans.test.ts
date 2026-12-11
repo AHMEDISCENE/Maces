@@ -64,6 +64,7 @@ run("trade plans", () => {
   let kp: nacl.SignKeyPair;
   const calls: { method: string; path: string; body: any; auth: string | null }[] = [];
   const states = new Map<string, { state: string; out?: string }>();
+  const dca = new Map<string, Record<string, unknown>>();
   let n = 0;
 
   const fakeTrigger = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -80,6 +81,10 @@ run("trade plans", () => {
     if (path.startsWith("/orders/price/cancel/")) return ok({ transaction: "CAN" + "A".repeat(60), requestId: "can-" + ++n });
     if (path.startsWith("/orders/price/confirm-cancel/")) return ok({});
     if (path.startsWith("/orders/price/")) return ok({});
+    if (path === "/orders/dca") { const id = "dca-" + ++n; dca.set(id, { id, inputMint: body.inputMint, outputMint: body.outputMint, inputAmountInitial: body.inputAmount, numberOfRounds: body.orderCount, intervalSeconds: body.intervalSeconds, roundsFilled: 0 }); return ok({ id, txSignature: "sig" }); }
+    if (path === "/orders/history/dca") return ok({ orders: u.searchParams.get("state") === "active" ? [...dca.values()] : [] });
+    if (path.startsWith("/orders/dca/cancel/")) return ok({ id: path.split("/").pop(), roundsRemaining: 2, refundAmount: "1", transaction: "WDR" + "A".repeat(60), requestId: "wd-1" });
+    if (path.startsWith("/orders/dca/confirm-cancel/")) { dca.delete(path.split("/").pop()!); return ok({ id: "x", txSignature: "sig" }); }
     if (path === "/orders/history") {
       const active = u.searchParams.get("state") === "active";
       return ok({ orders: [...states].filter(([, s]) => (s.state === "open") === active).map(([id, s]) => ({ id, orderState: s.state, outputAmount: s.out ?? null })) });
@@ -153,6 +158,20 @@ run("trade plans", () => {
     const list = (await req("GET", "/api/plans")).json().plans[0];
     expect(list.needsUpdate).toBe(false);
     expect(list.orders).toHaveLength(5);
+  });
+
+  it("spreads a buy over time with a DCA order, lists it, and stops it", async () => {
+    // 0.2 SOL is $20: two rounds of $10 pass, three would not.
+    expect((await req("POST", "/api/dca/prepare", { token: COIN, payMint: SOL, amount: "200000000", rounds: 3, intervalSeconds: 86400 })).json().error).toMatch(/at least \$10/);
+    const p = (await req("POST", "/api/dca/prepare", { token: COIN, payMint: SOL, amount: "200000000", rounds: 2, intervalSeconds: 86400 })).json();
+    expect(calls.find((c) => c.path === "/deposit/craft" && c.body.orderType === "dca")!.body).toMatchObject({ inputMint: SOL, outputMint: COIN, amount: "200000000" });
+    const s = (await req("POST", "/api/dca/submit", { key: p.key, signed: p.transaction })).json();
+    expect(calls.find((c) => c.path === "/orders/dca")!.body).toMatchObject({ orderCount: 2, intervalSeconds: 86400, orderType: "time_based", userPubkey: wallet, inputAmount: "200000000" });
+    const list = (await req("GET", `/api/dca?token=${COIN}`)).json();
+    expect(list.orders.map((o: any) => o.id)).toEqual([s.id]);
+    const c = (await req("POST", `/api/dca/${s.id}/cancel`, { wallet })).json();
+    expect((await req("POST", `/api/dca/${s.id}/cancel/confirm`, { signed: c.transaction })).json()).toEqual({ ok: true });
+    expect((await req("GET", "/api/dca")).json().orders).toHaveLength(0);
   });
 
   it("cancels every open order with one signature batch", async () => {

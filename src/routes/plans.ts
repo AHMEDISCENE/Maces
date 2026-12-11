@@ -255,6 +255,83 @@ export async function registerPlanRoutes(app: FastifyInstance, ctx: Ctx) {
     } catch (e) { return fail(reply, e); }
   });
 
+  // ---- DCA into a coin: spread a buy over equal rounds. Jupiter swaps each round; coins land in the wallet ----
+  const dcaPending = new Map<string, { uid: number; wallet: string; at: number; body: Record<string, unknown> }>();
+  const dcaCancels = new Map<string, { uid: number; wallet: string; requestId: string }>();
+  app.post("/api/dca/prepare", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const t = triggerOr503(reply);
+    if (!t) return;
+    const b = z.object({ walletId: z.number().int().positive().optional(), token: MINT, payMint: z.enum([SOL, USDC]), amount: RAW,
+      rounds: z.number().int().min(2).max(100), intervalSeconds: z.number().int().min(60).max(31_536_000) }).strict().safeParse(req.body);
+    if (!b.success || b.data.token === b.data.payMint) return reply.code(400).send({ error: "Pick a coin, an amount, how many parts and how often" });
+    const wallet = await walletOf(uid, b.data.walletId);
+    if (!wallet) return reply.code(404).send({ error: "Link a Solana wallet first" });
+    try {
+      const pay = await priceOf(b.data.payMint);
+      const perRound = usd(BigInt(b.data.amount), PAY[b.data.payMint]!, pay.price) / b.data.rounds;
+      if (perRound < MIN_ORDER_USD) return reply.code(400).send({ error: `Each part must be worth at least $${MIN_ORDER_USD}. Use fewer parts or a bigger amount.` });
+      await t.ensureVault(wallet);
+      const d = await t.craftDcaDeposit(wallet, { inputMint: b.data.payMint, outputMint: b.data.token, amount: b.data.amount });
+      const key = randomUUID();
+      dcaPending.set(key, { uid, wallet, at: now(), body: { depositRequestId: d.requestId, inputMint: b.data.payMint, outputMint: b.data.token, inputAmount: b.data.amount, orderCount: b.data.rounds, intervalSeconds: b.data.intervalSeconds } });
+      return { key, transaction: d.transaction, wallet };
+    } catch (e) { return fail(reply, e); }
+  });
+  app.post("/api/dca/submit", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const t = triggerOr503(reply);
+    if (!t) return;
+    const b = z.object({ key: z.string().uuid(), signed: TX }).safeParse(req.body);
+    const p = b.success ? dcaPending.get(b.data.key) : undefined;
+    if (!b.success || !p || p.uid !== uid || now() - p.at > PENDING_MS) return reply.code(409).send({ error: "This took too long. Start again." });
+    dcaPending.delete(b.data.key);
+    try { const r = await t.createDca(p.wallet, { ...p.body, depositSignedTx: b.data.signed }); return { id: r.id, signature: r.txSignature }; } catch (e) { return fail(reply, e); }
+  });
+  // Your running DCA orders, straight from Jupiter (Maces stores nothing about them).
+  app.get<{ Querystring: { token?: string } }>("/api/dca", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const t = ctx.trigger;
+    if (!t) return { enabled: false, orders: [] };
+    const { rows } = await db.query<{ address: string }>("SELECT address FROM wallets WHERE user_id = $1 AND network = 'solana'", [uid]);
+    const orders = [];
+    for (const { address } of rows) {
+      if (!t.signedIn(address)) continue;
+      try { orders.push(...(await t.dcaOrders(address, "active")).map((o) => ({ ...o, wallet: address }))); } catch { /* skip this wallet */ }
+    }
+    const token = req.query.token;
+    return { enabled: true, signedIn: rows.some((r) => t.signedIn(r.address)), orders: token ? orders.filter((o) => o.outputMint === token) : orders };
+  });
+  app.post<{ Params: { id: string } }>("/api/dca/:id/cancel", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const t = triggerOr503(reply);
+    if (!t) return;
+    const b = z.object({ wallet: MINT }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Missing the wallet" });
+    const { rows } = await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND address = $2", [uid, b.data.wallet]);
+    if (!rows.length) return reply.code(404).send({ error: "Wallet not found" });
+    try {
+      const c = await t.cancelDca(b.data.wallet, req.params.id);
+      dcaCancels.set(req.params.id, { uid, wallet: b.data.wallet, requestId: c.requestId });
+      return { transaction: c.transaction, refundAmount: c.refundAmount };
+    } catch (e) { return fail(reply, e); }
+  });
+  app.post<{ Params: { id: string } }>("/api/dca/:id/cancel/confirm", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const t = triggerOr503(reply);
+    if (!t) return;
+    const b = z.object({ signed: TX }).safeParse(req.body);
+    const c = dcaCancels.get(req.params.id);
+    if (!b.success || !c || c.uid !== uid) return reply.code(409).send({ error: "Start the cancel again" });
+    dcaCancels.delete(req.params.id);
+    try { await t.confirmCancelDca(c.wallet, req.params.id, b.data.signed, c.requestId); return { ok: true }; } catch (e) { return fail(reply, e); }
+  });
+
   // ---- Stop a plan: cancel every open order (the wallet signs the withdrawals) ----
   app.post<{ Params: { id: string } }>("/api/plans/:id/cancel", async (req, reply) => {
     const uid = requireUser(req, reply);

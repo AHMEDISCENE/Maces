@@ -3763,3 +3763,4 @@ body.term-on { overflow: hidden; }
 .pin-chat { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 @media (max-width: 640px) { .pl-w { min-width: 38px; } .pl-row { gap: 5px; } .pl-n { width: 52px; } }
 @media (max-width: 640px) { .pin-row > .pin-go { grid-column: 1 / -1; } }
+.pl-every { height: 32px; }
