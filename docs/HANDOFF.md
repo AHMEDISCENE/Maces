@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Kept the WhatsApp photo action visible in the avatar picker and checked the photo before replacing the profile picture. Live WhatsApp verification is pending.
+
 - Fixed private portfolio invites so WhatsApp and Telegram messages include the generated URL. Delivery checked with mocked chat transports, live resend pending.
 
 - Aligned the folder popup to its chevron at all app text sizes and kept the list within the viewport. Live device verification is pending.

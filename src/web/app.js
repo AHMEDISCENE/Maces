@@ -6132,17 +6132,35 @@ async function openSettings(goTo = null) {
   const name = S.me?.displayName || "You";
   const preview = el("span", { class: "set-av" }, avatar(name, "xl", false, S.me?.pic));
   const picker = el("div", { class: "av-picker", hidden: true });
+  let savingPicture = false;
   const choose = async (id) => {
+    if (savingPicture) return;
+    savingPicture = true;
+    picker.setAttribute("aria-busy", "true");
     try {
+      let pic = id ? `/assets/av/${id}.webp` : S.me.waPic;
+      if (!id) {
+        if (!pic) pic = (await api("GET", "/api/me")).waPic;
+        if (!pic) { toast("Link WhatsApp to use your WhatsApp picture."); return; }
+        const photo = new Image();
+        photo.src = pic;
+        try { await photo.decode(); }
+        catch { toast("Couldn't load your WhatsApp picture. Check your connection and try again."); return; }
+      }
       await api("PUT", "/api/me/avatar", { avatar: id });
-      S.me.avatar = id; S.me.pic = id ? `/assets/av/${id}.webp` : S.me.waPic;
-      preview.replaceChildren(avatar(name, "xl", false, S.me.pic)); renderMe(); fillPicker();
+      S.me.avatar = id;
+      S.me.pic = pic;
+      if (!id) S.me.waPic = pic;
+      preview.replaceChildren(avatar(name, "xl", false, pic)); renderMe(); fillPicker();
       toast(id ? "Picture updated" : "Using your WhatsApp picture");
     } catch (e) { toast(errText(e)); }
+    finally { savingPicture = false; picker.removeAttribute("aria-busy"); }
   };
   let pack = (S.me?.avatar && packs?.packs.find((p) => S.me.avatar.startsWith(p.id + "-"))?.id) || packs?.packs[0]?.id;
   const fillPicker = () => {
     picker.textContent = "";
+    picker.append(el("div", { class: "row av-original" },
+      el("button", { type: "button", class: "btn small", onclick: () => choose(null) }, "Use my WhatsApp picture")));
     if (!packs) { picker.append(el("p", { class: "muted small", text: "Couldn't load the avatars. Try again later." })); return; }
     const tabs = el("div", { class: "av-packs", role: "tablist", "aria-label": "Avatar packs" }, ...packs.packs.map((p) =>
       el("button", { type: "button", role: "tab", class: "av-pack" + (p.id === pack ? " on" : ""), "aria-selected": String(p.id === pack), onclick: () => { pack = p.id; fillPicker(); } }, p.name)));
@@ -6151,7 +6169,7 @@ async function openSettings(goTo = null) {
       el("button", { type: "button", role: "radio", class: "av-opt" + (S.me?.avatar === id ? " on" : ""), "aria-checked": String(S.me?.avatar === id), "aria-label": `${cur.name} ${i + 1}`, onclick: () => choose(id) },
         el("img", { src: `/assets/av/${id}.webp`, alt: "", loading: "lazy", decoding: "async" }))));
     picker.append(tabs, grid,
-      el("div", { class: "av-foot" }, S.me?.avatar ? el("button", { type: "button", class: "btn small", onclick: () => choose(null) }, "Use my WhatsApp picture") : el("span", { class: "muted small", text: "Using your WhatsApp picture." }),
+      el("div", { class: "av-foot" },
         el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here." })));
   };
   fillPicker();

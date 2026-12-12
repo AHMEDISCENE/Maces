@@ -1735,6 +1735,7 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .set-hide .field { flex: 1; min-width: 0; }
 .set-acts { gap: 8px; flex-wrap: wrap; margin: 6px 0 10px; }
 /* Avatar picker */
+.av-original { margin-bottom: 10px; }
 .av-packs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 12px; }
 .av-pack { flex: none; min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--r-s); background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .av-pack.on { background: var(--theirs); color: var(--ink); }
