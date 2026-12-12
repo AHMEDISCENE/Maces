@@ -5920,7 +5920,7 @@ function meSections(p, perW) {
   // 3. Where your money is: a donut of the five biggest coins and the rest
   const top = coins.slice(0, 5), restPct = Math.max(0, 100 - top.reduce((t, x) => t + share(x), 0));
   const segs = [...top.map((x, i) => ({ label: x.symbol, pct: share(x), color: ME_COLORS[i], value: num(x.valueUsd) })), ...(restPct >= 0.5 && coins.length > 5 ? [{ label: "Other", pct: restPct, color: ME_COLORS[5], value: total * restPct / 100 }] : [])];
-  const alloc = coins.length ? meCard("Where your money is", "Share of your total value in each coin. Hover or tap a slice for its share. Spam and dust are left out.",
+  const alloc = coins.length ? el("section", { class: "card me-card me-alloc-card" }, el("div", { class: "me-h" }, el("h3", { text: "Where your money is" }), infoDot("Where your money is", "Share of your total value in each coin. Hover or tap a slice for its share. Spam and dust are left out.")),
     el("div", { class: "me-alloc" }, meDonut(segs, total),
       el("ul", { class: "me-legend", "aria-label": "Share of value per coin" }, ...segs.map((g) => el("li", {}, el("i", { style: `background:${g.color}` }), el("b", { text: g.label }),
         el("span", { class: "me-lg-v", text: usd(g.value, { whole: g.value >= 100 }) }), el("span", { class: "muted me-lg-p", text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` })))))) : "";
@@ -6072,7 +6072,8 @@ function meSections(p, perW) {
   };
   drawActs();
 
-  return [hero, pnl, alloc, tiles, holdings, wallets, compare, calls, trades].filter(Boolean);
+  const duo = alloc || tiles ? el("div", { class: "me-duo" }, alloc, tiles) : "";
+  return [hero, pnl, duo, holdings, wallets, compare, calls, trades].filter(Boolean);
 }
 
 // Open trades across all of your wallets, in the right column (Overview on phone): Phoenix trades,

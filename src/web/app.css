@@ -3943,3 +3943,18 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 .me-pnl-tiles .pnl-tile:first-child { grid-row: auto; }
 .me-pnl-tiles .pnl-tile:first-child .pt-v { font-size: inherit; }
 @media (max-width: 640px) { .pnl-tiles.me-pnl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Allocation as a small card, the four tiles beside it (2 x 2) when there is room */
+.me-full { container-type: inline-size; }
+.me-duo { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.me-duo .me-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.me-alloc-card .me-alloc { gap: 16px; }
+.me-alloc-card .me-legend { max-width: 220px; }
+.me-alloc-card .me-legend li { grid-template-columns: 10px minmax(0, 1fr) auto 36px; }
+@container (min-width: 620px) {
+  .me-duo { grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr); align-items: stretch; }
+  .me-duo .me-tiles { grid-template-rows: 1fr 1fr; }
+  .me-duo .me-tile { justify-content: center; }
+  .me-alloc-card { display: flex; flex-direction: column; }
+  .me-alloc-card .me-alloc { flex: 1; }
+}
