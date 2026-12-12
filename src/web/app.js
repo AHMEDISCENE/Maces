@@ -4690,6 +4690,30 @@ function planCheck(p) {
   if (p.stops.length && deepest < 0 && -p.stops[0].down >= deepest) return "Stop loss must sit below your lowest buy";
   return null;
 }
+// The dollar size of every order a plan would place for a budget (same cuts as src/plans/plan.ts):
+// each extra buy is its share of the money; the coins bought now are cut where take profits and stops
+// end, and each piece with a take profit or a stop is one order. Jupiter needs $10 or more per order.
+const PLAN_MIN_USD = 10;
+function planOrderSizes(p, budgetUsd) {
+  const out = p.buys.slice(1).map((b) => (budgetUsd * b.part) / 100);
+  const now = (budgetUsd * p.buys[0].part) / 100;
+  const ends = (a) => a.reduce((acc, x) => [...acc, (acc.at(-1) ?? 0) + x.part], []);
+  const cuts = [...new Set([0, ...ends(p.sells), ...ends(p.stops)])].sort((a, b) => a - b);
+  const sEnd = partSum(p.sells), lEnd = partSum(p.stops);
+  for (let i = 1; i < cuts.length; i++) {
+    const lo = cuts[i - 1], hi = cuts[i];
+    if (hi <= lo || (lo >= sEnd && lo >= lEnd)) continue;
+    out.push((now * (hi - lo)) / 100);
+  }
+  return out;
+}
+function planBudgetIssue(p, budgetUsd) {
+  if (!p || !(budgetUsd > 0)) return null;
+  const sizes = planOrderSizes(p, budgetUsd), small = Math.min(...sizes);
+  if (!sizes.length || small >= PLAN_MIN_USD) return null;
+  const need = Math.ceil((budgetUsd * PLAN_MIN_USD) / small);
+  return { count: sizes.length, small, need };
+}
 const sgn = (n) => (n > 0 ? "+" : "") + n + "%";
 function planWords(p) {
   const steps = (a, w) => a.map((x, i) => (i === a.length - 1 && partSum(a) === 100 && a.length > 1 ? `rest at ${w(x)}` : `${x.part}% at ${w(x)}`)).join(", ");
@@ -4858,7 +4882,7 @@ function planChoice(c) {
   const go = (opts) => () => { closeBig(); openTokenSheet(c.token.address, lev ? "trade" : "buy", { ...opts, side: lev ? c.direction : undefined }); };
   return el("section", { class: "pl-call" },
     el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` }),
-      infoDot("Trade plan", "Steps in percent, so they work with any amount. When take profit and stop loss are both split, each part of the coins gets one of each, so a part that already sold at a take profit no longer has its stop. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
+      infoDot("Trade plan", "Steps in percent, so they work with any amount. How it works: you buy, your wallet approves once, and each step waits on Jupiter as an order that fires by itself, even with Maces closed. Every order must be worth $10 or more (Jupiter's rule): one take profit plus one stop is a single order, so $10 is enough; more steps need more money, and Maces tells you how much. When take profit and stop loss are both split, each part of the coins gets one of each, so a part that already sold at a take profit no longer has its stop. Dips are measured from the price when you start; take profit and stop loss from your average entry. Jupiter runs each step as an order your wallet approves. Not financial advice.")),
     planSteps(c.plan, lev),
     el("div", { class: "pl-acts" },
       el("button", { type: "button", class: "btn primary small", onclick: go({ plan: c.plan }) }, "Follow plan"),
@@ -4904,7 +4928,8 @@ function swapForm(tk, chat, opts = {}) {
   let planEd = null;
   planEd = planEditor(plan, (p) => { if (planEd && (!planEd.el.hidden || plan)) { plan = p; drawPlan(); requote(); } });
   planEd.el.hidden = !opts.edit;
-  const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
+  const planWarn = el("p", { class: "pl-msg err", hidden: true, "aria-live": "polite" });
+  const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planWarn, planEd.el);
   // Spread the buy over time (DCA): Jupiter buys equal parts on a schedule; the coins land in your wallet.
   let dcaOn = false;
   const EVERY = [["3600", "hour"], ["14400", "4 hours"], ["86400", "day"], ["604800", "week"]];
@@ -4936,6 +4961,9 @@ function swapForm(tk, chat, opts = {}) {
     planSum.classList.toggle("muted", !plan);
     planBtn.textContent = open ? "Done" : plan ? "Edit" : "Add";
     planOff.hidden = !plan && !open;
+    const iss = buying() && plan && !dcaOn ? planBudgetIssue(plan, num(amount.value) * num(pay.priceUsd)) : null;
+    planWarn.hidden = !iss;
+    if (iss) planWarn.textContent = `This plan makes ${iss.count} orders; the smallest would be ${usd(iss.small)}. Jupiter needs $10 or more per order: put in about ${usd(iss.need)}, or use fewer steps.`;
   }
   const ws = S.me?.wallets || [];
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }),
@@ -5135,6 +5163,14 @@ function swapForm(tk, chat, opts = {}) {
     if (dcaOn && buying()) return doDca();
     if (!quote?.transaction) return;
     if (Date.now() - quotedAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
+    const iss = buying() && plan ? planBudgetIssue(plan, num(amount.value) * num(pay.priceUsd)) : null;
+    if (iss) {
+      const ok = await confirmBox({ title: "Your plan needs more money",
+        body: `Each order in a plan must be worth $10 or more (Jupiter's rule). This plan makes ${iss.count} orders and the smallest would be ${usd(iss.small)}. Put in about ${usd(iss.need)}, use fewer take profit or stop steps, or buy without the plan.`,
+        ok: "Buy without plan", cancel: "Change it" });
+      if (!ok) { if (planEd.el.hidden) { planEd.el.hidden = false; drawPlan(); } return; }
+      plan = null; drawPlan();
+    }
     go.dataset.busy = "1"; sync();
     const q = quote, p = pay, g = get, pl = buying() ? plan : null, pa = planned;
     try {
