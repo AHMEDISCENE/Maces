@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- The mobile reaction picker sits next to the selected chat item. Paid cards support private sender and recipient reactions in Maces (migration 033). Browser checks use sample payments. Live verification is pending.
+
 - Desktop refresh restores the selected chat and its overview. First visits and refreshes from Your portfolio keep the portfolio start view. Verified in a local browser with sample chats, live verification pending.
 
 - Compact and full-screen Explore share liquidity, minimum pool age, window-specific USD volume, list search, Hide flagged and Reset filters. Filters apply to loaded rows. Risk uses current list data and fresh stored snapshots, with no per-token risk fetch. The discovery feed does not supply reliable unique-trader counts or top-10 holder share across its rows. Verified in local browser fixtures, live feed verification pending.

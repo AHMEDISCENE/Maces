@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
+import { reactionBody } from "../chats/reactions.js";
 import { changed } from "../lib/live.js";
 import { picFor } from "../lib/pics.js";
 import { TransferError, Transfers } from "../pay/transfer.js";
@@ -147,10 +148,23 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const c = z.coerce.number().int().positive().safeParse(req.query.conversationId);
     if (!c.success || !(await follows(uid, c.data))) return reply.code(404).send({ error: "Chat not found" });
     await db.query("UPDATE payments SET status = 'expired', updated_at = now() WHERE conversation_id = $1 AND status IN ('choosing','ready') AND expires_at < now()", [c.data]);
-    const { rows } = await db.query<Pay & { from_name: string | null; to_name: string | null; pinned_until: Date | null }>(
-      `SELECT p.*, fu.display_name AS from_name, tu.display_name AS to_name, pp.expires_at AS pinned_until FROM payments p
+    const { rows } = await db.query<Pay & { from_name: string | null; to_name: string | null; pinned_until: Date | null; reactions: unknown[] }>(
+      `SELECT p.*, fu.display_name AS from_name, tu.display_name AS to_name, pp.expires_at AS pinned_until,
+              COALESCE(pr.reactions, '[]'::jsonb) AS reactions FROM payments p
          LEFT JOIN users fu ON fu.id = p.from_user_id LEFT JOIN users tu ON tu.id = p.to_user_id
          LEFT JOIN payment_pins pp ON pp.payment_id = p.id AND pp.user_id = $2 AND pp.expires_at > now()
+         LEFT JOIN LATERAL (
+           SELECT jsonb_agg(to_jsonb(g) ORDER BY g.e) AS reactions FROM (
+             SELECT r.emoji AS e, count(*)::int AS n, bool_or(r.user_id = $2) AS mine,
+                    array_agg(CASE WHEN r.user_id = $2 THEN 'You'
+                                   WHEN r.user_id = p.from_user_id THEN COALESCE(fu.display_name, 'Someone')
+                                   ELSE COALESCE(tu.display_name, 'Someone') END ORDER BY (r.user_id = $2) DESC) AS who
+               FROM payment_reactions r
+              WHERE r.payment_id = p.id AND p.status = 'paid' AND $2 IN (p.from_user_id, p.to_user_id)
+                AND r.user_id IN (p.from_user_id, p.to_user_id)
+              GROUP BY r.emoji
+           ) g
+         ) pr ON true
         WHERE p.conversation_id = $1 AND (p.kind = 'request' OR p.from_user_id = $2 OR p.to_user_id = $2)
         ORDER BY p.created_at DESC LIMIT 50`, [c.data, uid]);
     const mine = await receivingWallets(uid);
@@ -165,7 +179,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
         return {
           id: Number(p.id), kind: p.kind, status: p.status, mint: p.mint, symbol: p.symbol, amount: fromBaseUnits(p.amount, p.decimals), note: p.note,
           fromUserId: p.from_user_id == null ? null : Number(p.from_user_id), toUserId: p.to_user_id == null ? null : Number(p.to_user_id),
-          fromName: p.from_name, toName: p.to_name, iReceive, iPay,
+          fromName: p.from_name, toName: p.to_name, iReceive, iPay, reactions: p.reactions,
           // Only the receiver ever sees their own wallet's name; nobody sees an address.
           toWallet: iReceive ? walletLabel(p.to_wallet_id) : null,
           choices: iReceive && p.status === "choosing" ? mine.map((w) => ({ id: w.id, label: `${w.label || "Wallet"} ··${w.address.slice(-4)}` })) : undefined,
@@ -257,6 +271,27 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!payer && !asker) return reply.code(404).send({ error: "Payment not found" });
     if (p.status !== "choosing" && p.status !== "ready") return reply.code(409).send({ error: "This payment can't change any more" });
     await setStatus(p, p.kind === "send" && asker ? "declined" : "cancelled");
+    return { ok: true };
+  });
+
+  // Payment cards are private Maces items. A reaction never goes to WhatsApp or Telegram.
+  app.post<{ Params: { id: string } }>("/api/pay/:id/react", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const id = idParam.safeParse(req.params);
+    const body = reactionBody.safeParse(req.body);
+    if (!id.success || !body.success) return reply.code(400).send({ error: "Pick an emoji" });
+    const { rows } = await db.query<{ conversation_id: number }>(
+      "SELECT p.conversation_id::int FROM payments p JOIN follows f ON f.conversation_id = p.conversation_id AND f.user_id = $2 WHERE p.id = $1 AND p.status = 'paid' AND $2 IN (p.from_user_id, p.to_user_id)",
+      [id.data.id, uid],
+    );
+    if (!rows[0]) return reply.code(404).send({ error: "Payment not found" });
+    if (body.data.emoji) await db.query(
+      `INSERT INTO payment_reactions (payment_id, user_id, emoji) VALUES ($1, $2, $3)
+       ON CONFLICT (payment_id, user_id) DO UPDATE SET emoji = EXCLUDED.emoji`, [id.data.id, uid, body.data.emoji],
+    );
+    else await db.query("DELETE FROM payment_reactions WHERE payment_id = $1 AND user_id = $2", [id.data.id, uid]);
+    changed(rows[0].conversation_id, "messages");
     return { ok: true };
   });
 

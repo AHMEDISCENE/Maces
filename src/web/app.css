@@ -3884,12 +3884,12 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 
 /* ---- Message reactions ---- */
 .m-reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.msg.me .m-reacts { justify-content: flex-end; }
+.msg.me .m-reacts, .pay-wrap.me .m-reacts { justify-content: flex-end; }
 .m-react { display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 8px; border-radius: 13px; border: 1px solid var(--border); background: var(--card); color: var(--ink); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; transition: background .2s, border-color .2s; }
 .m-react .m-re { font-size: 15px; line-height: 1; }
 .m-react.mine { border-color: var(--link); background: var(--share); }
 .m-react:hover { border-color: var(--muted); }
-.rx-menu { min-width: 0; max-width: min(360px, calc(100vw - 16px)); padding: 6px; }
+.rx-menu { box-sizing: border-box; min-width: 0; width: min(360px, var(--rx-width, calc(100vw - 16px))); max-width: none; padding: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .rx-row { display: flex; gap: 2px; align-items: center; }
 .rx { width: 38px; height: 38px; border-radius: 50%; border: 0; background: none; font-size: 22px; line-height: 1; cursor: pointer; display: grid; place-items: center; transition: background .2s, transform .2s; }
 .rx:hover, .rx:focus-visible { background: var(--share); transform: scale(1.12); }
@@ -3899,8 +3899,11 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 .rx-more .em-find { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
 .rx-grid { display: grid; grid-template-columns: repeat(auto-fill, 38px); gap: 2px; max-height: 220px; overflow-y: auto; }
 .rx-note { display: block; padding: 4px 6px 0; font-size: 11px; }
-.ci-menu.sheet.rx-menu .rx-row { justify-content: space-between; }
-@media (max-width: 640px) { .rx { width: 40px; height: 40px; font-size: 24px; } .rx-row .rx { width: 36px; } }
+@media (max-width: 640px) {
+  .rx-menu { border-radius: 20px; }
+  .rx-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 1px; }
+  .rx-row .rx { width: 100%; height: 40px; padding: 0; font-size: clamp(16px, 5.5vw, 23px); }
+}
 
 /* Your portfolio: donut, filters, histories */
 .me-alloc { display: flex; align-items: center; gap: 20px; }

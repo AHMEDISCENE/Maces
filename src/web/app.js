@@ -1403,7 +1403,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 
 // ---- One chat ----
 async function openConvo(id) {
-  flushNote(); closeMsgFind();
+  flushNote(); closeMsgFind(); closeReactionMenu?.();
   chatUnread = { id, first: null, count: S.convos.find((c) => c.id === id)?.unread || 0, labelCount: 0, initialized: false, ids: new Set() };
   delete $("messages").dataset.seen; S.messageHistory = false; $("chat-jump").hidden = true;
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
@@ -1697,17 +1697,22 @@ async function sendBotText(t, btn) {
 // Nobody types or sees an address. The person receiving decides which of their wallets gets the money:
 // one receiving wallet (or a default) and a send goes straight there; several, and they pick first.
 const PAY_STATUS = { choosing: "Waiting for them to pick a wallet", ready: "Ready to pay", sending: "Sending…", paid: "Paid", failed: "Failed", cancelled: "Cancelled", declined: "Declined", expired: "Expired" };
-// A payment in the chat: quote it or pin it (for you), but never forward it to another chat.
+// A payment in the chat can be quoted, pinned for you, or reacted to by its participants.
 function payLine(p) {
   const who = p.kind === "request" ? `${p.iReceive ? "You" : p.toName || "Someone"} requested` : `${p.iPay ? "You" : p.fromName || "Someone"} sent ${p.iReceive ? "you" : p.toName || "someone"}`;
   return `${who} ${p.amount} ${p.symbol || "tokens"}${p.note ? ` · “${p.note}”` : ""}`;
 }
 function payRow(p) {
   const card = payCard(p);
+  const canReact = p.status === "paid" && (p.iPay || p.iReceive) && !S.me?.judge;
   const pinned = !!p.pinnedUntil;
   const quote = () => { setQuote(`💬 Payment: ${payLine(p)}`); S.quoteMsg = null; $("msg-input").focus(); };
   const row = el("div", { class: "pay-wrap" + (card.classList.contains("me") ? " me" : "") }, card,
+    canReact && p.reactions?.length ? reactChips(p, true) : "",
     el("div", { class: "m-act" },
+      canReact ? el("button", { type: "button", "aria-label": "React to this payment", title: "React", onclick: (ev) => {
+        ev.stopPropagation(); reactMenu(p, ev.currentTarget, true);
+      } }, icon("smile", 16)) : "",
       el("button", { type: "button", "aria-label": "Quote this payment", title: "Reply", onclick: (ev) => { ev.stopPropagation(); quote(); } }, icon("reply", 16)),
       el("button", { type: "button", "aria-label": pinned ? "Unpin this payment" : "Pin this payment", title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinPay(p, 0) : payPinMenu(p, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
   row.dataset.mid = "pay-" + p.id;
@@ -1894,23 +1899,35 @@ async function openPay(mode = "send") {
 // ---- Reactions: one emoji per person per message, sent to the real chat too (like WhatsApp) ----
 const QUICK_REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🚀"];
 const myReaction = (m) => (m.reactions || []).find((r) => r.mine)?.e || "";
-function reactChips(m) {
+function reactChips(m, payment = false) {
   return el("div", { class: "m-reacts" }, ...m.reactions.map((r) => {
     const names = (r.who || []).join(", ") + (r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : "");
     return el("button", { type: "button", class: "m-react" + (r.mine ? " mine" : ""), title: names, "aria-pressed": String(!!r.mine),
       "aria-label": `${r.e} ${r.n}: ${names}${r.mine ? ". Tap to remove yours" : ". Tap to react the same"}`,
-      onclick: (ev) => { ev.stopPropagation(); reactMsg(m, r.mine ? "" : r.e); } },
+      onclick: (ev) => { ev.stopPropagation(); reactMsg(m, r.mine ? "" : r.e, payment); } },
       el("span", { class: "m-re", text: r.e }), r.n > 1 ? el("span", { class: "m-rn", text: String(r.n) }) : "");
   }));
 }
-function reactMenu(m, anchor) {
+let closeReactionMenu = null;
+function reactMenu(m, anchor, payment = false) {
+  closeReactionMenu?.();
   document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
-  const sheet = phone.matches, mine = myReaction(m);
-  const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
-  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
-  const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
-  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
-  const pick = (e) => { close(); reactMsg(m, e === mine ? "" : e); };
+  const mobile = phone.matches, mine = myReaction(m);
+  const row = anchor.closest("[data-mid]");
+  const chat = $("messages"), viewport = window.visualViewport;
+  const close = () => {
+    menu.remove();
+    document.removeEventListener("pointerdown", away, true);
+    document.removeEventListener("keydown", esc);
+    chat.removeEventListener("scroll", place);
+    window.removeEventListener("resize", place);
+    viewport?.removeEventListener("resize", place);
+    viewport?.removeEventListener("scroll", place);
+    closeReactionMenu = null;
+  };
+  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
+  const esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); close(); anchor.focus({ preventScroll: true }); } };
+  const pick = (e) => { close(); reactMsg(m, e === mine ? "" : e, payment); };
   const em = (e, label) => el("button", { type: "button", role: "menuitem", class: "rx" + (e === mine ? " on" : ""), text: e, title: label || (e === mine ? "Remove" : ""), "aria-label": e === mine ? `Remove your ${e}` : `React ${label || e}`, onclick: () => pick(e) });
   const more = el("div", { class: "rx-more", hidden: true });
   const plus = el("button", { type: "button", role: "menuitem", class: "rx rx-plus", "aria-label": "More emoji", title: "More emoji", "aria-expanded": "false", onclick: async () => {
@@ -1929,37 +1946,61 @@ function reactMenu(m, anchor) {
       grid.replaceChildren(...(hits.length ? hits : [el("p", { class: "muted small", text: "No emoji found" })]));
     };
     find.addEventListener("input", fill); fill();
-    if (!sheet) find.focus({ preventScroll: true });
+    place();
+    if (!mobile) find.focus({ preventScroll: true });
   } }, icon("plus", 16));
-  const menu = el("div", { class: "ci-menu rx-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "React to message" },
+  const menu = el("div", { class: "ci-menu rx-menu", role: "menu", "aria-label": payment ? "React to payment" : "React to message" },
     el("div", { class: "rx-row" }, ...QUICK_REACT.map((e) => em(e)), plus), more,
-    convoPlatform() === "telegram" ? el("small", { class: "rx-note muted", text: "Telegram groups can limit which reactions are allowed." }) : "");
-  if (scrim) document.body.append(scrim);
+    !payment && convoPlatform() === "telegram" ? el("small", { class: "rx-note muted", text: "Telegram groups can limit which reactions are allowed." }) : "");
   document.body.append(menu);
   function place() {
-    if (sheet) return;
-    const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
-    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.left + r.width / 2 - mw / 2)) + "px";
-    menu.style.top = (r.top - mh - 8 > 8 ? r.top - mh - 8 : Math.min(innerHeight - mh - 8, r.bottom + 8)) + "px";
+    if (!menu.isConnected) return close();
+    const target = mobile ? (row.isConnected ? row : chat.querySelector(`[data-mid="${row.dataset.mid}"]`)) : anchor;
+    if (!target?.isConnected) return close();
+    const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
+    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
+    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight;
+    const margin = 8;
+    const r = target.getBoundingClientRect(), bounds = chat.getBoundingClientRect();
+    const visibleTop = Math.max(top + margin, mobile ? bounds.top : top);
+    const visibleBottom = Math.min(top + height - margin, mobile ? bounds.bottom : top + height);
+    if (r.bottom <= visibleTop || r.top >= visibleBottom) return close();
+
+    menu.style.setProperty("--rx-width", (width - 2 * margin) / zoom + "px");
+    menu.style.maxHeight = Math.max(0, visibleBottom - visibleTop) / zoom + "px";
+    const { width: mw, height: mh } = menu.getBoundingClientRect();
+    const x = Math.max(left + margin, Math.min(left + width - mw - margin, r.left + (r.width - mw) / 2));
+    const above = r.top - visibleTop, below = visibleBottom - r.bottom;
+    const preferred = above >= mh + margin || above > below ? r.top - mh - margin : r.bottom + margin;
+    const y = Math.max(visibleTop, Math.min(visibleBottom - mh, preferred));
+    menu.style.left = x / zoom + "px";
+    menu.style.top = y / zoom + "px";
   }
+  closeReactionMenu = close;
+  document.addEventListener("pointerdown", away, true);
+  document.addEventListener("keydown", esc);
+  chat.addEventListener("scroll", place, { passive: true });
+  window.addEventListener("resize", place);
+  viewport?.addEventListener("resize", place);
+  viewport?.addEventListener("scroll", place);
   place();
-  menu.querySelector(".rx")?.focus({ preventScroll: true });
-  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+  if (!mobile) menu.querySelector(".rx")?.focus({ preventScroll: true });
 }
-async function reactMsg(m, emoji) {
+async function reactMsg(m, emoji, payment = false) {
   const id = S.convoId, before = m.reactions ? m.reactions.map((r) => ({ ...r })) : [];
   // Show it at once; put it back if the chat app refuses.
-  let list = (m.reactions || []).map((r) => (r.mine ? { ...r, n: r.n - 1, mine: false } : r)).filter((r) => r.n > 0);
+  let list = (m.reactions || []).map((r) => (r.mine ? { ...r, n: r.n - 1, mine: false, who: (r.who || []).filter((name) => name !== "You") } : { ...r })).filter((r) => r.n > 0);
   if (emoji) { const hit = list.find((r) => r.e === emoji); if (hit) { hit.n += 1; hit.mine = true; hit.who = ["You", ...(hit.who || [])]; } else list.push({ e: emoji, n: 1, mine: true, who: ["You"] }); }
-  m.reactions = list; redrawReacts(m);
-  try { await api("POST", `/api/conversations/${id}/messages/${m.id}/react`, { emoji }); }
-  catch (e) { m.reactions = before; redrawReacts(m); toast(errText(e)); }
+  m.reactions = list; redrawReacts(m, payment);
+  const path = payment ? `/api/pay/${m.id}/react` : `/api/conversations/${id}/messages/${m.id}/react`;
+  try { await api("POST", path, { emoji }); }
+  catch (e) { m.reactions = before; if (S.convoId === id) redrawReacts(m, payment); toast(errText(e)); }
 }
-function redrawReacts(m) {
-  const row = $("messages").querySelector(`.msg[data-mid="${m.id}"]`);
+function redrawReacts(m, payment) {
+  const row = $("messages").querySelector(`[data-mid="${payment ? "pay-" : ""}${m.id}"]`);
   if (!row) return;
   row.querySelector(".m-reacts")?.remove();
-  if (m.reactions?.length) row.insertBefore(reactChips(m), row.querySelector(".m-act"));
+  if (m.reactions?.length) row.insertBefore(reactChips(m, payment), row.querySelector(".m-act"));
 }
 
 // ---- Pinned messages: pinned in the real WhatsApp chat too, like WhatsApp's own "Pin" ----

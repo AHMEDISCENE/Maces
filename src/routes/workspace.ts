@@ -5,6 +5,7 @@ import { CALL_DIRECTIONS } from "../calls/service.js";
 import { Decimal } from "decimal.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { reactionBody } from "../chats/reactions.js";
 import { PlanSchema, planProblem } from "../plans/plan.js";
 import { DEFAULT_MOVE_PCT, distancePct, MAX_ACTIVE_TARGETS, TargetLimitError, type AlertService } from "../alerts/service.js";
 import type { CallService } from "../calls/service.js";
@@ -848,8 +849,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
     const mid = idParam.safeParse({ id: req.params.mid });
-    // One emoji (with its skin tone or joiner parts), or "" to remove.
-    const body = z.object({ emoji: z.string().max(16).refine((e) => e === "" || (/\p{Extended_Pictographic}/u.test(e) && !/[\p{L}\p{N}<>]/u.test(e))) }).strict().safeParse(req.body);
+    const body = reactionBody.safeParse(req.body);
     if (!p.success || !mid.success || !body.success) return reply.code(400).send({ error: "Pick an emoji" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const { rows } = await db.query<{ wa_id: string; sender_pn: string | null; sender_lid: string | null }>(

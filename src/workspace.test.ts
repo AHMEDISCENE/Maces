@@ -165,6 +165,39 @@ run("workspace", () => {
     await db?.end();
   });
 
+  it("shares paid card reactions only with payment participants and lets them replace or remove theirs", async () => {
+    await signIn("Mira");
+    await store.follow(db, uids.Mira!, convoId);
+    const { rows } = await db.query<{ id: number; status: string }>(
+      `INSERT INTO payments (kind, conversation_id, from_user_id, to_user_id, mint, decimals, amount, status)
+       VALUES ('request', $1, $2, $3, $4, 9, '10000000', 'paid'),
+              ('send', $1, $2, $3, $4, 9, '10000000', 'cancelled') RETURNING id::int, status`,
+      [convoId, uids.Ada, uids.Tobi, SOL],
+    );
+    const paid = rows.find((row) => row.status === "paid")!.id;
+    const cancelled = rows.find((row) => row.status === "cancelled")!.id;
+    const reaction = (who: string, emoji: string, id = paid) => req(who, "POST", `/api/pay/${id}/react`, { emoji });
+    const read = async (who: string) =>
+      (await req(who, "GET", `/api/pay?conversationId=${convoId}`)).json().payments.find((p: { id: number }) => p.id === paid).reactions;
+
+    expect((await reaction("Ada", "👍", cancelled)).statusCode).toBe(404);
+    expect((await reaction("Mira", "👍")).statusCode).toBe(404);
+    expect((await reaction("Ada", "👍")).statusCode).toBe(200);
+    expect((await reaction("Tobi", "👍")).statusCode).toBe(200);
+    expect(await read("Ada")).toMatchObject([{ e: "👍", n: 2, mine: true }]);
+    expect(await read("Mira")).toEqual([]);
+    expect((await reaction("Ada", "🔥")).statusCode).toBe(200);
+    expect(await read("Tobi")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ e: "👍", n: 1, mine: true }),
+      expect.objectContaining({ e: "🔥", n: 1, mine: false }),
+    ]));
+    expect((await reaction("Ada", "")).statusCode).toBe(200);
+    expect(await read("Ada")).toMatchObject([{ e: "👍", n: 1, mine: false }]);
+
+    await db.query("DELETE FROM payments WHERE id = ANY($1)", [[paid, cancelled]]);
+    await db.query("DELETE FROM users WHERE id = $1", [uids.Mira]);
+  });
+
   it("serves the workspace page with a strict script policy", async () => {
     const r = await app.inject({ method: "GET", url: "/" });
     expect(r.statusCode).toBe(200);
