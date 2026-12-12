@@ -24,6 +24,7 @@ export interface SwapOrder {
   outputMint: string;
   inAmount: string;
   outAmount: string;
+  minimumOutputAmount: string | null;
   priceImpactPct: string | null;
   slippageBps: number | null;
   feeBps: number | null;
@@ -117,6 +118,8 @@ export class Jupiter {
       outputMint: String(d.outputMint ?? p.outputMint),
       inAmount: String(d.inAmount ?? p.amount),
       outAmount: String(d.outAmount ?? "0"),
+      minimumOutputAmount: d.swapMode === "ExactIn" && typeof d.otherAmountThreshold === "string" &&
+        /^\d+$/.test(d.otherAmountThreshold) ? d.otherAmountThreshold : null,
       priceImpactPct: d.priceImpactPct != null ? String(d.priceImpactPct) : null,
       slippageBps: d.slippageBps != null && Number.isFinite(Number(d.slippageBps)) ? Number(d.slippageBps) : null,
       feeBps: d.feeBps != null && Number.isFinite(Number(d.feeBps)) ? Number(d.feeBps) : null,

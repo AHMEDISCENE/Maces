@@ -2711,6 +2711,13 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .pay-seg { align-self: flex-start; margin: 2px 0; background: var(--t-bg, #eef2f6); }
 .pay-seg button { color: var(--t-ink, var(--ink)); background: none; }
 .pay-seg button.on { background: var(--t-surface, #fff); color: var(--t-ink, var(--ink)); box-shadow: 0 1px 2px rgba(20,36,59,.08); }
+.modal .request-funding { box-sizing: border-box; max-height: 88dvh; overflow-y: auto; }
+.request-funding-fields { display: grid; gap: 10px; }
+.request-funding-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.request-funding-fields .field { width: 100%; min-width: 0; box-sizing: border-box; }
+.request-quote:not(:empty) { margin-top: 12px; }
+.request-quote p { margin: 4px 0 0; }
+.request-funding [hidden] { display: none; }
 .pay-form .pf-l { font-size: 12px; font-weight: 600; color: var(--t-muted, var(--muted)); margin-top: 8px; }
 .pay-form .field { background: var(--t-surface, #fff); border-color: var(--t-line, var(--border)); color: var(--t-ink, var(--ink)); }
 .pay-empty { margin: 2px 0; font-size: 13px; color: var(--t-muted, var(--muted)); }

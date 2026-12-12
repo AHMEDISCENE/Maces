@@ -50,7 +50,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, requireUser } = ctx;
   const now = ctx.now ?? Date.now;
   const perUser = new Map<number, number[]>();
-  const held = new Map<string, { uid: number; payId: number; fromWallet: string; moves: string[]; lastValid: number; at: number }>();
+  const held = new Map<string, { uid: number; payId: number; fromWallet: string; moves: string[]; lastValid: number; minContextSlot: number; at: number }>();
 
   function limited(uid: number): boolean {
     const ago = now() - 60_000;
@@ -333,10 +333,23 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const from = await payerWallet(uid, b.data.walletId);
     if (!from) return reply.code(404).send({ error: "Link a Solana wallet first" });
     try {
-      const built = await t.build({ from: from.address, to: dest.address, mint: p.mint, amount: BigInt(p.amount) });
+      const amount = BigInt(p.amount);
+      if (p.kind === "request") {
+        let available: bigint;
+        try { available = await t.balance(from.address, p.mint); }
+        catch (e) {
+          if (e instanceof TransferError) throw e;
+          throw new TransferError("Could not check the payer's wallet balance. Try again.", 502);
+        }
+        if (available < amount) return reply.code(409).send({
+          code: "request_balance_shortfall", error: "This wallet is short of the requested token.",
+          shortfall: String(amount - available), decimals: p.decimals, mint: p.mint, walletId: from.id,
+        });
+      }
+      const built = await t.build({ from: from.address, to: dest.address, mint: p.mint, amount });
       for (const [k, h] of held) if (now() - h.at > HOLD_MS) held.delete(k);
       const hold = randomUUID();
-      held.set(hold, { uid, payId: Number(p.id), fromWallet: from.address, moves: built.moves, lastValid: built.lastValidBlockHeight, at: now() });
+      held.set(hold, { uid, payId: Number(p.id), fromWallet: from.address, moves: built.moves, lastValid: built.lastValidBlockHeight, minContextSlot: built.minContextSlot, at: now() });
       return { hold, tx: built.tx, wallet: from.address };
     } catch (e) { return fail(reply, e); }
   });
@@ -366,7 +379,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const claim = await db.query("UPDATE payments SET status = 'sending', from_user_id = $2, updated_at = now() WHERE id = $1 AND status = 'ready' AND expires_at > now()", [p.id, uid]);
     if (!claim.rowCount) return reply.code(409).send({ error: "Someone already paid this, or it expired" });
     let signature: string;
-    try { signature = await t.send(b.data.signedTransaction); }
+    try { signature = await t.send(b.data.signedTransaction, h.minContextSlot); }
     catch (e) {
       // Kept on the card, so the reason doesn't vanish with the pop-up.
       const msg = e instanceof Error ? e.message : String(e);

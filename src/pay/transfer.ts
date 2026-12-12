@@ -36,8 +36,24 @@ export class Transfers {
     return info;
   }
 
+  /** Spendable balance of the account the payment actually debits. */
+  async balance(wallet: string, mint: string): Promise<bigint> {
+    const owner = new PublicKey(wallet);
+    if (mint === SOL_MINT) return BigInt(await this.conn.getBalance(owner, "confirmed"));
+    const token = new PublicKey(mint);
+    const { program } = await this.mintInfo(mint);
+    const account = getAssociatedTokenAddressSync(token, owner, true, program);
+    const { value } = await this.conn.getParsedAccountInfo(account, "confirmed");
+    if (!value) return 0n;
+    const amount = "parsed" in value.data ? value.data.parsed?.info?.tokenAmount?.amount : null;
+    if (!value.owner.equals(program) || typeof amount !== "string" || !/^\d+$/.test(amount)) {
+      throw new TransferError("Could not read that wallet's token balance. Try again.", 502);
+    }
+    return BigInt(amount);
+  }
+
   /** An unsigned transfer, base64, and its message bytes for the later check. */
-  async build(o: { from: string; to: string; mint: string; amount: bigint }): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number; payer: string; moves: string[] }> {
+  async build(o: { from: string; to: string; mint: string; amount: bigint }): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number; minContextSlot: number; payer: string; moves: string[] }> {
     const from = new PublicKey(o.from), to = new PublicKey(o.to);
     if (from.equals(to)) throw new TransferError("That is the same wallet");
     const t = new Transaction();
@@ -55,12 +71,12 @@ export class Transfers {
       t.add(createAssociatedTokenAccountIdempotentInstruction(from, dst, to, mint, program));
       t.add(createTransferCheckedInstruction(src, mint, dst, from, o.amount, decimals, [], program));
     }
-    const { blockhash, lastValidBlockHeight } = await this.conn.getLatestBlockhash("confirmed");
+    const { context, value: { blockhash, lastValidBlockHeight } } = await this.conn.getLatestBlockhashAndContext("confirmed");
     t.recentBlockhash = blockhash;
     t.feePayer = from;
     const message = t.serializeMessage();
     const moves = t.instructions.filter((i) => !i.programId.equals(ComputeBudgetProgram.programId)).map(ixKey);
-    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight, payer: o.from, moves };
+    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight, minContextSlot: context.slot, payer: o.from, moves };
   }
 
   /**
@@ -129,10 +145,12 @@ export class Transfers {
     try { return Transaction.from(Buffer.from(b64, "base64")).serializeMessage(); } catch { return null; }
   }
 
-  async send(b64: string): Promise<string> {
-    try { return await this.conn.sendRawTransaction(Buffer.from(b64, "base64"), { skipPreflight: false, maxRetries: 3 }); }
+  async send(b64: string, minContextSlot: number): Promise<string> {
+    try { return await this.conn.sendRawTransaction(Buffer.from(b64, "base64"), { skipPreflight: false, preflightCommitment: "confirmed", minContextSlot, maxRetries: 3 }); }
     catch (e) {
       const m = String((e as Error).message || e);
+      if (/blockhash not found|blockhash.*expired/i.test(m)) throw new TransferError("The payment expired before Solana could accept it. Tap Pay to sign a fresh transfer.", 409);
+      if (/minimum context slot/i.test(m)) throw new TransferError("Solana’s payment node is catching up. Tap Pay to try again.", 409);
       if (/insufficient|0x1\b/i.test(m)) throw new TransferError("Not enough in that wallet for this payment and its fee");
       throw new TransferError("Solana refused the payment: " + m.slice(0, 140), 502);
     }

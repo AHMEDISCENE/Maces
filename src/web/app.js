@@ -1796,13 +1796,147 @@ function payIcon(x) {
 async function payNow(p, walletId) {
   const ws = S.me?.wallets || [];
   const w = walletId ? ws.find((x) => x.id === walletId) : swapWallet();
-  const b = await api("POST", `/api/pay/${p.id}/build`, { walletId: w?.id });
+  let b;
+  try { b = await api("POST", `/api/pay/${p.id}/build`, { walletId: w?.id }); }
+  catch (e) {
+    if (p.kind !== "request" || e.data?.code !== "request_balance_shortfall") throw e;
+    openRequestFunding(p, e.data);
+    return;
+  }
+  await sendBuiltPayment(b);
+  paymentSent(p);
+}
+async function sendBuiltPayment(b) {
   const signed = await signWithWallet(b.tx, b.wallet);
   await api("POST", "/api/pay/execute", { hold: b.hold, signedTransaction: signed });
+}
+function paymentSent(p) {
   toast(`Sent ${p.amount} ${p.symbol || ""}. Confirming on Solana…`);
   loadMessages();
 }
-// One sheet for both: Send or Request, who, which token (anything you hold, or search any Solana token), how much.
+// Funding is a swap into the payer's wallet. Paying is a separate, exact transfer.
+async function openRequestFunding(p, funding) {
+  const modal = $("modal"), wallet = (S.me?.wallets || []).find((w) => w.id === funding.walletId);
+  if (!wallet) return toast("Link the wallet that will pay this request.");
+  const conversation = S.convoId, token = p.symbol || short(funding.mint);
+  const active = () => !modal.hidden && panel.isConnected && S.convoId === conversation;
+  const panel = el("section", { class: "card request-funding" });
+  const status = el("p", { class: "muted small", role: "status", text: "Loading wallet assets…" });
+  const detail = el("p", { class: "muted small", text: `This wallet needs ${fromBase(funding.shortfall, funding.decimals)} more ${token}.` });
+  const quoteText = el("div", { class: "request-quote", "aria-live": "polite" });
+  const select = el("select", { class: "field", disabled: true, "aria-label": "Asset to swap" });
+  const amount = el("input", { class: "field", inputmode: "decimal", placeholder: "0", autocomplete: "off", disabled: true, "aria-label": "Amount to swap" });
+  const priceBtn = el("button", { class: "btn", type: "button", text: "Get Jupiter quote", disabled: true });
+  const swapBtn = el("button", { class: "btn primary", type: "button", text: "Review swap in wallet", hidden: true });
+  const payBtn = el("button", { class: "btn primary", type: "button", text: `Send ${p.amount} ${token}`, hidden: true });
+  const cancel = el("button", { class: "btn", type: "button", text: "Close", onclick: closeModal });
+  const controls = el("div", { class: "request-funding-fields" },
+    el("label", {}, "Swap from " + walletName(wallet, (S.me?.wallets || []).indexOf(wallet)), select),
+    el("label", {}, "Amount to swap", amount));
+  panel.append(el("h2", { text: `Pay ${p.amount} ${token}` }), detail, controls, quoteText, status,
+    el("div", { class: "row" }, priceBtn, swapBtn, payBtn, cancel));
+  modal._onClose = null;
+  modal.replaceChildren(panel); showDialog(modal);
+
+  let assets, order, quotedAt, busy = false;
+  const reset = () => {
+    order = null; quoteText.textContent = ""; swapBtn.hidden = true; status.textContent = "";
+  };
+  select.onchange = reset; amount.oninput = reset;
+  const lock = (on) => {
+    busy = on; select.disabled = amount.disabled = priceBtn.disabled = on; swapBtn.disabled = payBtn.disabled = on;
+  };
+  const showPay = (message) => {
+    controls.hidden = priceBtn.hidden = swapBtn.hidden = true;
+    quoteText.textContent = ""; order = null; payBtn.hidden = false;
+    status.textContent = message;
+  };
+  const loadBuild = () => api("POST", `/api/pay/${p.id}/build`, { walletId: funding.walletId });
+  priceBtn.onclick = async () => {
+    if (busy) return;
+    reset(); lock(true);
+    try {
+      const asset = assets.find((x) => x.address === select.value);
+      const input = amount.value.trim();
+      if (!asset || !/^\d+(?:\.\d+)?$/.test(input)) throw new Error("Enter an amount to swap.");
+      const meta = asset.decimals == null ? await swapTok(asset.address) : asset;
+      if (!Number.isInteger(meta.decimals)) throw new Error("This token is missing its precision. Pick a different asset.");
+      if ((input.split(".")[1] || "").length > meta.decimals) throw new Error(`Use up to ${meta.decimals} decimal places for this asset.`);
+      const raw = toBase(input, meta.decimals);
+      if (!raw || BigInt(raw) > BigInt(toBase(asset.amount, meta.decimals) || "0")) throw new Error("Enter an amount within this wallet’s balance.");
+      const params = new URLSearchParams({ inputMint: asset.address, outputMint: funding.mint, amount: raw, walletId: funding.walletId });
+      status.textContent = "Getting Jupiter quote…";
+      const { quote } = await api("GET", "/api/swap/quote?" + params);
+      if (!active()) return;
+      if (!quote?.transaction || !quote.requestId || quote.taker !== wallet.address ||
+          quote.inputMint !== asset.address || quote.outputMint !== funding.mint || quote.inAmount !== raw) {
+        throw new Error(quote?.errorMessage || "Jupiter could not build this swap.");
+      }
+      const floor = quote.minimumOutputAmount;
+      if (!floor || !/^\d+$/.test(floor)) throw new Error("Jupiter did not supply a minimum receive amount. Try a fresh quote.");
+      const receives = fromBase(floor, funding.decimals);
+      quoteText.replaceChildren(el("b", { text: `Minimum received: ${receives} ${token}` }),
+        el("p", { class: "muted small", text: "You’ll approve the swap and the payment separately. Any extra stays in your wallet. Keep some SOL for the payment fee." }));
+      if (BigInt(floor) < BigInt(funding.shortfall)) throw new Error("That quote doesn’t cover the shortfall. Increase the amount or pick another asset.");
+      order = quote; quotedAt = Date.now(); swapBtn.hidden = false; status.textContent = "";
+    } catch (e) { if (active()) status.textContent = errText(e); }
+    finally { if (active()) lock(false); }
+  };
+  swapBtn.onclick = async () => {
+    if (!order || busy) return;
+    const q = order;
+    lock(true);
+    try {
+      if (Date.now() - quotedAt > 45_000) throw new Error("That quote expired. Get a fresh quote.");
+      try {
+        await loadBuild();
+        if (active()) showPay("This wallet already has enough. Approve the payment in your wallet.");
+        return;
+      } catch (e) {
+        if (e.data?.code !== "request_balance_shortfall") throw e;
+        if (BigInt(q.minimumOutputAmount) < BigInt(e.data.shortfall)) throw new Error("Your balance changed. Increase the amount and get a fresh quote.");
+      }
+      if (!active()) return;
+      if (Date.now() - quotedAt > 45_000) throw new Error("That quote expired. Get a fresh quote.");
+      status.textContent = "Approve the Jupiter swap in your wallet…";
+      const signed = await signWithWallet(q.transaction, wallet.address);
+      if (!active()) return;
+      const { result } = await api("POST", "/api/swap/execute", { requestId: q.requestId, signedTransaction: signed });
+      if (result.status !== "Success") throw new Error(result.error || "Jupiter did not confirm the swap.");
+      myCoinsP = null;
+      if (active()) showPay("Swap complete. Approve the payment to send the requested tokens.");
+      else toast("Swap complete. Open the request again to send the payment.");
+    } catch (e) { if (active()) { reset(); status.textContent = walletErr(e); } }
+    finally { if (active()) lock(false); }
+  };
+  payBtn.onclick = async () => {
+    if (busy) return;
+    lock(true);
+    try {
+      const built = await loadBuild();
+      if (!active()) return;
+      await sendBuiltPayment(built);
+      if (active()) closeModal();
+      paymentSent(p);
+    } catch (e) {
+      if (active()) status.textContent = e.data?.code === "request_balance_shortfall"
+        ? "The wallet balance is still short. If you just swapped, wait for the balance to update and try Send again."
+        : walletErr(e);
+    } finally { if (active()) lock(false); }
+  };
+
+  try {
+    const { holdings } = await api("GET", `/api/wallets/${funding.walletId}/portfolio`);
+    if (!active()) return;
+    assets = (holdings || []).map((x) => ({ ...x, address: x.isNative ? SOL_MINT : x.address }))
+      .filter((x) => !x.likelySpam && x.address !== funding.mint && num(x.amount) > 0);
+    if (!assets.length) { status.textContent = "This wallet has no other assets available to swap."; return; }
+    select.replaceChildren(...assets.map((x) => el("option", { value: x.address, text: `${x.symbol || short(x.address)} · ${compact(x.amount)} available` })));
+    status.textContent = ""; lock(false);
+  } catch (e) { if (active()) status.textContent = "Couldn’t load this wallet’s assets. " + errText(e); }
+}
+
+// One sheet for both Send and Request. Only Send suggests wallet holdings.
 async function openPay(mode = "send") {
   const convo = S.convoId; if (!convo) return;
   const card = $("cpop");
@@ -1813,17 +1947,37 @@ async function openPay(mode = "send") {
   card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   if (!card._payBound) { card._payBound = true; fastThumb(card, () => !card.hidden && card.dataset.kind === "pay"); card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
   const closeModal = () => { card.hidden = true; };
-  const [people, pf] = await Promise.all([api("GET", `/api/pay/people?conversationId=${convo}`).catch((e) => ({ error: e })), api("GET", "/api/me/portfolio").catch(() => null)]);
-  const held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
-    .sort((p, q) => (num(q.amount) * num(q.priceUsd) || 0) - (num(p.amount) * num(p.priceUsd) || 0));
-  for (const b of BASES) if (!held.some((h) => h.address === b.mint)) held.push({ address: b.mint, symbol: b.symbol, amount: "0", risk: "ok" });
+  const base = BASES.map((b) => ({ address: b.mint, symbol: b.symbol, name: b.symbol === "SOL" ? "Solana" : "USD Coin", risk: "ok" }));
+  const picks = { send: null, request: base[0] };
+  let people, sendData, held = [];
+  const loadSendChoices = () => sendData ||= Promise.all([
+    api("GET", `/api/pay/people?conversationId=${convo}`).catch((e) => ({ error: e })),
+    api("GET", "/api/me/portfolio").catch(() => null),
+  ]).then(([recipients, pf]) => {
+    people = recipients;
+    held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
+      .sort((p, q) => (num(q.amount) * num(q.priceUsd) || 0) - (num(p.amount) * num(p.priceUsd) || 0));
+    for (const b of base) if (!held.some((h) => h.address === b.address)) held.push({ ...b, amount: "0" });
+    picks.send = held[0];
+  });
+  if (mode === "send") await loadSendChoices();
   const ws = S.me?.wallets || [];
-  let who = null, tok = held[0], q = "";
+  let who = null, q = "";
   const err = el("p", { class: "err small", role: "alert" });
   const draw = () => {
+    if (card.hidden || card.dataset.kind !== "pay") return;
     err.textContent = "";
+    const tok = picks[mode];
     const seg = el("div", { class: "seg pay-seg", role: "tablist" },
-      ...[["send", "Send"], ["request", "Request"]].map(([k, l]) => el("button", { type: "button", role: "tab", "aria-selected": String(mode === k), class: mode === k ? "on" : null, text: l, onclick: () => { mode = k; draw(); } })));
+      ...[["send", "Send"], ["request", "Request"]].map(([k, l]) => el("button", { type: "button", role: "tab", "aria-selected": String(mode === k), class: mode === k ? "on" : null, text: l, onclick: async () => {
+        if (mode === k) return;
+        mode = k; q = "";
+        if (k === "send" && !people) {
+          card.replaceChildren(el("p", { class: "muted small", text: "Loading…"}));
+          await loadSendChoices();
+        }
+        draw();
+      } })));
     const parts = [el("div", { class: "pay-h" }, el("b", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", onclick: () => closeModal() }, icon("chev", 20))), seg];
     if (convo !== S.convoId) { closeModal(); return; }
     if (mode === "send") {
@@ -1839,21 +1993,32 @@ async function openPay(mode = "send") {
       else parts.push(el("div", { class: "pay-people", role: "radiogroup", "aria-label": "Send to" }, ...list.map((pp) => el("button", { type: "button", role: "radio", "aria-checked": String(who?.userId === pp.userId), class: "pay-person", disabled: !pp.canReceive,
         title: pp.canReceive ? "" : "Not receiving payments right now", onclick: () => { who = pp; draw(); } }, avatar(pp.name, "sm", false, pp.pic), el("span", { text: pp.name }), pp.canReceive ? "" : el("small", { text: "off" })))));
     }
-    // Token: what you hold first; search finds any Solana token.
+    // Request suggestions are public tokens. Search can find any supported Solana mint.
     const qIn = el("input", { type: "search", class: "field", placeholder: mode === "send" ? "Search your tokens" : "Search any token, ticker or address", value: q, autocomplete: "off", "aria-label": "Search tokens" });
     const tl = el("div", { class: "pay-toks", role: "listbox", "aria-label": "Token" });
-    const row = (x) => el("button", { type: "button", role: "option", "aria-selected": String(tok?.address === x.address), class: "pay-tok", onclick: () => { tok = x; draw(); } },
+    const row = (x) => el("button", { type: "button", role: "option", "aria-selected": String(tok?.address === x.address), class: "pay-tok", onclick: () => { picks[mode] = x; draw(); } },
       payIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
       // SOL, USDC and USDT are the coins everyone pays with: no risk tag next to your balance.
       !KNOWN_MINTS[x.address] && (x.risk === "danger" || x.risk === "caution") ? el("span", { class: "pay-risk " + x.risk, text: x.risk === "danger" ? "Danger" : "Caution" }) : "");
     const fill = (extra = []) => {
       const ql = q.toLowerCase();
-      const mine = held.filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
-      tl.replaceChildren(...mine.slice(0, 6).map(row), ...extra.filter((x) => !held.some((h) => h.address === x.address)).slice(0, 6).map(row));
+      const tokens = mode === "send" ? held : tok && !base.some((x) => x.address === tok.address) ? [tok, ...base] : base;
+      const mine = tokens.filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
+      tl.replaceChildren(...mine.slice(0, 6).map(row), ...extra.filter((x) => !tokens.some((h) => h.address === x.address)).slice(0, 6).map(row));
       if (!tl.childNodes.length) tl.append(el("p", { class: "pay-empty", text: mode === "send" ? "You don't hold that token." : "No token found." }));
     };
     let t2 = null;
-    qIn.addEventListener("input", () => { q = qIn.value.trim(); fill(); clearTimeout(t2); if (mode === "request" && q.length >= 2) t2 = setTimeout(async () => { try { const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q)); if (qIn.value.trim() === q) fill(r.results); } catch { /* keep the held list */ } }, 300); });
+    qIn.addEventListener("input", () => {
+      const query = q = qIn.value.trim();
+      fill(); clearTimeout(t2);
+      if (mode !== "request" || query.length < 2) return;
+      t2 = setTimeout(async () => {
+        try {
+          const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(query));
+          if (mode === "request" && qIn.isConnected && qIn.value.trim() === query) fill(r.results);
+        } catch { /* keep the suggestions */ }
+      }, 300);
+    });
     fill();
     parts.push(el("div", { class: "pf-l", text: "Token" }), qIn, tl);
     // Amount, with its dollar value when known.

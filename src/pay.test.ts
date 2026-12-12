@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fromBaseUnits, toBaseUnits } from "./routes/pay.js";
+import { Jupiter } from "./swap/jupiter.js";
 import { SOL_MINT, Transfers } from "./pay/transfer.js";
 
 describe("payment amounts", () => {
@@ -14,10 +15,47 @@ describe("payment amounts", () => {
   });
 });
 
+describe("request funding", () => {
+  it("uses Jupiter’s minimum output only for a quoted exact-input swap", async () => {
+    const get = (swapMode: string, otherAmountThreshold?: string) =>
+      new Jupiter({ fetchImpl: async () => Response.json({ outAmount: "200", swapMode, otherAmountThreshold }) })
+        .order({ inputMint: SOL_MINT, outputMint: "sample-token", amount: "1000" });
+    expect((await get("ExactIn", "185")).minimumOutputAmount).toBe("185");
+    expect((await get("ExactIn")).minimumOutputAmount).toBeNull();
+    expect((await get("ExactOut", "1000")).minimumOutputAmount).toBeNull();
+  });
+
+  it("reads the payer's native or SPL balance from the actual transfer account", async () => {
+    const t = new Transfers("http://127.0.0.1:1");
+    const owner = Keypair.generate().publicKey;
+    const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    t.mintInfo = async () => ({ decimals: 6, program: TOKEN_PROGRAM_ID });
+    t.conn.getBalance = vi.fn().mockResolvedValue(48);
+    const read = vi.fn().mockResolvedValueOnce({ value: null }).mockResolvedValueOnce({
+      value: { owner: TOKEN_PROGRAM_ID, data: { parsed: { info: { tokenAmount: { amount: "2500000" } } } } },
+    });
+    t.conn.getParsedAccountInfo = read;
+    expect(await t.balance(owner.toBase58(), SOL_MINT)).toBe(48n);
+    expect(await t.balance(owner.toBase58(), mint)).toBe(0n);
+    expect(await t.balance(owner.toBase58(), mint)).toBe(2_500_000n);
+    expect(read).toHaveBeenCalledWith(getAssociatedTokenAddressSync(new PublicKey(mint), owner), "confirmed");
+  });
+
+  it("keeps preflight at the blockhash commitment and gives expired payments a retryable message", async () => {
+    const t = new Transfers("http://127.0.0.1:1");
+    const send = vi.fn().mockRejectedValue(new Error("Transaction simulation failed: Blockhash not found"));
+    t.conn.sendRawTransaction = send;
+    await expect(t.send("AA==", 123)).rejects.toMatchObject({ status: 409, message: expect.stringContaining("Tap Pay") });
+    expect(send).toHaveBeenCalledWith(expect.any(Buffer), expect.objectContaining({
+      skipPreflight: false, preflightCommitment: "confirmed", minContextSlot: 123,
+    }));
+  });
+});
+
 describe("transfer check", () => {
   it("accepts only the exact transaction that was built", async () => {
     const t = new Transfers("http://127.0.0.1:1");
-    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    t.conn.getLatestBlockhashAndContext = async () => ({ context: { slot: 20 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 } });
     const a = Keypair.generate(), b = Keypair.generate();
     const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: SOL_MINT, amount: 1000n });
     expect(Transfers.messageOf(built.tx)?.equals(built.message)).toBe(true);
@@ -28,7 +66,7 @@ describe("transfer check", () => {
 
   it("allows a wallet to change the fee, but not where the money goes", async () => {
     const t = new Transfers("http://127.0.0.1:1");
-    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    t.conn.getLatestBlockhashAndContext = async () => ({ context: { slot: 20 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 } });
     const a = Keypair.generate(), b = Keypair.generate();
     const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: SOL_MINT, amount: 1000n });
     const tx = Transaction.from(Buffer.from(built.tx, "base64"));
@@ -45,7 +83,7 @@ describe("transfer check", () => {
   it("accepts a token (USDC) payment as built, and as a wallet re-wraps it with a safety check", async () => {
     const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"; // the public USDC mint address, used as test data
     const t = new Transfers("http://127.0.0.1:1");
-    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    t.conn.getLatestBlockhashAndContext = async () => ({ context: { slot: 20 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 } });
     (t as unknown as { mints: Map<string, unknown> }).mints.set(USDC, { decimals: 6, program: TOKEN_PROGRAM_ID });
     const a = Keypair.generate(), b = Keypair.generate();
     const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: USDC, amount: 100_000n });
@@ -64,7 +102,7 @@ describe("transfer check", () => {
 
   it("reads a wallet's re-packed transaction that uses a lookup table, and still checks every step", async () => {
     const t = new Transfers("http://127.0.0.1:1");
-    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    t.conn.getLatestBlockhashAndContext = async () => ({ context: { slot: 20 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 } });
     const a = Keypair.generate(), b = Keypair.generate();
     const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: SOL_MINT, amount: 1000n });
     const tx = Transaction.from(Buffer.from(built.tx, "base64"));

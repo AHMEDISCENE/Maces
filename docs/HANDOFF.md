@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Requests use public token suggestions and token search, with no requester balances. A payer short of the requested token can use a Jupiter swap followed by a separately approved transfer. Live payment verification is pending.
+
 - The mobile reaction picker sits next to the selected chat item. Paid cards support private sender and recipient reactions in Maces (migration 033). Browser checks use sample payments. Live verification is pending.
 
 - Desktop refresh restores the selected chat and its overview. First visits and refreshes from Your portfolio keep the portfolio start view. Verified in a local browser with sample chats, live verification pending.
