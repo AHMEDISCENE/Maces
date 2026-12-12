@@ -16,6 +16,45 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+// A single choice with its options in the page flow, including on mobile browsers.
+function inlineChoice(label, options, initial, onChange) {
+  const choices = new Map(options);
+  let value = choices.has(initial) ? initial : choices.keys().next().value;
+  const root = el("details", { class: "inline-choice" });
+  const text = el("span");
+  const summary = el("summary", {}, text, icon("chev", 14));
+  const list = el("div", { class: "choice-options", role: "group" });
+  const setLabel = (name) => {
+    label = name;
+    list.setAttribute("aria-label", label);
+    summary.setAttribute("aria-label", value == null ? label : label + ", " + choices.get(value));
+    text.textContent = choices.get(value) || "";
+  };
+  const buttons = new Map();
+  for (const [key, name] of choices) {
+    const button = el("button", { type: "button", "aria-pressed": String(key === value), onclick: () => {
+      root.open = false;
+      summary.focus({ preventScroll: true });
+      if (key === value) return;
+      buttons.get(value)?.setAttribute("aria-pressed", "false");
+      value = key;
+      button.setAttribute("aria-pressed", "true");
+      setLabel(label);
+      onChange?.(value);
+    } }, el("span", { text: name }), icon("check", 14));
+    buttons.set(key, button);
+    list.append(button);
+  }
+  root.append(summary, list);
+  root.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || !root.open) return;
+    ev.stopPropagation();
+    root.open = false;
+    summary.focus({ preventScroll: true });
+  });
+  setLabel(label);
+  return { root, get value() { return value; }, setLabel };
+}
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
@@ -2081,10 +2120,11 @@ async function openPay(mode = "send") {
     parts.push(el("div", { class: "pf-l", text: "Amount" }), el("div", { class: "pay-amt-in" }, amt, el("b", { text: tok?.symbol || "" }), maxBtn), usdv);
     // Wallet: which of yours pays, or receives.
     const own = mode === "send" ? ws : ws.filter((w) => w.canReceive !== false);
-    const wsel = el("select", { class: "field", "aria-label": mode === "send" ? "Pay from" : "Receive into" },
-      ...own.map((w) => el("option", { value: String(w.id), text: `${walletName(w, ws.indexOf(w))} ··${w.address.slice(-4)}`, selected: mode === "send" ? w.id === swapWallet()?.id : !!w.isDefault })));
+    const wsel = inlineChoice(mode === "send" ? "Pay from" : "Receive into",
+      own.map((w) => [String(w.id), walletName(w, ws.indexOf(w)) + " ··" + w.address.slice(-4)]),
+      String(mode === "send" ? swapWallet()?.id : own.find((w) => w.isDefault)?.id));
     if (mode === "request" && !own.length) parts.push(el("p", { class: "err small", text: "All your wallets are switched off for receiving. Turn one on in Settings." }));
-    else if (own.length > 1) parts.push(el("div", { class: "pf-l", text: mode === "send" ? "Pay from" : "Receive into" }), wsel);
+    else if (own.length > 1) parts.push(el("div", { class: "pf-l", text: mode === "send" ? "Pay from" : "Receive into" }), wsel.root);
     const note = el("input", { class: "field", maxlength: "80", placeholder: "Note (optional)", "aria-label": "Note" });
     const go = el("button", { class: "btn primary pay-go", text: mode === "send" ? (who ? `Send to ${who.name}` : "Send") : "Post request" });
     go.onclick = async () => {
@@ -4945,9 +4985,8 @@ function callPinForm(tk, chat, after) {
       return el("label", { class: "pin-chat nt-check" }, box, el("span", { text: c.title || "Chat" })); }));
   const moreBtn = el("button", { type: "button", class: "btn primary pin-arrow", "aria-label": "Pin in more chats", "aria-expanded": "false", disabled: !chat, onclick: () => { others.hidden = !others.hidden; moreBtn.setAttribute("aria-expanded", String(!others.hidden)); if (!others.hidden) fillOthers(); } }, icon("chev", 16));
   const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", style: "flex:1;min-width:140px" });
-  const expiry = el("select", { class: "field", "aria-label": "How long the call stays pinned" },
-    el("option", { value: "", text: "Until I unpin it" }), el("option", { value: "24", text: "Ends in 24h" }),
-    el("option", { value: "72", text: "Ends in 3 days" }), el("option", { value: "168", text: "Ends in 7 days" }));
+  const expiry = inlineChoice("How long the call stays pinned",
+    [["", "Until I unpin it"], ["24", "Ends in 24h"], ["72", "Ends in 3 days"], ["168", "Ends in 7 days"]]);
   const pinGo = el("button", { class: "btn primary", disabled: !chat, onclick: async () => {
     pinGo.disabled = true;
     const k = kind(), plan = planOn && k ? plans[k] : null;
@@ -4964,7 +5003,7 @@ function callPinForm(tk, chat, after) {
     after(dir, plan);
   } }, ...label());
   const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
-    seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry, el("span", { class: "pin-go" }, pinGo, moreBtn)), others,
+    seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry.root, el("span", { class: "pin-go" }, pinGo, moreBtn)), others,
     el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
   return { form, note };
 }
@@ -5438,6 +5477,13 @@ function exploreVenueOptions(pools, input, output, route = []) {
   return options.sort((a, b) => (b.liquidity ?? -1) - (a.liquidity ?? -1));
 }
 
+function walletChoice(wallets, text, label, onChange) {
+  if (wallets.length < 2) return "";
+  const choice = inlineChoice(label,
+    wallets.map((w, i) => [String(w.id), walletName(w, i) + " · " + short(w.address)]),
+    String(swapWallet()?.id), (value) => { localStorage.setItem("maces.swapWallet", value); onChange(); });
+  return el("div", { class: "sw-wallet" }, el("span", { class: "muted small", text }), choice.root);
+}
 function swapForm(tk, chat, opts = {}) {
   let asked = true, quote = null, quotedAt = 0, timer = null, seq = 0, picking = null;
   let comparing = false, selectedRoute = false, pools = null, poolState = "idle";
@@ -5484,15 +5530,14 @@ function swapForm(tk, chat, opts = {}) {
   let dcaOn = false;
   const EVERY = [["3600", "hour"], ["14400", "4 hours"], ["86400", "day"], ["604800", "week"]];
   const dcaRounds = el("input", { class: "field pl-n", inputmode: "numeric", value: "5", maxlength: "3", "aria-label": "How many parts" });
-  const dcaEvery = el("select", { class: "field small pl-every", "aria-label": "How often" }, ...EVERY.map(([v, t]) => el("option", { value: v, text: t })));
-  dcaEvery.value = "86400";
+  const dcaEvery = inlineChoice("How often", EVERY, "86400", () => { drawPlan(); sync(); });
   const dcaNote = el("p", { class: "pl-msg" });
-  const dcaEd = el("div", { class: "pl-ed", hidden: true }, el("div", { class: "pl-row" }, el("span", { text: "Buy in" }), dcaRounds, el("span", { text: "parts, one every" }), dcaEvery), dcaNote);
+  const dcaEd = el("div", { class: "pl-ed", hidden: true }, el("div", { class: "pl-row" }, el("span", { text: "Buy in" }), dcaRounds, el("span", { text: "parts, one every" }), dcaEvery.root), dcaNote);
   const dcaSum = el("span", { class: "pl-sum" });
   const dcaBtn = el("button", { type: "button", class: "link small", onclick: () => { dcaOn = !dcaOn; drawPlan(); sync(); } });
   const dcaBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("clock", 14), "Spread it"), dcaSum,
     infoDot("Spread it (DCA)", "Instead of buying all at once, Jupiter buys an equal part on a schedule, for example one part a day for 5 days. Each part must be worth at least $10. The money waits in your wallet's Jupiter vault and each part's coins land in your wallet. Stop any time to get the rest back."), dcaBtn), dcaEd);
-  for (const x of [dcaRounds, dcaEvery]) x.addEventListener(x === dcaEvery ? "change" : "input", () => { drawPlan(); sync(); });
+  dcaRounds.addEventListener("input", () => { drawPlan(); sync(); });
   const dcaParts = () => Math.round(Number(dcaRounds.value));
   // A buy: paying SOL or USDC for anything else, including SOL bought with USDC.
   const buying = () => isBase(pay.address) && get.address !== USDC_MINT && get.address !== pay.address;
@@ -5516,9 +5561,7 @@ function swapForm(tk, chat, opts = {}) {
     if (iss) planWarn.textContent = `This plan makes ${iss.count} orders; the smallest would be ${usd(iss.small)}. Jupiter needs $10 or more per order: put in about ${usd(iss.need)}, or use fewer steps.`;
   }
   const ws = S.me?.wallets || [];
-  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }),
-    el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
-      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const payFrom = walletChoice(ws, "From", "Wallet that pays", requote);
 
   const heading = el("h3", { text: "Swap" });
   const receiveLabel = el("span", { text: "You receive" });
@@ -5985,9 +6028,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => (needsSetup ? doSetup() : doOpen()) });
   const done = el("div", { class: "sw-done", hidden: true });
   const ws = S.me?.wallets || [];
-  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
-    el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
-      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const payFrom = walletChoice(ws, "Trade from", "Wallet that trades", requote);
   // Exits ride along with the trade: set right after it opens, in one more signature.
   let plan = opts.plan ? clonePlan(opts.plan) : null;
   const planSum = el("span", { class: "pl-sum" });
@@ -6462,7 +6503,14 @@ function meSections(p, perW) {
   let mkt = null, mktAsked = false;
   const SORTS = [["value", "Value"], ["d24", "Today's change"], ["pnl", "Gain since entry"], ["vol", "24h volume"], ["liq", "Liquidity"], ["name", "Name"]];
   const SHOWS = [["all", "All"], ["up", "Up today"], ["down", "Down today"], ["profit", "In profit"], ["loss", "At a loss"], ["risky", "Risky"], ["small", "Under $1"]];
-  const coinsBox = el("div");
+  const filters = el("div", { class: "me-chips", role: "group", "aria-label": "Show coins" });
+  const coinResults = el("div");
+  const sort = inlineChoice("Sort coins by", SORTS, S.meCoins.sort, (value) => {
+    S.meCoins = { ...S.meCoins, sort: value };
+    drawCoins();
+  });
+  const coinsBox = el("div", {}, el("div", { class: "me-tools" }, filters,
+    el("div", { class: "me-sortl" }, el("span", { class: "muted small", text: "Sort" }), sort.root)), coinResults);
   const drawCoins = () => {
     const st = S.meCoins;
     if ((st.sort === "vol" || st.sort === "liq") && !mktAsked) {
@@ -6489,12 +6537,8 @@ function meSections(p, perW) {
       third(x),
       el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
       el("i", { class: "ldot lvl-" + (x.risk?.level || "not_checked"), title: LEVEL[x.risk?.level] || "Not checked", "aria-label": `Risk: ${LEVEL[x.risk?.level] || "Not checked"}` }))));
-    const sort = el("select", { class: "me-sort", "aria-label": "Sort coins by" }, ...SORTS.map(([k, l]) => el("option", { value: k, text: l, selected: st.sort === k })));
-    sort.addEventListener("change", () => { S.meCoins = { ...st, sort: sort.value }; drawCoins(); });
-    coinsBox.replaceChildren(
-      el("div", { class: "me-tools" }, el("div", { class: "me-chips", role: "group", "aria-label": "Show coins" }, ...SHOWS.map(([k, l]) => chip(l, st.show === k, () => { S.meCoins = { ...st, show: k }; drawCoins(); }))),
-        el("label", { class: "me-sortl" }, el("span", { class: "muted small", text: "Sort" }), sort)),
-      list.length ? rows : el("p", { class: "muted small me-none", text: "No coins match this filter." }));
+    filters.replaceChildren(...SHOWS.map(([k, l]) => chip(l, st.show === k, () => { S.meCoins = { ...st, show: k }; drawCoins(); })));
+    coinResults.replaceChildren(list.length ? rows : el("p", { class: "muted small me-none", text: "No coins match this filter." }));
   };
   drawCoins();
   const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from CoinGecko. Spam tokens are hidden.", coinsBox)
@@ -6732,7 +6776,8 @@ function openPosition(p) {
 
   // Close, all or part. First a price, then the wallet.
   let frac = 1, built = null;
-  const recv = el("select", { class: "field sw-base", "aria-label": "Get paid in" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: p.asset, text: p.asset }));
+  const payoutOptions = [["USDC", "USDC"], [p.asset, p.asset]];
+  const recv = inlineChoice("Get paid in", payoutOptions, "USDC", () => reset());
   const fracs = el("div", { class: "pf-chips", role: "radiogroup", "aria-label": "How much to close" }, ...[0.25, 0.5, 0.75, 1].map((f) =>
     el("button", { type: "button", role: "radio", class: "mk-chip" + (f === frac ? " on" : ""), "aria-checked": String(f === frac), text: f === 1 ? "All" : `${f * 100}%`, onclick: (ev) => {
       frac = f; fracs.querySelectorAll("button").forEach((b) => { const on = b === ev.currentTarget; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }); reset();
@@ -6752,9 +6797,8 @@ function openPosition(p) {
     closeBtn.disabled = false;
   } });
   const reset = () => { built = null; closeBtn.textContent = "Get closing price"; closeOut.textContent = ""; };
-  recv.addEventListener("change", reset);
   body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Close" }), fracs,
-    el("div", { class: "row pp-act" }, el("span", { class: "sw-lead", text: "Get paid in" }), recv, closeBtn), closeOut));
+    el("div", { class: "row pp-act" }, el("span", { class: "sw-lead", text: "Get paid in" }), recv.root, closeBtn), closeOut));
 
   // Take profit and stop loss: set, move, cancel.
   const tpslOut = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
@@ -6779,7 +6823,7 @@ function openPosition(p) {
   // Collateral: adding lowers leverage, taking out raises it. Size stays the same.
   let mode = "add";
   const cAmt = el("input", { class: "field", inputmode: "decimal", placeholder: "Amount", "aria-label": "Amount" });
-  const cTok = el("select", { class: "field sw-base", "aria-label": "Token" }, el("option", { value: "USDC", text: "USDC" }), el("option", { value: p.asset, text: p.asset }));
+  const cTok = inlineChoice("Pay with", payoutOptions, "USDC", () => csync());
   const cHint = el("p", { class: "small muted" });
   const cOut = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
   const cLead = el("span", { class: "sw-lead" });
@@ -6795,19 +6839,19 @@ function openPosition(p) {
     } })));
   const csync = () => {
     cLead.textContent = mode === "add" ? "Add" : "Take out $";
-    cTok.setAttribute("aria-label", mode === "add" ? "Pay with" : "Get paid in");
+    cTok.setLabel(mode === "add" ? "Pay with" : "Get paid in");
     cBtn.textContent = mode === "add" ? "Add collateral" : "Take out";
     const size = u6(p.sizeUsd), coll = u6(p.collateralUsd), v = num(cAmt.value.trim());
     const delta = v && Number.isFinite(v) ? (mode === "remove" || cTok.value === "USDC" ? v : null) : null;
     const after = delta != null && size && coll ? size / (coll + (mode === "add" ? delta : -delta)) : null;
     cHint.textContent = `Now ${L} on ${usd(coll)} collateral.` + (after && after > 0 ? ` After: about ${levText(after)}, liquidation moves ${mode === "add" ? "further away" : "closer"}.` : mode === "add" ? " Adding lowers leverage and moves liquidation further away." : " Taking out raises leverage and moves liquidation closer.");
   };
-  cAmt.addEventListener("input", csync); cTok.addEventListener("change", csync);
+  cAmt.addEventListener("input", csync);
   csync();
   // Optional: folded away until you open it. Most trades never need it.
   body.append(el("details", { class: "mk-card pp-sec pp-opt" },
     el("summary", {}, el("span", { class: "pp-opt-t" }, el("b", { text: "Change collateral" }), el("span", { class: "muted small", text: "Optional · add to make the trade safer, or take some out" })), icon("chev", 16)),
-    el("div", { class: "pp-opt-b" }, cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok, cBtn), cHint, cOut)));
+    el("div", { class: "pp-opt-b" }, cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok.root, cBtn), cHint, cOut)));
   body.append(el("p", { class: "mk-sub", text: "Numbers from Jupiter Perps. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
 }
 async function drawChart(box, tk, frame) {
