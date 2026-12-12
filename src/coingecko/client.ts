@@ -160,7 +160,7 @@ export class CoinGecko {
 
   /** A token's pools, deepest first as CoinGecko lists them. */
   async tokenPools(tokenAddress: string, network = "solana") {
-    const res = await this.get<{ data?: { attributes: { address: string; reserve_in_usd: string | null }; relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[] }>(
+    const res = await this.get<{ data?: { attributes: { address: string; reserve_in_usd: string | null }; relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } }; dex?: { data?: { id?: string } } } }[] }>(
       "token_pools",
       `/onchain/networks/${network}/tokens/${tokenAddress}/pools`,
       { page: 1 },
@@ -169,6 +169,7 @@ export class CoinGecko {
     return (res.data ?? []).map((p) => ({
       address: p.attributes.address,
       reserveUsd: p.attributes.reserve_in_usd,
+      dex: p.relationships.dex?.data?.id ?? null,
       base: strip(p.relationships.base_token.data.id),
       quote: strip(p.relationships.quote_token.data.id),
     }));

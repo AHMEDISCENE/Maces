@@ -3969,3 +3969,17 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 .me-full .me-jump .set-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
 [data-theme="night"] .me-full .me-jump .set-chip.on { color: #192f39; }
 body[data-me="1"][data-ov="all"] .me-full { padding-bottom: 80vh; }
+
+/* Explore adds a review mode to the existing Jupiter form. */
+.ex-trade-options { margin-top: 12px; }
+.ex-venues { border-top: 1px solid var(--mk-line, var(--border)); padding-top: 12px; }
+.ex-venues p { margin: 4px 0; }
+.ex-venue { display: flex; justify-content: space-between; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--mk-line, var(--border)); }
+.ex-venue > div { min-width: 0; }
+.ex-venue a { white-space: nowrap; }
+.mk-actions:has(> .ex-trade-compare:not([hidden])) { position: relative; }
+.ex-trade-compare .ps-box { gap: 2px; padding: 8px 12px; }
+.ex-trade-compare .ps-amt { font-size: 22px; }
+.ex-trade-compare .ps-out:empty::before { content: "—"; }
+.ex-trade-compare .ps-usd { display: none; }
+.ex-trade-compare .ex-venues { margin-top: 12px; }

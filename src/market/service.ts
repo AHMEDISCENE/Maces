@@ -151,6 +151,20 @@ export class MarketService {
   private radar: { at: number; pools: NewPool[] } | null = null;
   private explores = new Map<string, { at: number; rows: ExploreRow[] }>();
 
+  private poolContext = new Map<string, { expires: number; data: ReturnType<CoinGecko["tokenPools"]> }>();
+
+  tradePools(address: string) {
+    const cached = this.poolContext.get(address);
+    if (cached && cached.expires > this.now()) return cached.data;
+    const data = this.cg.tokenPools(address).catch((err) => {
+      if (this.poolContext.get(address)?.data === data) this.poolContext.delete(address);
+      throw err;
+    });
+    if (this.poolContext.size >= 256) this.poolContext.delete(this.poolContext.keys().next().value!);
+    this.poolContext.set(address, { expires: this.now() + 60_000, data });
+    return data;
+  }
+
   private jupVerified = new Map<string, { at: number; ok: boolean }>();
   /** Optional second "verified" source; set by the app when swaps are on. */
   jupiter: { verified(mints: string[]): Promise<Set<string>> } | null = null;

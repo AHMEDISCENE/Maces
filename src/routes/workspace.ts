@@ -160,6 +160,21 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  app.get<{ Params: { address: string } }>("/api/market/explore/:address/trade-pools", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const market = marketOr503(reply);
+    if (!market) return;
+    const mint = SOLANA_KEY.safeParse(req.params.address);
+    if (!mint.success) return reply.code(400).send({ error: "Not a Solana token address" });
+    try {
+      return { pools: await market.tradePools(mint.data), attribution: "Data by CoinGecko" };
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) return { pools: [], attribution: "Data by CoinGecko" };
+      return reply.code(502).send({ error: "CoinGecko pool data is unavailable" });
+    }
+  });
+
   app.get<{ Params: { address: string }; Querystring: { pool?: string; frame?: string } }>("/api/market/tokens/:address/candles", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

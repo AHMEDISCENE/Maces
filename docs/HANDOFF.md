@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Explore token details compare the existing Jupiter quote with verified venue links and CoinGecko pool context. Live quote and wallet execution verification is pending.
+
 - Your portfolio, round 2: P&L card (`GET /api/me/pnl`, quick range or `from`/`to` days, `Span` in `portfolio/history.ts`), donut for allocation, coin filters (up/down today, profit/loss, risky, under $1) and sort (value, 24h, since entry, 24h volume and liquidity via `/api/market/watch`, name), call history (`GET /api/me/call-history?who=all|mine|taken|friends&from&to`, `CallsService.history`, ended calls scored at their end price), trade history (`/api/me/activity?from&to`, up to 200). `rangeBar()` in app.js is the shared quick-pick plus dates control, also used in the shared portfolio drawer. Native SOL now opens Market with the SOL mint (`addrOf`).
 
 - Message reactions: `message_reactions` table (032), `store.saveReaction` (one per person, pn and LID merged), WhatsApp in and out (`reactionOf`, `reactMessage`), Telegram out only (`messages.SendReaction`), route `POST /api/conversations/:id/messages/:mid/react {emoji}` ("" removes), `reactions` on each message. UI: smile button in `.m-act`, `reactMenu` (8 quick + search), `reactChips`, double-click to 👍 on desktop. Incoming Telegram reactions are not read yet.

@@ -4099,7 +4099,7 @@ function drawTerm() {
         el("button", { type: "button", class: "tm-star" + (star ? " on" : ""), "aria-pressed": String(star), "aria-label": `${star ? "Remove" : "Add"} ${x.symbol || "token"} ${star ? "from" : "to"} your watchlist`,
           onclick: () => { toggleWatch(x.address); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
         el("span", { class: "tm-n", text: String(i + 1) }),
-        el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address)) }, tokenIcon(x),
+        el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address, null, { explore: true })) }, tokenIcon(x),
           el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" }))))),
       el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
       el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
@@ -4138,7 +4138,7 @@ function termSheet(x) {
       el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
     el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
     el("div", { class: "tm-sheet-grid" },
-      act("chart", "Open", () => openMarket(null, x.address)),
+      act("chart", "Open", () => openMarket(null, x.address, null, { explore: true })),
       act("pin", "Pin call", () => openMarket(null, x.address, "pin")),
       act("bell", "Alert", () => openMarket(null, x.address, "alert")),
       act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
@@ -4243,7 +4243,7 @@ function routerName(r) { const k = String(r || "").toLowerCase(); return k === "
 function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
 // Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
 const EXP = { view: "explore", tab: "trending", w: "1h", cache: {} };
-async function openMarket(query, address, focus) {
+async function openMarket(query, address, focus, { explore = false } = {}) {
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
@@ -4304,7 +4304,7 @@ async function openMarket(query, address, focus) {
   // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
   const openFrom = (x, f) => {
     results.replaceChildren(el("button", { type: "button", class: "link small ex-back", onclick: () => { detail.textContent = ""; drawerToken = null; input.value = ""; body.querySelector(".mk-clear").hidden = true; results.textContent = ""; quick(); } }, "Back to Explore"));
-    input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f);
+    input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f, { explore: !f });
   };
   const drawExplore = async (pane) => {
     const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"]];
@@ -4368,7 +4368,7 @@ async function openMarket(query, address, focus) {
   };
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
   if (query) run(query); else quick();
-  if (address) showToken(detail, address, focus);
+  if (address) showToken(detail, address, focus, { explore });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
   if (!address && !(EXP.view === "explore" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
@@ -4400,7 +4400,7 @@ function riskVerdict(tk, onGo) {
     onclick: onGo || (() => document.querySelector("#drawer .mk-risk")?.scrollIntoView({ behavior: "smooth", block: "start" })) },
     badge(lvl), el("span", { class: "mk-verdict-t", text }), icon("up", 14));
 }
-async function showToken(box, address, focus) {
+async function showToken(box, address, focus, { explore = false } = {}) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
   let tk;
@@ -4491,8 +4491,17 @@ async function showToken(box, address, focus) {
     el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
     steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
     el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
-  const swap = swapForm(tk, swapChat);
-  const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(swap.form) }, icon("swap", 16), "Swap");
+  const swap = swapForm(tk, swapChat, { exploreMint: explore ? address : null });
+  const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => {
+    const wasComparing = swap.setComparing(false);
+    show(swap.form, wasComparing || swap.form.hidden);
+  } }, icon("swap", 16), "Swap");
+  if (explore) box.querySelector(".mk-over").append(el("div", { class: "ex-trade-options" },
+    el("button", { type: "button", class: "btn small", onclick: () => {
+      swap.setComparing(true);
+      show(swap.form, true);
+      swap.form.scrollIntoView({ block: "start" });
+    } }, "Compare trade options")));
   // Leverage runs on Phoenix: the coin's own market when it has one, else any of the others.
   const pm = phxFor(tk);
   const perp = phxForm(pm?.symbol || null, swapChat, tk, pm ? null : `${tk.symbol || "This coin"} isn't on Phoenix, so it can't be traded with leverage. You can still swap it, or trade any Phoenix market below.`);
@@ -4503,8 +4512,8 @@ async function showToken(box, address, focus) {
   const pairs = [[swap.form, swapBtn], [perp.form, tradeBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
   // Every panel has its own close button too.
   for (const [form] of pairs) form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(form) }, icon("x", 18)));
-  const show = (f) => {
-    const open = f.hidden;
+  const show = (f, open = f.hidden) => {
+    if (f !== swap.form || !open) swap.setComparing(false);
     for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
     if (open) (f === alertForm ? steps.querySelector(".on") : f === pinForm ? note : f === perp.form ? perp.amount : swap.amount).focus({ preventScroll: true });
   };
@@ -5018,8 +5027,35 @@ function planChoice(c) {
       el("button", { type: "button", class: "btn small", onclick: go({ plan: c.plan, edit: true }) }, "Edit plan"),
       el("button", { type: "button", class: "btn small", onclick: go({}) }, lev ? "Just trade" : "Just buy")));
 }
+// Official trading pages only. Raydium accepts pair mints, Orca opens its trade page.
+const EXPLORE_VENUES = [
+  { name: "Raydium", dexes: ["raydium", "raydium-clmm", "raydium-cpmm"], route: /raydium/i,
+    url: (input, output) => "https://raydium.io/swap/?" + new URLSearchParams({
+      inputMint: input === SOL_MINT ? "sol" : input, outputMint: output === SOL_MINT ? "sol" : output,
+    }) },
+  { name: "Orca", dexes: ["orca", "orca-whirlpool"], route: /orca|whirlpool/i, url: () => "https://www.orca.so/trade" },
+];
+function exploreVenueOptions(pools, input, output, route = []) {
+  const mint = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  if (!mint.test(input) || !mint.test(output) || input === output) return [];
+  const normalize = (address) => address === "11111111111111111111111111111111" ? SOL_MINT : address;
+  const matching = pools.filter(({ base, quote }) => {
+    const pair = [normalize(base), normalize(quote)];
+    return pair.includes(input) && pair.includes(output);
+  });
+  const options = EXPLORE_VENUES.flatMap((venue) => {
+    const rows = matching.filter(({ dex }) => venue.dexes.includes(dex));
+    if (!rows.length) return [];
+    const reserves = rows.map((p) => num(p.reserveUsd)).filter((n) => n != null && Number.isFinite(n) && n >= 0);
+    return [{ name: venue.name, url: venue.url(input, output), liquidity: reserves.length ? Math.max(...reserves) : null,
+      included: route.some((leg) => venue.route.test(leg)) }];
+  });
+  return options.sort((a, b) => (b.liquidity ?? -1) - (a.liquidity ?? -1));
+}
+
 function swapForm(tk, chat, opts = {}) {
   let asked = true, quote = null, quotedAt = 0, timer = null, seq = 0, picking = null;
+  let comparing = false, selectedRoute = false, pools = null, poolState = "idle";
   // A trade plan rides along with a buy: off unless you add one, or follow a call's plan.
   let plan = opts.plan ? clonePlan(opts.plan) : null, planned = null;
   const baseOf = (a) => ({ address: a, symbol: a === SOL_MINT ? "SOL" : "USDC", decimals: a === SOL_MINT ? 9 : 6, priceUsd: a === USDC_MINT ? "1" : S.sol?.priceUsd, risk: { level: "ok" } });
@@ -5099,16 +5135,24 @@ function swapForm(tk, chat, opts = {}) {
     el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
       ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
 
-  const main = el("div", { class: "ps-main" },
+  const heading = el("h3", { text: "Swap" });
+  const receiveLabel = el("span", { text: "You receive" });
+  const quoteHeading = el("h4", { class: "ps-h", hidden: true, text: "Best quote via Jupiter" });
+  const external = el("section", { class: "ex-venues", hidden: true, "aria-label": "External venues" });
+  const continueBtn = el("button", { type: "button", class: "btn primary", hidden: true, onclick: () => {
+    setComparing(false);
+    (go.disabled ? amount : go).focus({ preventScroll: true });
+  } }, "Continue with Jupiter");
+  const main = el("div", { class: "ps-main" }, quoteHeading,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)),
       el("div", { class: "ps-line" }, amount, payTok), payUsd),
     flip,
-    el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)),
+    el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, receiveLabel, el("span", { class: "ps-lbl-r" }, getBal)),
       el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
-    planBox, dcaBox, status, details, riskBox, go, done,
+    planBox, dcaBox, status, details, riskBox, go, done, continueBtn, external,
     el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
   const pick = el("div", { class: "ps-pick", hidden: true });
-  const form = el("section", { class: "mk-form sw ps", hidden: true }, el("div", { class: "sw-top" }, el("h3", { text: "Swap" }), payFrom), main, pick);
+  const form = el("section", { class: "mk-form sw ps", hidden: true }, el("div", { class: "sw-top" }, heading, payFrom), main, pick);
   amount.addEventListener("input", () => { amount.classList.toggle("ps-long", amount.value.length > 9); requote(); });
   riskOk.addEventListener("change", () => sync());
 
@@ -5127,6 +5171,7 @@ function swapForm(tk, chat, opts = {}) {
     getBal.textContent = hg ? `${compact(hg.amount)} ${get.symbol || ""}` : "";
     half.hidden = max.hidden = !hp;
     drawPlan();
+    if (comparing) { planBox.hidden = true; dcaBox.hidden = true; }
     const v = Number(amount.value.replace(/,/g, ""));
     payUsd.textContent = v && num(pay.priceUsd) ? usd(v * num(pay.priceUsd)) : "";
     // Danger on what you receive: the reasons, and a deliberate tick. Caution: a plain warning.
@@ -5137,6 +5182,11 @@ function swapForm(tk, chat, opts = {}) {
   }
   function sync() {
     const gated = !isBase(get.address) && get.risk?.level === "danger" && !riskOk.checked;
+    if (comparing) {
+      go.disabled = true;
+      continueBtn.disabled = !(num(quote?.outAmount) > 0);
+      return;
+    }
     if (dcaOn && buying()) {
       go.disabled = gated || go.dataset.busy === "1" || !toBase(amount.value, pay.decimals) || !(dcaParts() >= 2);
       go.textContent = go.dataset.busy === "1" ? "Check your wallet…" : `Start: ${dcaParts() >= 2 ? dcaParts() : "?"} parts`;
@@ -5146,48 +5196,103 @@ function swapForm(tk, chat, opts = {}) {
     go.textContent = go.dataset.busy === "1" ? "Check your wallet…" : quote?.transaction ? `Swap ${pay.symbol || ""} for ${get.symbol || ""}` : amount.value.trim() ? "Swap" : "Type an amount";
   }
   function requote() {
-    clearTimeout(timer); quote = null; details.textContent = ""; outAmt.textContent = ""; getUsd.textContent = ""; done.hidden = true; status.textContent = ""; draw();
+    const my = ++seq;
+    clearTimeout(timer); quote = null; selectedRoute = false;
+    quoteHeading.textContent = "Best quote via Jupiter"; details.textContent = ""; outAmt.textContent = ""; getUsd.textContent = ""; done.hidden = true; status.textContent = ""; status.dataset.routeError = ""; draw(); drawVenues();
     if (pay.decimals == null || get.decimals == null) { status.textContent = `Swaps need ${pay.decimals == null ? pay.symbol : get.symbol}'s decimals, and CoinGecko has none for it.`; return; }
     const total = toBase(amount.value, pay.decimals);
-    if (!total) { planned = null; if (amount.value.trim()) status.textContent = "Type an amount, like 0.5"; return; }
+    if (!total) {
+      planned = null;
+      if (amount.value.trim()) status.textContent = "Type an amount, like 0.5";
+      else if (comparing) status.textContent = "Enter an amount to get a Jupiter quote.";
+      return;
+    }
     // With dip steps, only the "now" share is swapped; the rest waits in Jupiter orders.
-    const amt = buying() && dipsIn() ? String((BigInt(total) * BigInt(plan.buys[0].part)) / 100n) : total;
+    const amt = !comparing && buying() && dipsIn() ? String((BigInt(total) * BigInt(plan.buys[0].part)) / 100n) : total;
     planned = { total, now: amt };
     if (amt !== total) status.replaceChildren(el("span", { class: "muted small", text: `Buys ${fmtAmt(amt, pay.decimals)} ${pay.symbol} now. ${fmtAmt(String(BigInt(total) - BigInt(amt)), pay.decimals)} ${pay.symbol} waits for the dips.` }));
     const hp = heldOf(pay);
     if (coins.length && num(amount.value) > (num(hp?.amount) || 0)) status.replaceChildren(el("span", { class: "err small", text: `You have ${compact(hp?.amount || 0)} ${pay.symbol || ""}.` }));
     outAmt.textContent = "…";
-    const my = ++seq;
     timer = setTimeout(async () => {
       try {
         const r = await api("GET", `/api/swap/quote?inputMint=${pay.address}&outputMint=${get.address}&amount=${amt}` + (swapWallet() ? `&walletId=${swapWallet().id}` : ""));
         if (my !== seq) return;
-        quote = r.quote; quotedAt = Date.now();
-        const nIn = Number(fromBase(quote.inAmount ?? amt, pay.decimals)), nOut = Number(fromBase(quote.outAmount, get.decimals));
-        outAmt.textContent = fmtAmt(quote.outAmount, get.decimals);
-        outAmt.classList.toggle("ps-long", outAmt.textContent.length > 9);
-        if (num(get.priceUsd)) getUsd.textContent = usd(nOut * num(get.priceUsd));
-        const row = (k, v, cls) => el("div", { class: "ps-d" + (cls ? " " + cls : "") }, el("span", { text: k }), el("b", { text: v }));
-        const rows = [];
-        if (nIn > 0 && nOut > 0) rows.push(row("Rate", `1 ${pay.symbol} ≈ ${fmtNum(nOut / nIn)} ${get.symbol}`));
-        // What you get against CoinGecko's prices for both coins.
-        if (num(pay.priceUsd) && num(get.priceUsd) && nIn > 0 && nOut > 0) {
-          const gap = ((nOut * num(get.priceUsd)) / (nIn * num(pay.priceUsd)) - 1) * 100;
-          rows.push(row("Price vs market", Math.abs(gap) < 0.05 ? "At market" : `${Math.abs(gap).toFixed(gap > -10 ? 2 : 0)}% ${gap > 0 ? "better" : "worse"}`, gap < -5 ? "warn" : ""));
-        }
-        if (quote.slippageBps != null) rows.push(row("Slippage", `${(quote.slippageBps / 100).toFixed(2)}%`));
-        if (quote.feeBps != null) rows.push(row("Jupiter fee", `${(quote.feeBps / 100).toFixed(2)}%`));
-        rows.push(row("Route", routeText(quote)));
-        details.replaceChildren(...rows, quote.transaction || !quote.taker ? extras() : "");
-        if (!quote.transaction) status.replaceChildren(el("span", { class: "err small", text: quote.errorMessage || (quote.taker ? "Jupiter could not build this swap." : "Connect a wallet to swap.") }));
+        if (comparing && !(num(r.quote?.outAmount) > 0)) throw new Error(r.quote?.errorMessage || "No Jupiter quote for this amount.");
+        quote = r.quote;
+        quotedAt = Date.now();
+        drawQuote();
       } catch (e) { if (my === seq) { outAmt.textContent = ""; status.replaceChildren(el("span", { class: "err small", text: errText(e) })); } }
       sync();
     }, 450);
   }
+  function drawQuote(keepExtras) {
+    quoteHeading.textContent = selectedRoute ? "Selected quote via Jupiter" : "Best quote via Jupiter";
+    const nIn = Number(fromBase(quote.inAmount, pay.decimals)), nOut = Number(fromBase(quote.outAmount, get.decimals));
+    outAmt.textContent = fmtAmt(quote.outAmount, get.decimals);
+    outAmt.classList.toggle("ps-long", outAmt.textContent.length > 9);
+    getUsd.textContent = num(get.priceUsd) ? usd(nOut * num(get.priceUsd)) : "";
+    const row = (k, v, cls) => el("div", { class: "ps-d" + (cls ? " " + cls : "") }, el("span", { text: k }), el("b", { text: v }));
+    const rows = [];
+    if (!comparing && nIn > 0 && nOut > 0) rows.push(row("Rate", `1 ${pay.symbol} ≈ ${fmtNum(nOut / nIn)} ${get.symbol}`));
+    // What you get against CoinGecko's prices for both coins.
+    if (!comparing && num(pay.priceUsd) && num(get.priceUsd) && nIn > 0 && nOut > 0) {
+      const gap = ((nOut * num(get.priceUsd)) / (nIn * num(pay.priceUsd)) - 1) * 100;
+      rows.push(row("Price vs market", Math.abs(gap) < 0.05 ? "At market" : `${Math.abs(gap).toFixed(gap > -10 ? 2 : 0)}% ${gap > 0 ? "better" : "worse"}`, gap < -5 ? "warn" : ""));
+    }
+    const impact = num(quote.priceImpactPct);
+    if (comparing && impact != null && Number.isFinite(impact)) rows.push(row("Price impact", fmtNum(impact * 100) + "%"));
+    if (quote.slippageBps != null) rows.push(row("Slippage", `${(quote.slippageBps / 100).toFixed(2)}%`));
+    if (quote.feeBps != null) rows.push(row("Jupiter fee", `${(quote.feeBps / 100).toFixed(2)}%`));
+    rows.push(row("Route", routeText(quote)));
+    details.replaceChildren(...rows, keepExtras || (quote.transaction || !quote.taker ? extras() : ""));
+    if (!quote.transaction) status.textContent = quote.errorMessage || (quote.taker ? "Jupiter could not build this swap." : "Connect a wallet to swap.");
+    else if (status.dataset.routeError) status.textContent = "";
+    status.dataset.routeError = quote.transaction ? "" : "1";
+    drawVenues();
+    sync();
+  }
+  function drawVenues() {
+    if (!comparing) return;
+    const lead = el("h4", { class: "ps-h", text: "External venues" });
+    const note = (text) => el("p", { class: "muted small", text });
+    if (pay.address !== opts.exploreMint && get.address !== opts.exploreMint) {
+      external.replaceChildren(lead, note("Include the Explore token in your pair to see venue links."));
+      return;
+    }
+    const options = exploreVenueOptions(pools || [], pay.address, get.address, quote?.route);
+    const empty = { loading: "Loading CoinGecko pool data…", error: "CoinGecko pool data is unavailable." }[poolState] || "No supported venue pools found for this pair.";
+    external.replaceChildren(lead, options.length ? note("CoinGecko pool liquidity is market context. Get a live quote for your amount on the venue.") : note(empty),
+      ...options.map((venue, i) => el("div", { class: "ex-venue" },
+        el("div", {}, el("b", { text: "Check live quote on " + venue.name }),
+          venue.liquidity == null ? "" : note(money(venue.liquidity) + " reported pool liquidity"),
+          venue.included ? note("This venue is already in your selected Jupiter route.") :
+            i === 0 && options[1]?.liquidity != null && venue.liquidity > options[1].liquidity ? note("Deepest reported pool among these venues for this pair.") : ""),
+        el("a", { href: venue.url, target: "_blank", rel: "noopener noreferrer", class: "btn small" }, "Open on " + venue.name, icon("out", 13)))));
+  }
+  function setComparing(on) {
+    if (!opts.exploreMint || comparing === on) return false;
+    comparing = on;
+    form.classList.toggle("ex-trade-compare", on);
+    heading.textContent = on ? "Compare trade options" : "Swap";
+    receiveLabel.textContent = on ? "Estimated receive" : "You receive";
+    quoteHeading.hidden = external.hidden = continueBtn.hidden = !on;
+    go.hidden = riskBox.hidden = on;
+    if (on && (poolState === "idle" || poolState === "error")) {
+      poolState = "loading";
+      api("GET", "/api/market/explore/" + encodeURIComponent(opts.exploreMint) + "/trade-pools").then((r) => {
+        pools = r.pools || []; poolState = "ready"; drawVenues();
+      }).catch(() => { poolState = "error"; drawVenues(); });
+    }
+    draw();
+    if (!quote || dipsIn() || (on && !(num(quote.outAmount) > 0))) requote();
+    else drawQuote(details.querySelector(".ps-extra"));
+    return true;
+  }
   // Two checks on demand under the quote: other routes you can pick, and what bigger orders cost.
   function extras() {
     const box = el("div", { class: "ps-more" });
-    const amt = toBase(amount.value, pay.decimals); const forSeq = seq;
+    const amt = quote.inAmount; const forSeq = seq;
     const routesBtn = el("button", { type: "button", class: "link small", onclick: async () => {
       routesBtn.disabled = true; box.replaceChildren(el("p", { class: "muted small", text: "Asking Jupiter for other routes…" }));
       try {
@@ -5199,13 +5304,12 @@ function swapForm(tk, chat, opts = {}) {
         const best = Math.max(...opts.map((o) => Number(o.outAmount)));
         const list = el("div", { class: "ps-routes", role: "radiogroup", "aria-label": "Pick a route" }, ...opts.map((o, i) => {
           const diff = best ? (Number(o.outAmount) / best - 1) * 100 : 0;
-          const on = o.requestId === quote?.requestId || (i === 0 && !opts.some((x) => x.requestId === quote?.requestId));
+          const on = o.requestId === quote?.requestId;
           return el("button", { type: "button", role: "radio", class: "ps-route" + (on ? " on" : ""), "aria-checked": String(on), onclick: () => {
-            quote = o; quotedAt = Date.now(); outAmt.textContent = fmtAmt(o.outAmount, get.decimals);
-            if (num(get.priceUsd)) getUsd.textContent = usd(Number(fromBase(o.outAmount, get.decimals)) * num(get.priceUsd));
+            if (forSeq !== seq) return;
+            quote = o; selectedRoute = i !== 0; quotedAt = Date.now();
             list.querySelectorAll(".ps-route").forEach((b) => { const me = b === list.children[i]; b.classList.toggle("on", me); b.setAttribute("aria-checked", String(me)); });
-            const rr = [...details.querySelectorAll(".ps-d")].find((d) => d.firstChild?.textContent === "Route"); if (rr) rr.lastChild.textContent = routeText(o);
-            sync(); } },
+            drawQuote(details.querySelector(".ps-extra")); } },
             el("span", { class: "grow" }, el("b", { text: routerName(o.router) + (i === 0 ? " · best" : "") }), el("span", { class: "muted small", text: routeText(o) })),
             el("span", { class: "ps-route-r" }, el("b", { text: `${fmtAmt(o.outAmount, get.decimals)} ${get.symbol || ""}` }), el("span", { class: "small" + (diff < -0.5 ? " neg" : " muted"), text: i === 0 ? "most" : `${diff.toFixed(2)}%` })));
         }));
@@ -5289,6 +5393,7 @@ function swapForm(tk, chat, opts = {}) {
     go.dataset.busy = ""; sync();
   }
   async function doSwap() {
+    if (comparing) return;
     if (dcaOn && buying()) return doDca();
     if (!quote?.transaction) return;
     if (Date.now() - quotedAt > 50_000) { requote(); return toast("Price refreshed. Check it and tap again."); }
@@ -5336,7 +5441,7 @@ function swapForm(tk, chat, opts = {}) {
   const setPay = async (x) => { try { const t = x.decimals != null ? x : await swapTok(x.address); if (t.address === get.address) [pay, get] = [get, pay]; else pay = t; amount.value = ""; requote(); amount.focus({ preventScroll: true }); } catch (e) { toast(errText(e)); } };
   // A plan chosen elsewhere, e.g. the one you just pinned with a Buy call.
   const setPlan = (x) => { plan = clonePlan(x); drawPlan(); requote(); };
-  return { form, amount, setMode, setPay, setPlan, skipAsk: () => { asked = false; } };
+  return { form, amount, setMode, setPay, setPlan, setComparing, skipAsk: () => { asked = false; } };
 }
 // ---- Leveraged trading on Jupiter Perps: long or short SOL, ETH and BTC ----
 // Jupiter builds each transaction for the user's own wallet; the wallet signs it here; Maces checks
