@@ -61,6 +61,9 @@ export interface CallRow {
   expiresAt: Date | null;
   /** When the caller was told this call is down 70%; null until then. */
   drawdownAlertedAt: Date | null;
+  /** When the call ended (unpinned or expired), and the price then, for history. */
+  endedAt?: Date | null;
+  priceAtEndUsd?: string | null;
 }
 
 export interface FollowRow {
@@ -451,7 +454,8 @@ export class CallService extends EventEmitter {
       `SELECT c.id::int AS id, c.conversation_id::int AS conversation_id, c.token_address, c.symbol, c.name,
               COALESCE(cm.display_name, c.caller_name) AS caller_name, COALESCE(c.pinned_by, ci.user_id)::int AS caller_user_id,
               c.caller_pn, c.caller_lid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS caller_avatar,
-              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.plan, c.expires_at, c.drawdown_alerted_at
+              c.called_at, c.price_at_call_usd::text AS price, c.risk_level_at_call, c.risk_reasons_at_call, c.direction, c.note, c.plan, c.expires_at, c.drawdown_alerted_at,
+              CASE WHEN c.unpinned_at IS NOT NULL THEN c.unpinned_at WHEN c.expires_at <= now() THEN c.expires_at END AS ended_at, c.price_at_unpin_usd::text AS end_price
        FROM calls c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
@@ -480,7 +484,27 @@ export class CallService extends EventEmitter {
       plan: r.plan ?? null,
       expiresAt: r.expires_at ?? null,
       drawdownAlertedAt: r.drawdown_alerted_at ?? null,
+      endedAt: r.ended_at ?? null,
+      priceAtEndUsd: r.end_price ?? null,
     }));
+  }
+
+  /**
+   * Call history across every chat this person follows, live and ended: their own calls, calls they
+   * took (bought after the call), or other people's calls. Newest first, at most 150.
+   */
+  async history(userId: number, o: { who: "all" | "mine" | "taken" | "friends"; from?: Date | null; to?: Date | null }): Promise<CallRow[]> {
+    const mine = `(c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
+           AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))`;
+    const who = o.who === "mine" ? mine : o.who === "friends" ? `NOT ${mine}`
+      : o.who === "taken" ? "EXISTS (SELECT 1 FROM call_follows cf WHERE cf.call_id = c.id AND cf.user_id = $1)" : "TRUE";
+    const { rows } = await this.db.query<{ id: number }>(
+      `SELECT c.id::int AS id FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       WHERE ${who} AND ($2::timestamptz IS NULL OR c.called_at >= $2) AND ($3::timestamptz IS NULL OR c.called_at <= $3)
+       ORDER BY c.called_at DESC LIMIT 150`,
+      [userId, o.from ?? null, o.to ?? null],
+    );
+    return this.byIds(rows.map((r) => r.id));
   }
 
   private allowLookup(conversationId: number): boolean {

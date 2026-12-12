@@ -546,6 +546,24 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { calls: out, attribution: "Data by CoinGecko" };
   });
 
+  // Call history in every chat you follow: yours, ones you took, or friends', live and ended, by date.
+  app.get<{ Querystring: { who?: string; from?: string; to?: string } }>("/api/me/call-history", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+    const q = z.object({ who: z.enum(["all", "mine", "taken", "friends"]).default("all"), from: day.optional(), to: day.optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Bad filter" });
+    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    const rows = await ctx.calls.history(uid, { who: q.data.who, from: q.data.from ? new Date(q.data.from + "T00:00:00Z") : null, to: q.data.to ? new Date(q.data.to + "T23:59:59Z") : null });
+    const byConvo = new Map<number, CallRow[]>();
+    for (const c of rows) byConvo.set(c.conversationId, [...(byConvo.get(c.conversationId) ?? []), c]);
+    const titles = await chatTitles(uid, [...byConvo.keys()]);
+    const out = [];
+    for (const [cid, calls] of byConvo) for (const c of await shapeCalls(uid, cid, calls)) out.push({ ...c, chat: { id: cid, title: titles.get(cid) ?? "Chat" } });
+    out.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
+    return { calls: out, attribution: "Data by CoinGecko" };
+  });
+
   // General Overview: your call record over 30 days, in total and per chat.
   app.get("/api/me/record", async (req, reply) => {
     const uid = requireUser(req, reply);
@@ -613,7 +631,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
 
     const out = [];
     for (const c of calls) {
-      const now = prices.get(c.tokenAddress) ?? null;
+      // An ended call is scored at its price when it ended, so its result can't drift afterwards.
+      const ended = !!c.endedAt;
+      const now = ended && c.priceAtEndUsd ? c.priceAtEndUsd : prices.get(c.tokenAddress) ?? null;
       const followers = [];
       for (const f of follows.filter((f) => f.callId === c.id)) {
         if (!(await seeable(f.userId, c.tokenAddress))) continue;
@@ -642,6 +662,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         plan: c.plan ? upgradePlan(c.plan) : null,
         expiresAt: c.expiresAt,
         drawdownAlertedAt: c.drawdownAlertedAt,
+        endedAt: c.endedAt ?? null,
         followers,
       });
     }

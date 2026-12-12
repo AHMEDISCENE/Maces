@@ -134,6 +134,14 @@ run("gifs", () => {
     await db.query("UPDATE message_pins SET expires_at = now() - interval '1 minute' WHERE message_id = $1", [msg]);
     expect((await get("Ada", `/api/conversations/${conv}/messages`)).json().pins).toEqual([]);
   });
+  it("checks filters on call history, P&L dates and trade history", async () => {
+    expect((await get("Ada", "/api/me/call-history?who=taken&from=2026-01-01")).statusCode).toBe(200);
+    expect((await get("Ada", "/api/me/call-history?who=everyone")).statusCode).toBe(400);
+    expect((await get("Ada", "/api/me/pnl?from=2020-01-01")).statusCode).toBe(400); // over a year back
+    expect((await get("Ada", "/api/me/pnl?from=2026-12-10&to=2026-12-01")).statusCode).toBe(400); // start after end
+    expect((await get("Ada", "/api/me/activity?from=bad")).statusCode).toBe(400);
+    expect((await get("Ada", "/api/me/activity?from=2026-11-01")).json().activity).toEqual([]);
+  });
   it("shows reactions grouped by emoji, one per person, and checks before reacting", async () => {
     const conv = (await db.query("SELECT id::int AS id FROM conversations WHERE external_id = '1203630009@g.us'")).rows[0].id;
     const msg = (await db.query("INSERT INTO messages (conversation_id, wa_id, body, kind, sent_at) VALUES ($1,'SAMPLER1','Sample text to react to','text', now()) RETURNING id::int AS id", [conv])).rows[0].id;

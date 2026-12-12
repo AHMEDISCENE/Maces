@@ -25,6 +25,11 @@ export const RANGES: Record<PnlRange, { ms: number; frame: HistoryFrame }> = {
 const SOL = KNOWN_TOKENS.SOL!;
 const STABLE = new Set([KNOWN_TOKENS.USDC!, KNOWN_TOKENS.USDT!]);
 /** Native SOL and wrapped SOL are the same money: one line, priced as SOL. */
+/** A custom span: from a start day to an end day, at most a year back (candles reach a year). */
+export interface Span { from: number; to: number }
+export function frameFor(spanMs: number): HistoryFrame {
+  return spanMs <= 86400_000 ? "1d" : spanMs <= 7 * 86400_000 ? "1w" : spanMs <= 30 * 86400_000 ? "1m" : spanMs <= 90 * 86400_000 ? "3m" : "1y";
+}
 export const mintOf = (a: string) => (a === NATIVE_SOL ? SOL : a);
 
 export interface Candle { t: number; c: number }
@@ -118,8 +123,11 @@ export class PnlHistory {
   private cache = new Map<string, { at: number; value: unknown }>();
   constructor(private readonly db: Db, private readonly prices: PriceSource, private readonly now: () => number = Date.now) {}
 
-  private async series(walletIds: number[], range: PnlRange, portfolio: PortfolioView, exclude: Set<string>): Promise<Point[]> {
-    const start = this.now() - RANGES[range].ms;
+  private async series(walletIds: number[], range: PnlRange | Span, portfolio: PortfolioView, exclude: Set<string>): Promise<Point[]> {
+    const custom = typeof range === "object";
+    const start = custom ? range.from : this.now() - RANGES[range].ms;
+    // Candles always run up to now, so the frame follows the distance from the start to now.
+    const frame = custom ? frameFor(this.now() - start) : RANGES[range].frame;
     const holdings = new Map<string, number>();
     for (const h of portfolio.holdings) if (!h.likelySpam) holdings.set(mintOf(h.address), (holdings.get(mintOf(h.address)) ?? 0) + Number(h.amount));
     const { rows } = await this.db.query<{ at: Date; from_token: string; to_token: string; from_amount: string; to_amount: string }>(
@@ -132,15 +140,16 @@ export class PnlHistory {
     const want = [...new Set([...byValue, ...swaps.flatMap((s) => [s.to, s.from])])].filter((a) => !STABLE.has(a)).slice(0, 10);
     const prices = new Map<string, Candle[]>();
     await Promise.all(want.map(async (a) => {
-      const c = await this.prices.history(a, RANGES[range].frame).catch(() => []);
+      const c = await this.prices.history(a, frame).catch(() => []);
       prices.set(a, c.filter((x) => Number.isFinite(x.c) && x.c > 0).sort((x, y) => x.t - y.t));
     }));
-    return buildHistory({ now: this.now(), startMs: start, holdings, swaps, prices });
+    const pts = buildHistory({ now: this.now(), startMs: start, holdings, swaps, prices });
+    return custom ? pts.filter((p) => p.t <= range.to) : pts;
   }
 
   /** The graph for a range, the day streaks over the last 30 days, and coin stats. Cached 5 minutes. */
-  async forWallet(walletIds: number[], range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
-    const key = `${walletIds.join("+")}:${range}:${[...exclude].sort().join(",")}`;
+  async forWallet(walletIds: number[], range: PnlRange | Span, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
+    const key = `${walletIds.join("+")}:${typeof range === "object" ? `${range.from}-${range.to}` : range}:${[...exclude].sort().join(",")}`;
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < 5 * 60_000) return hit.value as Awaited<ReturnType<PnlHistory["build"]>>;
     const value = await this.build(walletIds, range, portfolio, stats, exclude);
@@ -149,12 +158,14 @@ export class PnlHistory {
     return value;
   }
 
-  private async build(walletIds: number[], range: PnlRange, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
+  private async build(walletIds: number[], range: PnlRange | Span, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
     const points = await this.series(walletIds, range, portfolio, exclude);
     const month = range === "30d" ? points : await this.series(walletIds, "30d", portfolio, exclude);
     const first = points[0]?.v ?? 0, last = points.at(-1)?.v ?? 0;
     return {
-      range,
+      range: typeof range === "object" ? "custom" : range,
+      from: typeof range === "object" ? new Date(range.from).toISOString() : null,
+      to: typeof range === "object" ? new Date(range.to).toISOString() : null,
       points: points.map((p) => ({ t: new Date(p.t).toISOString(), v: p.v.toFixed(2) })),
       startValueUsd: first.toFixed(2),
       endValueUsd: last.toFixed(2),

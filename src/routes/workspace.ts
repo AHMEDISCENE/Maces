@@ -11,7 +11,7 @@ import type { CallService } from "../calls/service.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { EXPLORE_TABS, EXPLORE_WINDOWS, MarketService, RateLimited, type ExploreTab, type ExploreWindow, type Timeframe } from "../market/service.js";
-import { PnlHistory } from "../portfolio/history.js";
+import { PnlHistory, type PnlRange, type Span } from "../portfolio/history.js";
 import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, type RiskResult } from "../risk/rules.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
@@ -55,12 +55,36 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   const history = ctx.market ? new PnlHistory(db, ctx.market) : null;
 
   // P&L over a range, day streaks and coin stats, under the same sharing rules as the portfolio.
-  app.get<{ Params: { id: string; userId: string }; Querystring: { range?: string } }>("/api/conversations/:id/members/:userId/pnl", async (req, reply) => {
+  // A quick range, or from/to days (YYYY-MM-DD, the end day included, at most a year back).
+  const pnlQuery = z.object({ range: z.enum(["24h", "7d", "30d", "90d", "all"]).default("30d"),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+  function spanOf(q: z.infer<typeof pnlQuery>): PnlRange | Span | null {
+    if (!q.from) return q.range;
+    const from = Date.parse(q.from + "T00:00:00Z"), now = Date.now();
+    const to = Math.min(now, q.to ? Date.parse(q.to + "T23:59:59Z") : now);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to || from < now - 366 * 86400_000) return null;
+    return { from, to };
+  }
+  app.get<{ Querystring: { range?: string; from?: string; to?: string } }>("/api/me/pnl", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const q = pnlQuery.safeParse(req.query);
+    const span = q.success ? spanOf(q.data) : null;
+    if (!span) return reply.code(400).send({ error: "Pick dates within the last year, the start before the end" });
+    if (!history) return reply.code(503).send({ error: "Market data is not available on this server" });
+    const wallets = await sharing.activeWallets(uid);
+    const portfolio = wallets.length ? await sharing.myPortfolio(uid) : null;
+    if (!portfolio) return reply.code(404).send({ error: "No portfolio yet" });
+    const stats = await sharing.pnlStats(wallets, new Set());
+    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, new Set())), attribution: "Data by CoinGecko" };
+  });
+  app.get<{ Params: { id: string; userId: string }; Querystring: { range?: string; from?: string; to?: string } }>("/api/conversations/:id/members/:userId/pnl", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }).safeParse(req.params);
-    const q = z.object({ range: z.enum(["24h", "7d", "30d", "90d", "all"]).default("30d") }).safeParse(req.query);
-    if (!p.success || !q.success) return reply.code(400).send({ error: "Bad request" });
+    const q = pnlQuery.safeParse(req.query);
+    const span = q.success ? spanOf(q.data) : null;
+    if (!p.success || !span) return reply.code(400).send({ error: "Pick dates within the last year, the start before the end" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     if (!history) return reply.code(503).send({ error: "Market data is not available on this server" });
     const { vis, portfolio, wallets, exclude } = await sharing.portfolioFor(uid, p.data.userId, p.data.id);
@@ -68,7 +92,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!portfolio || !wallets?.length) return reply.code(404).send({ error: "No portfolio yet" });
     const ex = exclude ?? new Set<string>();
     const stats = await sharing.pnlStats(wallets, ex);
-    return { ...(await history.forWallet(wallets.map((w) => w.id), q.data.range, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
+    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
   });
 
   function marketOr503(reply: FastifyReply): MarketService | null {
@@ -272,23 +296,27 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // General Overview: your own trades, from every wallet you switched on.
-  app.get("/api/me/activity", async (req, reply) => {
+  // Your own trades. Without dates: the last two weeks. With from/to days: up to 200 trades in that span.
+  app.get<{ Querystring: { from?: string; to?: string } }>("/api/me/activity", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    return shapeActivity(uid, new Map([[uid, { name: null, hidden: new Set<string>() }]]));
+    const q = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({ error: "Bad dates" });
+    const span = q.data.from ? { from: new Date(q.data.from + "T00:00:00Z"), to: new Date((q.data.to ?? new Date().toISOString().slice(0, 10)) + "T23:59:59Z") } : null;
+    return shapeActivity(uid, new Map([[uid, { name: null, hidden: new Set<string>() }]]), span);
   });
 
   /** Recent trades of the people in `visible`, newest first, each with the token's risk at the time. */
-  async function shapeActivity(uid: number, visible: Map<number, { name: string | null; hidden: Set<string> }>) {
+  async function shapeActivity(uid: number, visible: Map<number, { name: string | null; hidden: Set<string> }>, span: { from: Date; to: Date } | null = null) {
     if (!visible.size) return { activity: [], attribution: "Data by CoinGecko" };
 
     const { rows } = await db.query(
       `SELECT t.id, w.user_id::int AS user_id, t.block_time, t.kind, t.from_token, t.to_token, t.from_amount::text AS from_amount,
               t.to_amount::text AS to_amount, t.volume_usd::text AS volume_usd
        FROM trades t JOIN wallets w ON w.id = t.wallet_id
-       WHERE w.user_id = ANY($1) AND t.block_time > now() - ($2 || ' days')::interval
-       ORDER BY t.block_time DESC LIMIT 40`,
-      [[...visible.keys()], String(ACTIVITY_DAYS)],
+       WHERE w.user_id = ANY($1) AND ${span ? "t.block_time BETWEEN $2 AND $3" : "t.block_time > now() - ($2 || ' days')::interval"}
+       ORDER BY t.block_time DESC LIMIT ${span ? 240 : 40}`,
+      span ? [[...visible.keys()], span.from, span.to] : [[...visible.keys()], String(ACTIVITY_DAYS)],
     );
     const items = rows
       .map((r) => {
@@ -299,7 +327,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
         return { r, token, amount: token === r.to_token ? r.to_amount : r.from_amount, side: token === r.to_token ? "bought" : "sold" };
       })
       .filter((x) => !visible.get(x.r.user_id)!.hidden.has(x.token))
-      .slice(0, 20);
+      .slice(0, span ? 200 : 20);
 
     const tokens = [...new Set(items.map((i) => i.token))];
     const info = await latestInfo(tokens);

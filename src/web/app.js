@@ -2903,7 +2903,7 @@ const ICONS = {
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
-  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], smile: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], calendar: ["M8 2v4", "M16 2v4", "M3 10h18", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"], filter: ["M3 5h18", "M6 12h12", "M10 19h4"], smile: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"], info: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M12 16v-4", "M12 8h.01"], expand: ["M15 3h6v6", "M9 21H3v-6", "m21 3-7 7", "m3 21 7-7"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -3703,7 +3703,36 @@ document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { if (!$
 // ---- Member holdings: P&L over a range, stats, holdings, share ----
 const PNL_RANGES = [["24h", "24H"], ["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["all", "All"]];
 const RANGE_WORDS = { "24h": "24 hours", "7d": "7 days", "30d": "30 days", "90d": "90 days", all: "year" };
-S.pnlRange = "30d";
+S.pnlRange = "30d"; S.pnlFrom = ""; S.pnlTo = "";
+// Dates as YYYY-MM-DD in the person's own time zone (what a date field gives).
+const dayStr = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
+const dayLabel = (s2) => new Date(s2 + "T12:00:00").toLocaleDateString([], { month: "short", day: "numeric", year: new Date(s2).getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+// "last 30 days", or "Mar 1 to Mar 9" for picked dates.
+function rangePhrase(st) { return st.range === "custom" ? `${dayLabel(st.from)} to ${dayLabel(st.to || dayStr(Date.now()))}` : `last ${RANGE_WORDS[st.range] || st.range}`; }
+function rangeQs(st) { return st.range === "custom" ? `from=${st.from}&to=${st.to || dayStr(Date.now())}` : `range=${st.range}`; }
+/**
+ * Quick picks plus "Dates": a from/to pair (at most a year back, the end day included).
+ * st is { range, from, to }; onChange(st) runs with the new choice.
+ */
+function rangeBar(st, onChange, quick = PNL_RANGES) {
+  const wrap = el("div", { class: "rbar" });
+  const today = dayStr(Date.now()), yearAgo = dayStr(Date.now() - 365 * 86400_000);
+  const from = el("input", { type: "date", class: "rb-d", min: yearAgo, max: today, value: st.from || dayStr(Date.now() - 30 * 86400_000), "aria-label": "From" });
+  const to = el("input", { type: "date", class: "rb-d", min: yearAgo, max: today, value: st.to || today, "aria-label": "To" });
+  const err = el("span", { class: "err small", hidden: true });
+  const custom = el("div", { class: "rb-custom", hidden: st.range !== "custom" }, from, el("span", { class: "muted small", text: "to" }), to,
+    el("button", { type: "button", class: "btn small primary", text: "Apply", onclick: () => {
+      if (!from.value || (to.value && from.value > to.value)) { err.hidden = false; err.textContent = "The start must be before the end"; return; }
+      err.hidden = true; onChange({ range: "custom", from: from.value, to: to.value || today });
+    } }), err);
+  const seg = el("div", { class: "seg pnl-seg", role: "group", "aria-label": "Date range" },
+    ...quick.map(([k, label]) => el("button", { type: "button", class: st.range === k ? "on" : "", "aria-pressed": String(st.range === k), text: label,
+      onclick: () => { if (st.range !== k) onChange({ range: k, from: "", to: "" }); } })),
+    el("button", { type: "button", class: "rb-dates" + (st.range === "custom" ? " on" : ""), "aria-expanded": String(!custom.hidden), "aria-label": "Pick dates", title: "Pick dates",
+      onclick: (ev) => { custom.hidden = !custom.hidden; ev.currentTarget.setAttribute("aria-expanded", String(!custom.hidden)); if (!custom.hidden) from.focus(); } }, icon("calendar", 15)));
+  wrap.append(seg, custom);
+  return wrap;
+}
 function mult(x) { if (x == null || !Number.isFinite(Number(x))) return "—"; const n = Number(x); return (n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(2)).replace(/\.?0+$/, (m) => (m.startsWith(".") ? "" : m)) + "x"; }
 function multCls(x) { const n = Number(x); return !Number.isFinite(n) || x == null ? "" : n > 1.0005 ? "win" : n < 0.9995 ? "loss" : ""; }
 function signedUsd(v) { const n = Number(v); if (!Number.isFinite(n)) return "—"; return (n > 0 ? "+" : n < 0 ? "−" : "") + usd(Math.abs(n)); }
@@ -3735,7 +3764,7 @@ function pnlChart(points) {
     const d = new Date(p.t); const ch = vals[i] - vals[0];
     tip.hidden = false; tip.textContent = "";
     tip.append(el("b", { text: usd(vals[i]) }), el("span", { class: ch >= 0 ? "win" : "loss", text: ` ${signedUsd(ch)}` }),
-      el("small", { text: d.toLocaleString([], S.pnlRange === "24h" || S.pnlRange === "7d" ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", year: "numeric" }) }));
+      el("small", { text: d.toLocaleString([], new Date(points.at(-1).t) - new Date(points[0].t) <= 8 * 86400_000 ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", year: "numeric" }) }));
     tip.style.left = Math.min(r.width - 150, Math.max(0, fx * r.width - 75)) + "px";
   };
   svg.addEventListener("pointermove", at); svg.addEventListener("pointerdown", at);
@@ -3754,7 +3783,7 @@ const whose = (m) => (m.isYou ? "My" : `${m.name || "A member"}'s`);
 function quotePortfolio(m, p, h) {
   const total = num(p.totalValueUsd) || 1;
   const top = [...p.holdings].sort((a, b) => num(b.valueUsd) - num(a.valueUsd)).slice(0, 3).map((x) => `${x.symbol} ${Math.round((num(x.valueUsd) / total) * 100)}%`);
-  const bits = [h && h.changePct != null ? `${signPct(h.changePct)} over ${RANGE_WORDS[S.pnlRange]}` : null, top.length ? "top " + top.join(", ") : null].filter(Boolean);
+  const bits = [h && h.changePct != null ? `${signPct(h.changePct)} · ${rangePhrase({ range: S.pnlRange, from: S.pnlFrom, to: S.pnlTo })}` : null, top.length ? "top " + top.join(", ") : null].filter(Boolean);
   closeDrawer(); setQuote(`📊 ${whose(m)} portfolio · ${bits.join(" · ") || "shared in Maces"}`);
 }
 function quoteHolding(m, x, share) {
@@ -3779,12 +3808,10 @@ async function openHoldings(m) {
   let h = null;
   const draw = () => {
     hero.textContent = "";
-    const seg = el("div", { class: "seg pnl-seg", role: "group", "aria-label": "Date range" },
-      ...PNL_RANGES.map(([r, label]) => el("button", { type: "button", class: S.pnlRange === r ? "on" : "", "aria-pressed": String(S.pnlRange === r), text: label,
-        onclick: () => { if (S.pnlRange === r) return; S.pnlRange = r; load(); } })));
+    const seg = rangeBar({ range: S.pnlRange, from: S.pnlFrom, to: S.pnlTo }, (st) => { S.pnlRange = st.range; S.pnlFrom = st.from; S.pnlTo = st.to; load(); });
     const top = el("div", { class: "pnl-top" },
       el("div", { class: "pnl-fig" },
-        el("span", { class: "pt-k", text: `P&L · last ${RANGE_WORDS[S.pnlRange]}` }),
+        el("span", { class: "pt-k", text: `P&L · ${rangePhrase({ range: S.pnlRange, from: S.pnlFrom, to: S.pnlTo })}` }),
         h ? el("div", { class: "pnl-big " + multCls(h.multiple) }, el("b", { text: mult(h.multiple) }),
           el("span", { text: h.changePct == null ? "" : `${signedUsd(h.changeUsd)} · ${Number(h.changePct) > 0 ? "+" : ""}${Number(h.changePct).toFixed(1)}%` }))
           : el("div", { class: "pnl-big" }, el("b", { class: "muted", text: h === null ? "…" : "—" }))),
@@ -3810,15 +3837,15 @@ async function openHoldings(m) {
   };
   const load = async () => {
     h = null; draw(); drawHoldings();
-    const want = S.pnlRange;
-    try { const r = await api("GET", `/api/conversations/${S.convoId}/members/${m.userId}/pnl?range=${want}`); if (want !== S.pnlRange) return; h = r; }
-    catch { if (want !== S.pnlRange) return; h = undefined; }
+    const want = rangeQs({ range: S.pnlRange, from: S.pnlFrom, to: S.pnlTo }), cur = () => rangeQs({ range: S.pnlRange, from: S.pnlFrom, to: S.pnlTo });
+    try { const r = await api("GET", `/api/conversations/${S.convoId}/members/${m.userId}/pnl?${want}`); if (want !== cur()) return; h = r; }
+    catch (e) { if (want !== cur()) return; h = undefined; if (S.pnlRange === "custom") toast(errText(e)); }
     draw();
   };
-  const since = () => new Date(Date.now() - { "24h": 1, "7d": 7, "30d": 30, "90d": 90, all: 365 }[S.pnlRange] * 86400_000).toISOString();
+  const since = () => S.pnlRange === "custom" ? new Date(S.pnlFrom + "T00:00:00").toISOString() : new Date(Date.now() - { "24h": 1, "7d": 7, "30d": 30, "90d": 90, all: 365 }[S.pnlRange] * 86400_000).toISOString();
   const drawHoldings = () => {
     hold.textContent = "";
-    hold.append(el("div", { class: "pnl-h" }, el("h3", { text: "Holdings" }), el("span", { class: "muted small", text: `${p.holdings.length} token${p.holdings.length === 1 ? "" : "s"} · graphs over ${RANGE_WORDS[S.pnlRange]}` })));
+    hold.append(el("div", { class: "pnl-h" }, el("h3", { text: "Holdings" }), el("span", { class: "muted small", text: `${p.holdings.length} token${p.holdings.length === 1 ? "" : "s"} · graphs ${S.pnlRange === "custom" ? "since " + dayLabel(S.pnlFrom) : "over " + RANGE_WORDS[S.pnlRange]}` })));
     const list = el("ul", { class: "hl" });
     const total = num(p.totalValueUsd) || 1;
     for (const x of p.holdings) {
@@ -3881,7 +3908,7 @@ function drawShareCard(h, name) {
   for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(15,27,42,${Math.random() * 0.05})`; g.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4); }
   const font = (w, s) => `${w} ${s}px Inter, "Helvetica Neue", Arial, sans-serif`;
   g.fillStyle = ink; g.font = font(700, 26); g.textBaseline = "alphabetic";
-  g.fillText(`${(name || "MY").toUpperCase()} · SOLANA P&L · LAST ${RANGE_WORDS[h.range].toUpperCase()}`, 72, 92);
+  g.fillText(`${(name || "MY").toUpperCase()} · SOLANA P&L · ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) }).toUpperCase()}`, 72, 92);
   // The multiple, sized to leave room for the line on its right
   let fs = 250; g.font = font(900, fs);
   while (g.measureText(mult(h.multiple)).width > 560 && fs > 120) { fs -= 10; g.font = font(900, fs); }
@@ -3908,7 +3935,7 @@ function drawShareCard(h, name) {
   return c;
 }
 function shareText(h) {
-  return `${mult(h.multiple)} on my Solana bag over the last ${RANGE_WORDS[h.range]}${h.best ? `. Best coin: ${h.best.symbol} ${mult(h.best.multiple)}` : ""}. Tracked with Maces ${location.origin}`;
+  return `${mult(h.multiple)} on my Solana bag, ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) })}${h.best ? `. Best coin: ${h.best.symbol} ${mult(h.best.multiple)}` : ""}. Tracked with Maces ${location.origin}`;
 }
 async function openShareCard(m, h) {
   const canvas = drawShareCard(h, (m.name || "").split(" ")[0]);
@@ -3923,7 +3950,7 @@ async function openShareCard(m, h) {
   const m2 = $("modal"); m2.textContent = "";
   const box = el("div", { class: "card share-card" }); m2.append(box);
   box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "Multiples only, like 1.35x. No dollar amounts, no wallet address.")), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
-    el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} over the last ${RANGE_WORDS[h.range]}` }),
+    el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) })}` }),
     el("div", { class: "share-acts" },
       el("button", { type: "button", class: "btn share-x", onclick: async () => {
         if (canFiles) { try { await navigator.share({ files: [file], text }); return; } catch { /* cancelled */ } }
@@ -5786,22 +5813,25 @@ async function loadMyPortfolio() {
 }
 
 // ---- Your portfolio, in full ----
-// Everything about your own wallets in one place: total, allocation, what stands out, every coin,
-// each wallet, how you compare with friends who share with you, and your latest trades.
+// Everything about your own wallets in one place: total, P&L over any dates, allocation, every coin
+// (filter and sort), each wallet, how you compare with friends, call history and trade history.
 const ME_COLORS = ["#2f6fb2", "#0f8f86", "#7b5cc4", "#3d8fd9", "#5a6b7d", "#9aa9b6"];
+S.mePnl = { range: "30d", from: "", to: "" };
+S.meCoins = { show: "all", sort: "value" };
+S.meCalls = { who: "all", range: "30d", from: "", to: "" };
+S.meActs = { side: "all", range: "30d", from: "", to: "" };
+const addrOf = (x) => (x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address);
 async function loadMeFull() {
   const box = $("me-full");
   if (!box.childElementCount) box.replaceChildren(el("p", { class: "muted small me-load", text: "Loading your portfolio…" }));
   const ws = (S.me?.wallets || []).filter((w) => w.enabled !== false);
-  const [pf, perW, act, friends] = await Promise.all([
+  const [pf, perW] = await Promise.all([
     api("GET", "/api/me/portfolio").then((r) => r.portfolio).catch((e) => ({ error: e })),
     ws.length > 1 ? Promise.all(ws.map((w) => api("GET", `/api/wallets/${w.id}/portfolio`).then((v) => ({ w, v })).catch(() => ({ w, v: null })))) : Promise.resolve([]),
-    api("GET", "/api/me/activity").then((r) => r.activity).catch(() => []),
-    meFriends(),
   ]);
   if (!isMe() || !ovAll()) return;
   if (pf?.error) { box.replaceChildren(el("p", { class: "err small", text: errText(pf.error) })); return; }
-  box.replaceChildren(...meSections(pf, perW, act, friends));
+  box.replaceChildren(...meSections(pf, perW));
 }
 // Friends who share with you, from your chats (one row per person, their biggest view).
 async function meFriends() {
@@ -5816,9 +5846,29 @@ async function meFriends() {
   }).catch(() => {})));
   return [...out.values()];
 }
-function meSections(p, perW, act, friends) {
-  const card = (title, tip, ...kids) => el("section", { class: "card me-card" }, el("div", { class: "me-h" }, el("h3", { text: title }), tip ? infoDot(title, tip) : ""), ...kids);
-  if (!p) return [card("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
+const meCard = (title, tip, ...kids) => el("section", { class: "card me-card" }, el("div", { class: "me-h" }, el("h3", { text: title }), tip ? infoDot(title, tip) : ""), ...kids);
+const chip = (label, on, onclick) => el("button", { type: "button", class: "me-chip" + (on ? " on" : ""), "aria-pressed": String(on), text: label, onclick });
+// Donut: share of value per coin, one hue per coin in a fixed order, a 2px surface gap between slices.
+function meDonut(segs, total) {
+  const R = 54, r = 34, C = 64, svg = svgEl("svg", { viewBox: "0 0 128 128", width: 128, height: 128, class: "me-pie", "aria-hidden": "true" });
+  let a0 = -Math.PI / 2;
+  const tip = el("div", { class: "me-pie-tip", hidden: true });
+  const center = el("div", { class: "me-pie-c" }, el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "total" }));
+  for (const g of segs) {
+    const sweep = Math.max(0.0001, (g.pct / 100) * Math.PI * 2), a1 = a0 + sweep, big = sweep > Math.PI ? 1 : 0;
+    const p = (rad, a) => `${(C + rad * Math.cos(a)).toFixed(2)} ${(C + rad * Math.sin(a)).toFixed(2)}`;
+    const d = segs.length === 1 ? `M${C} ${C - R} A${R} ${R} 0 1 1 ${C - 0.01} ${C - R} L${C - 0.01} ${C - r} A${r} ${r} 0 1 0 ${C} ${C - r} Z`
+      : `M${p(R, a0)} A${R} ${R} 0 ${big} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${big} 0 ${p(r, a0)} Z`;
+    const path = svgEl("path", { d, fill: g.color, class: "me-slice" });
+    path.addEventListener("pointerenter", () => { center.replaceChildren(el("b", { text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` }), el("small", { class: "muted", text: g.label })); });
+    path.addEventListener("pointerleave", () => { center.replaceChildren(el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "total" })); });
+    svg.append(path);
+    a0 = a1;
+  }
+  return el("div", { class: "me-pie-wrap" }, svg, center, tip);
+}
+function meSections(p, perW) {
+  if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
     el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
   const coins = p.holdings.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
   const total = num(p.totalValueUsd) || 0;
@@ -5831,24 +5881,51 @@ function meSections(p, perW, act, friends) {
   const withChg = coins.filter((x) => num(x.change24hPct) != null);
   const best = withChg.reduce((a, x) => (!a || num(x.change24hPct) > num(a.change24hPct) ? x : a), null);
   const worst = withChg.reduce((a, x) => (!a || num(x.change24hPct) < num(a.change24hPct) ? x : a), null);
+  const signed = (v) => `${v < 0 ? "−" : "+"}${usd(Math.abs(v))}`;
 
   // 1. The total
   const hero = el("section", { class: "card me-hero" },
     el("div", { class: "me-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "note-priv" }, icon("lock", 12), "Only you see this")),
     el("div", { class: "me-total" }, el("span", { class: "me-big", text: usd(total) }),
       el("span", { class: "me-chgs" },
-        d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: `${d24 < 0 ? "−" : "+"}${usd(Math.abs(d24))}` }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today" })) : "",
-        p.unrealizedPnlPct != null ? el("span", { class: "me-chg" }, el("b", { class: num(p.unrealizedPnlUsd) < 0 ? "neg" : "", text: `${num(p.unrealizedPnlUsd) < 0 ? "−" : "+"}${usd(Math.abs(num(p.unrealizedPnlUsd)))}` }), " ", pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : "")),
+        d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: signed(d24) }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today" })) : "",
+        p.unrealizedPnlPct != null ? el("span", { class: "me-chg" }, el("b", { class: num(p.unrealizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.unrealizedPnlUsd)) }), " ", pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : "",
+        p.realizedPnlUsd != null && num(p.realizedPnlUsd) ? el("span", { class: "me-chg" }, el("b", { class: num(p.realizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.realizedPnlUsd)) }), el("small", { class: "muted", text: " taken as profit" })) : "")),
     el("p", { class: "small me-risk lvl-" + p.level, text: `${LEVEL[p.level] || p.level} · ${p.summary}` }));
 
-  // 2. Allocation: the five biggest coins, then everything else
-  const top = coins.slice(0, 5), restPct = Math.max(0, 100 - top.reduce((t, x) => t + share(x), 0));
-  const segs = [...top.map((x, i) => ({ label: x.symbol, pct: share(x), color: ME_COLORS[i] })), ...(restPct >= 0.5 && coins.length > 5 ? [{ label: "Other", pct: restPct, color: ME_COLORS[5] }] : [])];
-  const alloc = coins.length ? card("Where your money is", "Share of your total value in each coin. Spam and dust are left out.",
-    el("div", { class: "me-bar", role: "img", "aria-label": segs.map((g) => `${g.label} ${Math.round(g.pct)}%`).join(", ") }, ...segs.map((g) => el("i", { style: `flex:${Math.max(g.pct, 0.6)};background:${g.color}`, title: `${g.label} ${g.pct.toFixed(1)}%` }))),
-    el("ul", { class: "me-legend" }, ...segs.map((g) => el("li", {}, el("i", { style: `background:${g.color}` }), el("b", { text: g.label }), el("span", { class: "muted", text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` }))))) : "";
+  // 2. P&L over a quick range or picked dates
+  const pnlBox = el("div", { class: "me-pnl" });
+  const pnl = meCard("Profit and loss", "Your wallets' value over time, rebuilt from your swaps and CoinGecko prices. Transfers in or out are not counted, so a deposit doesn't look like a gain. Pick a range or your own dates (up to a year back).", pnlBox);
+  const drawPnl = async () => {
+    const st = S.mePnl;
+    const bar = rangeBar(st, (n) => { S.mePnl = n; drawPnl(); });
+    pnlBox.replaceChildren(bar, el("div", { class: "pnl-chart pnl-wait", "aria-hidden": "true" }));
+    let h;
+    try { h = await api("GET", `/api/me/pnl?${rangeQs(st)}`); } catch (e) { if (st !== S.mePnl) return; pnlBox.replaceChildren(bar, el("p", { class: "muted small", text: errText(e) })); return; }
+    if (st !== S.mePnl) return;
+    const up = num(h.changeUsd) >= 0;
+    pnlBox.replaceChildren(
+      el("div", { class: "me-pnl-top" }, el("span", { class: "muted small", text: rangePhrase(st) }),
+        el("b", { class: "me-pnl-big " + (h.changePct == null ? "" : up ? "win" : "loss"), text: h.changePct == null ? "—" : `${signedUsd(h.changeUsd)} · ${num(h.changePct) > 0 ? "+" : ""}${num(h.changePct).toFixed(1)}%` }),
+        h.multiple != null ? el("span", { class: "muted small", text: `${mult(h.multiple)} · ${usd(h.startValueUsd, { whole: true })} to ${usd(h.endValueUsd, { whole: true })}` }) : ""),
+      bar, pnlChart(h.points),
+      el("div", { class: "pnl-tiles me-pnl-tiles" },
+        statTile("Green-day streak", `${h.streak.current} day${h.streak.current === 1 ? "" : "s"}`, `Best ${h.streak.best} · ${h.streak.green} of last ${h.streak.days} days green`, h.streak.current > 0 ? "win" : ""),
+        statTile("Win rate", h.winRate ? `${h.winRate.pct}%` : "—", h.winRate ? `${h.winRate.wins} of ${h.winRate.closed} sold coins in profit` : "nothing sold yet"),
+        statTile("Best coin", h.best ? `${h.best.symbol} ${mult(h.best.multiple)}` : "—", h.best ? "price now over your average buy" : "no buys recorded", multCls(h.best?.multiple)),
+        statTile("Biggest win", h.biggestWin ? h.biggestWin.symbol : "—", h.biggestWin ? signedUsd(h.biggestWin.pnlUsd) : "", h.biggestWin ? "win" : "")));
+  };
+  drawPnl();
 
-  // 3. What stands out
+  // 3. Where your money is: a donut of the five biggest coins and the rest
+  const top = coins.slice(0, 5), restPct = Math.max(0, 100 - top.reduce((t, x) => t + share(x), 0));
+  const segs = [...top.map((x, i) => ({ label: x.symbol, pct: share(x), color: ME_COLORS[i], value: num(x.valueUsd) })), ...(restPct >= 0.5 && coins.length > 5 ? [{ label: "Other", pct: restPct, color: ME_COLORS[5], value: total * restPct / 100 }] : [])];
+  const alloc = coins.length ? meCard("Where your money is", "Share of your total value in each coin. Hover or tap a slice for its share. Spam and dust are left out.",
+    el("div", { class: "me-alloc" }, meDonut(segs, total),
+      el("ul", { class: "me-legend", "aria-label": "Share of value per coin" }, ...segs.map((g) => el("li", {}, el("i", { style: `background:${g.color}` }), el("b", { text: g.label }),
+        el("span", { class: "me-lg-v", text: usd(g.value, { whole: g.value >= 100 }) }), el("span", { class: "muted me-lg-p", text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` })))))) : "";
+
+  // 4. What stands out
   const tile = (k, v, sub, cls = "") => el("div", { class: "me-tile " + cls }, el("small", { class: "muted", text: k }), el("b", { text: v }), sub ? el("span", { class: "small muted", text: sub }) : "");
   const tiles = coins.length ? el("div", { class: "me-tiles" },
     tile("Biggest position", coins[0] ? `${Math.round(share(coins[0]))}%` : "—", coins[0]?.symbol || "", share(coins[0] || {}) >= 50 ? "t-warn" : ""),
@@ -5856,52 +5933,146 @@ function meSections(p, perW, act, friends) {
     tile("Best today", best ? `${num(best.change24hPct) > 0 ? "+" : ""}${num(best.change24hPct).toFixed(1)}%` : "—", best?.symbol || ""),
     tile("Worst today", worst ? `${num(worst.change24hPct) > 0 ? "+" : ""}${num(worst.change24hPct).toFixed(1)}%` : "—", worst?.symbol || "")) : "";
 
-  // 4. Every coin
-  let showSmall = false;
-  const tbody = el("div", { class: "me-rows", role: "list" });
-  const drawRows = () => tbody.replaceChildren(...coins.filter((x) => showSmall || num(x.valueUsd) >= 1).map((x) => el("button", { type: "button", role: "listitem", class: "me-row", onclick: () => openMarket(null, x.address) },
-    payIcon(x),
-    el("span", { class: "me-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
-    el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),
-    el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" })),
-    el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
-    el("i", { class: "ldot lvl-" + (x.risk?.level || "not_checked"), title: LEVEL[x.risk?.level] || "Not checked", "aria-label": `Risk: ${LEVEL[x.risk?.level] || "Not checked"}` }))));
-  drawRows();
-  const small = coins.filter((x) => num(x.valueUsd) < 1).length;
-  const holdings = coins.length ? card(`Your coins · ${coins.length}`, "Tap a coin to open it. Spam tokens are hidden. Since entry uses your average buy price; coins received by transfer have no entry.",
-    tbody, small ? el("button", { type: "button", class: "link small", onclick: (ev) => { showSmall = !showSmall; ev.currentTarget.textContent = showSmall ? "Hide coins under $1" : `Show ${small} coin${small > 1 ? "s" : ""} under $1`; drawRows(); } }, `Show ${small} coin${small > 1 ? "s" : ""} under $1`) : "") : card("Your coins", "", el("p", { class: "muted", text: "Nothing with a price in your wallets yet." }));
+  // 5. Every coin: filter by how it's doing, sort by value, change, P&L, volume or liquidity
+  let mkt = null, mktAsked = false;
+  const SORTS = [["value", "Value"], ["d24", "Today's change"], ["pnl", "Gain since entry"], ["vol", "24h volume"], ["liq", "Liquidity"], ["name", "Name"]];
+  const SHOWS = [["all", "All"], ["up", "Up today"], ["down", "Down today"], ["profit", "In profit"], ["loss", "At a loss"], ["risky", "Risky"], ["small", "Under $1"]];
+  const coinsBox = el("div");
+  const drawCoins = () => {
+    const st = S.meCoins;
+    if ((st.sort === "vol" || st.sort === "liq") && !mktAsked) {
+      mktAsked = true;
+      api("GET", "/api/market/watch?a=" + coins.slice(0, 30).map(addrOf).join(",")).then((r) => { mkt = new Map(r.rows.map((x) => [x.address, x])); drawCoins(); }).catch(() => { mkt = new Map(); drawCoins(); });
+    }
+    const pass = (x) => {
+      const c = num(x.change24hPct), g = num(x.unrealizedPnlPct), v = num(x.valueUsd);
+      if (st.show !== "small" && v < 1) return false;
+      return st.show === "all" || st.show === "small" ? (st.show !== "small" || v < 1)
+        : st.show === "up" ? c > 0 : st.show === "down" ? c < 0 : st.show === "profit" ? g > 0 : st.show === "loss" ? g < 0
+        : x.risk?.level === "danger" || x.risk?.level === "caution";
+    };
+    const mv = (x, k) => num(mkt?.get(addrOf(x))?.[k]);
+    const key = { value: (x) => num(x.valueUsd), d24: (x) => num(x.change24hPct), pnl: (x) => num(x.unrealizedPnlPct), vol: (x) => mv(x, "volumeUsd"), liq: (x) => mv(x, "liquidityUsd") }[st.sort];
+    const list = coins.filter(pass).sort((a, b) => st.sort === "name" ? a.symbol.localeCompare(b.symbol) : (key(b) ?? -Infinity) - (key(a) ?? -Infinity));
+    const third = (x) => st.sort === "vol" || st.sort === "liq"
+      ? el("span", { class: "me-num me-24" }, el("span", { text: mkt ? (mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd") != null ? "$" + compact(mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd")) : "—") : "…" }), el("small", { class: "muted", text: st.sort === "vol" ? "24h vol" : "liquidity" }))
+      : el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" }));
+    const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-row", onclick: () => openMarket(null, addrOf(x)) },
+      payIcon(x),
+      el("span", { class: "me-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
+      el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),
+      third(x),
+      el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
+      el("i", { class: "ldot lvl-" + (x.risk?.level || "not_checked"), title: LEVEL[x.risk?.level] || "Not checked", "aria-label": `Risk: ${LEVEL[x.risk?.level] || "Not checked"}` }))));
+    const sort = el("select", { class: "me-sort", "aria-label": "Sort coins by" }, ...SORTS.map(([k, l]) => el("option", { value: k, text: l, selected: st.sort === k })));
+    sort.addEventListener("change", () => { S.meCoins = { ...st, sort: sort.value }; drawCoins(); });
+    coinsBox.replaceChildren(
+      el("div", { class: "me-tools" }, el("div", { class: "me-chips", role: "group", "aria-label": "Show coins" }, ...SHOWS.map(([k, l]) => chip(l, st.show === k, () => { S.meCoins = { ...st, show: k }; drawCoins(); }))),
+        el("label", { class: "me-sortl" }, el("span", { class: "muted small", text: "Sort" }), sort)),
+      list.length ? rows : el("p", { class: "muted small me-none", text: "No coins match this filter." }));
+  };
+  drawCoins();
+  const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from CoinGecko. Spam tokens are hidden.", coinsBox)
+    : meCard("Your coins", "", el("p", { class: "muted", text: "Nothing with a price in your wallets yet." }));
 
-  // 5. Each wallet
-  const wallets = perW.length > 1 ? card("Your wallets", "Each switched-on wallet and what it holds. Only you see addresses.",
-    el("ul", { class: "me-wallets" }, ...perW.map(({ w, v }, i) => {
+  // 6. Each wallet
+  const wallets = perW.length > 1 ? meCard("Your wallets", "Each switched-on wallet and what it holds. Only you see addresses.",
+    el("ul", { class: "me-wallets" }, ...perW.map(({ w, v }) => {
       const val = num(v?.totalValueUsd) || 0, topC = v?.holdings?.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd))[0];
       return el("li", {}, el("span", { class: "wl-ic" }, icon("wallet", 16)),
         el("span", { class: "me-sym" }, el("b", { text: walletName(w, (S.me?.wallets || []).indexOf(w)) }), el("small", { class: "muted", text: `${short(w.address)}${topC ? ` · mostly ${topC.symbol}` : ""}` })),
         el("span", { class: "me-num" }, el("b", { text: v ? usd(val) : "—" }), el("small", { class: "muted", text: v ? (total ? `${Math.round((val / total) * 100)}%` : "") : "not synced yet" })));
     }))) : "";
 
-  // 6. You and your friends
-  const board = [{ you: true, name: "You", pic: S.me?.pic, value: total, pnl: p.unrealizedPnlPct, level: p.level }, ...friends.map((f) => ({ name: f.name || "Friend", pic: f.pic, value: num(f.summary.totalValueUsd), pnl: f.summary.unrealizedPnlPct, level: f.summary.level, chatId: f.chatId, chat: f.chat, m: f }))]
-    .sort((a, b) => (num(b.pnl) ?? -1e9) - (num(a.pnl) ?? -1e9));
-  const compare = card("You and your friends", "Friends who share their portfolio with you in a chat, ranked by gain since entry. Tap a friend to open that chat.",
-    friends.length ? el("ol", { class: "me-board" }, ...board.map((b, i) => el("li", { class: b.you ? "you" : "" },
+  // 7. You and your friends (loads on its own: it reads several chats)
+  const boardBox = el("div", {}, el("p", { class: "muted small", text: "Loading friends…" }));
+  const compare = meCard("You and your friends", "Friends who share their portfolio with you in a chat, ranked by gain since entry. Tap a friend to open that chat.", boardBox);
+  meFriends().then((friends) => {
+    const board = [{ you: true, name: "You", pic: S.me?.pic, value: total, pnl: p.unrealizedPnlPct, level: p.level }, ...friends.map((f) => ({ name: f.name || "Friend", pic: f.pic, value: num(f.summary.totalValueUsd), pnl: f.summary.unrealizedPnlPct, level: f.summary.level, chatId: f.chatId, chat: f.chat }))]
+      .sort((a, b) => (num(b.pnl) ?? -1e9) - (num(a.pnl) ?? -1e9));
+    boardBox.replaceChildren(friends.length ? el("ol", { class: "me-board" }, ...board.map((b, i) => el("li", { class: b.you ? "you" : "" },
       el(b.you ? "div" : "button", { type: b.you ? undefined : "button", class: "me-brow", onclick: b.you ? undefined : () => pickChat(b.chatId) },
         el("span", { class: "board-n", text: String(i + 1) }), avatar(b.name, "sm", false, b.pic),
         el("span", { class: "me-sym" }, el("b", { text: b.name }), el("small", { class: "muted", text: b.you ? "Your wallets" : `in ${b.chat}` })),
         el("span", { class: "me-num" }, el("b", { text: usd(b.value, { whole: true }) }), el("small", { class: "muted lvl-" + b.level, text: LEVEL[b.level] || "" })),
         el("span", { class: "me-num" }, b.pnl != null ? pctEl(b.pnl) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "since entry" })))))) :
       el("p", { class: "muted small", text: "No friends share with you yet. When someone shares their portfolio in a chat, you'll see how you compare here." }));
+  });
 
-  // 7. Latest trades
-  const trades = card("Your latest trades", "Buys and sells from your wallets in the last two weeks, with each coin's risk.",
-    act.length ? el("ul", { class: "card tr-list me-trades" }, ...act.slice(0, 6).map((t) => el("li", {},
-      el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
-        el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
-        el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
-        el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
-        el("span", { class: "muted small tr-at", text: ago(t.at) }))))) : el("p", { class: "muted small", text: "No trades in the last two weeks." }));
+  // 8. Call history: yours, ones you took, friends', by date
+  const CALL_RANGES = [["7d", "7D"], ["30d", "30D"], ["90d", "90D"], ["all", "All"]];
+  const sinceOf = (st) => st.range === "custom" ? `from=${st.from}&to=${st.to}` : st.range === "all" ? "" : `from=${dayStr(Date.now() - { "7d": 7, "30d": 30, "90d": 90 }[st.range] * 86400_000)}`;
+  const callsBox = el("div");
+  const calls = meCard("Call history", "Coin calls in every chat you follow, live and ended. Mine: calls you made. Taken: calls you bought after. Friends: everyone else's. Ended calls are scored at the price when they ended.", callsBox);
+  const drawCalls = async () => {
+    const st = S.meCalls;
+    const head = el("div", { class: "me-tools" },
+      el("div", { class: "me-chips", role: "group", "aria-label": "Whose calls" }, ...[["all", "All"], ["mine", "Mine"], ["taken", "Taken"], ["friends", "Friends"]].map(([k, l]) => chip(l, st.who === k, () => { S.meCalls = { ...st, who: k }; drawCalls(); }))),
+      rangeBar(st, (n) => { S.meCalls = { ...st, ...n }; drawCalls(); }, CALL_RANGES));
+    callsBox.replaceChildren(head, el("p", { class: "muted small", text: "Loading calls…" }));
+    let list;
+    try { list = (await api("GET", `/api/me/call-history?who=${st.who}&${sinceOf(st)}`)).calls; } catch (e) { if (st === S.meCalls) callsBox.replaceChildren(head, el("p", { class: "err small", text: errText(e) })); return; }
+    if (st !== S.meCalls) return;
+    const scored = list.filter((c) => c.changeSinceCallPct != null), wins = scored.filter((c) => (c.direction === "short" ? -1 : 1) * num(c.changeSinceCallPct) > 0).length;
+    const avg = scored.length ? scored.reduce((t, c) => t + (c.direction === "short" ? -1 : 1) * num(c.changeSinceCallPct), 0) / scored.length : null;
+    let shown = 12;
+    const ul = el("ul", { class: "me-calls" });
+    const more = el("button", { type: "button", class: "link small", text: "Show more", onclick: () => { shown += 20; fill(); } });
+    const fill = () => {
+      ul.replaceChildren(...list.slice(0, shown).map((c) => {
+        const sign = c.direction === "short" ? -1 : 1, ch = c.changeSinceCallPct == null ? null : sign * num(c.changeSinceCallPct);
+        const took = c.followers?.some((f) => f.isYou);
+        return el("li", {}, el("button", { type: "button", class: "me-call", onclick: () => openMarket(null, c.token.address) },
+          el("i", { class: "ldot lvl-" + c.riskAtCall.level, "aria-hidden": "true" }),
+          el("span", { class: "me-sym" }, el("b", { text: `${c.token.symbol || "Token"}${c.direction === "short" ? " · short" : ""}` }),
+            el("small", { class: "muted", text: `${c.caller.isYou ? "You" : c.caller.name || "Someone"} in ${c.chat.title} · ${ago(c.calledAt)}${took ? " · you took it" : ""}` })),
+          el("span", { class: "me-num" }, ch == null ? el("span", { class: "muted", text: "—" }) : pctEl(String(ch)), el("small", { class: "muted", text: c.endedAt ? "ended" : "live" }))));
+      }));
+      more.hidden = list.length <= shown;
+    };
+    fill();
+    callsBox.replaceChildren(head,
+      list.length ? el("p", { class: "small me-sum" }, el("b", { text: `${list.length} call${list.length === 1 ? "" : "s"}` }),
+        scored.length ? ` · ${wins} of ${scored.length} up · average ` : "", scored.length ? pctEl(String(avg)) : "") : "",
+      list.length ? ul : el("p", { class: "muted small me-none", text: "No calls in this range." }), more);
+  };
+  drawCalls();
 
-  return [hero, alloc, tiles, holdings, wallets, compare, trades].filter(Boolean);
+  // 9. Trade history: your buys and sells, by date
+  const actsBox = el("div");
+  const trades = meCard("Trade history", "Buys and sells from your wallets, with each coin's risk. Pick a range or your own dates.", actsBox);
+  const drawActs = async () => {
+    const st = S.meActs;
+    const head = el("div", { class: "me-tools" },
+      el("div", { class: "me-chips", role: "group", "aria-label": "Buys or sells" }, ...[["all", "All"], ["bought", "Buys"], ["sold", "Sells"]].map(([k, l]) => chip(l, st.side === k, () => { S.meActs = { ...st, side: k }; drawActs(); }))),
+      rangeBar(st, (n) => { S.meActs = { ...st, ...n }; drawActs(); }, CALL_RANGES));
+    actsBox.replaceChildren(head, el("p", { class: "muted small", text: "Loading trades…" }));
+    const qs = st.range === "custom" ? `from=${st.from}&to=${st.to}` : `from=${dayStr(Date.now() - ({ "7d": 7, "30d": 30, "90d": 90 }[st.range] ?? 365) * 86400_000)}`;
+    let list;
+    try { list = (await api("GET", `/api/me/activity?${qs}`)).activity; } catch (e) { if (st === S.meActs) actsBox.replaceChildren(head, el("p", { class: "err small", text: errText(e) })); return; }
+    if (st !== S.meActs) return;
+    list = list.filter((t) => st.side === "all" || t.side === st.side);
+    const bought = list.filter((t) => t.side === "bought").reduce((s2, t) => s2 + (num(t.valueUsd) || 0), 0), sold = list.filter((t) => t.side === "sold").reduce((s2, t) => s2 + (num(t.valueUsd) || 0), 0);
+    let shown = 12;
+    const ul = el("ul", { class: "card tr-list me-trades" });
+    const more = el("button", { type: "button", class: "link small", text: "Show more", onclick: () => { shown += 20; fill(); } });
+    const fill = () => {
+      ul.replaceChildren(...list.slice(0, shown).map((t) => el("li", {},
+        el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
+          el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
+          el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
+          el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
+          el("span", { class: "muted small tr-at", text: ago(t.at) })))));
+      more.hidden = list.length <= shown;
+    };
+    fill();
+    actsBox.replaceChildren(head,
+      list.length ? el("p", { class: "small me-sum" }, el("b", { text: `${list.length} trade${list.length === 1 ? "" : "s"}` }), ` · bought ${usd(bought, { whole: true })} · sold ${usd(sold, { whole: true })}`) : "",
+      list.length ? ul : el("p", { class: "muted small me-none", text: "No trades in this range." }), more);
+  };
+  drawActs();
+
+  return [hero, pnl, alloc, tiles, holdings, wallets, compare, calls, trades].filter(Boolean);
 }
 
 // Open trades across all of your wallets, in the right column (Overview on phone): Phoenix trades,
