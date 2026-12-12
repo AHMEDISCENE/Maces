@@ -760,7 +760,10 @@ function showWorkspace() {
   const qs = new URLSearchParams(location.search), asked = Number(qs.get("chat"));
   if (asked) { S.convoId = asked; history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => notifAction(qs), 600); }
   if (!S.convos.some((c) => c.id === S.convoId)) S.convoId = S.convos[0]?.id ?? null;
+  if (!phone.matches && !asked && !S.booted) { document.body.dataset.ov = "all"; setMe(true); }
+  S.booted = true;
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
+  if (isMe() && ovAll()) applyScope();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
   clearInterval(timers.slow); timers.slow = setInterval(slowPoll, 45_000);
   startLive();
@@ -1005,7 +1008,7 @@ function renderChatList() {
   for (const c of shown) {
     let press = null;
     const row = el("button", { class: "chat-item" + (c.id === S.convoId ? " on" : ""), "aria-current": c.id === S.convoId ? "true" : null,
-      onclick: (ev) => { if (row.dataset.longpress) { delete row.dataset.longpress; ev.preventDefault(); return; } openConvo(c.id); setMView("chat"); },
+      onclick: (ev) => { if (row.dataset.longpress) { delete row.dataset.longpress; ev.preventDefault(); return; } if (isMe() && !phone.matches) { setMe(false); document.body.dataset.ov = "chat"; } openConvo(c.id); setMView("chat"); if (!phone.matches) applyScope(); },
       // A long press also fires contextmenu on phones: let the timer own it, so the menu opens once.
       oncontextmenu: (ev) => { ev.preventDefault(); if (row.dataset.longpress || press) return; chatMenu(c, more, row); },
       onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { press = null; row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more, row); }, 480); },
@@ -1152,7 +1155,7 @@ function syncHeadBtn(v) {
   b.setAttribute("aria-haspopup", ov ? "menu" : "false");
 }
 $("m-search").addEventListener("click", () => openMarket());
-$("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v) setMView(v, v === "overview" ? "all" : undefined); });
+$("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v === "overview" && document.body.dataset.mview !== "overview") setMe(true); if (v) setMView(v, v === "overview" ? "all" : undefined); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
 $("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "swap"); });
 queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade").prepend(icon("lever", 24)); });
@@ -1403,8 +1406,9 @@ async function openConvo(id) {
   S.msgPins = []; msgPinIdx = 0; renderMsgPin();
   if (vn) vn.finish(false); // a recording never carries over to another chat
   // Opening a chat shows that chat's overview (on a phone the bottom nav keeps General).
-  if (!phone.matches || document.body.dataset.mview !== "overview") document.body.dataset.ov = "chat";
-  S.scopeShown = ovAll() ? "all" : "chat"; scopeLabels();
+  // Your portfolio stays up on a computer until you click a chat yourself.
+  if (!isMe() && (!phone.matches || document.body.dataset.mview !== "overview")) document.body.dataset.ov = "chat";
+  S.scopeShown = ovAll() ? (isMe() ? "me" : "all") : "chat"; scopeLabels();
   renderChatList();
   const meta = S.convos.find((c) => c.id === id);
   $("chat-title").textContent = meta?.title || "Pick a chat";
@@ -5544,11 +5548,11 @@ function renderOvChips() {
   $("ov-chips").replaceChildren(...OV_SECS.map(([k, l]) => el("button", { type: "button", class: "nt-chip ov-chip" + (S.ovSec === k ? " on" : ""), "aria-pressed": String(S.ovSec === k), onclick: () => setOvSec(k) }, l)));
 }
 function scopeLabels() {
-  const all = ovAll(); const meta = S.convos?.find((c) => c.id === S.convoId);
-  const name = all ? "All" : meta?.title || "Pick a chat";
+  const all = ovAll(), me = all && isMe(); const meta = S.convos?.find((c) => c.id === S.convoId);
+  const name = me ? "Your portfolio" : all ? "All" : meta?.title || "Pick a chat";
   $("data-panel").querySelector(".m-ov-title").textContent = "Overview";
   $("data-panel").setAttribute("aria-label", all ? "Your overview, from every chat" : "Group data");
-  $("ov-scope").replaceChildren(all ? "" : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
+  $("ov-scope").replaceChildren(me ? icon("wallet", 16) : all ? "" : meta ? avatar(meta.title, "xs", meta.kind === "group", meta.pic) : "", el("span", { class: "ov-scope-t", text: name }), icon("chev", 14));
   $("ov-scope").setAttribute("aria-label", `Showing ${name}. Switch chat, or see all chats together`);
   $("m-scope").replaceChildren(icon("eye", 18), icon("chev", 12));
   renderOvChips();
@@ -5556,17 +5560,22 @@ function scopeLabels() {
 function applyScope() {
   scopeLabels();
   const all = ovAll(), was = S.scopeShown;
-  S.scopeShown = all ? "all" : "chat";
+  S.scopeShown = all ? (isMe() ? "me" : "all") : "chat";
+  if (all && isMe()) return loadMeFull();
   if (all) return loadGeneral();
   if (was === "all") { renderMarketRow(); renderStrip(); renderBoard(); loadPriceAlerts(); loadNote(); }
 }
-function setScope(all) {
+// "Your portfolio": your wallets in full. It is the starting view until you pick a chat.
+const isMe = () => document.body.dataset.me === "1";
+function setMe(on) { if (on) document.body.dataset.me = "1"; else delete document.body.dataset.me; }
+function setScope(all, me = false) {
+  setMe(all && me);
   if (phone.matches) return setMView("overview", all ? "all" : "chat");
   document.body.dataset.ov = all ? "all" : "chat"; applyScope();
 }
 // Pick a chat from the switcher or a General card: open it, staying on its overview.
 function pickChat(id) {
-  document.body.dataset.ov = "chat";
+  setMe(false); document.body.dataset.ov = "chat";
   if (id !== S.convoId) openConvo(id);
   if (phone.matches) setMView("overview", "chat"); else applyScope();
 }
@@ -5590,11 +5599,12 @@ function scopeMenu(anchor) {
   const onScroll = (ev) => { if (!(ev.target instanceof Node && menu.contains(ev.target))) close(); };
   const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
   const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
-  const cur = ovAll() ? "all" : S.convoId;
+  const cur = ovAll() ? (isMe() ? "me" : "all") : S.convoId;
   const item = (key, label, sub, av, pick) => el("button", { type: "button", role: "menuitemradio", "aria-checked": String(cur === key), class: "ci-mi sc-mi" + (cur === key ? " on" : ""), onclick: () => { close(); pick(); } },
     av, el("span", { class: "sc-t" }, el("b", { text: label }), el("small", { text: sub })), cur === key ? icon("check", 16) : el("i", { class: "ci-mi-sp" }));
   const menu = el("div", { class: "ci-menu sc-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "Show the overview for" },
     el("div", { class: "ci-hint" }, el("b", { text: "Show the overview for" })),
+    item("me", "Your portfolio", "Your wallets in full", el("span", { class: "sc-ic" }, icon("wallet", 16)), () => setScope(true, true)),
     item("all", "All", "Every chat together", "", () => setScope(true)),
     el("div", { class: "sc-list" }, ...(S.convos || []).map((c) => item(c.id, c.title, c.kind === "group" ? `${c.memberCount} members` : "Direct chat", avatar(c.title, "sm", c.kind === "group", c.pic), () => pickChat(c.id)))));
   if (scrim) document.body.append(scrim);
@@ -5699,6 +5709,125 @@ async function loadMyPortfolio() {
         el("span", { class: "pf-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
         el("span", { class: "pf-val" }, el("b", { text: money(x.valueUsd) }), x.change24hPct != null ? el("small", {}, pctEl(x.change24hPct), " 24h") : ""))))) :
       el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
+}
+
+// ---- Your portfolio, in full ----
+// Everything about your own wallets in one place: total, allocation, what stands out, every coin,
+// each wallet, how you compare with friends who share with you, and your latest trades.
+const ME_COLORS = ["#2f6fb2", "#0f8f86", "#7b5cc4", "#3d8fd9", "#5a6b7d", "#9aa9b6"];
+async function loadMeFull() {
+  const box = $("me-full");
+  if (!box.childElementCount) box.replaceChildren(el("p", { class: "muted small me-load", text: "Loading your portfolio…" }));
+  const ws = (S.me?.wallets || []).filter((w) => w.enabled !== false);
+  const [pf, perW, act, friends] = await Promise.all([
+    api("GET", "/api/me/portfolio").then((r) => r.portfolio).catch((e) => ({ error: e })),
+    ws.length > 1 ? Promise.all(ws.map((w) => api("GET", `/api/wallets/${w.id}/portfolio`).then((v) => ({ w, v })).catch(() => ({ w, v: null })))) : Promise.resolve([]),
+    api("GET", "/api/me/activity").then((r) => r.activity).catch(() => []),
+    meFriends(),
+  ]);
+  if (!isMe() || !ovAll()) return;
+  if (pf?.error) { box.replaceChildren(el("p", { class: "err small", text: errText(pf.error) })); return; }
+  box.replaceChildren(...meSections(pf, perW, act, friends));
+}
+// Friends who share with you, from your chats (one row per person, their biggest view).
+async function meFriends() {
+  const chats = (S.convos || []).slice(0, 12);
+  const out = new Map();
+  await Promise.all(chats.map((c) => api("GET", `/api/conversations/${c.id}`).then((v) => {
+    for (const m of v.members || []) {
+      if (m.isYou || !m.summary || !m.userId) continue;
+      const had = out.get(m.userId);
+      if (!had || num(m.summary.totalValueUsd) > num(had.summary.totalValueUsd)) out.set(m.userId, { ...m, chatId: c.id, chat: c.title });
+    }
+  }).catch(() => {})));
+  return [...out.values()];
+}
+function meSections(p, perW, act, friends) {
+  const card = (title, tip, ...kids) => el("section", { class: "card me-card" }, el("div", { class: "me-h" }, el("h3", { text: title }), tip ? infoDot(title, tip) : ""), ...kids);
+  if (!p) return [card("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
+    el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
+  const coins = p.holdings.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
+  const total = num(p.totalValueUsd) || 0;
+  const share = (x) => (total ? (num(x.valueUsd) / total) * 100 : 0);
+  // 24h: what each coin was worth a day ago, from its own 24h change.
+  let before = 0, known = 0;
+  for (const x of coins) { const c = num(x.change24hPct), v = num(x.valueUsd); if (c != null && c > -100) { before += v / (1 + c / 100); known += v; } }
+  const d24 = known ? known - before : null, d24p = before ? (d24 / before) * 100 : null;
+  const risky = coins.filter((x) => x.risk?.level === "danger" || x.risk?.level === "caution").reduce((t, x) => t + share(x), 0);
+  const withChg = coins.filter((x) => num(x.change24hPct) != null);
+  const best = withChg.reduce((a, x) => (!a || num(x.change24hPct) > num(a.change24hPct) ? x : a), null);
+  const worst = withChg.reduce((a, x) => (!a || num(x.change24hPct) < num(a.change24hPct) ? x : a), null);
+
+  // 1. The total
+  const hero = el("section", { class: "card me-hero" },
+    el("div", { class: "me-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "note-priv" }, icon("lock", 12), "Only you see this")),
+    el("div", { class: "me-total" }, el("span", { class: "me-big", text: usd(total) }),
+      el("span", { class: "me-chgs" },
+        d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: `${d24 < 0 ? "−" : "+"}${usd(Math.abs(d24))}` }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today" })) : "",
+        p.unrealizedPnlPct != null ? el("span", { class: "me-chg" }, el("b", { class: num(p.unrealizedPnlUsd) < 0 ? "neg" : "", text: `${num(p.unrealizedPnlUsd) < 0 ? "−" : "+"}${usd(Math.abs(num(p.unrealizedPnlUsd)))}` }), " ", pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : "")),
+    el("p", { class: "small me-risk lvl-" + p.level, text: `${LEVEL[p.level] || p.level} · ${p.summary}` }));
+
+  // 2. Allocation: the five biggest coins, then everything else
+  const top = coins.slice(0, 5), restPct = Math.max(0, 100 - top.reduce((t, x) => t + share(x), 0));
+  const segs = [...top.map((x, i) => ({ label: x.symbol, pct: share(x), color: ME_COLORS[i] })), ...(restPct >= 0.5 && coins.length > 5 ? [{ label: "Other", pct: restPct, color: ME_COLORS[5] }] : [])];
+  const alloc = coins.length ? card("Where your money is", "Share of your total value in each coin. Spam and dust are left out.",
+    el("div", { class: "me-bar", role: "img", "aria-label": segs.map((g) => `${g.label} ${Math.round(g.pct)}%`).join(", ") }, ...segs.map((g) => el("i", { style: `flex:${Math.max(g.pct, 0.6)};background:${g.color}`, title: `${g.label} ${g.pct.toFixed(1)}%` }))),
+    el("ul", { class: "me-legend" }, ...segs.map((g) => el("li", {}, el("i", { style: `background:${g.color}` }), el("b", { text: g.label }), el("span", { class: "muted", text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` }))))) : "";
+
+  // 3. What stands out
+  const tile = (k, v, sub, cls = "") => el("div", { class: "me-tile " + cls }, el("small", { class: "muted", text: k }), el("b", { text: v }), sub ? el("span", { class: "small muted", text: sub }) : "");
+  const tiles = coins.length ? el("div", { class: "me-tiles" },
+    tile("Biggest position", coins[0] ? `${Math.round(share(coins[0]))}%` : "—", coins[0]?.symbol || "", share(coins[0] || {}) >= 50 ? "t-warn" : ""),
+    tile("In risky coins", `${Math.round(risky)}%`, "Caution or Danger", risky >= 30 ? "t-danger" : risky > 0 ? "t-warn" : ""),
+    tile("Best today", best ? `${num(best.change24hPct) > 0 ? "+" : ""}${num(best.change24hPct).toFixed(1)}%` : "—", best?.symbol || ""),
+    tile("Worst today", worst ? `${num(worst.change24hPct) > 0 ? "+" : ""}${num(worst.change24hPct).toFixed(1)}%` : "—", worst?.symbol || "")) : "";
+
+  // 4. Every coin
+  let showSmall = false;
+  const tbody = el("div", { class: "me-rows", role: "list" });
+  const drawRows = () => tbody.replaceChildren(...coins.filter((x) => showSmall || num(x.valueUsd) >= 1).map((x) => el("button", { type: "button", role: "listitem", class: "me-row", onclick: () => openMarket(null, x.address) },
+    payIcon(x),
+    el("span", { class: "me-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
+    el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),
+    el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" })),
+    el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
+    el("i", { class: "ldot lvl-" + (x.risk?.level || "not_checked"), title: LEVEL[x.risk?.level] || "Not checked", "aria-label": `Risk: ${LEVEL[x.risk?.level] || "Not checked"}` }))));
+  drawRows();
+  const small = coins.filter((x) => num(x.valueUsd) < 1).length;
+  const holdings = coins.length ? card(`Your coins · ${coins.length}`, "Tap a coin to open it. Spam tokens are hidden. Since entry uses your average buy price; coins received by transfer have no entry.",
+    tbody, small ? el("button", { type: "button", class: "link small", onclick: (ev) => { showSmall = !showSmall; ev.currentTarget.textContent = showSmall ? "Hide coins under $1" : `Show ${small} coin${small > 1 ? "s" : ""} under $1`; drawRows(); } }, `Show ${small} coin${small > 1 ? "s" : ""} under $1`) : "") : card("Your coins", "", el("p", { class: "muted", text: "Nothing with a price in your wallets yet." }));
+
+  // 5. Each wallet
+  const wallets = perW.length > 1 ? card("Your wallets", "Each switched-on wallet and what it holds. Only you see addresses.",
+    el("ul", { class: "me-wallets" }, ...perW.map(({ w, v }, i) => {
+      const val = num(v?.totalValueUsd) || 0, topC = v?.holdings?.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd))[0];
+      return el("li", {}, el("span", { class: "wl-ic" }, icon("wallet", 16)),
+        el("span", { class: "me-sym" }, el("b", { text: walletName(w, (S.me?.wallets || []).indexOf(w)) }), el("small", { class: "muted", text: `${short(w.address)}${topC ? ` · mostly ${topC.symbol}` : ""}` })),
+        el("span", { class: "me-num" }, el("b", { text: v ? usd(val) : "—" }), el("small", { class: "muted", text: v ? (total ? `${Math.round((val / total) * 100)}%` : "") : "not synced yet" })));
+    }))) : "";
+
+  // 6. You and your friends
+  const board = [{ you: true, name: "You", pic: S.me?.pic, value: total, pnl: p.unrealizedPnlPct, level: p.level }, ...friends.map((f) => ({ name: f.name || "Friend", pic: f.pic, value: num(f.summary.totalValueUsd), pnl: f.summary.unrealizedPnlPct, level: f.summary.level, chatId: f.chatId, chat: f.chat, m: f }))]
+    .sort((a, b) => (num(b.pnl) ?? -1e9) - (num(a.pnl) ?? -1e9));
+  const compare = card("You and your friends", "Friends who share their portfolio with you in a chat, ranked by gain since entry. Tap a friend to open that chat.",
+    friends.length ? el("ol", { class: "me-board" }, ...board.map((b, i) => el("li", { class: b.you ? "you" : "" },
+      el(b.you ? "div" : "button", { type: b.you ? undefined : "button", class: "me-brow", onclick: b.you ? undefined : () => pickChat(b.chatId) },
+        el("span", { class: "board-n", text: String(i + 1) }), avatar(b.name, "sm", false, b.pic),
+        el("span", { class: "me-sym" }, el("b", { text: b.name }), el("small", { class: "muted", text: b.you ? "Your wallets" : `in ${b.chat}` })),
+        el("span", { class: "me-num" }, el("b", { text: usd(b.value, { whole: true }) }), el("small", { class: "muted lvl-" + b.level, text: LEVEL[b.level] || "" })),
+        el("span", { class: "me-num" }, b.pnl != null ? pctEl(b.pnl) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "since entry" })))))) :
+      el("p", { class: "muted small", text: "No friends share with you yet. When someone shares their portfolio in a chat, you'll see how you compare here." }));
+
+  // 7. Latest trades
+  const trades = card("Your latest trades", "Buys and sells from your wallets in the last two weeks, with each coin's risk.",
+    act.length ? el("ul", { class: "card tr-list me-trades" }, ...act.slice(0, 6).map((t) => el("li", {},
+      el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
+        el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
+        el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
+        el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
+        el("span", { class: "muted small tr-at", text: ago(t.at) }))))) : el("p", { class: "muted small", text: "No trades in the last two weeks." }));
+
+  return [hero, alloc, tiles, holdings, wallets, compare, trades].filter(Boolean);
 }
 
 // Open trades across all of your wallets, in the right column (Overview on phone): Phoenix trades,
