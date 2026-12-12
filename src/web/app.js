@@ -1189,7 +1189,7 @@ const THEME_ICON = { blue: "beach", pistachio: "cocktail", night: "night" };
 // top bar on phone, profile row on desktop, or Settings), while the new theme's icon plays its
 // own entrance. Without View Transitions (older browsers) or with reduced motion, it just changes.
 // New colours grow in as a circle from the pressed button to the farthest corner (theme and chat app switches).
-function reveal(from, set) {
+function reveal(from, set, { duration = 620, easing = "cubic-bezier(.32,.72,0,1)" } = {}) {
   if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return set();
   const r = from?.getBoundingClientRect?.();
   const x = r ? r.left + r.width / 2 : innerWidth / 2, y = r ? r.top + r.height / 2 : innerHeight / 2;
@@ -1197,7 +1197,7 @@ function reveal(from, set) {
   const vt = document.startViewTransition(set);
   vt.ready.then(() => document.documentElement.animate(
     { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
-    { duration: 620, easing: "cubic-bezier(.32,.72,0,1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+    { duration, easing, pseudoElement: "::view-transition-new(root)" })).catch(() => {});
 }
 function applyTheme(t, animate = false, from = null) {
   if (!THEMES[t]) t = "blue";
@@ -1213,7 +1213,7 @@ function applyTheme(t, animate = false, from = null) {
   };
   const set = () => { document.documentElement.dataset.theme = t; if (animate) icons(true); };
   localStorage.setItem("maces.theme", t);
-  if (animate) reveal(from, set); else set();
+  if (animate) reveal(from, set, { duration: 240, easing: "linear" }); else set();
   // The first time, the icon set is defined further down the script.
   if (!animate) queueMicrotask(() => icons(false));
 }
@@ -6418,7 +6418,7 @@ function meSections(p, perW) {
     const third = (x) => st.sort === "vol" || st.sort === "liq"
       ? el("span", { class: "me-num me-24" }, el("span", { text: mkt ? (mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd") != null ? "$" + compact(mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd")) : "—") : "…" }), el("small", { class: "muted", text: st.sort === "vol" ? "24h vol" : "liquidity" }))
       : el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" }));
-    const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-row", onclick: () => openMarket(null, addrOf(x)) },
+    const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-holding-row", onclick: () => openMarket(null, addrOf(x)) },
       payIcon(x),
       el("span", { class: "me-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
       el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),

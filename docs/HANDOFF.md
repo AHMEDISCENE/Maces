@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Restored the original desktop sidebar footer layout and removed its duplicate on mobile. The mobile list reserves space for the floating dock. Theme reveals use a 240 ms linear sweep. Verified locally at phone and desktop widths, live device performance pending.
+
 - Requests use public token suggestions and token search, with no requester balances. A payer short of the requested token can use a Jupiter swap followed by a separately approved transfer. Live payment verification is pending.
 
 - The mobile reaction picker sits next to the selected chat item. Paid cards support private sender and recipient reactions in Maces (migration 033). Browser checks use sample payments. Live verification is pending.
