@@ -279,13 +279,32 @@ async function renderObPick() {
 }
 // Phone sign-in through the Phantom or Solflare app (see /api/auth/mobile). The wallet returns with
 // ?mw=<attempt> after connecting, or ?mw_err=<reason>; a finished sign-in returns to / signed in.
-let mwLinks = null, mwBack = null, mwErr = "";
+let mwLinks = null, mwBack = null, mwErr = "", mwLinkRequest = null, mwLinksFailed = false;
+const mobileWalletReady = (links) => links && links.expiresAt > Date.now();
+function prepareMobileWalletLinks() {
+  if (mwLinkRequest) return;
+  mwLinkRequest = api("POST", "/api/auth/mobile/start").then((links) => {
+    // Leave time for the wallet app to return to Maces before the server expires the attempt.
+    mwLinks = { ...links, expiresAt: Date.now() + Math.min(links.validForMs ?? 600_000, 600_000) };
+    mwLinksFailed = false;
+  }).catch(() => { mwLinksFailed = true; }).finally(() => {
+    mwLinkRequest = null;
+    if (obStep === 1 && !$("onboarding").hidden && !S.me?.wallets?.length) renderObWallet();
+  });
+}
 {
   const q = new URLSearchParams(location.search), id = q.get("mw");
   mwErr = q.get("mw_err") || "";
   if (id || mwErr) history.replaceState(null, "", location.pathname + location.hash);
-  if (id) api("GET", "/api/auth/mobile/" + encodeURIComponent(id)).then((r) => { mwBack = r; if ($("ob-wallet").isConnected) renderObWallet(); })
-    .catch((e) => { mwErr = errText(e); if ($("ob-1-err")) $("ob-1-err").textContent = mwErr; });
+  if (id) api("GET", "/api/auth/mobile/" + encodeURIComponent(id)).then((r) => {
+    mwBack = { ...r, expiresAt: Date.now() + (r.validForMs ?? 60_000) };
+    if ($("ob-wallet").isConnected) renderObWallet();
+  }).catch((e) => {
+    mwLinks = mwBack = null;
+    mwLinksFailed = false;
+    mwErr = e.status === 410 || e.status === 404 ? "That wallet connection expired. Pick your wallet to try again." : errText(e);
+    if ($("ob-wallet").isConnected) renderObWallet();
+  });
 }
 function renderObWallet() {
   if (mwErr) { $("ob-1-err").textContent = mwErr; mwErr = ""; }
@@ -303,29 +322,47 @@ function renderObWallet() {
   // One tile per wallet: its logo and name, nothing else.
   const tile = (name, img, attrs) => el(attrs.href ? "a" : "button", { class: "wl-tile", ...(attrs.href ? {} : { type: "button" }), ...attrs },
     img ? el("img", { src: img, alt: "", width: 40, height: 40 }) : el("span", { class: "wl-gen", "aria-hidden": "true" }, icon("wallet", 22)), el("span", { text: name }));
-  if (list.length) box.append(el("div", { class: "wl-grid" }, ...list.map((w) => tile(w.name, w.icon || null, { onclick: () => signIn(w), "aria-label": "Connect " + w.name }))));
-  else if (mwBack) {
+  if (mobileWalletReady(mwBack)) {
     // Back from the wallet app with the account: one more tap to sign, then the wallet returns here signed in.
     box.append(el("p", { class: "muted small wl-lead", text: `${mwBack.wallet} connected · ${short(mwBack.address)}` }),
-      el("a", { class: "btn primary wl-sign", href: mwBack.signUrl }, "Sign in with " + mwBack.wallet),
+      el("a", { class: "btn primary wl-sign", href: mwBack.signUrl, onclick: (ev) => {
+        if (mobileWalletReady(mwBack)) return;
+        ev.preventDefault();
+        mwLinks = mwBack = null;
+        mwLinksFailed = false;
+        mwErr = "That wallet connection expired. Pick your wallet to try again.";
+        renderObWallet();
+      } }, "Sign in with " + mwBack.wallet),
       el("button", { type: "button", class: "link small", text: "Use another wallet", onclick: () => { mwBack = null; renderObWallet(); } }));
+  } else if (list.length) {
+    box.append(el("div", { class: "wl-grid" }, ...list.map((w) => tile(w.name, w.icon || null, { onclick: () => signIn(w), "aria-label": "Connect " + w.name }))));
   } else {
     // Phones have no browser extensions. Phantom and Solflare: hand over to the app to connect and sign,
     // then it comes back to this browser. Other wallets: open Maces inside the wallet app's own browser.
     const url = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
     const copy = (app) => ({ onclick: () => copyForWallet(`In ${app}, open its browser and paste the link.`) });
     const handset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    const fresh = handset && mwLinks && Date.now() - mwLinks.at < 10 * 60_000;
-    if (handset && !fresh) api("POST", "/api/auth/mobile/start").then((l) => { mwLinks = { ...l, at: Date.now() }; if (box.isConnected && !S.me?.wallets?.length) renderObWallet(); }).catch(() => {});
+    const fresh = handset && mobileWalletReady(mwLinks);
+    if (handset && !fresh && !mwLinksFailed) prepareMobileWalletLinks();
+    const mobileTile = (wallet, fallback) => ({
+      href: fresh ? mwLinks[wallet] : fallback,
+      onclick: (ev) => {
+        if (!handset || mwLinksFailed || (fresh && mobileWalletReady(mwLinks))) return;
+        ev.preventDefault();
+        if (!mobileWalletReady(mwLinks)) prepareMobileWalletLinks();
+        $("wallet-how").textContent = "Getting a fresh wallet link. Tap your wallet again when it’s ready.";
+      },
+    });
     box.append(el("p", { class: "muted small wl-lead", text: "Pick your wallet app" }),
       el("div", { class: "wl-grid" },
-        tile("Phantom", "/assets/img/wallet-phantom.svg", { href: fresh ? mwLinks.phantom : `https://phantom.app/ul/browse/${url}?ref=${ref}` }),
-        tile("Solflare", "/assets/img/wallet-solflare.svg", { href: fresh ? mwLinks.solflare : `https://solflare.com/ul/v1/browse/${url}?ref=${ref}` }),
+        tile("Phantom", "/assets/img/wallet-phantom.svg", mobileTile("phantom", "https://phantom.com/ul/browse/" + url + "?ref=" + ref)),
+        tile("Solflare", "/assets/img/wallet-solflare.svg", mobileTile("solflare", "https://solflare.com/ul/v1/browse/" + url + "?ref=" + ref)),
         tile("Backpack", "/assets/img/wallet-backpack.png", { href: `https://backpack.app/ul/v1/browse/${url}?ref=${ref}` }),
         tile("Jupiter", "/assets/img/wallet-jupiter.png", copy("Jupiter")),
         tile("Zerion", "/assets/img/wallet-zerion.png", copy("Zerion")),
         tile("Other", null, copy("your wallet app"))),
-      el("p", { class: "muted small", id: "wallet-how", "aria-live": "polite" }));
+      el("p", { class: "muted small", id: "wallet-how", "aria-live": "polite",
+        text: handset && !fresh && !mwLinksFailed ? "Getting wallet links…" : null }));
   }
 }
 async function copyForWallet(how) {
@@ -1988,7 +2025,8 @@ function openRequestFunding(p, funding) {
 }
 
 // One sheet for both Send and Request. Only Send suggests wallet holdings.
-async function openPay(mode = "send") {
+const paymentChatUnavailable = (e) => e?.data?.code === "payment_chat_unavailable" || (e?.status === 404 && e.message === "Chat not found");
+function openPay(mode = "send") {
   const convo = S.convoId; if (!convo) return;
   const card = $("cpop");
   if (!card.hidden && card.dataset.kind === "pay") { card.hidden = true; return; }
@@ -1997,7 +2035,16 @@ async function openPay(mode = "send") {
   reachBar(card);
   card.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   if (!card._payBound) { card._payBound = true; fastThumb(card, () => !card.hidden && card.dataset.kind === "pay"); card.addEventListener("click", (ev) => { if (card.dataset.kind === "pay") ev.stopPropagation(); }); }
+  const view = card._payView = {};
+  const visible = () => !card.hidden && card.dataset.kind === "pay" && card._payView === view;
+  const active = () => visible() && S.convoId === convo;
   const closeModal = () => { card.hidden = true; };
+  const unavailable = () => el("div", {},
+    el("p", { class: "err small", text: "This chat is no longer available for payments. Choose a chat you follow in Maces." }),
+    el("button", { type: "button", class: "link small", text: "Back to chats", onclick: () => {
+      closeModal();
+      if (phone.matches) setMView("list"); else openConvo(null);
+    } }));
   const base = BASES.map((b) => ({ address: b.mint, symbol: b.symbol, name: b.symbol === "SOL" ? "Solana" : "USD Coin", risk: "ok" }));
   const picks = { send: null, request: base[0] };
   let people, sendData, held = [];
@@ -2006,35 +2053,37 @@ async function openPay(mode = "send") {
     api("GET", "/api/me/portfolio").catch(() => null),
   ]).then(([recipients, pf]) => {
     people = recipients;
+    if (paymentChatUnavailable(people?.error)) void refreshList();
     held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
       .sort((p, q) => (num(q.amount) * num(q.priceUsd) || 0) - (num(p.amount) * num(p.priceUsd) || 0));
     for (const b of base) if (!held.some((h) => h.address === b.address)) held.push({ ...b, amount: "0" });
     picks.send = held[0];
   });
-  if (mode === "send") await loadSendChoices();
   const ws = S.me?.wallets || [];
   let who = null, q = "";
   const err = el("p", { class: "err small", role: "alert" });
   const draw = () => {
-    if (card.hidden || card.dataset.kind !== "pay") return;
+    if (!visible()) return;
+    if (convo !== S.convoId) { closeModal(); return; }
     err.textContent = "";
     const tok = picks[mode];
     const seg = el("div", { class: "seg pay-seg", role: "tablist" },
       ...[["send", "Send"], ["request", "Request"]].map(([k, l]) => el("button", { type: "button", role: "tab", "aria-selected": String(mode === k), class: mode === k ? "on" : null, text: l, onclick: async () => {
         if (mode === k) return;
         mode = k; q = "";
-        if (k === "send" && !people) {
-          card.replaceChildren(el("p", { class: "muted small", text: "Loading…"}));
-          await loadSendChoices();
-        }
         draw();
+        if (k === "send" && !people) {
+          await loadSendChoices();
+          if (mode === "send") draw();
+        }
       } })));
     const parts = [el("div", { class: "pay-h" }, el("b", { text: mode === "send" ? "Send tokens" : "Request tokens" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", onclick: () => closeModal() }, icon("chev", 20))), seg];
-    if (convo !== S.convoId) { closeModal(); return; }
     if (mode === "send") {
       const list = people?.people || [];
       parts.push(el("div", { class: "pf-l", text: "To" }));
-      if (people?.error) parts.push(el("p", { class: "err small", text: errText(people.error) }));
+      if (!people) parts.push(el("p", { class: "muted small", text: "Loading people…" }));
+      else if (paymentChatUnavailable(people.error)) parts.push(unavailable());
+      else if (people.error) parts.push(el("p", { class: "err small", text: errText(people.error) }));
       else if (!list.length) {
         const miss = people?.missing || [];
         parts.push(el("p", { class: "pay-empty", text: !miss.length ? "Nobody else in this chat uses Maces yet. Ask them to join, or post a request instead."
@@ -2087,6 +2136,7 @@ async function openPay(mode = "send") {
     else if (own.length > 1) parts.push(el("div", { class: "pf-l", text: mode === "send" ? "Pay from" : "Receive into" }), wsel);
     const note = el("input", { class: "field", maxlength: "80", placeholder: "Note (optional)", "aria-label": "Note" });
     const go = el("button", { class: "btn primary pay-go", text: mode === "send" ? (who ? `Send to ${who.name}` : "Send") : "Post request" });
+    go.disabled = mode === "send" && !people;
     go.onclick = async () => {
       err.textContent = "";
       const a = amt.value.trim().replace(/,/g, "");
@@ -2098,19 +2148,31 @@ async function openPay(mode = "send") {
       try {
         if (mode === "request") {
           await api("POST", "/api/pay/request", { conversationId: convo, walletId: Number(wsel.value), mint: tok.address, symbol: tok.symbol, amount: a, note: note.value.trim() || undefined });
-          closeModal(); toast("Request posted."); loadMessages(); return;
+          if (active()) closeModal();
+          toast("Request posted.");
+          if (S.convoId === convo) loadMessages();
+          return;
         }
         const warn = KNOWN_MINTS[tok.address] ? "" : tok.risk === "danger" ? "This token is rated Danger. Check it is the real one. " : tok.risk === "caution" ? "This token is rated Caution. " : "";
         if (!(await confirmBox({ title: `Send ${a} ${tok.symbol} to ${who.name}?`, body: `${warn}It goes to the wallet ${who.name} chose. Payments on Solana can't be undone.`, ok: "Send" }))) { go.disabled = false; return; }
         const r = await api("POST", "/api/pay/send", { conversationId: convo, toUserId: who.userId, mint: tok.address, symbol: tok.symbol, amount: a, note: note.value.trim() || undefined });
         if (r.status === "choosing") { toast(`${who.name} has a few wallets. When they pick one, tap Pay now.`); loadMessages(); return; }
         await payNow({ id: r.id, amount: a, symbol: tok.symbol }, Number(wsel.value) || undefined);
-      } catch (e) { toast(errText(e)); loadMessages(); } finally { go.disabled = false; }
+      } catch (e) {
+        if (paymentChatUnavailable(e)) {
+          void refreshList();
+          if (active() && err.isConnected) err.replaceChildren(unavailable());
+        } else if (active()) {
+          toast(errText(e));
+          loadMessages();
+        }
+      } finally { go.disabled = false; }
     };
     parts.push(el("div", { class: "pf-l", text: "Note" }), note, err, go);
     card.replaceChildren(...parts);
   };
   draw();
+  if (mode === "send") loadSendChoices().then(() => { if (mode === "send") draw(); });
 }
 // ---- Reactions: one emoji per person per message, sent to the real chat too (like WhatsApp) ----
 const QUICK_REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🚀"];

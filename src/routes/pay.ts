@@ -106,13 +106,16 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     throw e;
   }
   const idParam = z.object({ id: z.coerce.number().int().positive() });
+  const unavailableChat = (reply: FastifyReply) => reply.code(409).send({
+    code: "payment_chat_unavailable", error: "This chat is no longer available for payments. Choose a chat you follow in Maces.",
+  });
 
   // People in this chat who use Maces, and whether they can receive right now. No addresses.
   app.get<{ Querystring: { conversationId?: string } }>("/api/pay/people", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const c = z.coerce.number().int().positive().safeParse(req.query.conversationId);
-    if (!c.success || !(await follows(uid, c.data))) return reply.code(404).send({ error: "Chat not found" });
+    if (!c.success || !(await follows(uid, c.data))) return unavailableChat(reply);
     const { rows } = await db.query<{ id: number; name: string | null; avatar: string | null; jid: string | null; n: number }>(
       `SELECT DISTINCT ON (u.id) u.id::int AS id, COALESCE(u.display_name, cm.display_name, ci.display_name) AS name, u.avatar,
               COALESCE(ci.pn_jid, ci.lid_jid) AS jid,
@@ -229,7 +232,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
       amount: AMOUNT, note: z.string().trim().max(80).optional() }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: b.error.issues[0]?.message || "Check the request" });
     if (limited(uid)) return reply.code(429).send({ error: "Too many requests, wait a minute" });
-    if (!(await follows(uid, b.data.conversationId))) return reply.code(404).send({ error: "Chat not found" });
+    if (!(await follows(uid, b.data.conversationId))) return unavailableChat(reply);
     if (!(await receivingWallets(uid)).some((w) => w.id === b.data.walletId)) return reply.code(409).send({ error: "That wallet is switched off for receiving" });
     try {
       const { decimals } = await t.mintInfo(b.data.mint);

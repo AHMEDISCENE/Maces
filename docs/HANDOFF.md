@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Phone wallet sign-in refreshes stale links and offers a clean retry for expired attempts. Payment requests can open while recipients load and show a way back to followed chats if the selected chat is unavailable. Signed-in device verification is pending.
+
 - The allocation legend keeps token symbols and dollar amounts in separate columns, including in narrow portfolio panels. Signed-in device verification is pending.
 
 - Your coins uses its original Sort control size and opens a styled options list within the card. Other pickers and portfolio spacing are restored to their layout before the previous update. This correction has not been checked on a signed-in device.

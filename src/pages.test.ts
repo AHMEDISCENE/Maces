@@ -50,6 +50,26 @@ describe("public pages", () => {
     }
   });
 
+  it("offers a fresh wallet link when the previous sign-in attempt is gone", async () => {
+    const app = await make();
+    try {
+      const stale = await app.inject({ url: "/api/auth/mobile/missing" });
+      expect(stale.statusCode).toBe(410);
+      expect(stale.json().code).toBe("wallet_login_expired");
+      const fresh = await app.inject({ method: "POST", url: "/api/auth/mobile/start" });
+      expect(fresh.statusCode).toBe(200);
+      const links = fresh.json();
+      expect(links.validForMs).toBeGreaterThan(0);
+      const phantom = new URL(links.phantom);
+      expect(phantom.origin).toBe("https://phantom.com");
+      expect(new URL(phantom.searchParams.get("redirect_link")!).origin).toBe("https://maces.example");
+      const staleCallback = await app.inject({ url: "/api/auth/mobile/connected?h=missing&w=phantom" });
+      expect(staleCallback.headers.location).toContain("/?mw_err=");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("slows down a flood of writes from one address", async () => {
     const app = await make();
     let last = 0;

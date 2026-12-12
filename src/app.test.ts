@@ -109,7 +109,7 @@ run("API end to end", () => {
     const ph = nacl.box.keyPair(), w = nacl.sign.keyPair(), addr = bs58.encode(w.publicKey);
     const start = await app.inject({ method: "POST", url: "/api/auth/mobile/start" });
     const c = new URL(start.json().phantom);
-    expect(c.origin + c.pathname).toBe("https://phantom.app/ul/v1/connect");
+    expect(c.origin + c.pathname).toBe("https://phantom.com/ul/v1/connect");
     const shared = nacl.box.before(bs58.decode(c.searchParams.get("dapp_encryption_public_key")!), ph.secretKey);
     const seal = (v: unknown) => { const n = nacl.randomBytes(24); return { nonce: bs58.encode(n), data: bs58.encode(nacl.box.after(new TextEncoder().encode(JSON.stringify(v)), n, shared)) }; };
     const ret = new URL(c.searchParams.get("redirect_link")!);

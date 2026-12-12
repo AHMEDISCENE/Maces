@@ -11,7 +11,7 @@ import nacl from "tweetnacl";
  */
 
 export const MOBILE_WALLETS = {
-  phantom: { name: "Phantom", base: "https://phantom.app/ul/v1", keyParam: "phantom_encryption_public_key" },
+  phantom: { name: "Phantom", base: "https://phantom.com/ul/v1", keyParam: "phantom_encryption_public_key" },
   solflare: { name: "Solflare", base: "https://solflare.com/ul/v1", keyParam: "solflare_encryption_public_key" },
 } as const;
 export type MobileWallet = keyof typeof MOBILE_WALLETS;
@@ -28,6 +28,7 @@ export interface Handshake {
   shared?: Uint8Array;
   address?: string;
   authNonce?: string;
+  signExpiresAt?: number;
   signUrl?: string;
 }
 

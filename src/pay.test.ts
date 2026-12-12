@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import Fastify from "fastify";
 import { AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { fromBaseUnits, toBaseUnits } from "./routes/pay.js";
+import { fromBaseUnits, registerPayRoutes, toBaseUnits } from "./routes/pay.js";
 import { Jupiter } from "./swap/jupiter.js";
 import { SOL_MINT, Transfers } from "./pay/transfer.js";
 
@@ -13,6 +14,31 @@ describe("payment amounts", () => {
     expect(fromBaseUnits("20500000", 6)).toBe("20.5");
     expect(fromBaseUnits("1", 9)).toBe("0.000000001");
   });
+});
+
+it("reports an unavailable payment chat without posting the request", async () => {
+  const app = Fastify();
+  const query = vi.fn().mockResolvedValue({ rows: [] });
+  const mintInfo = vi.fn();
+  try {
+    await registerPayRoutes(app, { db: { query } as never, transfers: { mintInfo } as never, requireUser: () => 1 });
+    const people = await app.inject({ url: "/api/pay/people?conversationId=11" });
+    const post = await app.inject({
+      method: "POST", url: "/api/pay/request",
+      payload: { conversationId: 11, walletId: 2, mint: SOL_MINT, amount: "1" },
+    });
+    for (const reply of [people, post]) {
+      expect(reply.statusCode).toBe(409);
+      expect(reply.json().code).toBe("payment_chat_unavailable");
+    }
+    expect(query.mock.calls).toEqual([
+      ["SELECT 1 FROM follows WHERE user_id = $1 AND conversation_id = $2", [1, 11]],
+      ["SELECT 1 FROM follows WHERE user_id = $1 AND conversation_id = $2", [1, 11]],
+    ]);
+    expect(mintInfo).not.toHaveBeenCalled();
+  } finally {
+    await app.close();
+  }
 });
 
 describe("request funding", () => {
