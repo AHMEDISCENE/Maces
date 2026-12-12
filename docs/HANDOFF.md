@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- The allocation legend keeps token symbols and dollar amounts in separate columns, including in narrow portfolio panels. Signed-in device verification is pending.
+
 - Your coins uses its original Sort control size and opens a styled options list within the card. Other pickers and portfolio spacing are restored to their layout before the previous update. This correction has not been checked on a signed-in device.
 
 - The swap arrow plays one short flip per tap and respects reduced motion. Verified at mobile and desktop widths in a local browser.

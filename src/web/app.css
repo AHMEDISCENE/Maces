@@ -4004,8 +4004,9 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 .me-duo { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .me-duo .me-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .me-alloc-card .me-alloc { gap: 16px; }
-.me-alloc-card .me-legend { max-width: 220px; }
-.me-alloc-card .me-legend li { grid-template-columns: 10px minmax(0, 1fr) auto 36px; }
+.me-alloc-card .me-legend { min-width: 0; max-width: 220px; }
+.me-alloc-card .me-legend li { grid-template-columns: 10px minmax(0, 1fr) fit-content(45%) max-content; column-gap: 6px; }
+.me-alloc-card .me-legend b, .me-alloc-card .me-lg-v { overflow-wrap: anywhere; }
 @container (min-width: 620px) {
   .me-duo { grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.1fr); align-items: stretch; }
   .me-duo .me-tiles { grid-template-rows: 1fr 1fr; }
