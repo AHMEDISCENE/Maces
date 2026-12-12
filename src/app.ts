@@ -1,6 +1,7 @@
 import { pushKey, pushNow } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
+import { buildSync } from "esbuild";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
@@ -156,9 +157,14 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   // Each deploy stamps app.js and app.css with a hash of their content: a phone keeps them for a year
   // and downloads them again only when they change. The installed app's service worker uses the same stamp.
   const stamp = (f: string) => createHash("sha256").update(readFileSync(join(webDir, f))).digest("hex").slice(0, 12);
-  const build = { js: stamp("app.js"), css: stamp("app.css") };
+  const signingBundle = buildSync({
+    entryPoints: [join(webDir, "mobile-signing.js")], bundle: true, format: "esm",
+    platform: "browser", target: "chrome110", minify: true, write: false,
+  }).outputFiles[0]!.text;
+  const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply
@@ -172,10 +178,15 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
+  app.get("/assets/mobile-signing.js", (req, reply) => reply
+    .header("cache-control", (req.query as { v?: string }).v === mwa ? "public, max-age=31536000, immutable" : "no-cache")
+    .header("x-content-type-options", "nosniff")
+    .type("text/javascript; charset=utf-8")
+    .send(signingBundle));
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
   app.get("/assets/emoji.json", page("emoji.json", "application/json; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.

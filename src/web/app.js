@@ -772,18 +772,7 @@ function showWorkspace() {
     setMe(!resumeChat);
   }
   S.booted = true;
-  const payment = qs.get("pay");
-  const jumpToPayment = asked && hasSelectedChat && payment && /^[A-Za-z0-9-]{1,64}$/.test(payment);
-  if (jumpToPayment && phone.matches) setMView("chat");
-  renderMe(); renderChatList(); loadSharing(); loadSol();
-  const opened = openConvo(S.convoId);
-  if (jumpToPayment) opened.then(() => {
-    if (S.convoId !== asked) return;
-    const row = $("messages").querySelector('[data-mid="pay-' + payment + '"]');
-    row?.scrollIntoView({ block: "center" });
-    row?.querySelector(".pay-acts button")?.focus({ preventScroll: true });
-  });
-  loadPerps();
+  renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   if (isMe() && ovAll()) applyScope();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
   clearInterval(timers.slow); timers.slow = setInterval(slowPoll, 45_000);
@@ -1826,20 +1815,6 @@ function payIcon(x) {
   return ic;
 }
 
-function paymentWalletLinks(p, conversation = S.convoId) {
-  const paymentPage = new URL("/", location.origin);
-  paymentPage.search = new URLSearchParams({ chat: conversation, pay: p.id });
-  const target = encodeURIComponent(paymentPage.href), ref = encodeURIComponent(location.origin);
-  const links = [["Phantom", "https://phantom.com/ul/browse/"], ["Solflare", "https://solflare.com/ul/v1/browse/"]];
-  return el("div", { class: "request-funding-fields" },
-    el("p", { class: "muted small", text: "Open this payment in your wallet’s browser to approve it." }),
-    el("div", { class: "row" }, ...links.map(([name, url]) =>
-      el("a", { class: "btn", href: url + target + "?ref=" + ref, text: "Open " + name }))));
-}
-function needsPaymentWalletApp() {
-  discoverWallets();
-  return !TRANSACTION_WALLETS.size && (phone.matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
-}
 async function payNow(p, walletId) {
   const conversation = S.convoId;
   const ws = S.me?.wallets || [];
@@ -1852,14 +1827,6 @@ async function payNow(p, walletId) {
     return;
   }
   if (S.convoId !== conversation) return;
-  if (needsPaymentWalletApp()) {
-    const modal = $("modal");
-    modal.replaceChildren(el("section", { class: "card request-funding" },
-      el("h2", { text: p.kind === "request" ? "Pay request" : "Send payment" }),
-      paymentWalletLinks(p), el("button", { class: "btn", type: "button", text: "Close", onclick: closeModal })));
-    showDialog(modal);
-    return;
-  }
   await sendBuiltPayment(b);
   paymentSent(p);
 }
@@ -1881,8 +1848,6 @@ function openRequestFunding(p, funding) {
   const active = () => !modal.hidden && panel.isConnected && S.convoId === conversation;
   const status = el("p", { class: "muted small", role: "status" });
   const quoteText = el("div", { class: "request-quote", "aria-live": "polite" });
-  const walletLinks = paymentWalletLinks(p, conversation);
-  walletLinks.hidden = true;
   let source = sources[0];
   const sourceButtons = sources.map((b) => el("button", { type: "button", class: "btn",
     "aria-pressed": String(b === source), onclick: () => {
@@ -1903,7 +1868,7 @@ function openRequestFunding(p, funding) {
       el("div", { class: "request-source-options", role: "group", "aria-label": "Pay with" }, ...sourceButtons)));
   const quoteBar = el("div", { class: "request-quote-bar" }, el("b", { text: "Jupiter quote" }), refresh);
   panel.append(el("h2", { text: "Pay request" }), el("p", { class: "muted small", text: `Requested ${p.amount} ${token}` }),
-    controls, quoteBar, quoteText, status, walletLinks, el("div", { class: "row" }, swapBtn, payBtn, cancel));
+    controls, quoteBar, quoteText, status, el("div", { class: "row" }, swapBtn, payBtn, cancel));
   modal.replaceChildren(panel); showDialog(modal);
 
   let revision = 0, timer, order, paymentAmount, quotedAt, busy = false, swapped = false;
@@ -1912,7 +1877,7 @@ function openRequestFunding(p, funding) {
     clearTimeout(timer);
     order = paymentAmount = null;
     quoteText.textContent = status.textContent = "";
-    swapBtn.hidden = payBtn.hidden = walletLinks.hidden = true;
+    swapBtn.hidden = payBtn.hidden = true;
     return next;
   };
   modal._onClose = invalidate;
@@ -1970,12 +1935,8 @@ function openRequestFunding(p, funding) {
   }
   refresh.onclick = () => scheduleQuote();
   amount.oninput = () => scheduleQuote(450);
-  const useWalletApp = () => {
-    walletLinks.hidden = !needsPaymentWalletApp();
-    return !walletLinks.hidden;
-  };
   swapBtn.onclick = async () => {
-    if (!order || busy || useWalletApp()) return;
+    if (!order || busy) return;
     const q = order, value = paymentAmount;
     if (Date.now() - quotedAt > 45_000) return scheduleQuote();
     lock(true);
@@ -2007,7 +1968,7 @@ function openRequestFunding(p, funding) {
     }
   };
   payBtn.onclick = async () => {
-    if (busy || !paymentAmount || useWalletApp()) return;
+    if (busy || !paymentAmount) return;
     const value = paymentAmount;
     lock(true);
     try {
@@ -5076,11 +5037,20 @@ function fromBase(str, d) {
 function fmtAmt(str, d) { const n = Number(fromBase(str, d)); return n >= 1 ? n.toLocaleString(undefined, { maximumFractionDigits: 4 }) : n.toPrecision(4).replace(/0+$/, "").replace(/\.$/, ""); }
 const b64ToBytes = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 function bytesToB64(u) { let s1 = ""; for (let i = 0; i < u.length; i += 0x8000) s1 += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s1); }
-// The wallet the user signed in with signs the swap. Any Wallet Standard wallet works.
+// Prepare the local Android bridge ahead of the approval tap. Sign-in uses its own wallet flow.
+const androidWallet = /Android/i.test(navigator.userAgent) || navigator.userAgentData?.platform === "Android";
+const mobileSigner = androidWallet && import("/assets/mobile-signing.js?v=%MWA%").catch(() => null);
 async function signWithWallet(txB64, want = swapWallet()?.address) {
   discoverWallets();
   const ws = [...TRANSACTION_WALLETS];
-  if (!ws.length) throw new Error("No wallet here can sign. Open Maces in your wallet app's browser, or install a Solana wallet extension.");
+  if (!ws.length) {
+    if (androidWallet && want) {
+      const mobile = await mobileSigner;
+      if (!mobile) throw new Error("Couldn't load wallet approval. Reload Maces and try again.");
+      return mobile.signOnAndroid(txB64, want);
+    }
+    throw new Error("No wallet here can sign. Connect a Solana wallet to approve this transaction.");
+  }
   const connected = (w) => w.accounts?.some((a) => a.address === want);
   ws.sort((a, b) => Number(!!connected(b)) - Number(!!connected(a)));
   for (const w of ws) {

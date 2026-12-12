@@ -32,6 +32,24 @@ describe("public pages", () => {
     await app.close();
   });
 
+  it("serves the Android signer and permits its local wallet connection", async () => {
+    const app = await make();
+    try {
+      const home = await app.inject({ url: "/" });
+      expect(home.headers["content-security-policy"]).toContain("connect-src 'self' ws://localhost:*;");
+      const main = await app.inject({ url: "/assets/app.js" });
+      const asset = main.body.match(/\/assets\/mobile-signing\.js\?v=[a-f0-9]{12}/)?.[0];
+      expect(asset).toBeDefined();
+      const module = await app.inject({ url: asset! });
+      expect(module.statusCode).toBe(200);
+      expect(module.headers["content-type"]).toMatch(/text\/javascript/);
+      expect(module.headers["cache-control"]).toContain("immutable");
+      expect(module.body).toContain("signOnAndroid");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("slows down a flood of writes from one address", async () => {
     const app = await make();
     let last = 0;
