@@ -5868,19 +5868,32 @@ function meDonut(segs, total) {
   return el("div", { class: "me-pie-wrap" }, svg, center, tip);
 }
 // Jump row like Settings: a chip per section; the one in view is marked as you scroll.
+// Scroll the section to the top, just under the jump row, in whatever is scrolling (panel or page).
+function meScrollTo(sec, jump) {
+  let sc = sec.parentElement;
+  while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+  const page = !sc || sc === document.body;
+  const box = page ? 0 : sc.getBoundingClientRect().top;
+  const k = typeof zoomK === "function" ? zoomK() : 1;
+  const gap = (jump.getBoundingClientRect().bottom - Math.max(box, 0)) / k + 8;
+  const top = (page ? scrollY : sc.scrollTop) + (sec.getBoundingClientRect().top - box) / k - gap;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  (page ? window : sc).scrollTo({ top: Math.max(0, top), behavior });
+}
+let lock = 0;
 function meJump(parts) {
   const jump = el("nav", { class: "set-jump me-jump", "aria-label": "Jump to a section" });
-  const mark = (i) => jump.querySelectorAll(".set-chip").forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) { b.setAttribute("aria-current", "true"); b.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); } else b.removeAttribute("aria-current"); });
+  const mark = (i) => jump.querySelectorAll(".set-chip").forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) { b.setAttribute("aria-current", "true"); jump.scrollTo({ left: Math.max(0, b.offsetLeft + b.offsetWidth / 2 - jump.clientWidth / 2) }); } else b.removeAttribute("aria-current"); });
   parts.forEach(([label, sec], i) => {
     sec.classList.add("me-sec");
-    jump.append(el("button", { type: "button", class: "set-chip", text: label, onclick: () => { sec.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(i); } }));
+    jump.append(el("button", { type: "button", class: "set-chip", text: label, onclick: () => { lock = Date.now() + 900; mark(i); meScrollTo(sec, jump); } }));
   });
   if (typeof IntersectionObserver !== "undefined") {
     const seen = new Map();
     const io = new IntersectionObserver((es) => {
       for (const e of es) seen.set(e.target, e.isIntersecting ? e.boundingClientRect.top : null);
       const i = parts.findIndex(([, x]) => seen.get(x) != null);
-      if (i >= 0 && !jump.children[i]?.classList.contains("on")) mark(i);
+      if (Date.now() > lock && i >= 0 && !jump.children[i]?.classList.contains("on")) mark(i);
     }, { rootMargin: "-90px 0px -55% 0px" });
     requestAnimationFrame(() => parts.forEach(([, x]) => io.observe(x)));
   }
