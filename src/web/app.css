@@ -3958,3 +3958,13 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
   .me-alloc-card { display: flex; flex-direction: column; }
   .me-alloc-card .me-alloc { flex: 1; }
 }
+
+/* Your portfolio jump row (same chips as Settings) */
+.me-jump { position: sticky; top: 0; z-index: 3; margin: 0; padding: 8px 2px; border-radius: 0 0 var(--r-m) var(--r-m); background-color: var(--bg); border-bottom: 0; box-shadow: none; gap: 6px; }
+.me-sec { scroll-margin-top: 64px; }
+@media (max-width: 640px) { .me-jump { top: 0; padding: 6px 0; } .me-jump .set-chip { min-height: 34px; padding: 0 12px; } }
+.me-full .me-jump { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.me-full .me-jump::-webkit-scrollbar { display: none; }
+.me-full .me-jump .set-chip { flex: none; background: var(--card); border: 1px solid var(--border); color: var(--muted); transition: background .2s, color .2s; }
+.me-full .me-jump .set-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+[data-theme="night"] .me-full .me-jump .set-chip.on { color: #192f39; }

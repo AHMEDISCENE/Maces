@@ -5867,6 +5867,26 @@ function meDonut(segs, total) {
   }
   return el("div", { class: "me-pie-wrap" }, svg, center, tip);
 }
+// Jump row like Settings: a chip per section; the one in view is marked as you scroll.
+function meJump(parts) {
+  const jump = el("nav", { class: "set-jump me-jump", "aria-label": "Jump to a section" });
+  const mark = (i) => jump.querySelectorAll(".set-chip").forEach((b, k) => { b.classList.toggle("on", k === i); if (k === i) { b.setAttribute("aria-current", "true"); b.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" }); } else b.removeAttribute("aria-current"); });
+  parts.forEach(([label, sec], i) => {
+    sec.classList.add("me-sec");
+    jump.append(el("button", { type: "button", class: "set-chip", text: label, onclick: () => { sec.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(i); } }));
+  });
+  if (typeof IntersectionObserver !== "undefined") {
+    const seen = new Map();
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) seen.set(e.target, e.isIntersecting ? e.boundingClientRect.top : null);
+      const i = parts.findIndex(([, x]) => seen.get(x) != null);
+      if (i >= 0 && !jump.children[i]?.classList.contains("on")) mark(i);
+    }, { rootMargin: "-90px 0px -55% 0px" });
+    requestAnimationFrame(() => parts.forEach(([, x]) => io.observe(x)));
+  }
+  requestAnimationFrame(() => mark(0));
+  return jump;
+}
 function meSections(p, perW) {
   if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
     el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
@@ -6073,7 +6093,8 @@ function meSections(p, perW) {
   drawActs();
 
   const duo = alloc || tiles ? el("div", { class: "me-duo" }, alloc, tiles) : "";
-  return [hero, pnl, duo, holdings, wallets, compare, calls, trades].filter(Boolean);
+  const parts = [["Total", hero], ["P&L", pnl], ["Money", duo], ["Coins", holdings], ["Wallets", wallets], ["Friends", compare], ["Calls", calls], ["Trades", trades]].filter(([, x]) => x);
+  return [meJump(parts), ...parts.map(([, x]) => x)];
 }
 
 // Open trades across all of your wallets, in the right column (Overview on phone): Phoenix trades,
