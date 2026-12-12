@@ -759,8 +759,13 @@ function showWorkspace() {
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
   const qs = new URLSearchParams(location.search), asked = Number(qs.get("chat"));
   if (asked) { S.convoId = asked; history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => notifAction(qs), 600); }
-  if (!S.convos.some((c) => c.id === S.convoId)) S.convoId = S.convos[0]?.id ?? null;
-  if (!phone.matches && !asked && !S.booted) { document.body.dataset.ov = "all"; setMe(true); }
+  const hasSelectedChat = S.convos.some((c) => c.id === S.convoId);
+  if (!hasSelectedChat) S.convoId = S.convos[0]?.id ?? null;
+  if (!phone.matches && !asked && !S.booted) {
+    const resumeChat = hasSelectedChat && localStorage.getItem("maces.desktopOverview") !== "portfolio";
+    document.body.dataset.ov = resumeChat ? "chat" : "all";
+    setMe(!resumeChat);
+  }
   S.booted = true;
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   if (isMe() && ovAll()) applyScope();
@@ -5865,6 +5870,8 @@ function renderOvChips() {
 }
 function scopeLabels() {
   const all = ovAll(), me = all && isMe(); const meta = S.convos?.find((c) => c.id === S.convoId);
+  // The saved chat alone can also be the default conversation behind Your portfolio.
+  if (!phone.matches) localStorage.setItem("maces.desktopOverview", all ? "portfolio" : "chat");
   const name = me ? "Your portfolio" : all ? "All" : meta?.title || "Pick a chat";
   $("data-panel").querySelector(".m-ov-title").textContent = "Overview";
   $("data-panel").setAttribute("aria-label", all ? "Your overview, from every chat" : "Group data");

@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Desktop refresh restores the selected chat and its overview. First visits and refreshes from Your portfolio keep the portfolio start view. Verified in a local browser with sample chats, live verification pending.
+
 - Compact and full-screen Explore share liquidity, minimum pool age, window-specific USD volume, list search, Hide flagged and Reset filters. Filters apply to loaded rows. Risk uses current list data and fresh stored snapshots, with no per-token risk fetch. The discovery feed does not supply reliable unique-trader counts or top-10 holder share across its rows. Verified in local browser fixtures, live feed verification pending.
 
 - Explore token details compare the existing Jupiter quote with verified venue links and CoinGecko pool context. Live quote and wallet execution verification is pending.
