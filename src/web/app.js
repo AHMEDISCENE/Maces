@@ -5996,6 +5996,9 @@ async function drawChart(box, tk, frame) {
 
 // ---- Sharing prompt ----
 function askToShare(c) {
+  // The chat list knows each chat's display name; a direct chat's stored title can be empty.
+  const meta = S.convos.find((x) => x.id === c.id);
+  c = { ...c, title: meta?.title || c.title || (c.kind === "group" ? "this group" : "this chat") };
   const m = $("modal"); m.textContent = ""; showDialog(m);
   // The box closes at once; if saving fails, the message shows on the screen behind it.
   const decide = (status) => async () => {
@@ -6007,7 +6010,7 @@ function askToShare(c) {
     if (S.convoId === c.id) loadConvo();
   };
   m.append(el("div", { class: "card" },
-    el("h2", { text: `Share your portfolio with ${c.title}?` }),
+    el("h2", { text: c.title.startsWith("this ") ? `Share your portfolio in ${c.title}?` : `Share your portfolio with ${c.title}?` }),
     el("p", { class: "muted", text: c.kind === "group" ? `${c.memberCount} members` : "Direct chat" }),
     el("p", { text: "Members who are on Maces will see your tokens, their values, your PnL and each token's risk, and your new buys and sells as they happen." }),
     el("p", { text: "They never see your wallet address. You can hide tokens, pause, or stop sharing any time." }),
