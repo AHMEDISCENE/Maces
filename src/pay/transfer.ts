@@ -1,4 +1,4 @@
-import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
+import { type AddressLookupTableAccount, ComputeBudgetProgram, Connection, PublicKey, SystemProgram, Transaction, TransactionMessage, VersionedTransaction, type TransactionInstruction } from "@solana/web3.js";
 import {
   createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync,
   TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID,
@@ -77,7 +77,30 @@ export class Transfers {
    * assertions (Lighthouse) and memos. Those are allowed. Everything that moves money must be exactly
    * what Maces built, in order, with nothing extra; the payer must pay the fee and have signed.
    */
-  static check(b64: string, payer: string, moves: string[]): { ok: boolean; why?: string; programs?: string[] } {
+  /**
+   * Like check, but first fetches any address lookup tables the signed transaction uses. Wallets such
+   * as Phantom can re-pack a transaction that way when they add their own safety checks; the payment
+   * steps inside must still match exactly.
+   */
+  async checkSigned(b64: string, payer: string, moves: string[]): Promise<{ ok: boolean; why?: string; programs?: string[] }> {
+    let tables: AddressLookupTableAccount[] | undefined;
+    try {
+      const raw = Buffer.from(b64, "base64");
+      let v: VersionedTransaction | null = null;
+      try { Transaction.from(raw); } catch { v = VersionedTransaction.deserialize(raw); }
+      if (v?.message.addressTableLookups.length) {
+        tables = [];
+        for (const l of v.message.addressTableLookups) {
+          const t = (await this.conn.getAddressLookupTable(l.accountKey)).value;
+          if (!t) return { ok: false, why: "lookup table not found" };
+          tables.push(t);
+        }
+      }
+    } catch (e) { return { ok: false, why: "unreadable: " + String((e as Error).message).slice(0, 80) }; }
+    return Transfers.check(b64, payer, moves, tables);
+  }
+
+  static check(b64: string, payer: string, moves: string[], tables?: AddressLookupTableAccount[]): { ok: boolean; why?: string; programs?: string[] } {
     try {
       const raw = Buffer.from(b64, "base64");
       let ixs: TransactionInstruction[], feePayer: PublicKey | undefined, signed = false;
@@ -86,8 +109,8 @@ export class Transfers {
         ixs = t.instructions; feePayer = t.feePayer; signed = t.verifySignatures(true);
       } catch {
         const v = VersionedTransaction.deserialize(raw);
-        if (v.message.addressTableLookups.length) return { ok: false, why: "uses lookup tables" };
-        const m = TransactionMessage.decompile(v.message);
+        if (v.message.addressTableLookups.length && !tables) return { ok: false, why: "uses lookup tables" };
+        const m = TransactionMessage.decompile(v.message, tables ? { addressLookupTableAccounts: tables } : undefined);
         ixs = m.instructions; feePayer = m.payerKey;
         signed = v.message.staticAccountKeys[0]?.toBase58() === payer && !!v.signatures[0] && v.signatures[0].some((b) => b !== 0);
       }

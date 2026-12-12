@@ -87,6 +87,9 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const n = (await db.query<{ n: string | null }>("SELECT display_name AS n FROM users WHERE id = $1", [from])).rows[0]?.n || "Someone";
     pushTo(to, "payments", { title: "Maces payment", body: `${n} ${what}`, tag: `p${conversationId}`, url: `/?chat=${conversationId}` });
   }
+  async function convoOf(id: number): Promise<number> {
+    return Number((await db.query<{ c: string }>("SELECT conversation_id AS c FROM payments WHERE id = $1", [id])).rows[0]?.c ?? 0);
+  }
   async function load(id: number): Promise<Pay | null> {
     return (await db.query<Pay>("SELECT * FROM payments WHERE id = $1", [id])).rows[0] ?? null;
   }
@@ -314,9 +317,14 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const h = held.get(b.data.hold);
     if (!h || h.uid !== uid || now() - h.at > HOLD_MS) return reply.code(409).send({ error: "This expired. Tap Pay again." });
     held.delete(b.data.hold);
-    const chk = Transfers.check(b.data.signedTransaction, h.fromWallet, h.moves);
+    const chk = await t.checkSigned(b.data.signedTransaction, h.fromWallet, h.moves);
     if (!chk.ok) req.log.warn({ why: chk.why, programs: chk.programs }, "signed payment refused");
-    if (!chk.ok) return reply.code(400).send({ error: `That is not the payment Maces built (${chk.why}). Nothing was sent.` });
+    if (!chk.ok) {
+      const msg = `That is not the payment Maces built (${chk.why}). Nothing was sent.`;
+      await db.query("UPDATE payments SET error = $2, updated_at = now() WHERE id = $1 AND status = 'ready'", [h.payId, msg]);
+      changed(await convoOf(h.payId), "messages");
+      return reply.code(400).send({ error: msg });
+    }
     const p = await load(h.payId);
     if (!p) return reply.code(404).send({ error: "Payment not found" });
     // Claim it, so two people can't pay one request at the same time.
@@ -325,7 +333,10 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     let signature: string;
     try { signature = await t.send(b.data.signedTransaction); }
     catch (e) {
-      await db.query("UPDATE payments SET status = 'ready', from_user_id = CASE WHEN kind = 'request' THEN NULL ELSE from_user_id END WHERE id = $1", [p.id]);
+      // Kept on the card, so the reason doesn't vanish with the pop-up.
+      const msg = e instanceof Error ? e.message : String(e);
+      await db.query("UPDATE payments SET status = 'ready', error = $2, from_user_id = CASE WHEN kind = 'request' THEN NULL ELSE from_user_id END WHERE id = $1", [p.id, `Last try failed: ${msg.slice(0, 200)}`]);
+      changed(Number(p.conversation_id), "messages");
       return fail(reply, e);
     }
     await setStatus(p, "sending", { signature });

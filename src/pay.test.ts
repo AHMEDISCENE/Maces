@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fromBaseUnits, toBaseUnits } from "./routes/pay.js";
 import { SOL_MINT, Transfers } from "./pay/transfer.js";
@@ -60,5 +60,23 @@ describe("transfer check", () => {
     const evil = await t.build({ from: a.publicKey.toBase58(), to: Keypair.generate().publicKey.toBase58(), mint: USDC, amount: 100_000n });
     const e = Transaction.from(Buffer.from(evil.tx, "base64")); e.sign(a);
     expect(Transfers.check(e.serialize().toString("base64"), built.payer, built.moves).ok).toBe(false);
+  });
+
+  it("reads a wallet's re-packed transaction that uses a lookup table, and still checks every step", async () => {
+    const t = new Transfers("http://127.0.0.1:1");
+    (t.conn as unknown as { getLatestBlockhash: () => Promise<unknown> }).getLatestBlockhash = async () => ({ blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1 });
+    const a = Keypair.generate(), b = Keypair.generate();
+    const built = await t.build({ from: a.publicKey.toBase58(), to: b.publicKey.toBase58(), mint: SOL_MINT, amount: 1000n });
+    const tx = Transaction.from(Buffer.from(built.tx, "base64"));
+    const table = new AddressLookupTableAccount({ key: Keypair.generate().publicKey, state: { deactivationSlot: BigInt("18446744073709551615"), lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0, authority: undefined, addresses: [b.publicKey] } });
+    const v = new VersionedTransaction(new TransactionMessage({ payerKey: a.publicKey, recentBlockhash: tx.recentBlockhash!, instructions: tx.instructions }).compileToV0Message([table]));
+    v.sign([a]);
+    expect(v.message.addressTableLookups.length).toBe(1);
+    const b64 = Buffer.from(v.serialize()).toString("base64");
+    expect(Transfers.check(b64, built.payer, built.moves).ok).toBe(false); // can't read it without the table
+    (t.conn as unknown as { getAddressLookupTable: () => Promise<unknown> }).getAddressLookupTable = async () => ({ value: table });
+    expect((await t.checkSigned(b64, built.payer, built.moves)).ok).toBe(true);
+    const evil = await t.build({ from: a.publicKey.toBase58(), to: Keypair.generate().publicKey.toBase58(), mint: SOL_MINT, amount: 1000n });
+    expect((await t.checkSigned(b64, built.payer, evil.moves)).ok).toBe(false);
   });
 });
