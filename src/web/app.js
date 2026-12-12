@@ -5461,7 +5461,7 @@ function swapForm(tk, chat, opts = {}) {
     [pay, get] = [get, pay];
     // What you were going to receive becomes what you pay, like a wallet's flip.
     amount.value = quote?.outAmount && pay.decimals != null ? String(Number(fromBase(quote.outAmount, pay.decimals))) : "";
-    flip.classList.remove("spin"); void flip.offsetWidth; flip.classList.add("spin");
+    flip.classList.remove("is-flipping"); void flip.offsetWidth; flip.classList.add("is-flipping");
     draw(); requote();
   } }, icon("flip", 18));
   const half = el("button", { type: "button", class: "ps-mini", text: "Half", onclick: () => fill(0.5) });
