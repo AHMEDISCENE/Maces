@@ -1,3 +1,4 @@
+import { pushTo } from "../lib/push.js";
 import { picFor } from "../lib/pics.js";
 import { hasMacesOpen, onChange, tabClosed, tabOpened } from "../lib/live.js";
 import { randomBytes } from "node:crypto";
@@ -444,14 +445,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         rows.push({ memberKey: m.memberKey, name: m.displayName, pic: m.pic ?? null, onMaces: false, isYou: false, visible: false, why: "not_on_maces" });
         continue;
       }
-      const { vis, portfolio } = await sharing.portfolioFor(uid, m.userId, p.data.id);
+      const { vis, portfolio, wallets } = await sharing.portfolioFor(uid, m.userId, p.data.id);
+      const isYou = m.userId === uid;
       rows.push({
+        // Shared, but nothing to show yet: an empty wallet, or none switched on. Not the same as "not shared".
+        empty: vis.visible && !portfolio ? (wallets && wallets.length ? "empty_wallet" : "no_wallet") : null,
+        sharedHere: isYou ? await sharing.sharesHere(uid, p.data.id) : vis.visible,
         memberKey: m.memberKey,
         userId: m.userId,
         name: m.displayName,
         pic: m.pic ?? null,
         onMaces: true,
-        isYou: m.userId === uid,
+        isYou,
         visible: vis.visible,
         why: vis.visible ? null : vis.why,
         // Summary only; full holdings come from the member portfolio route.
@@ -476,6 +481,30 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       members: rows,
       attribution: "Data by CoinGecko",
     };
+  });
+
+  // Ask a member to share their portfolio here: they get a notification, and a past "Not now" asks again.
+  const askedAt = new Map<string, number>();
+  app.post<{ Params: { id: string; userId: string } }>("/api/conversations/:id/members/:userId/ask-share", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive(), userId: z.coerce.number().int().positive() }).safeParse(req.params);
+    if (!p.success || p.data.userId === uid) return reply.code(400).send({ error: "Bad request" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const members = await sharing.members(p.data.id);
+    if (!members.some((m) => m.userId === uid) || !members.some((m) => m.userId === p.data.userId)) return reply.code(404).send({ error: "They aren't in this chat on Maces" });
+    const key = `${uid}:${p.data.userId}:${p.data.id}`;
+    if (Date.now() - (askedAt.get(key) ?? 0) < 12 * 3600_000) return reply.code(429).send({ error: "You already asked today" });
+    const r = await sharing.reask(p.data.userId, p.data.id);
+    if (r === "already") return { ok: true, already: true };
+    askedAt.set(key, Date.now());
+    if (r === "asked") {
+      const me = (await db.query<{ n: string | null }>("SELECT display_name AS n FROM users WHERE id = $1", [uid])).rows[0]?.n || "Someone";
+      const t = (await db.query<{ t: string | null }>("SELECT title AS t FROM conversations WHERE id = $1", [p.data.id])).rows[0]?.t || "your chat";
+      pushTo([p.data.userId], "messages", { title: "Portfolio request", body: `${me} asked you to share your portfolio in ${t}`, tag: `share${p.data.id}`, url: `/?chat=${p.data.id}` });
+    }
+    // "stopped" answers the same as "asked": the asker isn't told someone chose to stop.
+    return { ok: true };
   });
 
   app.get<{ Params: { id: string; userId: string } }>("/api/conversations/:id/members/:userId/portfolio", async (req, reply) => {

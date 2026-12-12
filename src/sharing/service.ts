@@ -200,6 +200,21 @@ export class SharingService {
     return this.sync.pnlStatsMany(wallets, exclude);
   }
 
+  /** Whether other members of this chat can see this person's portfolio (approved, or share with all). */
+  async sharesHere(userId: number, conversationId: number): Promise<boolean> {
+    const convo = await this.conversation(conversationId);
+    if (!convo) return false;
+    return visibility(await this.ownerFacts(userId, conversationId), -1, true, { id: convo.id, memberCount: convo.memberCount }).visible;
+  }
+  /** A friend asked: a soft "Not now" is cleared so the share question shows again. "Stop" is never undone. */
+  async reask(userId: number, conversationId: number): Promise<"asked" | "stopped" | "already"> {
+    const { rows } = await this.db.query<{ status: ShareDecision }>("SELECT status FROM shares WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);
+    const st = rows[0]?.status;
+    if (st === "stopped") return "stopped";
+    if (await this.sharesHere(userId, conversationId)) return "already";
+    if (st === "not_now") await this.db.query("DELETE FROM shares WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);
+    return "asked";
+  }
   async needsPrompt(userId: number, conversationId: number): Promise<boolean> {
     const convo = await this.conversation(conversationId);
     if (!convo) return false;

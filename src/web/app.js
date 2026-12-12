@@ -1483,14 +1483,26 @@ function renderMembers() {
         el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)),
         el("td", { class: "v", text: usd(s.totalValueUsd, { whole: true }) }),
         el("td", { class: "p" }, pctEl(s.unrealizedPnlPct)),
-        el("td", { class: "rk lvl-" + s.level, text: lvlText }),
+        el("td", { class: "rk lvl-" + s.level }, lvlText, m.isYou && m.sharedHere === false ? el("span", { class: "rk-ask", onclick: (ev) => ev.stopPropagation() }, " · ", el("button", { class: "link small", text: "Not shared · Share here", onclick: () => askToShare(c) })) : ""),
         el("td", { class: "chev" }, el("img", { class: "i", src: "/assets/img/icon-chev.svg", alt: "" }))));
     } else {
+      const shareBtn = () => el("button", { class: "link small", text: S.sharing?.settings.paused ? "Paused · resume" : "Share here", onclick: () => (S.sharing?.settings.paused ? api("PATCH", "/api/sharing/settings", { paused: false }).then(() => { loadSharing(); loadConvo(); }) : askToShare(c)) });
+      // Shared, but nothing to show: say so, instead of looking like "not shared".
+      const emptyText = m.empty === "no_wallet" ? (m.isYou ? "Shared · no wallet on" : "Shared · no wallet yet") : "Shared · wallet empty";
+      const askBtn = () => el("button", { class: "link small", text: "Ask to share", onclick: async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { const r = await api("POST", `/api/conversations/${c.id}/members/${m.userId}/ask-share`); toast(r.already ? `${m.name || "They"} already share here` : `Asked ${m.name || "them"} to share`); b.textContent = "Asked"; }
+        catch (e) { toast(errText(e)); b.disabled = false; }
+      } });
       const action = !m.onMaces
         ? el("button", { class: "link small", onclick: () => invite(m) }, "Invite to share", icon("out", 14))
         : m.isYou
-          ? el("button", { class: "link small", text: S.sharing?.settings.paused ? "Paused · resume" : "Share here", onclick: () => (S.sharing?.settings.paused ? api("PATCH", "/api/sharing/settings", { paused: false }).then(() => { loadSharing(); loadConvo(); }) : askToShare(c)) })
-          : el("span", { class: "muted small", text: WHY[m.why] || "Not shared" });
+          ? m.sharedHere ? el("span", { class: "muted small", text: emptyText }) : shareBtn()
+          : m.visible
+            ? el("span", { class: "muted small", text: emptyText })
+            : ["not_approved", "not_now", "excluded", "large_group"].includes(m.why)
+              ? el("span", { class: "rk-ask" }, el("span", { class: "muted small", text: (WHY[m.why] || "Not shared") + " · " }), askBtn())
+              : el("span", { class: "muted small", text: WHY[m.why] || "Not shared" });
       t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
     }
   }

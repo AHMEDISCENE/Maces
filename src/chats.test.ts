@@ -103,6 +103,15 @@ run("chats and sharing end to end", () => {
     expect(list[0]).toMatchObject({ title: "Lagos Degens", needsSharingDecision: true });
   });
 
+  it("a friend can ask: a Not now asks again, once a day, and your own row says whether you share", async () => {
+    expect((await memberRow("Ada", "Ada")).sharedHere).toBe(false);
+    await post("Ada", "/api/sharing/decision", { conversationId: convoId, status: "not_now" });
+    expect((await get("Ada", "/api/conversations")).json().conversations[0].needsSharingDecision).toBe(false);
+    expect((await post("Kunle", `/api/conversations/${convoId}/members/${uids.Ada}/ask-share`, {})).statusCode).toBe(200);
+    expect((await get("Ada", "/api/conversations")).json().conversations[0].needsSharingDecision).toBe(true);
+    expect((await post("Kunle", `/api/conversations/${convoId}/members/${uids.Ada}/ask-share`, {})).statusCode).toBe(429);
+  });
+
   it("matches a member known only by private LID, and shows people not on Maces as invites", async () => {
     expect((await memberRow("Kunle", "Ada")).userId).toBe(uids.Ada);
     expect(await memberRow("Kunle", "Seyi")).toMatchObject({ onMaces: false, why: "not_on_maces" });
