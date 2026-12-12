@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Compact and full-screen Explore share liquidity, minimum pool age, window-specific USD volume, list search, Hide flagged and Reset filters. Filters apply to loaded rows. Risk uses current list data and fresh stored snapshots, with no per-token risk fetch. The discovery feed does not supply reliable unique-trader counts or top-10 holder share across its rows. Verified in local browser fixtures, live feed verification pending.
+
 - Explore token details compare the existing Jupiter quote with verified venue links and CoinGecko pool context. Live quote and wallet execution verification is pending.
 
 - Your portfolio, round 2: P&L card (`GET /api/me/pnl`, quick range or `from`/`to` days, `Span` in `portfolio/history.ts`), donut for allocation, coin filters (up/down today, profit/loss, risky, under $1) and sort (value, 24h, since entry, 24h volume and liquidity via `/api/market/watch`, name), call history (`GET /api/me/call-history?who=all|mine|taken|friends&from&to`, `CallsService.history`, ended calls scored at their end price), trade history (`/api/me/activity?from&to`, up to 200). `rangeBar()` in app.js is the shared quick-pick plus dates control, also used in the shared portfolio drawer. Native SOL now opens Market with the SOL mint (`addrOf`).

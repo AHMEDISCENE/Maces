@@ -121,19 +121,21 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const m = marketOr503(reply);
     if (!m) return;
     const tab = (EXPLORE_TABS as readonly string[]).includes(req.query.tab ?? "") ? (req.query.tab as ExploreTab) : "trending";
-    const w = (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
-    return { rows: await m.explore(tab, w), tab, w, attribution: "Data by CoinGecko" };
+    const w = tab === "new" || tab === "volume" ? "24h" : (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
+    return { rows: await m.exploreRisk(await m.explore(tab, w)), tab, w, attribution: "Data by CoinGecko" };
   });
 
   // Watchlist: live rows for the tokens you starred, up to 30 at a time.
-  app.get<{ Querystring: { a?: string } }>("/api/market/watch", async (req, reply) => {
+  app.get<{ Querystring: { a?: string; explore?: string } }>("/api/market/watch", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
     const list = String(req.query.a ?? "").split(",").filter(Boolean);
     if (list.length > 30) return reply.code(400).send({ error: "Up to 30 coins at a time" });
-    return { rows: await m.watch(list), attribution: "Data by CoinGecko" };
+    const explore = req.query.explore === "1";
+    const rows = await m.watch(list, explore);
+    return { rows: explore ? await m.exploreRisk(rows) : rows, attribution: "Data by CoinGecko" };
   });
 
   // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).

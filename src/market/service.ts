@@ -2,7 +2,7 @@ import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
-import { cleanTokenText, KNOWN_TOKENS, tokenRisk, type RiskResult } from "../risk/rules.js";
+import { cleanTokenText, combine, KNOWN_TOKENS, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
 
 /**
@@ -287,6 +287,7 @@ export class MarketService {
    * one time window. Shared by everyone and cached per combination.
    */
   async explore(tab: ExploreTab, w: ExploreWindow): Promise<ExploreRow[]> {
+    if (tab === "new" || tab === "volume") w = "24h";
     const key = `${tab}|${w}`;
     const hit = this.explores.get(key);
     if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
@@ -308,11 +309,11 @@ export class MarketService {
         address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
         pool: p.pool, createdAt: p.createdAt, priceUsd: isBase ? p.priceUsd : null,
         changePct: isBase ? (p.change[mw] ?? null) : null,
-        liquidityUsd: usd(p.reserveUsd), volumeUsd: usd(tab === "volume" ? p.volume.h24 : p.volume[mw]), fdvUsd: usd(p.fdvUsd),
+        liquidityUsd: p.reserveUsd ?? null, volumeUsd: p.volume[mw] ?? null, fdvUsd: usd(p.fdvUsd),
         buys: tx?.buys ?? null, sells: tx?.sells ?? null,
         ch5m: isBase ? (p.change.m5 ?? null) : null, ch1h: isBase ? (p.change.h1 ?? null) : null,
         ch6h: isBase ? (p.change.h6 ?? null) : null, ch24h: isBase ? (p.change.h24 ?? null) : null,
-        vol24hUsd: usd(p.volume.h24), buys24h: p.txns.h24?.buys ?? null, sells24h: p.txns.h24?.sells ?? null,
+        vol24hUsd: p.volume.h24 ?? null, buys24h: p.txns.h24?.buys ?? null, sells24h: p.txns.h24?.sells ?? null,
       });
     }
     this.explores.set(key, { at: this.now(), rows });
@@ -323,27 +324,50 @@ export class MarketService {
    * Watchlist rows for up to 30 tokens in one CoinGecko call, shaped like Explore rows and drawn
    * from each token's deepest pool. Cached 30 s per list.
    */
-  async watch(addresses: string[]): Promise<ExploreRow[]> {
+  async watch(addresses: string[], precise = false): Promise<ExploreRow[]> {
     const list = [...new Set(addresses.filter((a) => SOLANA_KEY.test(a)))].slice(0, 30).sort();
     if (!list.length) return [];
-    const key = "w|" + list.join(",");
+    const key = (precise ? "explore-watch|" : "w|") + list.join(",");
     const hit = this.explores.get(key);
     if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
     const raw = await this.cg.tokensMulti(list);
     const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
+    const metric = (v: string | null | undefined) => precise ? v ?? null : usd(v);
     const rows: ExploreRow[] = raw.map((t) => {
       const p = t.pool; const base = !!p?.tokenIsBase;
       return {
         address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
         pool: p?.address ?? "", createdAt: p?.createdAt ?? null, priceUsd: t.price_usd,
-        changePct: base ? (p?.change.h24 ?? null) : null, liquidityUsd: usd(t.total_reserve_in_usd), volumeUsd: usd(t.volume_usd?.h24), fdvUsd: usd(t.fdv_usd),
+        changePct: base ? (p?.change.h24 ?? null) : null, liquidityUsd: metric(t.total_reserve_in_usd), volumeUsd: metric(t.volume_usd?.h24), fdvUsd: usd(t.fdv_usd),
         buys: base ? (p?.txns.h24?.buys ?? null) : null, sells: base ? (p?.txns.h24?.sells ?? null) : null,
         ch5m: base ? (p?.change.m5 ?? null) : null, ch1h: base ? (p?.change.h1 ?? null) : null, ch6h: base ? (p?.change.h6 ?? null) : null, ch24h: base ? (p?.change.h24 ?? null) : null,
-        vol24hUsd: usd(t.volume_usd?.h24), buys24h: base ? (p?.txns.h24?.buys ?? null) : null, sells24h: base ? (p?.txns.h24?.sells ?? null) : null,
+        vol24hUsd: metric(t.volume_usd?.h24), buys24h: base ? (p?.txns.h24?.buys ?? null) : null, sells24h: base ? (p?.txns.h24?.sells ?? null) : null,
       };
     });
     this.explores.set(key, { at: this.now(), rows });
     return rows;
+  }
+
+  /** Explore uses existing security snapshots plus current list data, without fetching token reports. */
+  async exploreRisk(rows: ExploreRow[]) {
+    if (!rows.length) return [];
+    const now = new Date(this.now());
+    const { rows: saved } = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
+      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
+       WHERE network = 'solana' AND token_address = ANY($1) AND fetched_at >= $2
+       ORDER BY token_address, fetched_at DESC`,
+      [rows.map((row) => row.address), new Date(now.getTime() - 30 * 60_000)],
+    );
+    const snapshots = new Map(saved.map((row) => [row.token_address, row.payload]));
+    return rows.map((row) => {
+      const checks = tokenChecks({
+        address: row.address, symbol: row.symbol, name: row.name, info: snapshots.get(row.address) ?? null,
+        totalReserveUsd: row.liquidityUsd, priceUsd: null, priceFetchedAt: null, now,
+      }).filter((check) => check.id !== "price_age"); // Pool rows do not always include a token price.
+      const risk = combine(checks);
+      return { ...row, riskLevel: risk.level, riskReason: risk.reasons[0] ?? null,
+        riskChecked: risk.checks.every((check) => check.level !== "not_checked") };
+    });
   }
 
   async token(address: string): Promise<TokenDetail> {

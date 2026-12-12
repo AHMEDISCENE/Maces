@@ -3981,7 +3981,7 @@ let drawerToken = null;
 // A sortable table that refreshes itself every 30 s while it's open and the tab is visible.
 // Changed prices flash for a moment. Star coins into a Watchlist, tick up to 3 to compare them
 // side by side, and Buy, Pin, Alert or Copy from any row. Data by CoinGecko.
-const TERM = { open: false, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), filter: "", timer: null, tick: null, at: 0, el: null };
+const TERM = { open: false, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), timer: null, tick: null, at: 0, el: null };
 const watchList = () => { try { return JSON.parse(localStorage.getItem("maces.watch") || "[]").filter((a) => typeof a === "string").slice(0, 30); } catch { return []; } };
 function toggleWatch(a) {
   const w = watchList(); const i = w.indexOf(a);
@@ -4000,18 +4000,16 @@ function openTerminal() {
   TERM.open = true; TERM.prev = new Map();
   const close = el("button", { type: "button", class: "x-close", "aria-label": "Close the terminal", onclick: closeTerminal }, icon("x", 18));
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
-  const filter = el("input", { type: "search", class: "field small tm-filter", placeholder: "Filter by name or ticker", "aria-label": "Filter the list", value: TERM.filter,
-    oninput: () => { TERM.filter = filter.value.trim().toLowerCase(); drawTerm(); } });
+  const filterPanel = el("div", { id: "terminal-explore-filters" });
   const head = el("header", { class: "tm-head" },
     el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
-    el("div", { class: "tm-ctrl" }, el("div", { class: "tm-ctrl-l" }),
-      filter));
+    el("div", { class: "tm-ctrl-l" }), filterPanel);
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
       el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from CoinGecko, refreshed every 30 seconds. Not financial advice."));
-  TERM.el = { root, head, wrap, bar, live, ctrl: head.querySelector(".tm-ctrl-l") };
+  TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
   TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
   addEventListener("keydown", TERM.onKey);
@@ -4041,40 +4039,40 @@ function compactSwitch(on, go) {
       onchange: (ev) => { localStorage.setItem("maces.exploreFull", ev.target.checked ? "0" : "1"); go(); } }), el("span", { text: "Compact" }));
 }
 function drawCtrl() {
-  const c = TERM.el.ctrl; const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
-  const go = () => { TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
-  const timed = EXP.tab === "trending" || EXP.tab === "gainers";
+  const c = TERM.el.ctrl;
+  const go = () => { TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
+  const timed = exploreTimed();
   c.replaceChildren(
-    el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...tabs.map(([t, label]) =>
+    el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; go(); } }, w))) : "",
-    compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }));
+    compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
+    exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
 async function loadTerm() {
   if (!TERM.el) return;
-  const tab = EXP.tab, key = `${tab}|${EXP.w}`;
-  if (!TERM.rows.length) TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: "Loading…" }));
+  const terminal = TERM.el, key = exploreListUrl(), request = TERM.request = {};
+  const current = () => TERM.el === terminal && TERM.request === request && key === exploreListUrl();
+  if (!TERM.rows.length) terminal.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: "Loading…" }));
   try {
-    let rows;
-    if (tab === "watch") { const w = watchList(); rows = w.length ? (await api("GET", "/api/market/watch?a=" + w.join(","))).rows || [] : []; }
-    else rows = (await api("GET", `/api/market/explore?tab=${tab}&w=${EXP.w}`)).rows || [];
-    if (!TERM.el || key !== `${EXP.tab}|${EXP.w}`) return;
+    const rows = await fetchExploreRows(key);
+    if (!current()) return;
     TERM.rows = rows; TERM.at = Date.now(); TERM.failed = false;
   } catch (e) {
+    if (!current()) return;
     TERM.failed = true; drawLive();
-    if (!TERM.rows.length && TERM.el) TERM.el.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadTerm }));
+    if (!TERM.rows.length) terminal.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadTerm }));
     return;
   }
   drawLive(); drawTerm();
 }
 function drawTerm() {
   if (!TERM.el) return;
-  let rows = TERM.rows.slice();
-  if (TERM.filter) rows = rows.filter((x) => (x.symbol || "").toLowerCase().includes(TERM.filter) || (x.name || "").toLowerCase().includes(TERM.filter) || x.address === TERM.filter);
+  const rows = filterExploreRows(TERM.rows);
   if (TERM.sort) { const get = TERM_COLS.find((c) => c[0] === TERM.sort)[2]; rows.sort((a, b) => { const va = get(a), vb = get(b); if (va == null) return 1; if (vb == null) return -1; return (va < vb ? -1 : va > vb ? 1 : 0) * TERM.dir; }); }
   if (!rows.length) {
-    TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: EXP.tab === "watch" ? "Star coins with the ☆ in any list to watch them here, live." : TERM.filter ? "Nothing matches that filter." : "Nothing here right now." }));
+    TERM.el.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: exploreEmptyText() }));
     return drawCmpBar();
   }
   const watched = new Set(watchList());
@@ -4088,8 +4086,7 @@ function drawTerm() {
   const body = el("tbody", {}, ...rows.map((x, i) => {
     const was = TERM.prev.get(x.address); const now = num(x.priceUsd);
     const flash = was != null && now != null && now !== was ? (now > was ? " up" : " down") : "";
-    const liq = num(x.liquidityUsd);
-    const tag = liq != null && liq < 10000 ? badge("danger", "Low liquidity") : liq != null && liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
+    const tag = exploreRiskBadge(x);
     const star = watched.has(x.address);
     const picked = TERM.picks.has(x.address);
     return el("tr", { class: picked ? "picked" : null },
@@ -4242,7 +4239,102 @@ function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 
 function routerName(r) { const k = String(r || "").toLowerCase(); return k === "iris" || k === "metis" ? "Jupiter" : k === "jupiterz" ? "JupiterZ market makers" : k === "dflow" ? "DFlow" : k === "okx" ? "OKX" : r ? String(r) : "Jupiter"; }
 function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
 // Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
-const EXP = { view: "explore", tab: "trending", w: "1h", cache: {} };
+const EXPLORE_LIST_TABS = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
+const defaultExploreFilters = () => ({ search: "", liquidity: "", age: "", volume: "", hideFlagged: false });
+const EXP = { view: "explore", tab: "trending", w: "1h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
+const exploreTimed = () => EXP.tab === "trending" || EXP.tab === "gainers";
+const exploreWindow = () => exploreTimed() ? EXP.w : "24h";
+const exploreFilterCount = () => Object.values(EXP.filters).filter(Boolean).length;
+function exploreListUrl() {
+  if (EXP.tab !== "watch") return "/api/market/explore?tab=" + EXP.tab + "&w=" + exploreWindow();
+  const addresses = watchList();
+  return addresses.length ? "/api/market/watch?explore=1&a=" + addresses.join(",") : "";
+}
+async function fetchExploreRows(url) {
+  return url ? (await api("GET", url)).rows || [] : [];
+}
+function exploreNumber(value) {
+  if (value == null || String(value).trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function filterExploreRows(rows, now = Date.now()) {
+  const { search, liquidity, age, volume, hideFlagged } = EXP.filters;
+  const q = search.toLowerCase();
+  const minimum = (value, limit) => {
+    if (limit === "") return true;
+    const actual = exploreNumber(value);
+    return actual != null && actual >= Number(limit);
+  };
+  return rows.filter((row) => {
+    const hours = (now - Date.parse(row.createdAt)) / 3_600_000;
+    const matchesSearch = !q || row.symbol?.toLowerCase().includes(q) || row.name?.toLowerCase().includes(q) || row.address === search;
+    const windowVolume = exploreWindow() === "24h" ? row.vol24hUsd : row.volumeUsd;
+    return matchesSearch && minimum(row.liquidityUsd, liquidity) && minimum(hours, age) && minimum(windowVolume, volume)
+      && !(hideFlagged && row.riskLevel === "danger");
+  });
+}
+function exploreEmptyText() {
+  if (exploreFilterCount()) return "No tokens match your filters.";
+  return EXP.tab === "watch" ? "Star tokens in full-screen Explore to see them here." : "Nothing here right now.";
+}
+function exploreRiskBadge(row) {
+  if (row.riskLevel === "danger") return badge("danger", row.riskReason || "Flagged");
+  if (row.riskLevel === "caution") return badge("caution", row.riskReason || "Caution");
+  return row.riskChecked && row.riskLevel === "ok" ? "" : badge("not_checked", "Not checked");
+}
+function exploreFilterControls(panel, onChange) {
+  const inputs = {};
+  const label = (key, text, type) => {
+    const field = el("input", { class: "field small", type, value: EXP.filters[key],
+      inputmode: type === "number" ? "decimal" : "search", min: type === "number" ? 0 : null, step: type === "number" ? "any" : null,
+      placeholder: key === "search" ? "Name, ticker or mint" : "Any",
+      oninput: () => {
+        EXP.filters[key] = type === "search" ? field.value.trim() : exploreNumber(field.value) == null ? "" : field.value;
+        update();
+      } });
+    inputs[key] = field;
+    return el("label", { class: "ex-filter-field" }, el("span", { text }), field);
+  };
+  const hide = el("input", { type: "checkbox", checked: EXP.filters.hideFlagged, onchange: () => {
+    EXP.filters.hideFlagged = hide.checked; update();
+  } });
+  const setOpen = (open) => {
+    EXP.filtersOpen = open;
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  const countLabel = el("span", { class: "ex-filter-count", hidden: true });
+  const toggle = el("button", { type: "button", class: "btn small ex-filter-toggle", "aria-controls": panel.id,
+    onclick: () => setOpen(panel.hidden) }, icon("filter", 14), "Filters", countLabel);
+  const reset = el("button", { type: "button", class: "link small", onclick: () => {
+    EXP.filters = defaultExploreFilters();
+    for (const [key, field] of Object.entries(inputs)) field.value = EXP.filters[key];
+    hide.checked = false;
+    toggle.focus();
+    update();
+  } }, "Reset filters");
+  const update = (draw = true) => {
+    const count = exploreFilterCount();
+    countLabel.textContent = String(count);
+    countLabel.hidden = !count;
+    reset.hidden = !count;
+    if (draw) onChange();
+  };
+  panel.classList.add("ex-filter-panel");
+  panel.replaceChildren(
+    el("h3", { text: "Market activity" }),
+    el("div", { class: "ex-filter-grid" }, label("liquidity", "Minimum liquidity (USD)", "number"),
+      label("age", "Pool age (min. hours)", "number"), label("volume", "Minimum " + exploreWindow() + " volume (USD)", "number")),
+    el("h3", { text: "Risk" }),
+    el("label", { class: "ex-filter-risk" }, hide, "Hide flagged"),
+    el("p", { class: "muted small ex-filter-note", text: "Hides tokens with a red risk check. Tokens marked Not checked stay visible and may still be risky." }),
+    label("search", "Filter by name or ticker", "search"),
+    el("p", { class: "muted small ex-filter-note", text: "Filters apply to the loaded results." }));
+  setOpen(EXP.filtersOpen);
+  update(false);
+  return el("div", { class: "ex-filter-actions" }, toggle, reset);
+}
 async function openMarket(query, address, focus, { explore = false } = {}) {
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
@@ -4307,48 +4399,66 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
     input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f, { explore: !f });
   };
   const drawExplore = async (pane) => {
-    const tabs = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"]];
     const redraw = () => { pane.textContent = ""; drawExplore(pane); };
-    const tabEl = el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...tabs.map(([t, label]) =>
+    const tabEl = el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; redraw(); } }, label)));
-    const timed = EXP.tab === "trending" || EXP.tab === "gainers";
+    const timed = exploreTimed();
     const winEl = timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; redraw(); } }, w))) : "";
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
     const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, full), list);
-    const key = `${EXP.tab}|${EXP.w}`;
-    let rows = EXP.cache[key] && Date.now() - EXP.cache[key].at < 30_000 ? EXP.cache[key].rows : null;
-    if (!rows) {
-      try { rows = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows }; }
-      catch (e) { return list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); }
+    const panel = el("div", { id: "compact-explore-filters" });
+    let rows;
+    const win = exploreWindow();
+    const drawRows = () => {
+      if (!rows) return;
+      const visible = filterExploreRows(rows);
+      if (!visible.length) return list.replaceChildren(el("p", { class: "muted", text: exploreEmptyText() }));
+      list.replaceChildren(...visible.map((x) => {
+        const tag = exploreRiskBadge(x);
+        return el("div", { class: "ex-row", role: "listitem" },
+          el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
+            tokenIcon(x),
+            el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: x.symbol || "?" }), el("span", { class: "muted small ex-name", text: x.name || "" }),
+              el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
+                el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
+            el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
+          el("span", { class: "ex-acts" },
+            el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: () => { navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")); } }, icon("copy", 15))));
+      }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
+    };
+    const filters = exploreFilterControls(panel, drawRows);
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, filters, full), panel, list);
+    const key = exploreListUrl();
+    const current = () => list.isConnected && !$("drawer").hidden && exploreListUrl() === key;
+    const fetchRows = async () => {
+      const fresh = await fetchExploreRows(key);
+      EXP.cache[key] = { at: Date.now(), rows: fresh };
+      return fresh;
+    };
+    try {
+      const saved = EXP.cache[key];
+      rows = saved && Date.now() - saved.at < 30_000 ? saved.rows : await fetchRows();
+    } catch (e) {
+      if (current()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw }));
+      return;
     }
-    if (`${EXP.tab}|${EXP.w}` !== key || !pane.isConnected) return;
-    // Live: fetch fresh numbers in the background every 30 s, then redraw from the warm copy (no flicker).
+    if (!current()) return;
+    drawRows();
     clearTimeout(EXP.live);
-    EXP.live = setTimeout(async () => {
-      if (!pane.isConnected || document.visibilityState !== "visible") return;
-      try { const r = (await api("GET", `/api/market/explore?tab=${EXP.tab}&w=${EXP.w}`)).rows || []; EXP.cache[key] = { at: Date.now(), rows: r }; } catch { /* keep the old rows */ }
-      if (pane.isConnected && `${EXP.tab}|${EXP.w}` === key) redraw();
-    }, 30_000);
-    if (!rows.length) return list.replaceChildren(el("p", { class: "muted", text: "Nothing here right now. Try again in a minute." }));
-    const win = EXP.tab === "volume" ? "24h" : EXP.tab === "new" ? "24h" : EXP.w;
-    list.replaceChildren(...rows.map((x) => {
-      const liq = num(x.liquidityUsd);
-      const tag = liq != null && liq < 10000 ? badge("danger", "Low liquidity") : liq != null && liq < 50000 ? badge("caution", "Thin pool") : badge("not_checked", "Not checked");
-      return el("div", { class: "ex-row", role: "listitem" },
-        el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
-          tokenIcon(x),
-          el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: x.symbol || "?" }), el("span", { class: "muted small ex-name", text: x.name || "" }),
-            el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
-              el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
-          el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
-        el("span", { class: "ex-acts" },
-          el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
-          el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
-          el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
-          el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: () => { navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")); } }, icon("copy", 15))));
-    }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
+    const refresh = async () => {
+      if (!current()) return;
+      if (document.visibilityState === "visible") {
+        try { rows = await fetchRows(); } catch { /* keep the old rows */ }
+        if (!current()) return;
+        drawRows();
+      }
+      EXP.live = setTimeout(refresh, 30_000);
+    };
+    EXP.live = setTimeout(refresh, 30_000);
   };
   const run = async (q) => {
     results.textContent = "";

@@ -3511,6 +3511,20 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .ex-tabs { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 0 8px; }
 .ex-tabs .cf-tab { flex: none; }
 .ex-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.ex-filter-actions { display: flex; align-items: center; gap: 10px; }
+.ex-filter-toggle { min-height: 36px; white-space: nowrap; }
+.ex-filter-actions [hidden] { display: none; }
+.ex-filter-count { border-radius: 999px; background: var(--link); color: var(--on-link, var(--card)); font-size: 11px; min-width: 1.5em; text-align: center; padding: 1px 3px; }
+.ex-filter-panel { padding: 12px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: var(--r-m, 14px); background: var(--card); }
+.tm-head .ex-filter-panel { max-height: 48dvh; overflow-y: auto; overscroll-behavior: contain; }
+.ex-filter-panel h3 { font-size: 13px; margin: 0 0 8px; }
+.ex-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; margin-bottom: 14px; }
+.ex-filter-field { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.ex-filter-field .field { box-sizing: border-box; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.ex-filter-panel > .ex-filter-field { max-width: 320px; }
+.ex-filter-risk { display: flex; align-items: center; gap: 8px; font-size: 13px; width: fit-content; }
+.ex-filter-note { margin: 5px 0 10px; }
+.ex-filter-note:last-child { margin-bottom: 0; }
 .ex-bar .mk-tf { margin: 0; }
 .ex-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-left: auto; }
 .ex-list { display: flex; flex-direction: column; }
@@ -3578,11 +3592,9 @@ body.term-on { overflow: hidden; }
 .tm-live.off .tm-dot { background: var(--muted); animation: none; }
 @keyframes tmPulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .tm-dot { animation: none; } }
-.tm-ctrl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tm-ctrl-l { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; }
 .tm-ctrl-l .ex-tabs { margin: 0; }
 .tm-ctrl-l .cf-tab { display: inline-flex; align-items: center; gap: 4px; }
-.tm-filter { width: 220px; }
 .tm-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: var(--r-m, 14px); overflow: hidden; }
 .tm-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; }
 .tm-empty { padding: 28px; text-align: center; }
@@ -3663,11 +3675,9 @@ body.term-on { overflow: hidden; }
 @media (max-width: 760px) {
   .term { padding: 10px 10px 6px; gap: 8px; }
   .tm-title h2 { font-size: 19px; }
-  .tm-ctrl { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
   .tm-ctrl-l { min-width: 0; }
   .tm-ctrl-l .ex-tabs { box-sizing: border-box; width: 100%; max-width: 100%; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; }
   .tm-ctrl-l .ex-tabs .cf-tab { flex: none; }
-  .tm-filter { width: 100%; }
   .tm-lead-in { min-width: 0; width: 30vw; gap: 6px; }
   .tm-table .tm-lead .tm-pick, .tm-table .tm-lead .tm-star, .tm-table .tm-acts .nt-tool { display: none; }
   .tm-tok { padding: 2px 0; }
