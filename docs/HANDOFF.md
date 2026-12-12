@@ -51,7 +51,7 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
-- Your coins sorting, wallet choices, pin expiry, swap frequency and trade token choices expand inside their forms. Removed the full-portfolio scroll spacer after Trade history. The last section jump stops at the natural end of the page.
+- Your coins uses its original Sort control size and opens a styled options list within the card. Other pickers and portfolio spacing are restored to their layout before the previous update. This correction has not been checked on a signed-in device.
 
 - The swap arrow plays one short flip per tap and respects reduced motion. Verified at mobile and desktop widths in a local browser.
 
