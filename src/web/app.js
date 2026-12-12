@@ -873,9 +873,21 @@ function folderMenu(anchor) {
   anchor.setAttribute("aria-expanded", "true");
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
-  menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, innerWidth - menu.offsetWidth - 8)) + "px";
-  menu.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - 8)) + "px";
-  menu.querySelector("button")?.focus();
+  // Work in viewport pixels until assigning CSS coordinates, which the app's text zoom scales.
+  const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
+  if (phone.matches) menu.style.maxWidth = (Math.min(r.right, innerWidth - 8) - 8) / zoom + "px";
+  const { width, height } = menu.getBoundingClientRect();
+  const below = innerHeight - r.bottom - 14;
+  const above = r.top - 14;
+  const opensAbove = height > below && above > below;
+  const available = Math.max(0, opensAbove ? above : below);
+  const menuHeight = Math.min(height, available);
+  menu.style.maxHeight = menuHeight / zoom + "px";
+  const left = Math.max(8, Math.min(r.right - width, innerWidth - width - 8));
+  const top = opensAbove ? r.top - 6 - menuHeight : r.bottom + 6;
+  menu.style.left = left / zoom + "px";
+  menu.style.top = top / zoom + "px";
+  menu.querySelector("button")?.focus({ preventScroll: true });
   const options = { signal: events.signal };
   document.addEventListener("pointerdown", (ev) => { if (!menu.contains(ev.target) && !anchor.contains(ev.target)) close(); }, { ...options, capture: true });
   document.addEventListener("keydown", (ev) => {

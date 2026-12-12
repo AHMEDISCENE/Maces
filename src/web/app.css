@@ -3768,7 +3768,7 @@ body.term-on { overflow: hidden; }
 .set-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 /* Keep folder management in reach while the folder chips scroll. */
 .cf-tabs .cf-manage { position: static; border-style: solid; background: none; }
-.cf-menu { width: 260px; max-width: calc(100vw - 16px); max-height: min(420px, calc(100dvh - 16px)); overflow-y: auto; }
+.cf-menu { width: 260px; min-width: 0; max-width: calc((100vw - 16px) / var(--z, 1)); max-height: 420px; overflow-y: auto; }
 .cf-menu-row { display: flex; align-items: center; }
 .cf-menu .cf-choice { flex: 1; min-width: 0; }
 .cf-choice .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

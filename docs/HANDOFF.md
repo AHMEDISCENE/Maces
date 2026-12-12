@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Aligned the folder popup to its chevron at all app text sizes and kept the list within the viewport. Live device verification is pending.
+
 - Added surface-only frost to the shared portfolio, inline leverage trade and expanded price alerts panels. Removed the nested trade outline and aligned Overview info icons. Live device verification is pending.
 
 - All notes supports editing in place with the existing note composer. Live device verification is pending.
