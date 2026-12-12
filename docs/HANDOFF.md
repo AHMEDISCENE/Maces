@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Payment signing discovers transaction-capable wallets independently of sign-in. When mobile Chrome has no signer, the payment dialog offers Phantom and Solflare links to the original payment. Live Android wallet handoff is pending.
+
 - Request funding quotes start at the requested token amount, use SOL or USDC, and refresh on edits. A payer can send more than requested. Payment cards show the actual transfer and retain the original request (migration 034). Live Jupiter and wallet signing verification pending.
 
 - After Hours keeps its gradient behind the whole mobile chat list. Background chat updates preserve the visible row, and the theme icons retain their original bounce timing.
