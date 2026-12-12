@@ -801,18 +801,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     await db.query("INSERT INTO invites (token, inviter_id, conversation_id, expires_at) VALUES ($1,$2,$3,$4)", [
       token, uid, body.data.conversationId, new Date(Date.now() + INVITE_TTL_MS),
     ]);
-    const link = `${ctx.appOrigin}/invite/${token}`;
+    const inviteUrl = `${ctx.appOrigin}/invite/${token}`;
     let sent: "queued" | "dropped" | null = null;
     if (body.data.sendToMemberKey) {
       // The invite goes to a private chat with that person, never into the group.
       const member = (await sharing.members(body.data.conversationId)).find((m) => m.memberKey === body.data.sendToMemberKey);
       if (!member) return reply.code(404).send({ error: "Member not found" });
-      const link = linkFor(ctx.wa, ctx.tg, member.memberKey);
-      if (!link) return reply.code(503).send({ error: "That chat app is not configured on this server" });
+      const chatLink = linkFor(ctx.wa, ctx.tg, member.memberKey);
+      if (!chatLink) return reply.code(503).send({ error: "That chat app is not configured on this server" });
       const convo = await sharing.conversation(body.data.conversationId);
-      sent = await link.sendText(uid, member.memberKey, `Join me on Maces to see each other's Solana trades in ${convo?.title ?? "our chat"}, with a risk check on every token: ${link}`, "invite");
+      sent = await chatLink.sendText(uid, member.memberKey, `Join me on Maces to see each other's Solana trades in ${convo?.title ?? "our chat"}, with a risk check on every token: ${inviteUrl}`, "invite");
     }
-    return { token, link, sent };
+    return { token, link: inviteUrl, sent };
   });
 
   /** Public: what the invite page shows before sign-in. No numbers, no member names. */
