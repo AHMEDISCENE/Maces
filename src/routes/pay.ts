@@ -31,7 +31,7 @@ const PER_MINUTE = 20;
 interface Pay {
   id: number; kind: "send" | "request"; conversation_id: number; from_user_id: number | null; to_user_id: number | null;
   to_wallet_id: number | null; mint: string; symbol: string | null; decimals: number; amount: string; note: string | null;
-  status: string; signature: string | null; error: string | null; created_at: Date; expires_at: Date;
+  status: string; paid_amount: string | null; signature: string | null; error: string | null; created_at: Date; expires_at: Date;
 }
 
 /** "20.5" with 6 decimals to "20500000". Null when it has more decimals than the token. */
@@ -50,7 +50,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, requireUser } = ctx;
   const now = ctx.now ?? Date.now;
   const perUser = new Map<number, number[]>();
-  const held = new Map<string, { uid: number; payId: number; fromWallet: string; moves: string[]; lastValid: number; minContextSlot: number; at: number }>();
+  const held = new Map<string, { uid: number; payId: number; amount: string; fromWallet: string; moves: string[]; lastValid: number; minContextSlot: number; at: number }>();
 
   function limited(uid: number): boolean {
     const ago = now() - 60_000;
@@ -178,6 +178,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
         const iReceive = Number(p.to_user_id) === uid, iPay = Number(p.from_user_id) === uid;
         return {
           id: Number(p.id), kind: p.kind, status: p.status, mint: p.mint, symbol: p.symbol, amount: fromBaseUnits(p.amount, p.decimals), note: p.note,
+          paidAmount: p.paid_amount && (p.status === "sending" || p.status === "paid") ? fromBaseUnits(p.paid_amount, p.decimals) : null,
           fromUserId: p.from_user_id == null ? null : Number(p.from_user_id), toUserId: p.to_user_id == null ? null : Number(p.to_user_id),
           fromName: p.from_name, toName: p.to_name, iReceive, iPay, reactions: p.reactions,
           // Only the receiver ever sees their own wallet's name; nobody sees an address.
@@ -319,7 +320,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const t = on(reply);
     if (!t) return;
     const id = idParam.safeParse(req.params);
-    const b = z.object({ walletId: z.number().int().positive().optional() }).safeParse(req.body ?? {});
+    const b = z.object({ walletId: z.number().int().positive().optional(), amount: AMOUNT.optional(), preview: z.boolean().optional() }).safeParse(req.body ?? {});
     if (!id.success || !b.success) return reply.code(400).send({ error: "Bad request" });
     if (limited(uid)) return reply.code(429).send({ error: "Too many tries, wait a minute" });
     const p = await load(id.data.id);
@@ -333,7 +334,12 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const from = await payerWallet(uid, b.data.walletId);
     if (!from) return reply.code(404).send({ error: "Link a Solana wallet first" });
     try {
-      const amount = BigInt(p.amount);
+      const requested = BigInt(p.amount);
+      if ((b.data.amount || b.data.preview) && p.kind !== "request") return reply.code(400).send({ error: "Only a request can use a different payment amount." });
+      const amount = b.data.amount == null ? requested : toBaseUnits(b.data.amount, p.decimals);
+      if (amount == null || amount < requested || amount >= 2n ** 64n) {
+        return reply.code(400).send({ error: "Enter at least the requested amount, within this token’s precision and transfer limit." });
+      }
       if (p.kind === "request") {
         let available: bigint;
         try { available = await t.balance(from.address, p.mint); }
@@ -341,15 +347,17 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
           if (e instanceof TransferError) throw e;
           throw new TransferError("Could not check the payer's wallet balance. Try again.", 502);
         }
-        if (available < amount) return reply.code(409).send({
-          code: "request_balance_shortfall", error: "This wallet is short of the requested token.",
-          shortfall: String(amount - available), decimals: p.decimals, mint: p.mint, walletId: from.id,
+        const shortfall = amount > available ? amount - available : 0n;
+        const funding = { shortfall: String(shortfall), decimals: p.decimals, mint: p.mint, walletId: from.id };
+        if (b.data.preview) return funding;
+        if (shortfall) return reply.code(409).send({
+          ...funding, code: "request_balance_shortfall", error: "This wallet is short of the requested token.",
         });
       }
       const built = await t.build({ from: from.address, to: dest.address, mint: p.mint, amount });
       for (const [k, h] of held) if (now() - h.at > HOLD_MS) held.delete(k);
       const hold = randomUUID();
-      held.set(hold, { uid, payId: Number(p.id), fromWallet: from.address, moves: built.moves, lastValid: built.lastValidBlockHeight, minContextSlot: built.minContextSlot, at: now() });
+      held.set(hold, { uid, payId: Number(p.id), amount: String(amount), fromWallet: from.address, moves: built.moves, lastValid: built.lastValidBlockHeight, minContextSlot: built.minContextSlot, at: now() });
       return { hold, tx: built.tx, wallet: from.address };
     } catch (e) { return fail(reply, e); }
   });
@@ -376,14 +384,14 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     const p = await load(h.payId);
     if (!p) return reply.code(404).send({ error: "Payment not found" });
     // Claim it, so two people can't pay one request at the same time.
-    const claim = await db.query("UPDATE payments SET status = 'sending', from_user_id = $2, updated_at = now() WHERE id = $1 AND status = 'ready' AND expires_at > now()", [p.id, uid]);
+    const claim = await db.query("UPDATE payments SET status = 'sending', from_user_id = $2, paid_amount = CASE WHEN kind = 'request' THEN $3 ELSE NULL END, updated_at = now() WHERE id = $1 AND status = 'ready' AND expires_at > now()", [p.id, uid, h.amount]);
     if (!claim.rowCount) return reply.code(409).send({ error: "Someone already paid this, or it expired" });
     let signature: string;
     try { signature = await t.send(b.data.signedTransaction, h.minContextSlot); }
     catch (e) {
       // Kept on the card, so the reason doesn't vanish with the pop-up.
       const msg = e instanceof Error ? e.message : String(e);
-      await db.query("UPDATE payments SET status = 'ready', error = $2, from_user_id = CASE WHEN kind = 'request' THEN NULL ELSE from_user_id END WHERE id = $1", [p.id, `Last try failed: ${msg.slice(0, 200)}`]);
+      await db.query("UPDATE payments SET status = 'ready', paid_amount = NULL, error = $2, from_user_id = CASE WHEN kind = 'request' THEN NULL ELSE from_user_id END WHERE id = $1", [p.id, `Last try failed: ${msg.slice(0, 200)}`]);
       changed(Number(p.conversation_id), "messages");
       return fail(reply, e);
     }

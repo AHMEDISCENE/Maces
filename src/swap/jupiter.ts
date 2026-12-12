@@ -130,6 +130,40 @@ export class Jupiter {
     };
   }
 
+  /** Ultra quotes exact input. Use an indicative quote to size it, then require a live
+   * minimum output that covers the requested shortfall before returning a signable order. */
+  async orderForMinimum(p: { inputMint: string; outputMint: string; minimumOutput: string; taker: string }): Promise<SwapOrder> {
+    const target = BigInt(p.minimumOutput);
+    const limit = 2n ** 64n - 1n;
+    const asUnits = (s: string | null) => s && /^\d+$/.test(s) ? BigInt(s) : 0n;
+    const size = (input: bigint, output: bigint) => (input * target * 1002n + output * 1000n - 1n) / (output * 1000n);
+    const reverse = await this.order({ inputMint: p.outputMint, outputMint: p.inputMint, amount: p.minimumOutput }).catch((e) => {
+      if (e instanceof JupiterError && e.status === 429) throw e;
+      return null;
+    });
+    let amount = asUnits(reverse?.outAmount ?? null);
+    if (amount > 0n) {
+      amount = size(amount, target);
+    } else {
+      // A small request may be below the reverse quote's minimum. Probe forward without a wallet.
+      const seed = p.inputMint === "So11111111111111111111111111111111111111112" ? 20_000_000n : 1_000_000n;
+      const probe = await this.order({ inputMint: p.inputMint, outputMint: p.outputMint, amount: String(seed) });
+      const output = asUnits(probe.minimumOutputAmount);
+      if (!output) throw new JupiterError(probe.errorMessage || "Jupiter has no quote for this payment.", 400);
+      amount = size(seed, output);
+    }
+    for (let attempt = 0; attempt < 3 && amount <= limit; attempt++) {
+      const order = await this.order({ inputMint: p.inputMint, outputMint: p.outputMint, amount: String(amount), taker: p.taker });
+      if (order.inputMint !== p.inputMint || order.outputMint !== p.outputMint || order.inAmount !== String(amount)) break;
+      if (!order.transaction || !order.requestId) throw new JupiterError(order.errorMessage || "Jupiter could not build this payment swap.", 400);
+      const minimum = asUnits(order.minimumOutputAmount);
+      if (!minimum) break;
+      if (minimum >= target) return order;
+      amount = size(amount, minimum);
+    }
+    throw new JupiterError("Jupiter could not quote enough of the requested token. Try refreshing or switch the funding asset.", 400);
+  }
+
   /** Sends the wallet-signed transaction. Jupiter lands it and reports the outcome. */
   async execute(p: { requestId: string; signedTransaction: string }): Promise<SwapResult> {
     const d = await this.call<any>("POST", "/ultra/v1/execute", undefined, { signedTransaction: p.signedTransaction, requestId: p.requestId });

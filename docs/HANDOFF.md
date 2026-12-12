@@ -51,6 +51,10 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Request funding quotes start at the requested token amount, use SOL or USDC, and refresh on edits. A payer can send more than requested. Payment cards show the actual transfer and retain the original request (migration 034). Live Jupiter and wallet signing verification pending.
+
+- After Hours keeps its gradient behind the whole mobile chat list. Background chat updates preserve the visible row, and the theme icons retain their original bounce timing.
+
 - Restored the original desktop sidebar footer layout and removed its duplicate on mobile. The mobile list reserves space for the floating dock. Theme reveals use a 240 ms linear sweep. Verified locally at phone and desktop widths, live device performance pending.
 
 - Requests use public token suggestions and token search, with no requester balances. A payer short of the requested token can use a Jupiter swap followed by a separately approved transfer. Live payment verification is pending.

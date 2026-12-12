@@ -780,7 +780,12 @@ async function poll() { if (document.hidden || !S.convoId) return; loadMessages(
 // instead of waiting for the next poll. Polling stays on as a fallback if the stream drops.
 let liveSrc = null; const liveDue = {};
 function soon(key, fn, ms = 250) { clearTimeout(liveDue[key]); liveDue[key] = setTimeout(fn, ms); }
-function refreshList() { api("GET", "/api/conversations").then((r) => { S.convos = r.conversations; renderChatList(); }).catch(() => {}); }
+async function refreshList() {
+  const r = await api("GET", "/api/conversations").catch(() => null);
+  if (!r?.conversations || JSON.stringify(r.conversations) === JSON.stringify(S.convos)) return;
+  S.convos = r.conversations;
+  renderChatList(true);
+}
 function startLive() {
   if (liveSrc || typeof EventSource === "undefined") return;
   liveSrc = new EventSource("/api/live");
@@ -809,7 +814,7 @@ async function slowPoll() {
   if (S.convoId) { loadConvo(); loadActivity(); loadCalls(); loadPriceAlerts(); }
   loadPerps();
   S.wa = await api("GET", "/api/whatsapp/status").catch(() => S.wa); await loadTg(); renderWaWarn();
-  const c = await api("GET", "/api/conversations").catch(() => null); if (c) { S.convos = c.conversations; renderChatList(); }
+  await refreshList();
 }
 
 function renderMe() {
@@ -993,9 +998,13 @@ function chatMenu(c, anchor, row = null) {
 }
 $("chat-find").addEventListener("input", () => renderChatList());
 $("chat-find").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.stopPropagation(); e.target.value = ""; renderChatList(); } });
-function renderChatList() {
+function renderChatList(preservePosition = false) {
+  const nav = $("chat-list");
+  const retain = preservePosition && phone.matches && document.body.dataset.mview === "list" && scrollY > 0;
+  const first = retain ? [...nav.children].find((row) => row.dataset.chatId && row.getBoundingClientRect().bottom > 0) : null;
+  const anchor = first ? { id: first.dataset.chatId, top: first.getBoundingClientRect().top } : null;
   folderTabs();
-  const nav = $("chat-list"); nav.textContent = "";
+  nav.textContent = "";
   const f = S.folders.find((x) => x.id === S.folder);
   const inApp = appChats();
   // Search by name looks through every chat in this app, whatever folder is open.
@@ -1030,7 +1039,14 @@ function renderChatList() {
     const more = el("button", { type: "button", class: "ci-more", "aria-label": `Options for ${c.title || "chat"}`, "aria-haspopup": "menu", onclick: (ev) => { ev.stopPropagation(); chatMenu(c, more, row); } }, icon("dots", 16));
     const fo = folderOf(c);
     if (fo) { row.append(el("span", { class: "ci-strip " + folderTone(fo), "aria-hidden": "true" })); row.title = `In ${fo.name}`; }
-    nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : "") }, row, more));
+    nav.append(el("div", { class: "ci-wrap" + (c.pinned ? " pinned" : ""), "data-chat-id": c.id }, row, more));
+  }
+  if (anchor) {
+    const row = nav.querySelector(`[data-chat-id="${anchor.id}"]`);
+    if (row) {
+      const delta = row.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+    }
   }
   $("m-count").textContent = `${S.convos.length} followed`;
 }
@@ -1699,8 +1715,8 @@ async function sendBotText(t, btn) {
 const PAY_STATUS = { choosing: "Waiting for them to pick a wallet", ready: "Ready to pay", sending: "Sending…", paid: "Paid", failed: "Failed", cancelled: "Cancelled", declined: "Declined", expired: "Expired" };
 // A payment in the chat can be quoted, pinned for you, or reacted to by its participants.
 function payLine(p) {
-  const who = p.kind === "request" ? `${p.iReceive ? "You" : p.toName || "Someone"} requested` : `${p.iPay ? "You" : p.fromName || "Someone"} sent ${p.iReceive ? "you" : p.toName || "someone"}`;
-  return `${who} ${p.amount} ${p.symbol || "tokens"}${p.note ? ` · “${p.note}”` : ""}`;
+  const who = p.kind === "request" && p.status !== "paid" ? `${p.iReceive ? "You" : p.toName || "Someone"} requested` : `${p.iPay ? "You" : p.fromName || "Someone"} sent ${p.iReceive ? "you" : p.toName || "someone"}`;
+  return `${who} ${p.status === "paid" ? p.paidAmount || p.amount : p.amount} ${p.symbol || "tokens"}${p.note ? ` · “${p.note}”` : ""}`;
 }
 function payRow(p) {
   const card = payCard(p);
@@ -1768,8 +1784,9 @@ function payCard(p) {
   const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener noreferrer", "aria-label": "View this payment on Solscan", title: "View on Solscan" }, scanIcon()) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
     el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) }), sig),
-    el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.amount }), el("span", { text: p.symbol || short(p.mint) })),
-    el("div", { class: "pay-who", text: head }),
+    el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.paidAmount || p.amount }), el("span", { text: p.symbol || short(p.mint) })),
+    el("div", { class: "pay-who", text: p.status === "paid" ? `${from} sent ${to}` : head }),
+    p.paidAmount && p.paidAmount !== p.amount ? el("div", { class: "pay-meta", text: `Requested ${p.amount} ${p.symbol || "tokens"}` }) : "",
     p.note ? el("p", { class: "pay-note", text: `“${p.note}”` }) : "",
     p.toWallet ? el("div", { class: "pay-meta" }, el("span", { text: `Into ${p.toWallet}` })) : "",
     p.error && p.status !== "paid" ? el("p", { class: "pay-err", text: p.error }) : "",
@@ -1814,126 +1831,153 @@ function paymentSent(p) {
   toast(`Sent ${p.amount} ${p.symbol || ""}. Confirming on Solana…`);
   loadMessages();
 }
-// Funding is a swap into the payer's wallet. Paying is a separate, exact transfer.
-async function openRequestFunding(p, funding) {
+// Jupiter covers the shortfall. The recipient gets the amount the payer reviews and signs.
+function openRequestFunding(p, funding) {
   const modal = $("modal"), wallet = (S.me?.wallets || []).find((w) => w.id === funding.walletId);
   if (!wallet) return toast("Link the wallet that will pay this request.");
   const conversation = S.convoId, token = p.symbol || short(funding.mint);
-  const active = () => !modal.hidden && panel.isConnected && S.convoId === conversation;
+  const sources = BASES.filter((b) => b.mint !== funding.mint);
   const panel = el("section", { class: "card request-funding" });
-  const status = el("p", { class: "muted small", role: "status", text: "Loading wallet assets…" });
-  const detail = el("p", { class: "muted small", text: `This wallet needs ${fromBase(funding.shortfall, funding.decimals)} more ${token}.` });
+  const active = () => !modal.hidden && panel.isConnected && S.convoId === conversation;
+  const status = el("p", { class: "muted small", role: "status" });
   const quoteText = el("div", { class: "request-quote", "aria-live": "polite" });
-  const select = el("select", { class: "field", disabled: true, "aria-label": "Asset to swap" });
-  const amount = el("input", { class: "field", inputmode: "decimal", placeholder: "0", autocomplete: "off", disabled: true, "aria-label": "Amount to swap" });
-  const priceBtn = el("button", { class: "btn", type: "button", text: "Get Jupiter quote", disabled: true });
+  let source = sources[0];
+  const sourceButtons = sources.map((b) => el("button", { type: "button", class: "btn",
+    "aria-pressed": String(b === source), onclick: () => {
+      if (b === source) return;
+      source = b;
+      sourceButtons.forEach((button, i) => button.setAttribute("aria-pressed", String(sources[i] === source)));
+      scheduleQuote();
+    } }, payIcon({ address: b.mint, symbol: b.symbol }), b.symbol));
+  const amount = el("input", { class: "field", inputmode: "decimal", value: p.amount, maxlength: "28", autocomplete: "off", "aria-label": "Amount to send" });
+  const refresh = el("button", { class: "icon-btn", type: "button", "aria-label": "Refresh Jupiter quote", title: "Refresh Jupiter quote" }, icon("refresh", 17));
   const swapBtn = el("button", { class: "btn primary", type: "button", text: "Review swap in wallet", hidden: true });
-  const payBtn = el("button", { class: "btn primary", type: "button", text: `Send ${p.amount} ${token}`, hidden: true });
+  const payBtn = el("button", { class: "btn primary", type: "button", hidden: true });
   const cancel = el("button", { class: "btn", type: "button", text: "Close", onclick: closeModal });
   const controls = el("div", { class: "request-funding-fields" },
-    el("label", {}, "Swap from " + walletName(wallet, (S.me?.wallets || []).indexOf(wallet)), select),
-    el("label", {}, "Amount to swap", amount));
-  panel.append(el("h2", { text: `Pay ${p.amount} ${token}` }), detail, controls, quoteText, status,
-    el("div", { class: "row" }, priceBtn, swapBtn, payBtn, cancel));
-  modal._onClose = null;
+    el("label", {}, "Amount to send", el("span", { class: "request-amount-field" }, amount, el("b", { text: token }))),
+    el("span", { class: "request-swap-icon", "aria-hidden": true }, icon("swap", 18)),
+    el("div", { class: "request-source" }, el("span", { class: "muted small", text: "Pay with" }),
+      el("div", { class: "request-source-options", role: "group", "aria-label": "Pay with" }, ...sourceButtons)));
+  const quoteBar = el("div", { class: "request-quote-bar" }, el("b", { text: "Jupiter quote" }), refresh);
+  panel.append(el("h2", { text: "Pay request" }), el("p", { class: "muted small", text: `Requested ${p.amount} ${token}` }),
+    controls, quoteBar, quoteText, status, el("div", { class: "row" }, swapBtn, payBtn, cancel));
   modal.replaceChildren(panel); showDialog(modal);
 
-  let assets, order, quotedAt, busy = false;
-  const reset = () => {
-    order = null; quoteText.textContent = ""; swapBtn.hidden = true; status.textContent = "";
+  let revision = 0, timer, order, paymentAmount, quotedAt, busy = false, swapped = false;
+  const invalidate = () => {
+    const next = ++revision;
+    clearTimeout(timer);
+    order = paymentAmount = null;
+    quoteText.textContent = status.textContent = "";
+    swapBtn.hidden = payBtn.hidden = true;
+    return next;
   };
-  select.onchange = reset; amount.oninput = reset;
+  modal._onClose = invalidate;
   const lock = (on) => {
-    busy = on; select.disabled = amount.disabled = priceBtn.disabled = on; swapBtn.disabled = payBtn.disabled = on;
+    busy = on; amount.disabled = refresh.disabled = swapBtn.disabled = payBtn.disabled = on;
+    for (const button of sourceButtons) button.disabled = on;
   };
-  const showPay = (message) => {
-    controls.hidden = priceBtn.hidden = swapBtn.hidden = true;
-    quoteText.textContent = ""; order = null; payBtn.hidden = false;
+  const loadBuild = (value, preview = false) => api("POST", `/api/pay/${p.id}/build`, { walletId: funding.walletId, amount: value, preview });
+  const showPay = (value, message) => {
+    paymentAmount = value;
+    swapBtn.hidden = true;
+    payBtn.textContent = `Send ${value} ${token}`;
+    payBtn.hidden = false;
     status.textContent = message;
   };
-  const loadBuild = () => api("POST", `/api/pay/${p.id}/build`, { walletId: funding.walletId });
-  priceBtn.onclick = async () => {
-    if (busy) return;
-    reset(); lock(true);
-    try {
-      const asset = assets.find((x) => x.address === select.value);
-      const input = amount.value.trim();
-      if (!asset || !/^\d+(?:\.\d+)?$/.test(input)) throw new Error("Enter an amount to swap.");
-      const meta = asset.decimals == null ? await swapTok(asset.address) : asset;
-      if (!Number.isInteger(meta.decimals)) throw new Error("This token is missing its precision. Pick a different asset.");
-      if ((input.split(".")[1] || "").length > meta.decimals) throw new Error(`Use up to ${meta.decimals} decimal places for this asset.`);
-      const raw = toBase(input, meta.decimals);
-      if (!raw || BigInt(raw) > BigInt(toBase(asset.amount, meta.decimals) || "0")) throw new Error("Enter an amount within this wallet’s balance.");
-      const params = new URLSearchParams({ inputMint: asset.address, outputMint: funding.mint, amount: raw, walletId: funding.walletId });
-      status.textContent = "Getting Jupiter quote…";
-      const { quote } = await api("GET", "/api/swap/quote?" + params);
-      if (!active()) return;
-      if (!quote?.transaction || !quote.requestId || quote.taker !== wallet.address ||
-          quote.inputMint !== asset.address || quote.outputMint !== funding.mint || quote.inAmount !== raw) {
-        throw new Error(quote?.errorMessage || "Jupiter could not build this swap.");
-      }
-      const floor = quote.minimumOutputAmount;
-      if (!floor || !/^\d+$/.test(floor)) throw new Error("Jupiter did not supply a minimum receive amount. Try a fresh quote.");
-      const receives = fromBase(floor, funding.decimals);
-      quoteText.replaceChildren(el("b", { text: `Minimum received: ${receives} ${token}` }),
-        el("p", { class: "muted small", text: "You’ll approve the swap and the payment separately. Any extra stays in your wallet. Keep some SOL for the payment fee." }));
-      if (BigInt(floor) < BigInt(funding.shortfall)) throw new Error("That quote doesn’t cover the shortfall. Increase the amount or pick another asset.");
-      order = quote; quotedAt = Date.now(); swapBtn.hidden = false; status.textContent = "";
-    } catch (e) { if (active()) status.textContent = errText(e); }
-    finally { if (active()) lock(false); }
-  };
+  function scheduleQuote(delay = 0) {
+    if (busy || swapped) return;
+    const current = invalidate();
+    const value = amount.value.trim();
+    const fraction = value.split(".")[1] || "";
+    const valid = /^\d{1,15}(\.\d{1,12})?$/.test(value) && fraction.length <= funding.decimals;
+    const raw = valid ? toBase(value, funding.decimals) : null;
+    if (!raw || BigInt(raw) < BigInt(toBase(p.amount, funding.decimals)) || BigInt(raw) >= 2n ** 64n) {
+      status.textContent = `Enter at least ${p.amount} ${token}, with up to ${Math.min(12, funding.decimals)} decimal places.`;
+      refresh.disabled = false;
+      return;
+    }
+    const asset = source;
+    refresh.disabled = true;
+    status.textContent = "Getting quote…";
+    timer = setTimeout(async () => {
+      const isCurrent = () => active() && revision === current;
+      if (!isCurrent()) return;
+      try {
+        const { shortfall } = await loadBuild(value, true);
+        if (!isCurrent()) return;
+        if (shortfall === "0") return showPay(value, "This wallet already has enough to pay.");
+        const params = new URLSearchParams({ inputMint: asset.mint, outputMint: funding.mint, minimumOutput: shortfall, walletId: funding.walletId });
+        const { quote } = await api("GET", "/api/swap/quote?" + params);
+        if (!isCurrent()) return;
+        if (!quote?.transaction || !quote.requestId || quote.taker !== wallet.address ||
+            quote.inputMint !== asset.mint || quote.outputMint !== funding.mint ||
+            !/^\d+$/.test(quote.minimumOutputAmount || "") || BigInt(quote.minimumOutputAmount) < BigInt(shortfall)) {
+          throw new Error(quote?.errorMessage || "Jupiter could not quote enough of the requested token.");
+        }
+        quoteText.replaceChildren(
+          el("b", { text: `Swap ${fromBase(quote.inAmount, asset.decimals)} ${asset.symbol}` }),
+          el("p", { class: "muted small", text: `Minimum from swap: ${fromBase(quote.minimumOutputAmount, funding.decimals)} ${token}` }));
+        order = quote; paymentAmount = value; quotedAt = Date.now();
+        swapBtn.hidden = false;
+        status.textContent = "You’ll approve the swap and payment separately. Any extra stays in your wallet.";
+      } catch (e) { if (isCurrent()) status.textContent = errText(e); }
+      finally { if (isCurrent()) refresh.disabled = false; }
+    }, delay);
+  }
+  refresh.onclick = () => scheduleQuote();
+  amount.oninput = () => scheduleQuote(450);
   swapBtn.onclick = async () => {
     if (!order || busy) return;
-    const q = order;
+    const q = order, value = paymentAmount;
+    if (Date.now() - quotedAt > 45_000) return scheduleQuote();
     lock(true);
     try {
-      if (Date.now() - quotedAt > 45_000) throw new Error("That quote expired. Get a fresh quote.");
-      try {
-        await loadBuild();
-        if (active()) showPay("This wallet already has enough. Approve the payment in your wallet.");
-        return;
-      } catch (e) {
-        if (e.data?.code !== "request_balance_shortfall") throw e;
-        if (BigInt(q.minimumOutputAmount) < BigInt(e.data.shortfall)) throw new Error("Your balance changed. Increase the amount and get a fresh quote.");
-      }
+      const { shortfall } = await loadBuild(value, true);
       if (!active()) return;
-      if (Date.now() - quotedAt > 45_000) throw new Error("That quote expired. Get a fresh quote.");
+      if (shortfall === "0") {
+        quoteText.textContent = "";
+        return showPay(value, "This wallet already has enough to pay.");
+      }
+      if (BigInt(q.minimumOutputAmount) < BigInt(shortfall) || Date.now() - quotedAt > 45_000) {
+        lock(false); scheduleQuote(); return;
+      }
       status.textContent = "Approve the Jupiter swap in your wallet…";
       const signed = await signWithWallet(q.transaction, wallet.address);
       if (!active()) return;
       const { result } = await api("POST", "/api/swap/execute", { requestId: q.requestId, signedTransaction: signed });
       if (result.status !== "Success") throw new Error(result.error || "Jupiter did not confirm the swap.");
       myCoinsP = null;
-      if (active()) showPay("Swap complete. Approve the payment to send the requested tokens.");
-      else toast("Swap complete. Open the request again to send the payment.");
-    } catch (e) { if (active()) { reset(); status.textContent = walletErr(e); } }
-    finally { if (active()) lock(false); }
+      if (!active()) return toast("Swap complete. Open the request again to send the payment.");
+      swapped = true;
+      controls.hidden = quoteBar.hidden = true;
+      quoteText.textContent = "";
+      showPay(value, "Swap complete. Approve the payment in your wallet.");
+    } catch (e) {
+      if (active()) { invalidate(); status.textContent = walletErr(e); }
+    } finally {
+      if (active() && busy) lock(false);
+    }
   };
   payBtn.onclick = async () => {
-    if (busy) return;
+    if (busy || !paymentAmount) return;
+    const value = paymentAmount;
     lock(true);
     try {
-      const built = await loadBuild();
+      const built = await loadBuild(value);
       if (!active()) return;
       await sendBuiltPayment(built);
       if (active()) closeModal();
-      paymentSent(p);
+      paymentSent({ ...p, amount: value });
     } catch (e) {
-      if (active()) status.textContent = e.data?.code === "request_balance_shortfall"
-        ? "The wallet balance is still short. If you just swapped, wait for the balance to update and try Send again."
+      if (!active()) return;
+      status.textContent = e.data?.code === "request_balance_shortfall"
+        ? swapped ? "The swap is still updating your balance. Try Send again shortly." : "Your balance changed. Refresh the quote to check what you need."
         : walletErr(e);
     } finally { if (active()) lock(false); }
   };
-
-  try {
-    const { holdings } = await api("GET", `/api/wallets/${funding.walletId}/portfolio`);
-    if (!active()) return;
-    assets = (holdings || []).map((x) => ({ ...x, address: x.isNative ? SOL_MINT : x.address }))
-      .filter((x) => !x.likelySpam && x.address !== funding.mint && num(x.amount) > 0);
-    if (!assets.length) { status.textContent = "This wallet has no other assets available to swap."; return; }
-    select.replaceChildren(...assets.map((x) => el("option", { value: x.address, text: `${x.symbol || short(x.address)} · ${compact(x.amount)} available` })));
-    status.textContent = ""; lock(false);
-  } catch (e) { if (active()) status.textContent = "Couldn’t load this wallet’s assets. " + errText(e); }
+  scheduleQuote();
 }
 
 // One sheet for both Send and Request. Only Send suggests wallet holdings.
@@ -3094,6 +3138,7 @@ const ICONS = {
   // Chat apps, drawn as 2px line marks: WhatsApp's bubble with a handset, Telegram's paper plane.
   wa: ["M3 21l1.65-3.8a9 9 0 1 1 3.4 2.9L3 21", "M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"],
   tg: ["M21.5 4.5 2.8 11.4c-.7.3-.7 1.3 0 1.6l4.7 1.7 1.8 5.4c.2.6 1 .8 1.5.3l2.7-2.6 4.6 3.4c.6.4 1.4.1 1.5-.6l3-14.9c.2-.8-.6-1.5-1.1-1.2z", "m7.5 14.7 9.7-6.4-6.9 7.4"],
+  refresh: ["M20 11a8 8 0 1 0-2 6", "M20 4v7h-7"],
   chev: ["M6 9l6 6 6-6"], eye: ["M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"], updown: ["m7 15 5 5 5-5", "m7 9 5-5 5 5"], flip: ["M8 20V4", "m4 8 4-4 4 4", "M16 4v16", "m12 16 4 4 4-4"],
   user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"],
   users: ["M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z", "M2.5 20a6.5 6.5 0 0 1 13 0", "M16 4.3a3.5 3.5 0 0 1 0 6.4", "M18 14.2a6.5 6.5 0 0 1 3.5 5.8"],

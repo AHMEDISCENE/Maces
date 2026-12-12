@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
+import { KNOWN_TOKENS } from "../risk/rules.js";
 import { JupiterError, type Jupiter } from "../swap/jupiter.js";
 import type { WalletRef, WalletSync } from "../trades/sync.js";
 
@@ -54,14 +55,26 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const jup = jupiterOr503(reply);
     if (!jup) return;
-    const q = z.object({ inputMint: MINT, outputMint: MINT, amount: z.string().regex(/^[1-9]\d{0,29}$/), walletId: z.coerce.number().int().positive().optional() }).safeParse(req.query);
-    if (!q.success) return reply.code(400).send({ error: "Pick two tokens and an amount above zero" });
+    const q = z.object({
+      inputMint: MINT, outputMint: MINT,
+      amount: z.string().regex(/^[1-9]\d{0,29}$/).optional(),
+      minimumOutput: z.string().regex(/^[1-9]\d{0,19}$/).optional(),
+      walletId: z.coerce.number().int().positive().optional(),
+    }).safeParse(req.query);
+    if (!q.success || !!q.data.amount === !!q.data.minimumOutput) return reply.code(400).send({ error: "Pick two tokens and an amount above zero" });
+    if (q.data.minimumOutput && (!q.data.walletId || BigInt(q.data.minimumOutput) >= 2n ** 64n ||
+        (q.data.inputMint !== KNOWN_TOKENS.SOL && q.data.inputMint !== KNOWN_TOKENS.USDC))) {
+      return reply.code(400).send({ error: "Choose SOL or USDC and a valid amount for the payment swap." });
+    }
     if (q.data.inputMint === q.data.outputMint) return reply.code(400).send({ error: "Pick two different tokens" });
     if (limited(uid)) return reply.code(429).send({ error: "Too many quotes, wait a few seconds" });
     const wallet = await walletOf(uid, q.data.walletId);
     if (q.data.walletId && !wallet) return reply.code(404).send({ error: "Wallet not found" });
     try {
-      const order = await jup.order({ inputMint: q.data.inputMint, outputMint: q.data.outputMint, amount: q.data.amount, taker: wallet?.address ?? null });
+      const { inputMint, outputMint, amount, minimumOutput } = q.data;
+      const order = minimumOutput && wallet
+        ? await jup.orderForMinimum({ inputMint, outputMint, minimumOutput, taker: wallet.address })
+        : await jup.order({ inputMint, outputMint, amount: amount!, taker: wallet?.address ?? null });
       sweep();
       if (order.transaction && order.requestId && wallet) {
         orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });

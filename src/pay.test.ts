@@ -25,6 +25,35 @@ describe("request funding", () => {
     expect((await get("ExactOut", "1000")).minimumOutputAmount).toBeNull();
   });
 
+  it("sizes an exact-input quote for the requested minimum and rejects an unbuildable order", async () => {
+    const calls: { input: string; amount: bigint; taker: string | null }[] = [];
+    let available = true;
+    const jup = new Jupiter({ fetchImpl: async (input) => {
+      const q = new URL(String(input)).searchParams;
+      const amount = BigInt(q.get("amount")!);
+      const taker = q.get("taker");
+      calls.push({ input: q.get("inputMint")!, amount, taker });
+      const forward = q.get("inputMint") === SOL_MINT;
+      return Response.json({
+        outAmount: forward ? String(amount / 2n) : "200",
+        otherAmountThreshold: forward ? String(amount * 48n / 100n) : "190",
+        swapMode: "ExactIn", requestId: taker ? "sample-quote" : "",
+        transaction: taker && available ? "sample-transaction" : null,
+        errorMessage: taker && !available ? "Insufficient balance" : null,
+      });
+    } });
+    const target = { inputMint: SOL_MINT, outputMint: "sample-token", minimumOutput: "100", taker: "sample-wallet" };
+    const quote = await jup.orderForMinimum(target);
+    expect(calls).toEqual([
+      { input: "sample-token", amount: 100n, taker: null },
+      { input: SOL_MINT, amount: 201n, taker: "sample-wallet" },
+      { input: SOL_MINT, amount: 210n, taker: "sample-wallet" },
+    ]);
+    expect(quote).toMatchObject({ inAmount: "210", minimumOutputAmount: "100", transaction: "sample-transaction" });
+    available = false;
+    await expect(jup.orderForMinimum(target)).rejects.toThrow("Insufficient balance");
+  });
+
   it("reads the payer's native or SPL balance from the actual transfer account", async () => {
     const t = new Transfers("http://127.0.0.1:1");
     const owner = Keypair.generate().publicKey;
