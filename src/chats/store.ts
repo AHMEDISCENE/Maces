@@ -98,6 +98,33 @@ export async function saveMessage(
 }
 
 /**
+ * Someone reacted to a message (or took the reaction back with an empty emoji). One reaction per
+ * person per message. A person can show up by phone id or by LID, so both are matched.
+ */
+export async function saveReaction(db: Db, conversationId: number, waId: string, who: PersonIds, emoji: string): Promise<boolean> {
+  // Fill in the other id when the chat's member list or a linked account knows both.
+  if (!who.pn || !who.lid) {
+    const { rows: k } = await db.query<{ pn: string | null; lid: string | null }>(
+      `SELECT pn_jid AS pn, lid_jid AS lid FROM conversation_members WHERE conversation_id = $1 AND (($2::text IS NOT NULL AND pn_jid = $2) OR ($3::text IS NOT NULL AND lid_jid = $3))
+       UNION ALL SELECT pn_jid, lid_jid FROM chat_identities WHERE ($2::text IS NOT NULL AND pn_jid = $2) OR ($3::text IS NOT NULL AND lid_jid = $3)`,
+      [conversationId, who.pn, who.lid]);
+    who = { pn: who.pn ?? k.find((x) => x.pn)?.pn ?? null, lid: who.lid ?? k.find((x) => x.lid)?.lid ?? null };
+  }
+  const reactor = who.pn ?? who.lid;
+  if (!reactor) return false;
+  const { rows } = await db.query<{ id: number }>("SELECT id::int AS id FROM messages WHERE conversation_id = $1 AND wa_id = $2", [conversationId, waId]);
+  const mid = rows[0]?.id;
+  if (mid == null) return false;
+  await db.query(
+    `DELETE FROM message_reactions WHERE message_id = $1 AND (reactor = $2 OR ($3::text IS NOT NULL AND reactor_pn = $3) OR ($4::text IS NOT NULL AND reactor_lid = $4))`,
+    [mid, reactor, who.pn, who.lid]);
+  const e = emoji.trim().slice(0, 16);
+  if (e) await db.query("INSERT INTO message_reactions (message_id, reactor, reactor_pn, reactor_lid, emoji) VALUES ($1,$2,$3,$4,$5)", [mid, reactor, who.pn, who.lid, e]);
+  changed(conversationId, "messages");
+  return true;
+}
+
+/**
  * A bot deleted messages in Telegram (a trading bot removes the private key it showed): Maces drops
  * its copies too. Only bots' messages: a person deleting a chat "for me" must not erase it for others.
  * Telegram numbers these messages per account, so the account and number find them.

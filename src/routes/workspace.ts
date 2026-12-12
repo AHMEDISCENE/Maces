@@ -797,6 +797,33 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  // ---- React to a message with an emoji, in the real chat too. An empty emoji takes yours back. ----
+  app.post<{ Params: { id: string; mid: string } }>("/api/conversations/:id/messages/:mid/react", async (req, reply) => {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return;
+    const p = idParam.safeParse(req.params);
+    const mid = idParam.safeParse({ id: req.params.mid });
+    // One emoji (with its skin tone or joiner parts), or "" to remove.
+    const body = z.object({ emoji: z.string().max(16).refine((e) => e === "" || (/\p{Extended_Pictographic}/u.test(e) && !/[\p{L}\p{N}<>]/u.test(e))) }).strict().safeParse(req.body);
+    if (!p.success || !mid.success || !body.success) return reply.code(400).send({ error: "Pick an emoji" });
+    if (!(await followedOr404(uid, p.data.id, reply))) return;
+    const { rows } = await db.query<{ wa_id: string; sender_pn: string | null; sender_lid: string | null }>(
+      "SELECT wa_id, sender_pn, sender_lid FROM messages WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id]);
+    const msg = rows[0];
+    if (!msg) return reply.code(404).send({ error: "Message not found" });
+    const link = await linkOr409(uid, p.data.id, reply);
+    if (!link) return;
+    const to = await sendTarget(uid, p.data.id);
+    if (!to) return reply.code(404).send({ error: "Chat not found" });
+    try {
+      await link.reactMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, body.data.emoji);
+      return { ok: true };
+    } catch (e) {
+      req.log.warn({ err: String(e) }, "react failed");
+      return reply.code(502).send({ error: `The chat app did not take the reaction: ${(e as Error).message || "unknown reason"}` });
+    }
+  });
+
   // ---- GIFs: search Giphy (the key stays here), then send one into a followed chat ----
   const gifTimes = new Map<number, number[]>();
   const gifLimit = (uid: number, max: number) => {

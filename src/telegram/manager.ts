@@ -626,6 +626,17 @@ export class TelegramManager extends EventEmitter {
     this.emit("pins", conversationId);
   }
 
+  /** React in the real Telegram chat ("" takes it back), then in Maces. */
+  async reactMessage(userId: number, toJid: string, conversationId: number, msg: { waId: string; senderPn: string | null; senderLid: string | null }, emoji: string): Promise<void> {
+    const { client } = this.requireClient(userId);
+    const id = await this.realId(userId, toJid, msg.waId);
+    if (id == null) throw new Error("Telegram no longer has that message");
+    const p = await this.peer(userId, toJid);
+    const work = client.invoke(new Api.messages.SendReaction({ peer: p, msgId: id, reaction: emoji ? [new Api.ReactionEmoji({ emoticon: emoji })] : [] }));
+    await Promise.race([work, new Promise((_, no) => setTimeout(() => no(new Error("Telegram did not answer in time")), 10_000))]);
+    await store.saveReaction(this.db, conversationId, msg.waId, this.sessions.get(userId)!.me, emoji);
+  }
+
   /** Sign Maces out of the person's Telegram and delete the stored login. */
   async disconnect(userId: number): Promise<void> {
     const s = this.sessions.get(userId);

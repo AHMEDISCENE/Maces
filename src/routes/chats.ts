@@ -671,6 +671,18 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
               (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
               wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept,
+              (SELECT json_agg(json_build_object('e', x.emoji, 'n', x.n, 'mine', x.mine, 'who', x.who) ORDER BY x.n DESC, x.first)
+                 FROM (SELECT y.emoji, count(*)::int AS n, min(y.reacted_at) AS first, bool_or(y.is_me) AS mine,
+                              (array_agg(CASE WHEN y.is_me THEN 'You' ELSE y.name END ORDER BY y.is_me DESC, y.reacted_at))[1:5] AS who
+                       FROM (SELECT DISTINCT ON (r.reactor) r.emoji, r.reacted_at,
+                                    EXISTS (SELECT 1 FROM chat_identities me WHERE me.user_id = $2
+                                      AND ((r.reactor_pn IS NOT NULL AND me.pn_jid = r.reactor_pn) OR (r.reactor_lid IS NOT NULL AND me.lid_jid = r.reactor_lid))) AS is_me,
+                                    COALESCE(contact_name($2, r.reactor_pn, r.reactor_lid), rm.display_name, 'Someone') AS name
+                             FROM message_reactions r
+                             LEFT JOIN conversation_members rm ON rm.conversation_id = msg.conversation_id
+                               AND ((r.reactor_pn IS NOT NULL AND rm.pn_jid = r.reactor_pn) OR (r.reactor_lid IS NOT NULL AND rm.lid_jid = r.reactor_lid))
+                             WHERE r.message_id = msg.id ORDER BY r.reactor) y
+                       GROUP BY y.emoji) x) AS reactions,
               (SELECT json_agg(json_build_object('address', k.token_address, 'symbol', k.symbol, 'name', k.name, 'priceUsd', k.price_at_call_usd::text) ORDER BY k.id)
                  FROM calls k WHERE k.message_id = msg.id) AS tokens
        FROM messages msg
@@ -702,6 +714,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       // A bot's buttons, without the callback data (the server keeps that; the browser sends row and column).
       buttons: r.markup ? publicMarkup(r.markup) : null,
       // Tokens Maces found in the message (checked with CoinGecko, so never a wallet address).
+      reactions: Array.isArray(r.reactions) ? r.reactions : [],
       tokens: Array.isArray(r.tokens) ? r.tokens.slice(0, 3) : [] })) };
   });
 

@@ -8,7 +8,8 @@ import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { Giphy } from "./gifs/giphy.js";
 import { WalletSync } from "./trades/sync.js";
-import { extractText, mediaOf, pinOf } from "./whatsapp/text.js";
+import { saveReaction } from "./chats/store.js";
+import { extractText, mediaOf, pinOf, reactionOf } from "./whatsapp/text.js";
 
 // GIF search, GIF sending checks, and stickers kept from chats. Every key, id and link is test data.
 const url = process.env.TEST_DATABASE_URL;
@@ -22,6 +23,11 @@ describe("stickers and GIFs in messages", () => {
     expect(mediaOf({ stickerMessage: { fileLength: 30000 } })).toEqual({ kind: "sticker", mime: "image/webp", size: 30000 });
     expect(mediaOf({ ephemeralMessage: { message: { videoMessage: { gifPlayback: true, fileLength: 900000 } } } })?.kind).toBe("gif");
     expect(mediaOf({ imageMessage: {} })?.kind).toBe("image"); // photos can now be viewed
+  });
+  it("reads reactions made in WhatsApp", () => {
+    expect(reactionOf({ reactionMessage: { key: { id: "SAMPLER" }, text: "🔥" } })).toEqual({ waId: "SAMPLER", emoji: "🔥" });
+    expect(reactionOf({ reactionMessage: { key: { id: "SAMPLER" }, text: "" } })).toEqual({ waId: "SAMPLER", emoji: "" });
+    expect(reactionOf({ conversation: "gm" })).toBeNull();
   });
   it("reads pins made in WhatsApp", () => {
     expect(pinOf({ pinInChatMessage: { key: { id: "SAMPLEPIN" }, type: 1 }, messageContextInfo: { messageAddOnDurationInSecs: 86400 } })).toEqual({ waId: "SAMPLEPIN", seconds: 86400 });
@@ -127,5 +133,24 @@ run("gifs", () => {
     expect(pins.map((p: any) => [p.id, p.body])).toEqual([[msg, "Sample pinned text"]]);
     await db.query("UPDATE message_pins SET expires_at = now() - interval '1 minute' WHERE message_id = $1", [msg]);
     expect((await get("Ada", `/api/conversations/${conv}/messages`)).json().pins).toEqual([]);
+  });
+  it("shows reactions grouped by emoji, one per person, and checks before reacting", async () => {
+    const conv = (await db.query("SELECT id::int AS id FROM conversations WHERE external_id = '1203630009@g.us'")).rows[0].id;
+    const msg = (await db.query("INSERT INTO messages (conversation_id, wa_id, body, kind, sent_at) VALUES ($1,'SAMPLER1','Sample text to react to','text', now()) RETURNING id::int AS id", [conv])).rows[0].id;
+    await db.query("INSERT INTO chat_identities (user_id, pn_jid, lid_jid) VALUES ($1,'2348000000001@s.whatsapp.net','5550001@lid') ON CONFLICT DO NOTHING", [uids.Ada]);
+    await saveReaction(db, conv, "SAMPLER1", { pn: "2348000000002@s.whatsapp.net", lid: null }, "🔥");
+    await saveReaction(db, conv, "SAMPLER1", { pn: null, lid: "5550003@lid" }, "🔥");
+    await saveReaction(db, conv, "SAMPLER1", { pn: "2348000000001@s.whatsapp.net", lid: null }, "😂");
+    await saveReaction(db, conv, "SAMPLER1", { pn: null, lid: "5550001@lid" }, "🔥"); // Ada again, by LID: replaces her 😂
+    const of = async () => (await get("Ada", `/api/conversations/${conv}/messages`)).json().messages.find((m: any) => m.id === msg).reactions;
+    expect((await of()).map((r: any) => [r.e, r.n, r.mine])).toEqual([["🔥", 3, true]]);
+    expect((await of())[0].who[0]).toBe("You");
+    await saveReaction(db, conv, "SAMPLER1", { pn: null, lid: "5550003@lid" }, "");
+    expect((await of()).map((r: any) => [r.e, r.n])).toEqual([["🔥", 2]]);
+    const react = (who: string, emoji: string) => app.inject({ method: "POST", url: `/api/conversations/${conv}/messages/${msg}/react`, headers: { cookie: cookies[who]! }, payload: { emoji } });
+    expect((await react("Tobi", "👍")).statusCode).toBe(404);
+    expect((await react("Ada", "hello")).statusCode).toBe(400);
+    expect((await react("Ada", "👍")).statusCode).toBe(409); // WhatsApp not linked in tests
+    expect((await react("Ada", "")).statusCode).toBe(409);
   });
 });

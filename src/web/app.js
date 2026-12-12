@@ -1611,7 +1611,9 @@ function renderMessages(messages, latest = true) {
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     const cardTok = caTok;
+    if (m.reactions?.length) row.append(reactChips(m));
     row.append(el("div", { class: "m-act" },
+      el("button", { type: "button", "aria-label": `React to ${who}'s message`, title: "React", onclick: (ev) => { ev.stopPropagation(); reactMenu(m, ev.currentTarget); } }, icon("smile", 16)),
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
       sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
@@ -1620,6 +1622,7 @@ function renderMessages(messages, latest = true) {
       ""));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
+    row.addEventListener("dblclick", (ev) => { if (ev.target.closest("button,a,input") || phone.matches) return; getSelection()?.removeAllRanges(); reactMsg(m, myReaction(m) === "👍" ? "" : "👍"); });
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
@@ -1883,6 +1886,77 @@ async function openPay(mode = "send") {
   };
   draw();
 }
+// ---- Reactions: one emoji per person per message, sent to the real chat too (like WhatsApp) ----
+const QUICK_REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🚀"];
+const myReaction = (m) => (m.reactions || []).find((r) => r.mine)?.e || "";
+function reactChips(m) {
+  return el("div", { class: "m-reacts" }, ...m.reactions.map((r) => {
+    const names = (r.who || []).join(", ") + (r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : "");
+    return el("button", { type: "button", class: "m-react" + (r.mine ? " mine" : ""), title: names, "aria-pressed": String(!!r.mine),
+      "aria-label": `${r.e} ${r.n}: ${names}${r.mine ? ". Tap to remove yours" : ". Tap to react the same"}`,
+      onclick: (ev) => { ev.stopPropagation(); reactMsg(m, r.mine ? "" : r.e); } },
+      el("span", { class: "m-re", text: r.e }), r.n > 1 ? el("span", { class: "m-rn", text: String(r.n) }) : "");
+  }));
+}
+function reactMenu(m, anchor) {
+  document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
+  const sheet = phone.matches, mine = myReaction(m);
+  const scrim = sheet ? el("div", { class: "ci-scrim" }) : null;
+  const close = () => { menu.remove(); scrim?.remove(); document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", esc); };
+  const away = (ev) => { if (!menu.contains(ev.target)) { if (sheet) ev.preventDefault(); close(); } };
+  const esc = (ev) => { if (ev.key === "Escape") { close(); anchor.focus?.(); } };
+  const pick = (e) => { close(); reactMsg(m, e === mine ? "" : e); };
+  const em = (e, label) => el("button", { type: "button", role: "menuitem", class: "rx" + (e === mine ? " on" : ""), text: e, title: label || (e === mine ? "Remove" : ""), "aria-label": e === mine ? `Remove your ${e}` : `React ${label || e}`, onclick: () => pick(e) });
+  const more = el("div", { class: "rx-more", hidden: true });
+  const plus = el("button", { type: "button", role: "menuitem", class: "rx rx-plus", "aria-label": "More emoji", title: "More emoji", "aria-expanded": "false", onclick: async () => {
+    more.hidden = !more.hidden; plus.setAttribute("aria-expanded", String(!more.hidden));
+    if (more.hidden || more.childElementCount) return place();
+    const find = el("input", { type: "search", class: "em-find", placeholder: "Search emoji", "aria-label": "Search emoji", autocomplete: "off" });
+    const grid = el("div", { class: "rx-grid" }, el("p", { class: "muted small", text: "Loading emoji…" }));
+    more.append(find, grid); place();
+    if (!emojiData) {
+      try { const r = await fetch("/assets/emoji.json"); emojiData = (await r.json()).map((g) => ({ n: g.n, e: g.e.map((x) => { const i = x.indexOf("|"); return [x.slice(0, i), x.slice(i + 1)]; }) })); }
+      catch { grid.replaceChildren(el("p", { class: "muted small", text: "Could not load more emoji." })); return; }
+    }
+    const fill = () => {
+      const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), hits = [];
+      for (const g of emojiData) { if (g.n === "Flags" && !words.length) continue; for (const [e, l] of g.e) if (words.every((w) => l.includes(w))) { hits.push(em(e, l.split(" ").slice(0, 4).join(" "))); if (hits.length >= 160) break; } if (hits.length >= 160) break; }
+      grid.replaceChildren(...(hits.length ? hits : [el("p", { class: "muted small", text: "No emoji found" })]));
+    };
+    find.addEventListener("input", fill); fill();
+    if (!sheet) find.focus({ preventScroll: true });
+  } }, icon("plus", 16));
+  const menu = el("div", { class: "ci-menu rx-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": "React to message" },
+    el("div", { class: "rx-row" }, ...QUICK_REACT.map((e) => em(e)), plus), more,
+    convoPlatform() === "telegram" ? el("small", { class: "rx-note muted", text: "Telegram groups can limit which reactions are allowed." }) : "");
+  if (scrim) document.body.append(scrim);
+  document.body.append(menu);
+  function place() {
+    if (sheet) return;
+    const r = anchor.getBoundingClientRect(), mw = menu.offsetWidth, mh = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.left + r.width / 2 - mw / 2)) + "px";
+    menu.style.top = (r.top - mh - 8 > 8 ? r.top - mh - 8 : Math.min(innerHeight - mh - 8, r.bottom + 8)) + "px";
+  }
+  place();
+  menu.querySelector(".rx")?.focus({ preventScroll: true });
+  setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", esc); }, 0);
+}
+async function reactMsg(m, emoji) {
+  const id = S.convoId, before = m.reactions ? m.reactions.map((r) => ({ ...r })) : [];
+  // Show it at once; put it back if the chat app refuses.
+  let list = (m.reactions || []).map((r) => (r.mine ? { ...r, n: r.n - 1, mine: false } : r)).filter((r) => r.n > 0);
+  if (emoji) { const hit = list.find((r) => r.e === emoji); if (hit) { hit.n += 1; hit.mine = true; hit.who = ["You", ...(hit.who || [])]; } else list.push({ e: emoji, n: 1, mine: true, who: ["You"] }); }
+  m.reactions = list; redrawReacts(m);
+  try { await api("POST", `/api/conversations/${id}/messages/${m.id}/react`, { emoji }); }
+  catch (e) { m.reactions = before; redrawReacts(m); toast(errText(e)); }
+}
+function redrawReacts(m) {
+  const row = $("messages").querySelector(`.msg[data-mid="${m.id}"]`);
+  if (!row) return;
+  row.querySelector(".m-reacts")?.remove();
+  if (m.reactions?.length) row.insertBefore(reactChips(m), row.querySelector(".m-act"));
+}
+
 // ---- Pinned messages: pinned in the real WhatsApp chat too, like WhatsApp's own "Pin" ----
 function pinMenu(m, anchor) {
   document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
@@ -2829,7 +2903,7 @@ const ICONS = {
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
-  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], smile: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"], info: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M12 16v-4", "M12 8h.01"], expand: ["M15 3h6v6", "M9 21H3v-6", "m21 3-7 7", "m3 21 7-7"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],

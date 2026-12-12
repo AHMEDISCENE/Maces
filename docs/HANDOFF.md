@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Message reactions: `message_reactions` table (032), `store.saveReaction` (one per person, pn and LID merged), WhatsApp in and out (`reactionOf`, `reactMessage`), Telegram out only (`messages.SendReaction`), route `POST /api/conversations/:id/messages/:mid/react {emoji}` ("" removes), `reactions` on each message. UI: smile button in `.m-act`, `reactMenu` (8 quick + search), `reactChips`, double-click to 👍 on desktop. Incoming Telegram reactions are not read yet.
+
 - Your portfolio overview scope: `body[data-ov="all"][data-me="1"]`, `loadMeFull()` / `meSections()` in app.js, `#me-full` in app.html, `.me-*` CSS. Default on desktop until you click a chat; phone nav Overview opens it first. Sections: total with today and since-entry change, allocation bar, stat tiles, every coin, each wallet, you vs friends who share (from up to 12 chats), latest trades.
 
 - Kept the WhatsApp photo action visible in the avatar picker and checked the photo before replacing the profile picture. Live WhatsApp verification is pending.

@@ -5,7 +5,7 @@ import { platformOf } from "./store.js";
 
 /** What routes need from a linked chat app. WhatsApp and Telegram both provide it. */
 export type ChatLink = Pick<WhatsAppManager,
-  "sendText" | "sendGif" | "sendVoice" | "sendSticker" | "pinMessage" | "profilePicture" | "onlineNow" | "inChatList" | "followChats"> & {
+  "sendText" | "sendGif" | "sendVoice" | "sendSticker" | "pinMessage" | "reactMessage" | "profilePicture" | "onlineNow" | "inChatList" | "followChats"> & {
   status(userId: number): { status: string; me: PersonIds | null };
 };
 

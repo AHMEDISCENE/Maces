@@ -77,6 +77,13 @@ export function mediaOf(message: Msg): { kind: "sticker" | "gif" | "voice" | "im
   return null;
 }
 
+/** A reaction made in WhatsApp: which message, and the emoji ("" means the reaction was removed). */
+export function reactionOf(message: Msg): { waId: string; emoji: string } | null {
+  const r = unwrap(message)?.reactionMessage;
+  if (!r?.key?.id) return null;
+  return { waId: String(r.key.id), emoji: String(r.text ?? "") };
+}
+
 /** A pin or unpin made in WhatsApp: which message, and for how long (seconds; 0 means unpin). */
 export function pinOf(message: Msg): { waId: string; seconds: number } | null {
   const m = unwrap(message);
