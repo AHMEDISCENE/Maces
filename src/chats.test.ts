@@ -1,3 +1,6 @@
+import { Api } from "telegram";
+import bigInt from "big-integer";
+import { removeChannelMessages } from "./telegram/manager.js";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -183,6 +186,32 @@ run("chats and sharing end to end", () => {
     expect((await patch("Ada", "/api/sharing/settings", { isAdmin: true })).statusCode).toBe(400);
   });
 
+  it("matches Telegram ids per viewer and scopes equal channel numbers to their channel", async () => {
+    const a = uids.Ada!, b = uids.Kunle!;
+    const group = async (externalId: string) => {
+      const cid = await store.upsertConversation(db, { externalId, title: "Sample", kind: "group", memberCount: 2 });
+      await store.follow(db,a,cid);
+      await store.follow(db,b,cid);
+      return cid;
+    };
+    const c = await group("-71@tgg"), one = await group("-100701@tgg"), two = await group("-100702@tgg");
+    const base = { sender: ADA, senderName: "Sample", body: "sample", kind: "text" as const, sentAt: new Date() };
+    await store.saveMessage(db,{ ...base, conversationId:c, waId:"d:sample", account:"1@tg", extOwner:a, extMsgId:9 });
+    await store.saveMessage(db,{ ...base, conversationId:c, waId:"d:sample", account:"2@tg", extOwner:b, extMsgId:10 });
+    for (const cid of [one,two]) await store.saveMessage(db,{ ...base, conversationId:cid, waId:"10", extOwner:b, extMsgId:10 });
+    const count = async (uid: number, cid: number) => (await db.query("SELECT id FROM visible_messages($1) WHERE conversation_id=$2",[uid,cid])).rowCount;
+    await store.removeTelegramMessages(db,b,"wrong@tg",[10]);
+    expect(await count(b,c)).toBe(1);
+    await store.removeTelegramMessages(db,b,"2@tg",[10]);
+    expect(await count(b,c)).toBe(0);
+    expect(await count(a,c)).toBe(1);
+    expect(await count(b,one)).toBe(1);
+    await removeChannelMessages(db,b,new Api.UpdateDeleteChannelMessages({ channelId:bigInt(701),messages:[10],pts:1,ptsCount:1 }));
+    expect(await count(a,one)).toBe(0);
+    expect(await count(a,two)).toBe(1);
+    await db.query("DELETE FROM conversations WHERE id=ANY($1::bigint[])",[[c,one,two]]);
+  });
+
   it("stores text from followed chats only, with media as placeholders", async () => {
     const s = wa._testSession(uids.Kunle!, KUNLE);
     const now = Math.floor(Date.now() / 1000) + 5;
@@ -204,6 +233,27 @@ run("chats and sharing end to end", () => {
     expect((await get("Kunle", `/api/conversations/${convoId}/search?q=%25%25`)).json().results).toEqual([]);
     expect((await get("Kunle", `/api/conversations/${convoId}/search?q=private`)).json().results).toEqual([]);
   });
+  it("scopes local WhatsApp removals, then prevents a revoked message returning", async () => {
+    const s = wa._testSession(uids.Kunle!, KUNLE);
+    const msg = { key: { remoteJid: GROUP, id: "removal", participant: ADA.lid }, message: { conversation: "sample-removal" }, messageTimestamp: Date.now()/1000 + 20 };
+    const visible = async (viewer: string) => (await get(viewer, `/api/conversations/${convoId}/messages`)).body.includes("sample-removal");
+    await wa.handleMessage(uids.Kunle!, s, msg);
+    expect(await visible("Kunle")).toBe(true);
+    await wa.handleMessage(uids.Kunle!, s, msg, "me");
+    expect(await visible("Kunle")).toBe(false);
+    for (const path of ["/api/conversations", "/api/conversations/" + convoId + "/search?q=sample-removal"]) {
+      const mine = await get("Kunle", path);
+      expect(mine.statusCode).toBe(200);
+      expect(mine.body).not.toContain("sample-removal");
+      expect((await get("Ada",path)).body).toContain("sample-removal");
+    }
+    expect(await visible("Ada")).toBe(true);
+    await wa.handleMessage(uids.Kunle!, s, msg, "everyone");
+    await wa.handleMessage(uids.Kunle!, s, msg);
+    expect(await visible("Ada")).toBe(false);
+    expect((await db.query("SELECT id FROM messages WHERE wa_id='removal'")).rowCount).toBe(0);
+  });
+
 
   it("keeps both sides of a one-on-one chat when WhatsApp uses private ids", async () => {
     const s = wa._testSession(uids.Kunle!, KUNLE);

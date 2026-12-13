@@ -613,7 +613,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     recent.push(t); presses.set(uid, recent);
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const { rows } = await db.query<MsgRefRow & { markup: { inline?: { k: string; d?: string }[][] } | null }>(
-      `SELECT ${MSG_REF}, markup FROM messages WHERE id = $1 AND conversation_id = $2`, [p.data.msgId, p.data.id]);
+      `SELECT ${MSG_REF}, markup FROM visible_messages($3) WHERE id = $1 AND conversation_id = $2`, [p.data.msgId, p.data.id, uid]);
     const m = rows[0];
     const btn = m?.markup?.inline?.[b.data.r]?.[b.data.c];
     if (!m || !btn || btn.k !== "cb" || !btn.d) return reply.code(404).send({ error: "That button isn't there any more" });
@@ -654,7 +654,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     // Telegram: a real reply to a message (bots like BONKbot read the amount from a reply to their question).
     if (body.data.replyTo && ctx.tg && platformOf(convo.externalId) === "telegram") {
-      const { rows } = await db.query<MsgRefRow>(`SELECT ${MSG_REF} FROM messages WHERE id = $1 AND conversation_id = $2`, [body.data.replyTo, p.data.id]);
+      const { rows } = await db.query<MsgRefRow>(`SELECT ${MSG_REF} FROM visible_messages($3) WHERE id = $1 AND conversation_id = $2`, [body.data.replyTo, p.data.id, uid]);
       if (rows[0]) return { sent: await ctx.tg.sendText(uid, to, body.data.body, "chat", msgRef(rows[0])) };
     }
     const sent = await link.sendText(uid, to, body.data.body, "chat");
@@ -702,7 +702,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query<{ id: number }>(
       `SELECT id FROM (
          SELECT DISTINCT ON (md5(wm.data)) wm.message_id::int AS id, msg.sent_at
-         FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+         FROM wa_media wm JOIN visible_messages($1) msg ON msg.id = wm.message_id
          JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $1
          WHERE wm.data IS NOT NULL AND wm.mime = 'image/webp' AND wm.expires_at > now() AND msg.body LIKE '[sticker]%'
          ORDER BY md5(wm.data), msg.sent_at DESC
@@ -724,7 +724,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!body.success) return reply.code(400).send({ error: "Pick a sticker" });
     // Only a sticker Maces still has from a chat this person follows.
     const { rows } = await db.query<{ data: Buffer; mime: string }>(
-      `SELECT wm.data, wm.mime FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+      `SELECT wm.data, wm.mime FROM wa_media wm JOIN visible_messages($2) msg ON msg.id = wm.message_id
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.mime = 'image/webp' AND msg.body LIKE '[sticker]%'`, [body.data.messageId, uid]);
     if (!rows[0]) return reply.code(404).send({ error: "That sticker is no longer available" });
@@ -777,7 +777,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     // The sticker must come from a chat this person follows.
     const { rows } = await db.query<{ data: Buffer }>(
-      `SELECT wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+      `SELECT wm.data FROM wa_media wm JOIN visible_messages($2) msg ON msg.id = wm.message_id
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.mime = 'image/webp' AND wm.expires_at > now()`, [body.data.messageId, uid]);
     if (!rows[0]) return reply.code(404).send({ error: "That sticker is no longer available" });
@@ -827,7 +827,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success || !mid.success || !body.success) return reply.code(400).send({ error: "Pick 24 hours, 7 days or 30 days" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const { rows } = await db.query<{ wa_id: string; sender_pn: string | null; sender_lid: string | null }>(
-      "SELECT wa_id, sender_pn, sender_lid FROM messages WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id]);
+      "SELECT wa_id, sender_pn, sender_lid FROM visible_messages($3) WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id, uid]);
     const msg = rows[0];
     if (!msg) return reply.code(404).send({ error: "Message not found" });
     const link = await linkOr409(uid, p.data.id, reply);
@@ -853,7 +853,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!p.success || !mid.success || !body.success) return reply.code(400).send({ error: "Pick an emoji" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const { rows } = await db.query<{ wa_id: string; sender_pn: string | null; sender_lid: string | null }>(
-      "SELECT wa_id, sender_pn, sender_lid FROM messages WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id]);
+      "SELECT wa_id, sender_pn, sender_lid FROM visible_messages($3) WHERE id = $1 AND conversation_id = $2", [mid.data.id, p.data.id, uid]);
     const msg = rows[0];
     if (!msg) return reply.code(404).send({ error: "Message not found" });
     const link = await linkOr409(uid, p.data.id, reply);

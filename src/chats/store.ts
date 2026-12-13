@@ -80,7 +80,7 @@ async function hideFor(db: Db, conversationId: number, body: string): Promise<st
 export async function saveMessage(
   db: Db,
   m: { conversationId: number; waId: string; sender: PersonIds; senderName: string | null; body: string; kind: "text" | "placeholder"; sentAt: Date;
-    markup?: unknown; extOwner?: number; extMsgId?: number },
+    markup?: unknown; account?: string; extOwner?: number; extMsgId?: number },
 ): Promise<number | null> {
   // Returns the new row id, or null when the message was already stored (e.g. two followers got it).
   // A wallet key in the text is swapped for a note first; this changes the caller's copy on purpose,
@@ -93,6 +93,11 @@ export async function saveMessage(
      m.markup ? JSON.stringify(m.markup) : null, m.extOwner ?? null, m.extMsgId ?? null],
   );
   const id = r.rows[0]?.id ?? null;
+  if (m.account && m.extOwner && m.extMsgId != null) {
+    await db.query(`INSERT INTO telegram_message_refs(owner_id,account,external_id,message_id)
+      SELECT $1,$2,$3,id FROM messages WHERE conversation_id=$4 AND wa_id=$5 FOR KEY SHARE
+      ON CONFLICT DO NOTHING`, [m.extOwner, m.account, m.extMsgId, m.conversationId, m.waId]);
+  }
   if (id != null) changed(m.conversationId, "messages");
   return id;
 }
@@ -124,18 +129,40 @@ export async function saveReaction(db: Db, conversationId: number, waId: string,
   return true;
 }
 
-/**
- * A bot deleted messages in Telegram (a trading bot removes the private key it showed): Maces drops
- * its copies too. Only bots' messages: a person deleting a chat "for me" must not erase it for others.
- * Telegram numbers these messages per account, so the account and number find them.
- */
-export async function deleteBotMessages(db: Db, owner: number, msgIds: number[]): Promise<number> {
-  if (!msgIds.length) return 0;
-  const r = await db.query<{ conversation_id: number }>(
-    `DELETE FROM messages WHERE ext_owner = $1 AND ext_msg_id = ANY($2::bigint[]) AND sender_name LIKE '% (bot)'
-     RETURNING conversation_id::int AS conversation_id`, [owner, msgIds]);
-  for (const c of new Set(r.rows.map((x) => x.conversation_id))) changed(c, "messages");
-  return r.rowCount ?? 0;
+// A local deletion affects only the viewer. Shared revocations remove the original
+// and its media, pins and reactions, and prevent a delayed copy from restoring it.
+export async function removeMessages(db: Db, conversationId: number, keys: string[], viewer: number | null) {
+  if (!keys.length) return;
+  const ids = [...new Set(keys)].sort();
+  if (viewer !== null) {
+    await db.query("INSERT INTO hidden_messages SELECT $1,$2,unnest($3::text[]) ON CONFLICT DO NOTHING", [viewer, conversationId, ids]);
+  } else {
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const params = [conversationId, ids];
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || k,0)) FROM unnest($2::text[]) k", params);
+      await client.query("INSERT INTO revoked_messages SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING", params);
+      await client.query("DELETE FROM messages WHERE conversation_id=$1 AND wa_id=ANY($2::text[])", params);
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; }
+    finally { client.release(); }
+  }
+  changed(conversationId, "messages");
+}
+
+// Ordinary Telegram delete updates identify messages only within one account.
+// A channel update instead carries the channel id and shared message numbers.
+export async function removeTelegramMessages(db: Db, owner: number, account: string, ids: number[]) {
+  if (!ids.length) return;
+  const { rows } = await db.query<{ cid: number; keys: string[]; bot: boolean }>(
+    `SELECT m.conversation_id::int AS cid, array_agg(m.wa_id) AS keys,
+      (c.kind='direct' AND m.sender_name LIKE '% (bot)') AS bot
+     FROM telegram_message_refs r JOIN messages m ON m.id=r.message_id
+     JOIN conversations c ON c.id=m.conversation_id
+     WHERE r.owner_id=$1 AND r.account=$2 AND r.external_id=ANY($3::bigint[])
+     GROUP BY m.conversation_id,bot`, [owner, account, ids]);
+  for (const row of rows) await removeMessages(db, row.cid, row.keys, row.bot ? null : owner);
 }
 
 /** A bot edited its message (new text or new buttons): update Maces' copy. */

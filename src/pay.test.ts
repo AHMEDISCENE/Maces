@@ -1,10 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
-import { AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { AddressLookupTableAccount, ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { AccountLayout, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { fromBaseUnits, registerPayRoutes, toBaseUnits } from "./routes/pay.js";
 import { Jupiter } from "./swap/jupiter.js";
 import { SOL_MINT, Transfers } from "./pay/transfer.js";
+
+describe("Solana dependency compatibility", () => {
+  it("preserves every bit in unsigned token amounts", () => {
+    for (const amount of [0n, 1n, (1n << 53n) + 1n, (1n << 64n) - 1n]) {
+      const bytes = Buffer.alloc(AccountLayout.span);
+      bytes.writeBigUInt64LE(amount, 64);
+      const account = AccountLayout.decode(bytes);
+      expect(account.amount).toBe(amount);
+      const result = Buffer.alloc(bytes.length);
+      AccountLayout.encode(account, result);
+      expect(result).toEqual(bytes);
+    }
+  });
+
+  it("reads balances through the RPC client using a local response", async () => {
+    const connection = new Connection("https://sample.invalid", { fetch: async (_, init) => {
+      const { id, method } = JSON.parse(String(init?.body));
+      expect(method).toBe("getBalance");
+      return new Response(JSON.stringify({ id, jsonrpc: "2.0", result: { context: { slot: 42 }, value: 123 } }));
+    } });
+    expect(await connection.getBalance(PublicKey.default)).toBe(123);
+  });
+});
 
 describe("payment amounts", () => {
   it("converts exactly, both ways", () => {

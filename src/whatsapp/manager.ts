@@ -1,6 +1,6 @@
 import { toPlayable } from "./audio.js";
 import { EventEmitter } from "node:events";
-import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, makeCacheableSignalKeyStore, type WASocket } from "baileys";
+import makeWASocket, { Browsers, WAMessageStubType, DisconnectReason, downloadMediaMessage, makeCacheableSignalKeyStore, type WAMessageKey, type WASocket } from "baileys";
 import pino from "pino";
 import * as store from "../chats/store.js";
 import type { Db } from "../db/pool.js";
@@ -259,6 +259,19 @@ export class WhatsAppManager extends EventEmitter {
     sock.ev.on("contacts.upsert", learnContacts);
     sock.ev.on("contacts.update", (u) => learnContacts(u as { id?: string; name?: string; notify?: string }[]));
 
+    const remove = async (key: WAMessageKey, scope: "everyone" | "me" | "clear") => {
+      if (!key?.id) return;
+      try { await this.handleMessage(userId, s, { key }, scope); }
+      catch { this.log.error("WhatsApp deletion failed"); }
+    };
+    sock.ev.on("messages.update", async updates => {
+      for (const { key, update } of updates)
+        if (update.messageStubType === WAMessageStubType.REVOKE) await remove(key, "everyone");
+    });
+    sock.ev.on("messages.delete", async event => {
+      if ("keys" in event) for (const key of event.keys) await remove(key, "me");
+      else if (event.all) await remove({ remoteJid: event.jid, id: "clear" }, "clear");
+    });
     sock.ev.on("messages.upsert", async ({ messages, type }) => {
       for (const m of messages) {
         // Live messages only, never old history. Messages you send yourself (from this app or another
@@ -266,6 +279,10 @@ export class WhatsAppManager extends EventEmitter {
         const ts = Number(m.messageTimestamp ?? 0) * 1000;
         const ownRecent = type === "append" && m.key?.fromMe && ts > Date.now() - 5 * 60_000;
         this.learnFromMessage(userId, s, m);
+        if (m.messageStubType === WAMessageStubType.REVOKE) {
+          await remove({ ...m.key, id: m.message?.protocolMessage?.key?.id || m.key.id }, "everyone");
+          continue;
+        }
         if (type !== "notify" && !ownRecent) continue;
         try {
           await this.handleMessage(userId, s, m);
@@ -282,13 +299,13 @@ export class WhatsAppManager extends EventEmitter {
   }
 
   /** Exposed for tests. Stores a message only if this user follows the chat. */
-  async handleMessage(userId: number, s: Session, m: { key: any; message?: any; pushName?: string | null; messageTimestamp?: any }): Promise<void> {
+  async handleMessage(userId: number, s: Session, m: { key: any; message?: any; pushName?: string | null; messageTimestamp?: any }, removal?: "me" | "everyone" | "clear"): Promise<void> {
     const remote = normalizeJid(m.key?.remoteJid);
     if (!remote || isIgnoredJid(remote) || !m.key?.id) return;
     const text = extractText(m.message);
     const pin = text ? null : pinOf(m.message);
     const react = text || pin ? null : reactionOf(m.message);
-    if (!text && !pin && !react) return;
+    if (!removal && !text && !pin && !react) return;
 
     let externalId: string;
     let sender: PersonIds;
@@ -309,6 +326,11 @@ export class WhatsAppManager extends EventEmitter {
 
     const conversationId = await store.followedConversationId(this.db, userId, externalId);
     if (!conversationId) return; // not followed: ignored and never stored
+    if (removal) {
+      const keys = removal === "clear" ? (await this.db.query<{ wa_id: string }>(
+        "SELECT wa_id FROM messages WHERE conversation_id=$1", [conversationId])).rows.map(r => r.wa_id) : [String(m.key.id)];
+      return store.removeMessages(this.db, conversationId, keys, removal === "everyone" ? null : userId);
+    }
     if (pin) return this.applyPin(conversationId, pin.waId, pin.seconds);
     if (react) { await store.saveReaction(this.db, conversationId, react.waId, sender, react.emoji); return; }
     if (!text) return;
@@ -799,7 +821,7 @@ export class WhatsAppManager extends EventEmitter {
     const dropped = purpose !== "chat" && Number(rows[0]?.n ?? 0) >= SEND_DAILY_CAP;
     const ins = await this.db.query<{ id: number }>(
       "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,$4,$5) RETURNING id::int AS id",
-      [userId, toJid, body, purpose, dropped ? "dropped" : "queued"],
+      [userId, toJid, purpose === "chat" ? "[chat]" : body, purpose, dropped ? "dropped" : "queued"],
     );
     if (dropped) {
       this.log.warn({ userId }, "Alert: Ban risk: daily WhatsApp send cap reached, message dropped");

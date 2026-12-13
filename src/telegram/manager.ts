@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import bigInt from "big-integer";
+import { getPeerId } from "telegram/Utils.js";
 import { Api, TelegramClient } from "telegram";
 import { CustomFile } from "telegram/client/uploads.js";
 import { NewMessage, type NewMessageEvent } from "telegram/events/index.js";
@@ -29,6 +30,7 @@ export type TgStatus = "idle" | "connecting" | "qr" | "code" | "password" | "con
 type Logger_ = { info: (o: unknown, m?: string) => void; warn: (o: unknown, m?: string) => void; error: (o: unknown, m?: string) => void };
 
 interface Session {
+  deleted?: Map<number, number>;
   client: TelegramClient | null;
   status: TgStatus;
   qr: string | null;
@@ -121,6 +123,12 @@ function nameOfEntity(e: unknown): string | null {
   if (e instanceof Api.User) return [e.firstName, e.lastName].filter(Boolean).join(" ") || (e.username ? "@" + e.username : null);
   if (e instanceof Api.Chat || e instanceof Api.Channel) return e.title || null;
   return null;
+}
+
+export async function removeChannelMessages(db: Db, userId: number, u: Api.UpdateDeleteChannelMessages) {
+  const chat = tgGroup(getPeerId(new Api.PeerChannel({ channelId: u.channelId })));
+  const cid = await store.followedConversationId(db, userId, chat);
+  if (cid) await store.removeMessages(db, cid, u.messages.map(String), null);
 }
 
 export class TelegramManager extends EventEmitter {
@@ -260,11 +268,22 @@ export class TelegramManager extends EventEmitter {
     client.addEventHandler((e: EditedMessageEvent) => {
       this.handleEdit(userId, s, e.message).catch((err) => this.log.warn({ err: String(err) }, "telegram edit failed"));
     }, new EditedMessage({}));
-    // A bot deleted a message (often the private key it just showed): drop Maces' copy too.
-    client.addEventHandler((u: unknown) => {
-      if (u instanceof Api.UpdateDeleteMessages) void store.deleteBotMessages(this.db, userId, u.messages)
-        .catch((err) => this.log.warn({ err: String(err) }, "telegram delete failed"));
-    }, new Raw({ types: [Api.UpdateDeleteMessages] }));
+    // A delete can arrive while getSender or saveMessage is still in flight.
+    const pending = new Map<number, number>();
+    s.deleted = pending;
+    client.addEventHandler(async (u: unknown) => {
+      if (!s.me.pn) return;
+      try {
+        if (u instanceof Api.UpdateDeleteMessages) {
+          const now = Date.now();
+          for (const [id, until] of pending) if (until < now) pending.delete(id);
+          for (const id of u.messages) pending.set(id, now + 120_000);
+          await store.removeTelegramMessages(this.db, userId, s.me.pn, u.messages);
+        } else if (u instanceof Api.UpdateDeleteChannelMessages) {
+          await removeChannelMessages(this.db, userId, u);
+        }
+      } catch { this.log.warn("Telegram deletion failed"); }
+    }, new Raw({ types: [Api.UpdateDeleteMessages, Api.UpdateDeleteChannelMessages] }));
     client.addEventHandler((u: unknown) => {
       if (u instanceof Api.UpdateUserStatus) s.online.set(tgUser(u.userId), u.status instanceof Api.UserStatusOnline);
     }, new Raw({ types: [Api.UpdateUserStatus] }));
@@ -315,10 +334,15 @@ export class TelegramManager extends EventEmitter {
       kind: text.kind,
       sentAt: m.date ? new Date(m.date * 1000) : new Date(),
       markup: tgMarkup(m),
+      account: m.peerId instanceof Api.PeerChannel ? undefined : s.me.pn,
       extOwner: userId,
       extMsgId: m.id,
     };
     const id = await store.saveMessage(this.db, stored);
+    if (stored.account && (s.deleted?.get(m.id) ?? 0) > Date.now()) {
+      await store.removeTelegramMessages(this.db, userId, stored.account, [m.id]);
+      return;
+    }
     // A bot's message is shown, but never counted as a call: bots repeat contracts people post and
     // post every buy, which would flood Top callers and use up the chat's token lookups.
     if (id != null) this.emit("message", conversationId, { id, ...stored, fromBot });
@@ -521,7 +545,7 @@ export class TelegramManager extends EventEmitter {
     const dropped = purpose !== "chat" && Number(rows[0]?.n ?? 0) >= SEND_DAILY_CAP;
     const ins = await this.db.query<{ id: number }>(
       "INSERT INTO wa_outbox (user_id, to_jid, body, purpose, status) VALUES ($1,$2,$3,$4,$5) RETURNING id::int AS id",
-      [userId, toJid, body, purpose, dropped ? "dropped" : "queued"],
+      [userId, toJid, purpose === "chat" ? "[chat]" : body, purpose, dropped ? "dropped" : "queued"],
     );
     if (dropped) {
       this.log.warn({ userId }, "Alert: Ban risk: daily send cap reached, Telegram message dropped");

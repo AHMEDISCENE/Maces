@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- 13 Dec 2026. Migration 036 handles WhatsApp revocations and Telegram channel deletes. Personal deletions hide messages per viewer, including previews, search and media. Telegram uses per-account ids. Prior missed events and old delivery logs are not purged. New outgoing chat text stays out of the outbox log. Independent calls and alerts survive. Pinned Jayson 5.1.0 and a JS bigint conversion shim under Solana. Test with real linked devices after release. No live wallet or messaging tests performed.
+
 - 13 Dec 2026. Migration 035 adds revocable browser sessions. Existing cookies require a new wallet sign-in. Judges get two hours. Wallet, receiving and deletion changes require a wallet signature within five minutes. Settings > Accounts groups devices with messaging links. Re-enable browser push after signing in again. Checked sample Accounts at 390 and 1280px. 207 tests passed on local PostgreSQL. Live multi-device wallet flows remain untested.
 
 - 13 Dec 2026. Chat shows Received for the recipient of a completed payment. Copy is available for messages, captions and payment summaries. The primary composer button switches from voice to send when there is text on mobile and desktop. Live voice delivery and payments have not been tested.

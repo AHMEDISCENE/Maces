@@ -47,11 +47,12 @@ describe.skipIf(!url)("stored messages", () => {
     await migrate(db);
     const u = (await db.query<{ id: number }>("INSERT INTO users (display_name) VALUES ('Sample') RETURNING id::int AS id")).rows[0]!.id;
     const c = (await db.query<{ id: number }>("INSERT INTO conversations (platform, external_id, kind, title) VALUES ('telegram', $1, 'direct', 'Sample bot') RETURNING id::int AS id", [`t${Date.now()}`])).rows[0]!.id;
-    const base = { conversationId: c, sender: { pn: "1@tg", lid: null }, kind: "text" as const, sentAt: new Date(), extOwner: u };
+    const base = { conversationId: c, sender: { pn: "1@tg", lid: null }, kind: "text" as const, sentAt: new Date(), account: 'sample@tg', extOwner: u };
     await store.saveMessage(db, { ...base, waId: "a", senderName: "Sample (bot)", body: `key ${SOL_KEY}`, extMsgId: 1 });
     await store.saveMessage(db, { ...base, waId: "b", senderName: "Sample person", body: "hi", extMsgId: 2 });
     expect((await db.query("SELECT body FROM messages WHERE conversation_id = $1 AND wa_id = 'a'", [c])).rows[0].body).toBe(`key ${HIDDEN}`);
-    expect(await store.deleteBotMessages(db, u, [1, 2])).toBe(1);
+    await store.removeTelegramMessages(db, u, 'sample@tg', [1, 2]);
+    expect((await db.query("SELECT id FROM visible_messages($1) WHERE conversation_id=$2", [u,c])).rowCount).toBe(0);
     expect((await db.query("SELECT wa_id FROM messages WHERE conversation_id = $1", [c])).rows.map((r) => r.wa_id)).toEqual(["b"]);
     await db.end();
   });

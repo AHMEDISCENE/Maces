@@ -252,7 +252,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
             LEFT JOIN chat_identities ci ON ci.user_id = $1 AND ci.platform = c.platform
             WHERE m.conversation_id = c.id AND m.pn_jid IS DISTINCT FROM ci.pn_jid LIMIT 1) AS other_avatar,
          last.body AS last_body, last.kind AS last_kind, last.sent_at AS last_at, last.sender AS last_sender, last.mine AS last_mine,
-         (SELECT count(*)::int FROM messages msg
+         (SELECT count(*)::int FROM visible_messages($1) msg
             WHERE msg.conversation_id = c.id AND msg.sent_at > GREATEST(f.created_at, COALESCE(f.last_read_at, f.created_at))
               AND NOT ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid))) AS unread,
          (SELECT CASE WHEN bool_or(k.risk_level_at_call = 'danger') THEN 'danger' WHEN bool_or(k.risk_level_at_call = 'caution') THEN 'caution' END
@@ -263,7 +263,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        LEFT JOIN LATERAL (
          SELECT msg.body, msg.kind, msg.sent_at, COALESCE(contact_name($1, msg.sender_pn, msg.sender_lid), mm.display_name, msg.sender_name) AS sender,
                 ((msg.sender_pn IS NOT NULL AND msg.sender_pn = me.pn_jid) OR (msg.sender_lid IS NOT NULL AND msg.sender_lid = me.lid_jid)) AS mine
-         FROM messages msg
+         FROM visible_messages($1) msg
          LEFT JOIN conversation_members mm ON mm.conversation_id = msg.conversation_id
            AND ((msg.sender_pn IS NOT NULL AND mm.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND mm.lid_jid = msg.sender_lid))
          WHERE msg.conversation_id = c.id AND msg.sent_at >= f.created_at
@@ -713,7 +713,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
                        GROUP BY y.emoji) x) AS reactions,
               (SELECT json_agg(json_build_object('address', k.token_address, 'symbol', k.symbol, 'name', k.name, 'priceUsd', k.price_at_call_usd::text) ORDER BY k.id)
                  FROM calls k WHERE k.message_id = msg.id) AS tokens
-       FROM messages msg
+       FROM visible_messages($2) msg
        LEFT JOIN wa_media wm ON wm.message_id = msg.id AND wm.expires_at > now()
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
@@ -731,7 +731,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
               EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2
                 AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))) AS is_you
-       FROM message_pins mp JOIN messages msg ON msg.id = mp.message_id
+       FROM message_pins mp JOIN visible_messages($2) msg ON msg.id = mp.message_id
        LEFT JOIN conversation_members m ON m.conversation_id = msg.conversation_id
          AND ((msg.sender_pn IS NOT NULL AND m.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND m.lid_jid = msg.sender_lid))
        WHERE mp.conversation_id = $1 AND mp.expires_at > now() ORDER BY mp.pinned_at DESC LIMIT 3`,
@@ -761,7 +761,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), msg.sender_name) AS sender_name,
               EXISTS (SELECT 1 FROM chat_identities ci WHERE ci.user_id = $2
                 AND ((msg.sender_pn IS NOT NULL AND ci.pn_jid = msg.sender_pn) OR (msg.sender_lid IS NOT NULL AND ci.lid_jid = msg.sender_lid))) AS is_you
-       FROM messages msg JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
+       FROM visible_messages($2) msg JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE msg.conversation_id = $1 AND msg.sent_at >= f.created_at AND msg.body ILIKE $3
        ORDER BY msg.sent_at DESC LIMIT 30`,
       [p.data.id, uid, like],
@@ -776,12 +776,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const p = idParam.safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     const { rows } = await db.query<{ mime: string; data: Buffer }>(
-      `SELECT wm.mime, wm.data FROM wa_media wm JOIN messages msg ON msg.id = wm.message_id
+      `SELECT wm.mime, wm.data FROM wa_media wm JOIN visible_messages($2) msg ON msg.id = wm.message_id
        JOIN follows f ON f.conversation_id = msg.conversation_id AND f.user_id = $2
        WHERE wm.message_id = $1 AND wm.data IS NOT NULL AND wm.expires_at > now()`, [p.data.id, uid]);
     const r = rows[0];
     if (!r || !/^(image\/(webp|jpeg|png)|video\/mp4|audio\/mpeg)$/.test(r.mime)) return reply.code(404).send({ error: "Not found" });
-    return reply.header("content-type", r.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, max-age=86400")
+    return reply.header("content-type", r.mime).header("x-content-type-options", "nosniff").header("cache-control", "private, no-store")
       .header("content-security-policy", "default-src 'none'").send(r.data);
   });
 

@@ -46,5 +46,13 @@
     "@types/web-push": "^3.6.4",
     "tsx": "^4.23.15",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@solana/web3.js": {
+      "jayson": "5.1.0"
+    },
+    "@solana/buffer-layout-utils": {
+      "bigint-buffer": "npm:@layerzerolabs/bigint-buffer-shim@4.0.24"
+    }
   }
 }
