@@ -134,7 +134,7 @@ export class WhatsAppManager extends EventEmitter {
     await store.setConnectionStatus(this.db, userId, "connecting");
 
     const { state, saveCreds } = await usePostgresAuthState(this.db, this.sealer, userId);
-    const baileysLog = pino({ level: "error" });
+    const baileysLog = pino({ level: "silent" });
     const sock = this.socketFactory({
       auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, baileysLog) },
       logger: baileysLog,
@@ -262,7 +262,7 @@ export class WhatsAppManager extends EventEmitter {
     const remove = async (key: WAMessageKey, scope: "everyone" | "me" | "clear") => {
       if (!key?.id) return;
       try { await this.handleMessage(userId, s, { key }, scope); }
-      catch { this.log.error("WhatsApp deletion failed"); }
+      catch { this.log.error({}, "WhatsApp deletion failed"); }
     };
     sock.ev.on("messages.update", async updates => {
       for (const { key, update } of updates)
@@ -379,7 +379,7 @@ export class WhatsAppManager extends EventEmitter {
       const cap = MEDIA_MAX[med.kind];
       if (med.size > cap) return;
       const buf = await Promise.race([
-        downloadMediaMessage(m as any, "buffer", {}, { logger: pino({ level: "error" }) as any, reuploadRequest: s.sock!.updateMediaMessage }) as Promise<Buffer>,
+        downloadMediaMessage(m as any, "buffer", {}, { logger: pino({ level: "silent" }) as any, reuploadRequest: s.sock!.updateMediaMessage }) as Promise<Buffer>,
         new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 15_000)),
       ]);
       if (!buf?.length || buf.length > cap) return;

@@ -7255,7 +7255,7 @@ async function openSettings(goTo = null) {
   const jumpBar = el("div", { class: "set-jump" }, jump);
   body.append(jumpBar);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
-  const [sh, al, us, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null), api("GET", "/api/usage").catch(() => null),
+  const [sh, al, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null),
     api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null), loadTg()]);
   if (!$("drawer").classList.contains("settings")) return; // closed while loading
   if (prefs) S.prefs = prefs;
@@ -7520,7 +7520,7 @@ async function openSettings(goTo = null) {
   body.append(sec("about", "About",
     row("Coming next", "What we're building after the hackathon.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
-    row("Data", us ? `Credits used today: ${us.today.toLocaleString()} of ${us.dailyBudget.toLocaleString()}` + (us.backgroundPaused ? ". Background checks are paused until tomorrow." : ".") : null, el("span", { class: "set-val", text: "CoinGecko" })),
+    row("Data", null, el("span", { class: "set-val", text: "CoinGecko" })),
     row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
     row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: "Phoenix · Jupiter Perps" })),
     row("Privacy", "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show.", ""),

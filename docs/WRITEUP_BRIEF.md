@@ -107,7 +107,7 @@ CoinGecko supplies the facts; Maces grades them. Endpoints used (all on-chain / 
 | `/onchain/networks/solana/pools/{address}/ohlcv/{minute,hour}` | Candle charts |
 
 Budget discipline worth mentioning:
-- Every call is counted per day and endpoint (`/api/usage`).
+- The server tracks daily calls by endpoint internally.
 - Two priorities: what a person is waiting for goes first; background work (alerts, call detection, backfill) pauses once the daily budget is used.
 - Hard stop before the plan's total credits, keeping a reserve for judging day; saved data still shows.
 - One price call covers every watched token per alert check; token risk is cached 30 minutes; spam tokens are never fetched.

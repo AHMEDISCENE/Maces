@@ -104,6 +104,14 @@ run("API end to end", () => {
     walletId = me.json().wallets[0].id;
   });
 
+  it("does not expose usage reports to signed-in or anonymous visitors", async () => {
+    for (const token of [cookie, ""]) {
+      const r = await app.inject({ method: "GET", url: "/api/usage", headers: { cookie: token } });
+      expect(r.statusCode).toBe(404);
+      expect(r.body).not.toMatch(/dailyBudget|totalBudget|byEndpointToday|backgroundPaused/);
+    }
+  });
+
   it("signs in from a phone browser through the Phantom app and back", async () => {
     // Play the Phantom app: its own encryption key, and a wallet the server has never seen.
     const ph = nacl.box.keyPair(), w = nacl.sign.keyPair(), addr = bs58.encode(w.publicKey);
@@ -211,6 +219,7 @@ run("API end to end", () => {
     const judge = String(ok.headers["set-cookie"]).match(/maces_judge=[^;]+/)![0];
     expect(String(ok.headers["set-cookie"])).toContain("Max-Age=7200");
     for (const url of ["/api/me/devices", "/api/telegram/chats"]) expect((await app.inject({ method: "GET", url, headers: { cookie: judge } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "GET", url: "/api/usage", headers: { cookie: judge } })).statusCode).toBe(404);
     const me = await app.inject({ method: "GET", url: "/api/me", headers: { cookie: judge } });
     expect(me.json()).toMatchObject({ userId: 1, judge: true });
     expect((await app.inject({ method: "POST", url: `/api/wallets/${walletId}/sync`, headers: { cookie: judge } })).statusCode).toBe(403);

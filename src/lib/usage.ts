@@ -14,9 +14,7 @@ import type { Db } from "../db/pool.js";
 export type Priority = "user" | "background";
 
 export class BudgetError extends Error {
-  constructor(message: string) {
-    super(message);
-  }
+  constructor() { super("Live data is temporarily unavailable. Please try again later."); }
 }
 
 export interface UsageSnapshot {
@@ -45,13 +43,13 @@ export class UsageMeter {
   ) {}
 
   /** Throws BudgetError when this call should not be made. */
-  async check(priority: Priority, endpoint: string): Promise<void> {
+  async check(priority: Priority, _endpoint: string): Promise<void> {
     await this.load();
     if (this.total >= this.totalBudget) {
-      throw new BudgetError(`CoinGecko credit reserve reached (${this.total} of ${this.totalBudget} used); ${endpoint} skipped`);
+      throw new BudgetError();
     }
     if (priority === "background" && this.today >= this.dailyBudget) {
-      throw new BudgetError(`Daily CoinGecko budget used (${this.today} of ${this.dailyBudget}); background ${endpoint} paused until tomorrow`);
+      throw new BudgetError();
     }
   }
 
@@ -67,7 +65,7 @@ export class UsageMeter {
     this.total++;
     if (this.today > this.dailyBudget && this.warnedFor !== day) {
       this.warnedFor = day;
-      this.warn(`Alert: Money: CoinGecko calls today passed ${this.dailyBudget} (now ${this.today}). Background checks are paused until tomorrow.`);
+      this.warn("Background market checks paused until tomorrow.");
     }
   }
 

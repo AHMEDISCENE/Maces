@@ -181,7 +181,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = z.object({ phone: z.string().regex(/^\+?[0-9 ]{8,20}$/).optional() }).safeParse(req.body ?? {});
     if (!body.success) return reply.code(400).send({ error: "Phone number should be digits with country code, e.g. 2348012345678" });
     try { await tg.connect(uid, { phone: body.data.phone }); }
-    catch (e) { req.log.warn({ err: String(e) }, "telegram connect failed"); return reply.code(502).send({ error: "Telegram is not answering right now. Try again." }); }
+    catch (e) { req.log.warn({ macesEvent: "telegram connect failed" }); return reply.code(502).send({ error: "Telegram is not answering right now. Try again." }); }
     return { status: tg.status(uid).status };
   });
 

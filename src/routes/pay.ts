@@ -128,8 +128,8 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     // another copy of it). Names only, never numbers or addresses.
     let missing: { name: string; why: "not_following" | "other_copy" }[] = [];
     if (!rows.length) {
-      const { rows: m } = await db.query<{ id: number; name: string | null; other: string | null; ext: string }>(
-        `SELECT DISTINCT ON (u.id) u.id::int AS id, COALESCE(u.display_name, cm.display_name) AS name, conv.external_id AS ext,
+      const { rows: m } = await db.query<{ id: number; name: string | null; other: string | null }>(
+        `SELECT DISTINCT ON (u.id) u.id::int AS id, COALESCE(u.display_name, cm.display_name) AS name,
                 (SELECT c2.external_id FROM follows f2 JOIN conversations c2 ON c2.id = f2.conversation_id
                    JOIN conversation_members m2 ON m2.conversation_id = c2.id
                    JOIN chat_identities me ON me.user_id = $2 AND me.platform = c2.platform AND (m2.pn_jid = me.pn_jid OR m2.lid_jid = me.lid_jid)
@@ -139,7 +139,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
            JOIN users u ON u.id = ci.user_id
           WHERE conv.id = $1 AND u.id <> $2 ORDER BY u.id`, [c.data, uid]);
       missing = m.map((r) => ({ name: r.name || "Maces user", why: r.other ? "other_copy" as const : "not_following" as const }));
-      for (const r of m) if (r.other) req.log.warn({ conversation: c.data, here: r.ext, theirs: r.other }, "pay: the other person follows a different copy of this chat");
+      if (m.some(r => r.other)) req.log.warn({ macesEvent: "pay: the other person follows a different copy of this chat" });
     }
     return { people: rows.map((r) => ({ userId: r.id, name: r.name || "Maces user", pic: picFor(r.avatar, r.jid), canReceive: r.n > 0 })), missing };
   });
@@ -377,7 +377,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!h || h.uid !== uid || now() - h.at > HOLD_MS) return reply.code(409).send({ error: "This expired. Tap Pay again." });
     held.delete(b.data.hold);
     const chk = await t.checkSigned(b.data.signedTransaction, h.fromWallet, h.moves);
-    if (!chk.ok) req.log.warn({ why: chk.why, programs: chk.programs }, "signed payment refused");
+    if (!chk.ok) req.log.warn({ macesEvent: "signed payment refused" });
     if (!chk.ok) {
       const msg = `That is not the payment Maces built (${chk.why}). Nothing was sent.`;
       await db.query("UPDATE payments SET error = $2, updated_at = now() WHERE id = $1 AND status = 'ready'", [h.payId, msg]);

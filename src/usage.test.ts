@@ -44,6 +44,8 @@ run("CoinGecko budget", () => {
     await expect(cg.background().tokenPrices(["A"])).rejects.toBeInstanceOf(BudgetError);
     await cg.walletBalances("W", "solana"); // a person waiting: allowed
     expect(warnings).toHaveLength(1);
+    expect(warnings[0]).not.toMatch(/\d/);
+    await expect(meter.check("background", "wallet_balances")).rejects.toThrow("Live data is temporarily unavailable.");
     const snap = await meter.snapshot();
     expect(snap).toMatchObject({ today: 4, total: 4, backgroundPaused: true, byEndpointToday: { token_price: 3, wallet_balances: 1 } });
   });

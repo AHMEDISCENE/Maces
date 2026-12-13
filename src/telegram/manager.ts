@@ -196,7 +196,7 @@ export class TelegramManager extends EventEmitter {
     };
     this.sessions.set(userId, s);
     const client = new TelegramClient(new StringSession(saved), this.api.id, this.api.hash, {
-      connectionRetries: 5, baseLogger: new Logger(LogLevel.ERROR), deviceModel: "Maces", appVersion: "1.0",
+      connectionRetries: 5, baseLogger: new Logger(LogLevel.NONE), deviceModel: "Maces", appVersion: "1.0",
     });
     s.client = client;
     try { await client.connect(); }
@@ -282,7 +282,7 @@ export class TelegramManager extends EventEmitter {
         } else if (u instanceof Api.UpdateDeleteChannelMessages) {
           await removeChannelMessages(this.db, userId, u);
         }
-      } catch { this.log.warn("Telegram deletion failed"); }
+      } catch { this.log.warn({}, "Telegram deletion failed"); }
     }, new Raw({ types: [Api.UpdateDeleteMessages, Api.UpdateDeleteChannelMessages] }));
     client.addEventHandler((u: unknown) => {
       if (u instanceof Api.UpdateUserStatus) s.online.set(tgUser(u.userId), u.status instanceof Api.UserStatusOnline);

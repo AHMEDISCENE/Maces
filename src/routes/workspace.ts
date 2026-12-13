@@ -773,7 +773,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       const to = await sendTarget(uid, p.data.id);
       if (!to) return reply.code(404).send({ error: "Chat not found" });
       try { return { sent: await link.sendSticker(uid, to, saved.rows[0].data, 0) }; }
-      catch (e) { req.log.warn({ err: String(e) }, "sticker send refused"); return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" }); }
+      catch (e) { req.log.warn({ macesEvent: "sticker send refused" }); return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" }); }
     }
     // The sticker must come from a chat this person follows.
     const { rows } = await db.query<{ data: Buffer }>(
@@ -786,7 +786,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       return { sent: await link.sendSticker(uid, to, rows[0].data, body.data.messageId) };
     } catch (e) {
-      req.log.warn({ err: String(e) }, "sticker send refused");
+      req.log.warn({ macesEvent: "sticker send refused" });
       return reply.code(502).send({ error: (e as Error).message || "Could not send that sticker" });
     }
   });
@@ -807,11 +807,11 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!to) return reply.code(404).send({ error: "Chat not found" });
     let voice;
     try { voice = await toVoiceNote(audio); }
-    catch (e) { req.log.warn({ err: String(e) }, "voice note convert failed"); return reply.code(400).send({ error: "Maces couldn't read that recording. Try again." }); }
+    catch (e) { req.log.warn({ macesEvent: "voice note convert failed" }); return reply.code(400).send({ error: "Maces couldn't read that recording. Try again." }); }
     try {
       return { sent: await link.sendVoice(uid, to, voice), seconds: voice.seconds };
     } catch (e) {
-      req.log.warn({ err: String(e) }, "voice note send refused");
+      req.log.warn({ macesEvent: "voice note send refused" });
       return reply.code(502).send({ error: (e as Error).message || "Could not send that voice note" });
     }
   });
@@ -838,7 +838,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       await link.pinMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, PIN_SECONDS[body.data.days] ?? 0);
       return { ok: true };
     } catch (e) {
-      req.log.warn({ err: String(e) }, "pin failed");
+      req.log.warn({ macesEvent: "pin failed" });
       return reply.code(502).send({ error: `WhatsApp did not take the ${body.data.days ? "pin" : "unpin"}: ${(e as Error).message || "unknown reason"}` });
     }
   });
@@ -864,7 +864,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       await link.reactMessage(uid, to, p.data.id, { waId: msg.wa_id, senderPn: msg.sender_pn, senderLid: msg.sender_lid }, body.data.emoji);
       return { ok: true };
     } catch (e) {
-      req.log.warn({ err: String(e) }, "react failed");
+      req.log.warn({ macesEvent: "react failed" });
       return reply.code(502).send({ error: `The chat app did not take the reaction: ${(e as Error).message || "unknown reason"}` });
     }
   });
@@ -914,7 +914,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       return { sent: await link.sendGif(uid, to, { id: gif.id, mp4: gif.mp4, preview: gif.preview }) };
     } catch (e) {
-      req.log.warn({ err: String(e) }, "GIF send refused");
+      req.log.warn({ macesEvent: "GIF send refused" });
       return reply.code(502).send({ error: (e as Error).message || "Could not send that GIF" });
     }
   });

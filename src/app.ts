@@ -1,3 +1,4 @@
+import { httpLogging } from "./lib/service-log.js";
 import { pushKey, pushNow } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -35,7 +36,7 @@ import type { WhatsAppManager } from "./whatsapp/manager.js";
 import type { TelegramManager } from "./telegram/manager.js";
 import { Trigger } from "./plans/trigger.js";
 import { registerPlanRoutes } from "./routes/plans.js";
-import { BudgetError, type UsageMeter } from "./lib/usage.js";
+import { BudgetError } from "./lib/usage.js";
 import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
 
 export interface AppDeps {
@@ -47,7 +48,6 @@ export interface AppDeps {
   calls?: CallService | null;
   helius?: HeliusApi | null;
   alerts?: AlertService | null;
-  usage?: UsageMeter | null;
   market?: MarketService | null;
   /** Swaps through Jupiter. Omitted: built from config (SWAPS=off turns them off). */
   jupiter?: Jupiter | null;
@@ -63,13 +63,9 @@ export interface AppDeps {
   trigger?: Trigger | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, usage = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger }: AppDeps) {
   const app = Fastify({
-    logger: {
-      level: config.NODE_ENV === "test" ? "silent" : "info",
-      // Never log credentials.
-      redact: ["req.headers.authorization", "req.headers.cookie", "req.headers['x-cg-pro-api-key']"],
-    },
+    ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
     bodyLimit: 2 * 1024 * 1024,
   });
@@ -77,9 +73,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   // Out of CoinGecko credits: a plain message instead of a server error.
   app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
     if (err instanceof BudgetError) {
-      return reply.code(503).send({ error: "Maces has used its CoinGecko allowance for now. Saved data still shows; live numbers come back when the budget resets." });
+      return reply.code(503).send({ error: "Live data is temporarily unavailable. Please try again later." });
     }
-    req.log.error({ err }, "request failed");
+    req.log.error({ macesEvent: "request failed" });
     const status = err.statusCode;
     return reply.code(status && status >= 400 && status < 500 ? status : 500).send({ error: status && status < 500 ? err.message : "Something went wrong" });
   });
@@ -278,7 +274,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         [uid, address, row.message, signature],
       );
       // Fill in swaps made before this wallet was linked, in the background.
-      if (helius && nw[0]) void sync.backfill(nw[0], helius).catch((err) => req.log.warn({ err: String(err) }, "history backfill failed"));
+      if (helius && nw[0]) void sync.backfill(nw[0], helius).catch((err) => req.log.warn({ macesEvent: "history backfill failed" }));
     } else if (signedIn != null && signedIn !== uid) {
       return { status: 409, error: "This wallet is already linked to another Maces account" };
     }
@@ -391,8 +387,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const b = z.object({ confirm: z.literal("DELETE") }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Type DELETE to confirm" });
     if (!devices.recent(req)) return reply.code(403).send({ error: verifyAgain, verifyWallet: true });
-    if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "unlink before delete failed"));
-    if (tg) await tg.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "telegram unlink before delete failed"));
+    if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ macesEvent: "unlink before delete failed" }));
+    if (tg) await tg.disconnect(uid).catch((e) => app.log.warn({ macesEvent: "telegram unlink before delete failed" }));
     await db.query("DELETE FROM users WHERE id = $1", [uid]);
     devices.clear(reply);
     return { ok: true };
@@ -493,14 +489,6 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     return { trades: rows, attribution: "Data by CoinGecko" };
   });
 
-  // ---- CoinGecko credits used (counts only, no personal data) ----
-  app.get("/api/usage", async (req, reply) => {
-    const uid = requireUser(req, reply);
-    if (uid == null) return;
-    if (!usage) return reply.code(503).send({ error: "Usage is not tracked on this server" });
-    return usage.snapshot();
-  });
-
   // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
   const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
   app.get("/api/push", async (req, reply) => {
@@ -584,7 +572,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         const signal = signals.find((s) => s.accounts.has(w.address));
         void sync.onChainActivity(w, signal?.signature ?? null, signal?.tx ?? null); // answer Helius now; the sync runs in the background
       }
-      req.log.info({ transactions: signals.length, matchedWallets: rows.length }, "helius signal");
+      req.log.info({ macesEvent: "helius signal" });
     }
     return { ok: true };
   });

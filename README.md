@@ -169,7 +169,7 @@ At most 3 alerts per check, through the same slow, capped send queue as everythi
 
 ### Staying within the CoinGecko allowance
 
-Every call is counted per day and endpoint in the database (`GET /api/usage`, also on the setup page).
+The server counts calls by day and endpoint internally.
 
 - **Rate:** at most 400 calls a minute, below the plan's limit.
 - **Two priorities.** Requests a person is waiting for (sign-in, Sync now, their own new trade) always go first. Maces' own background work (alerts, call detection, prices on the calls list, history backfill) pauses for the rest of the day once `COINGECKO_DAILY_BUDGET` (default 15,000) is used.

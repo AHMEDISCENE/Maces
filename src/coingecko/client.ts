@@ -98,9 +98,9 @@ export class CoinGecko {
         await this.sleep(wait);
         continue;
       }
-      const body = (await res.text()).slice(0, 300);
-      // Never include the URL's query string or headers in errors: keep keys out of logs.
-      throw new CoinGeckoError(`CoinGecko ${endpoint} failed with ${res.status}: ${body}`, res.status, endpoint);
+      // Provider responses can include account limits and request details.
+      await res.body?.cancel().catch(() => {});
+      throw new CoinGeckoError("Live data is temporarily unavailable. Please try again later.", res.status, endpoint);
     }
   }
 

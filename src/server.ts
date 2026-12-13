@@ -1,3 +1,4 @@
+import { serviceLogger as logger } from "./lib/service-log.js";
 import { AlertService } from "./alerts/service.js";
 import { buildApp } from "./app.js";
 import { CallService } from "./calls/service.js";
@@ -25,20 +26,15 @@ const cg = new CoinGecko({
   recordUsage: (e) => usage.record(e),
   checkBudget: (p, e) => usage.check(p, e),
 });
-const logger = {
-  info: (o: unknown, m?: string) => console.log(m ?? "", o),
-  warn: (o: unknown, m?: string) => console.warn(m ?? "", o),
-  error: (o: unknown, m?: string) => console.error(m ?? "", o),
-};
 const sync = new WalletSync(db, cg, logger);
 const push = await new Push(db, logger).init(config).catch((e) => { logger.warn({ err: String(e) }, "push notifications are off"); return null; });
 setPush(push);
 const wa = config.WA_SESSION_KEY ? new WhatsAppManager(db, new Sealer(config.WA_SESSION_KEY), logger) : null;
-if (!wa) console.warn("WA_SESSION_KEY not set: WhatsApp features are off");
+if (!wa) console.warn("WhatsApp features are off");
 // Telegram logins are sealed with the same key as WhatsApp's.
 const tg = config.WA_SESSION_KEY && config.TELEGRAM_API_ID && config.TELEGRAM_API_HASH
   ? new TelegramManager(db, new Sealer(config.WA_SESSION_KEY), logger, { id: config.TELEGRAM_API_ID, hash: config.TELEGRAM_API_HASH }) : null;
-if (!tg) console.warn("TELEGRAM_API_ID / TELEGRAM_API_HASH not set: Telegram features are off");
+if (!tg) console.warn("Telegram features are off");
 const calls = new CallService(db, cg.background(), logger); // calls are Maces' own work: they pause first
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
@@ -73,9 +69,9 @@ sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
-if (!helius) console.warn("HELIUS_API_KEY not set: swaps made before a wallet was linked are not filled in");
+if (!helius) console.warn("Wallet history backfill is off");
 const alerts = new AlertService(db, cg.background(), sync, wa, logger, undefined, tg);
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, usage, market: new MarketService(db, cg, sync) });
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, market: new MarketService(db, cg, sync) });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
