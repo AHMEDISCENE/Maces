@@ -1709,6 +1709,7 @@ function renderMessages(messages, latest = true) {
       el("button", { type: "button", "aria-label": `React to ${who}'s message`, title: "React", onclick: (ev) => { ev.stopPropagation(); reactMenu(m, ev.currentTarget); } }, icon("smile", 16)),
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
+      copyAction(messageCopyText(m)),
       sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
       // A token card is pinned as a call, never as a chat message: one kind of pin per token.
       cardTok && !pinned ? "" : el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16)),
@@ -1802,6 +1803,7 @@ function payRow(p) {
         ev.stopPropagation(); reactMenu(p, ev.currentTarget, true);
       } }, icon("smile", 16)) : "",
       el("button", { type: "button", "aria-label": "Quote this payment", title: "Reply", onclick: (ev) => { ev.stopPropagation(); quote(); } }, icon("reply", 16)),
+      p.status === "paid" || p.kind === "request" ? copyAction(payLine(p), "Copy payment details") : "",
       el("button", { type: "button", "aria-label": pinned ? "Unpin this payment" : "Pin this payment", title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinPay(p, 0) : payPinMenu(p, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
   row.dataset.mid = "pay-" + p.id;
   swipeReply(row, quote);
@@ -1842,7 +1844,7 @@ function paymentPill(p) {
   const before = paymentStates.get(p.id);
   const changed = before && before !== state && before !== "paid";
   paymentStates.set(p.id, before === "paid" ? before : state);
-  const pill = el("span", { class: "pay-pill", text: state === "confirming" ? "Confirming…" : PAY_STATUS[state] || state });
+  const pill = el("span", { class: "pay-pill", text: state === "paid" && p.iReceive ? "Received" : state === "confirming" ? "Confirming…" : PAY_STATUS[state] || state });
   if (changed && ["sending", "confirming", "paid"].includes(state)) {
     pill.classList.add("pay-changed");
   }
@@ -2700,7 +2702,7 @@ async function drawEmoji(pop, host = pop) {
 // Panels over the chat field reach from the field's left edge to the send button's right edge.
 function reachBar(pop) {
   const box = pop.parentElement.getBoundingClientRect(), bar = $("composer").getBoundingClientRect();
-  const send = $("composer").querySelector(".send")?.getBoundingClientRect();
+  const send = $("composer").querySelector(".send:not([hidden])")?.getBoundingClientRect();
   pop.style.setProperty("--pay-r", Math.max(0, (send ? send.right : bar.right) - box.right) + "px");
 }
 function openCpop(kind) {
@@ -2744,6 +2746,23 @@ function chatTokens() {
     for (const ca of b.match(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g) || []) add({ address: ca }, "Mentioned in chat");
   }
   return known.concat([...m.values()].filter((t) => !known.includes(t))).sort((p, q) => (q.said || 0) - (p.said || 0));
+}
+function messageCopyText(m) {
+  // Use the chat body, excluding quoted history and media placeholders.
+  const body = (m.body || "").replace(/^(?:> [^\n]*\n)+/, "");
+  return m.media ? body.replace(/^\[(sticker|gif|image|video|voice|audio)\]\s*/, "") : body;
+}
+function copyAction(text, label = "Copy message") {
+  if (!text.trim()) return "";
+  return el("button", { type: "button", "aria-label": label, title: label, onclick: async (ev) => {
+    ev.stopPropagation();
+    const button = ev.currentTarget;
+    try {
+      await navigator.clipboard.writeText(text);
+      copiedIcon(button);
+      toast("Copied");
+    } catch { toast("Couldn't copy. Allow clipboard access and try again."); }
+  } }, icon("copy", 16));
 }
 function msgText(m) { return (m.body || "").split("\n").filter((l) => !l.startsWith("> ")).join(" ").replace(/\s+/g, " ").trim(); }
 function clip(t, n = 120) { return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
@@ -2806,7 +2825,7 @@ async function tokenOut(x, send) {
   const line = await tokenLine(x);
   if (!send) return setQuote(line);
   const typed = $("msg-input").value.trim();
-  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body: line.split("\n").map((l) => "> " + l).join("\n") + (typed ? "\n" + typed : "") }); $("msg-input").value = ""; toast("Sent to the chat"); setTimeout(loadMessages, 1500); }
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, { body: line.split("\n").map((l) => "> " + l).join("\n") + (typed ? "\n" + typed : "") }); $("msg-input").value = ""; syncComposerAction(); toast("Sent to the chat"); setTimeout(loadMessages, 1500); }
   catch (e) { toast(errText(e)); }
 }
 // ---- Reply and forward ----
@@ -2836,9 +2855,16 @@ function openForward(m) {
     el("div", { class: "row", style: "margin-top:16px" }, others.length ? send : "", el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
   showDialog(md);
 }
+function syncComposerAction() {
+  const hasText = !!$("msg-input").value.trim();
+  $("btn-mic").hidden = hasText;
+  $("btn-send").hidden = !hasText;
+}
+$("msg-input").addEventListener("input", syncComposerAction);
+syncComposerAction();
 function insertText(t) {
   const i = $("msg-input"); const a = i.selectionStart ?? i.value.length, b = i.selectionEnd ?? a;
-  i.value = i.value.slice(0, a) + t + i.value.slice(b); i.focus(); i.selectionStart = i.selectionEnd = a + t.length;
+  i.value = i.value.slice(0, a) + t + i.value.slice(b); syncComposerAction(); i.focus(); i.selectionStart = i.selectionEnd = a + t.length;
 }
 // Phones scroll the whole page up while the keyboard is open. When it closes, put the chat view
 // back so the pinned call card is not left tucked under the Chat / Overview bar.
@@ -2875,15 +2901,17 @@ function vnPickType() {
   return "";
 }
 async function startVoice() {
-  if (vn) return;
+  if (vn || !S.convoId || $("msg-input").disabled || S.me?.judge) return;
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast("This browser can't record voice notes.");
-  if (S.wa?.status !== "connected") return toast("Link WhatsApp first to send voice notes.");
+  if ((convoPlatform() === "telegram" ? S.tg : S.wa)?.status !== "connected") return toast("Link the chat app first to send voice notes.");
+  const convo = S.convoId;
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch { return toast("Maces needs your microphone. Allow it in your browser's site settings, then try again."); }
+  if (vn || convo !== S.convoId || $("msg-input").disabled || $("msg-input").value.trim()) { stream.getTracks().forEach((track) => track.stop()); return; }
   const type = vnPickType();
   const rec = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48000 } : undefined);
-  const chunks = []; const convo = S.convoId; const started = Date.now();
+  const chunks = []; const started = Date.now();
   rec.addEventListener("dataavailable", (e) => { if (e.data.size) chunks.push(e.data); });
   const time = el("span", { class: "vn-rec-t", text: "0:00" });
   const cap = el("span", { class: "vn-rec-cap", text: "/ 1:00" });
@@ -2929,8 +2957,8 @@ $("composer").addEventListener("submit", async (ev) => {
   const realReply = S.quoteMsg && convoPlatform() === "telegram";
   const body = S.quote && !realReply ? S.quote.split("\n").map((l) => "> " + l).join("\n") + "\n" + text : text;
   input.disabled = true;
-  try { await api("POST", `/api/conversations/${S.convoId}/messages`, realReply ? { body, replyTo: S.quoteMsg } : { body }); input.value = ""; clearQuote(); setTimeout(loadMessages, 1500); }
-  catch (e) { toast(errText(e)); } finally { input.disabled = S.wa?.status !== "connected"; input.focus(); }
+  try { await api("POST", `/api/conversations/${S.convoId}/messages`, realReply ? { body, replyTo: S.quoteMsg } : { body }); input.value = ""; syncComposerAction(); clearQuote(); setTimeout(loadMessages, 1500); }
+  catch (e) { toast(errText(e)); } finally { input.disabled = !!S.me?.judge || (convoPlatform() === "telegram" ? S.tg : S.wa)?.status !== "connected"; input.focus(); }
 });
 // Type $ and a name in the composer ("buy $fis") to find a token. Picking one writes $TICKER and its
 // contract, so the message shows as a token card here and anyone in WhatsApp or Telegram can copy it.
@@ -2965,6 +2993,7 @@ function useTokPick(n) {
   const i = $("msg-input"); const end = i.selectionStart ?? i.value.length;
   const text = `$${(x.symbol || "").replace(/^\$/, "") || "token"} ${x.address} `;
   i.value = i.value.slice(0, q.from) + text + i.value.slice(end);
+  syncComposerAction();
   i.selectionStart = i.selectionEnd = q.from + text.length; i.focus(); closeTokPick();
 }
 $("msg-input").addEventListener("input", () => {

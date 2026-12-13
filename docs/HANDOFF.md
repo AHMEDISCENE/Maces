@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- 13 Dec 2026. Chat shows Received for the recipient of a completed payment. Copy is available for messages, captions and payment summaries. The primary composer button switches from voice to send when there is text on mobile and desktop. Live voice delivery and payments have not been tested.
+
 - After Hours only: restored contrast for account-linking and setup notes, pairing codes and steps, portfolio filters, unread counts, long chart pins and Judge view. Checked sample states in Chrome at 390 and 1280px. No live account linking.
 
 - Only the folded calls notice uses a compact themed Show action. Verified locally with sample data at 320, 390 and 1280px. Physical phone check pending.

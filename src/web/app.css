@@ -1886,6 +1886,7 @@ button.al-coin:hover b { text-decoration: underline; text-underline-offset: 3px;
 .quote-chip .qc-s { -webkit-line-clamp: 1; }
 
 /* ---- Message actions: reply, forward ---- */
+#messages { container-type: inline-size; }
 .msg { position: relative; }
 .m-act { position: absolute; top: 50%; left: calc(100% + 6px); transform: translateY(-50%); display: flex; gap: 4px; opacity: 0; pointer-events: none; transition: opacity .15s; }
 .msg.me .m-act { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
@@ -3418,6 +3419,12 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .pay-row .pay-link { margin-left: 2px; width: 32px; height: 32px; margin-block: -8px; display: grid; place-items: center; border-radius: 50%; color: var(--t-muted, var(--muted)); transition: background-color .2s ease-out; }
 .pay-row .pay-link:hover { background: color-mix(in srgb, var(--t-ink, #172b39) 8%, transparent); color: var(--t-ink, var(--ink)); }
 .pay-row .pay-link:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; }
+/* Keep the action row inside narrow split panes, just as on phones. */
+@container (width < 474px) {
+  :is(.msg, .pay-wrap) .m-act { top: auto; bottom: -14px; left: auto; right: 10px; transform: none; }
+  :is(.msg, .pay-wrap).me .m-act { right: auto; left: 10px; }
+  :is(.msg, .pay-wrap).act-on { margin-bottom: 14px; }
+}
 .pay-wrap.flash .pay-card { animation: payflash .9s ease-out; }
 @keyframes payflash { 0% { box-shadow: 0 0 0 3px #087f76; } 100% { box-shadow: 0 0 0 3px transparent; } }
 
