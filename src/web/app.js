@@ -22,6 +22,31 @@ async function api(method, url, body) {
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
+// Feedback never delays an action or changes its outcome.
+function feedback(node, frames, duration = 220) {
+  if (!node?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  node.animate(frames, { duration, easing: "ease-out" });
+}
+// Includes native search clear buttons and Market's custom clear action.
+document.addEventListener("input", (ev) => {
+  const field = ev.target;
+  if (field.type === "search" && !field.value && !ev.isComposing) feedback(field, { opacity: [.45, 1] });
+}, true);
+function popCount(node) {
+  feedback(node, { scale: [.9, 1.06, 1] });
+}
+function successCheck(size = 14) {
+  const check = icon("check", size);
+  check.classList.add("success-check");
+  return check;
+}
+function copiedIcon(button) {
+  const original = button.querySelector("svg");
+  if (!original || original.classList.contains("success-check")) return;
+  const check = successCheck(original.getAttribute("width"));
+  original.replaceWith(check);
+  setTimeout(() => check.replaceWith(original), 1600);
+}
 function toast(msg, act) {
   const t = $("toast"); t.replaceChildren(el("span", { text: msg })); t.hidden = false; clearTimeout(toast.t);
   if (act) t.append(el("button", { type: "button", class: "toast-act", text: act.label, onclick: () => { clearTimeout(toast.t); t.hidden = true; act.onClick(); } }));
@@ -366,7 +391,7 @@ function renderObWallet() {
   }
 }
 async function copyForWallet(how) {
-  try { await navigator.clipboard.writeText(location.href); $("wallet-how").textContent = "Link copied. " + how; }
+  try { await navigator.clipboard.writeText(location.href); $("wallet-how").replaceChildren(successCheck(), " Link copied. " + how); }
   catch { $("wallet-how").textContent = how.replace("paste the link", "type " + location.host); }
 }
 // Every Solana wallet that follows the Wallet Standard (Phantom, Solflare, Backpack, Jupiter and
@@ -1462,6 +1487,7 @@ $("btn-share-toggle").addEventListener("click", async () => {
 // ---- One chat ----
 async function openConvo(id) {
   flushNote(); closeMsgFind(); closeReactionMenu?.();
+  paymentStates.clear();
   chatUnread = { id, first: null, count: S.convos.find((c) => c.id === id)?.unread || 0, labelCount: 0, initialized: false, ids: new Set() };
   delete $("messages").dataset.seen; S.messageHistory = false; $("chat-jump").hidden = true;
   S.convoId = id; localStorage.setItem("maces.convo", String(id || ""));
@@ -1603,7 +1629,11 @@ function updateChatJump() {
   if (!away && chatUnread.initialized && box.dataset.seen) chatUnread.count = 0;
   const count = b.querySelector(".jump-count");
   count.hidden = !chatUnread.count;
-  count.textContent = chatUnread.count > 99 ? "99+" : String(chatUnread.count);
+  const next = chatUnread.count > 99 ? "99+" : String(chatUnread.count);
+  if (count.textContent !== next) {
+    count.textContent = next;
+    if (chatUnread.count && !b.hidden) popCount(count);
+  }
   b.setAttribute("aria-label", chatUnread.count ? `Jump to latest, ${chatUnread.count} unread messages` : "Jump to latest message");
 }
 $("messages").addEventListener("scroll", updateChatJump, { passive: true });
@@ -1805,6 +1835,20 @@ function scanIcon() {
   svg.append(svgEl("path", { d: "M7 10.2V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.2z", fill: "currentColor" }), svgEl("path", { d: "M7 13.8h10V15a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z", fill: "currentColor" }));
   return svg;
 }
+// History and polling rebuild the DOM. Animate only changes observed during this chat visit.
+const paymentStates = new Map();
+function paymentPill(p) {
+  const state = p.status === "sending" && p.signature ? "confirming" : p.status;
+  const before = paymentStates.get(p.id);
+  const changed = before && before !== state && before !== "paid";
+  paymentStates.set(p.id, before === "paid" ? before : state);
+  const pill = el("span", { class: "pay-pill", text: state === "confirming" ? "Confirming…" : PAY_STATUS[state] || state });
+  if (changed && ["sending", "confirming", "paid"].includes(state)) {
+    pill.classList.add("pay-changed");
+  }
+  if (state === "paid") pill.prepend(changed ? successCheck(12) : icon("check", 12));
+  return pill;
+}
 function payCard(p) {
   const tk = { address: p.mint, symbol: p.symbol };
   const from = p.iPay ? "You" : p.fromName || "Someone";
@@ -1825,7 +1869,7 @@ function payCard(p) {
   if (open && ((p.iPay && p.kind === "send") || p.iReceive)) acts.append(btn(p.kind === "send" && p.iReceive ? "Decline" : "Cancel", "sec", async () => { await api("POST", `/api/pay/${p.id}/cancel`); loadMessages(); }));
   const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener noreferrer", "aria-label": "View this payment on Solscan", title: "View on Solscan" }, scanIcon()) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
-    el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), el("span", { class: "pay-pill", text: PAY_STATUS[p.status] || p.status }), el("time", { text: hhmm(p.createdAt) }), sig),
+    el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), paymentPill(p), el("time", { text: hhmm(p.createdAt) }), sig),
     el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.paidAmount || p.amount }), el("span", { text: p.symbol || short(p.mint) })),
     el("div", { class: "pay-who", text: p.status === "paid" ? `${from} sent ${to}` : head }),
     p.paidAmount && p.paidAmount !== p.amount ? el("div", { class: "pay-meta", text: `Requested ${p.amount} ${p.symbol || "tokens"}` }) : "",
@@ -1872,6 +1916,7 @@ async function sendBuiltPayment(b) {
   await api("POST", "/api/pay/execute", { hold: b.hold, signedTransaction: signed });
 }
 function paymentSent(p) {
+  if (!paymentStates.has(p.id)) paymentStates.set(p.id, "sending");
   toast(`Sent ${p.amount} ${p.symbol || ""}. Confirming on Solana…`);
   loadMessages();
 }
@@ -1998,6 +2043,7 @@ function openRequestFunding(p, funding) {
       controls.hidden = quoteBar.hidden = true;
       quoteText.textContent = "";
       showPay(value, "Swap complete. Approve the payment in your wallet.");
+      status.prepend(successCheck(), " ");
     } catch (e) {
       if (active()) { invalidate(); status.textContent = walletErr(e); }
     } finally {
@@ -2139,11 +2185,12 @@ function openPay(mode = "send") {
     go.disabled = mode === "send" && !people;
     go.onclick = async () => {
       err.textContent = "";
+      const shakeAmount = () => feedback(amt, { translate: ["0px", "-3px", "3px", "-2px", "0px"] });
       const a = amt.value.trim().replace(/,/g, "");
       if (mode === "send" && !who) { err.textContent = "Pick who to send to."; return; }
       if (!tok) { err.textContent = "Pick a token."; return; }
-      if (!/^\d+(\.\d+)?$/.test(a) || Number(a) <= 0) { err.textContent = "Type an amount above zero."; return; }
-      if (mode === "send" && tok.amount != null && Number(a) > Number(tok.amount)) { err.textContent = `You have ${compact(tok.amount)} ${tok.symbol}.`; return; }
+      if (!/^\d+(\.\d+)?$/.test(a) || Number(a) <= 0) { err.textContent = "Type an amount above zero."; shakeAmount(); return; }
+      if (mode === "send" && tok.amount != null && Number(a) > Number(tok.amount)) { err.textContent = `You have ${compact(tok.amount)} ${tok.symbol}.`; shakeAmount(); return; }
       go.disabled = true;
       try {
         if (mode === "request") {
@@ -2269,7 +2316,9 @@ async function reactMsg(m, emoji, payment = false) {
   // Show it at once; put it back if the chat app refuses.
   let list = (m.reactions || []).map((r) => (r.mine ? { ...r, n: r.n - 1, mine: false, who: (r.who || []).filter((name) => name !== "You") } : { ...r })).filter((r) => r.n > 0);
   if (emoji) { const hit = list.find((r) => r.e === emoji); if (hit) { hit.n += 1; hit.mine = true; hit.who = ["You", ...(hit.who || [])]; } else list.push({ e: emoji, n: 1, mine: true, who: ["You"] }); }
-  m.reactions = list; redrawReacts(m, payment);
+  m.reactions = list;
+  const chips = redrawReacts(m, payment);
+  if (emoji) popCount(chips?.querySelector(".m-react.mine"));
   const path = payment ? `/api/pay/${m.id}/react` : `/api/conversations/${id}/messages/${m.id}/react`;
   try { await api("POST", path, { emoji }); }
   catch (e) { m.reactions = before; if (S.convoId === id) redrawReacts(m, payment); toast(errText(e)); }
@@ -2278,7 +2327,7 @@ function redrawReacts(m, payment) {
   const row = $("messages").querySelector(`[data-mid="${payment ? "pay-" : ""}${m.id}"]`);
   if (!row) return;
   row.querySelector(".m-reacts")?.remove();
-  if (m.reactions?.length) row.insertBefore(reactChips(m, payment), row.querySelector(".m-act"));
+  if (m.reactions?.length) return row.insertBefore(reactChips(m, payment), row.querySelector(".m-act"));
 }
 
 // ---- Pinned messages: pinned in the real WhatsApp chat too, like WhatsApp's own "Pin" ----
@@ -2416,9 +2465,16 @@ function tokenInText(m) {
   return null;
 }
 // The card: what it is (call or token), the name, the price, the contract to copy, then the actions.
+function copyContract(address) {
+  return async (ev) => {
+    const button = ev.currentTarget;
+    try { await navigator.clipboard.writeText(address); copiedIcon(button); toast("Contract copied"); }
+    catch { toast("Couldn't copy"); }
+  };
+}
 function caBody(t) {
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
-    ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
+    ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); copiedIcon(copy); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
   return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest" }, ...linkify(t.rest)) : "",
     el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
       el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
@@ -4375,11 +4431,16 @@ function drawCtrl() {
     compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
+function exploreSkeleton() {
+  return el("div", { class: "explore-skeleton", role: "status" },
+    el("span", { class: "muted small", text: "Loading…" }),
+    ...Array.from({ length: 3 }, () => el("div", { "aria-hidden": "true" }, ...Array.from({ length: 3 }, () => el("span", { class: "pnl-wait" })))));
+}
 async function loadTerm() {
   if (!TERM.el) return;
   const terminal = TERM.el, key = exploreListUrl(), request = TERM.request = {};
   const current = () => TERM.el === terminal && TERM.request === request && key === exploreListUrl();
-  if (!TERM.rows.length) terminal.wrap.replaceChildren(el("p", { class: "muted tm-empty", text: "Loading…" }));
+  if (!TERM.rows.length) terminal.wrap.replaceChildren(exploreSkeleton());
   try {
     const rows = await fetchExploreRows(key);
     if (!current()) return;
@@ -4433,7 +4494,7 @@ function drawTerm() {
         el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
         el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
         el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15)),
-        el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")) }, icon("copy", 15)))));
+        el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: copyContract(x.address) }, icon("copy", 15)))));
   }));
   const table = el("table", { class: "tm-table" },
     el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);
@@ -4441,7 +4502,9 @@ function drawTerm() {
   const box = el("div", { class: "tm-scroll" + (scroll > 8 ? " scrolled" : "") }, table);
   // Phones: once you swipe sideways, the name column lets go and scrolls away, so the numbers get the room.
   box.addEventListener("scroll", () => box.classList.toggle("scrolled", box.scrollLeft > 8), { passive: true });
+  const loading = TERM.el.wrap.firstElementChild?.classList.contains("explore-skeleton");
   TERM.el.wrap.replaceChildren(box); box.scrollLeft = scroll;
+  if (loading) feedback(box, { opacity: [.5, 1] });
   TERM.prev = new Map(TERM.rows.map((x) => [x.address, num(x.priceUsd)]));
   // Picked rows stay current with the newest numbers.
   for (const x of TERM.rows) if (TERM.picks.has(x.address)) TERM.picks.set(x.address, x);
@@ -4668,7 +4731,11 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
   body.append(el("header", { class: "mk-head" },
     el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
-      el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => { input.value = ""; input.dispatchEvent(new Event("input")); input.focus(); } }, icon("x", 16)))), results, detail);
+      el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => {
+        input.value = "";
+        input.dispatchEvent(new Event("input"));
+        input.focus();
+      } }, icon("x", 16)))), results, detail);
   let t = null;
   const quick = () => {
     if (address || detail.childElementCount) return;
@@ -4730,7 +4797,7 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
     const timed = exploreTimed();
     const winEl = timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; redraw(); } }, w))) : "";
-    const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
+    const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, exploreSkeleton());
     const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
     const panel = el("div", { id: "compact-explore-filters" });
     let rows;
@@ -4752,7 +4819,7 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
             el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
-            el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: () => { navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy")); } }, icon("copy", 15))));
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
       }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
@@ -4773,6 +4840,7 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
     }
     if (!current()) return;
     drawRows();
+    if (list.querySelector(".ex-row")) feedback(list, { opacity: [.5, 1] });
     clearTimeout(EXP.live);
     const refresh = async () => {
       if (!current()) return;
@@ -4884,7 +4952,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     stat("Holders", count(tk.holders)),
     stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
     el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract" }), el("span", { class: "mk-ca-v", text: tk.address }),
-      el("button", { type: "button", class: "mk-copy", "aria-label": "Copy contract address", onclick: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(tk.address); b.lastChild.textContent = "Copied"; setTimeout(() => { b.lastChild.textContent = "Copy"; }, 1600); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14), el("span", { text: "Copy" }))),
+      el("button", { type: "button", class: "mk-copy", "aria-label": "Copy contract address", onclick: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(tk.address); copiedIcon(b); b.lastChild.textContent = "Copied"; setTimeout(() => { b.lastChild.textContent = "Copy"; }, 1600); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14), el("span", { text: "Copy" }))),
     tokenLinks(tk.address)));
 
   // Risk checks
@@ -5862,7 +5930,7 @@ function swapForm(tk, chat, opts = {}) {
       if (result.status !== "Success") { done.hidden = false; done.replaceChildren(el("p", { class: "err", text: `Swap failed: ${result.error || "unknown reason"}. Nothing left your wallet unless the explorer shows it.` })); requote(); return; }
       const got = fmtAmt(result.outputAmount || q.outAmount, g.decimals);
       done.hidden = false;
-      done.replaceChildren(el("p", {}, icon("check", 14), el("b", { text: ` Swapped. Got ${got} ${g.symbol}.` }), " ",
+      done.replaceChildren(el("p", {}, successCheck(), el("b", { text: ` Swapped. Got ${got} ${g.symbol}.` }), " ",
         result.signature ? el("a", { href: `https://solscan.io/tx/${result.signature}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "View transaction", icon("out", 12)) : ""));
       toast(`Swap done: ${got} ${g.symbol}`);
       if (pl && result.status === "Success") {
@@ -6454,6 +6522,7 @@ function meJump(parts) {
   requestAnimationFrame(() => mark(0));
   return jump;
 }
+const streakHighs = new Map();
 function meSections(p, perW) {
   if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
     el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
@@ -6501,6 +6570,13 @@ function meSections(p, perW) {
         statTile("Win rate", h.winRate ? `${h.winRate.pct}%` : "—", h.winRate ? `${h.winRate.wins} of ${h.winRate.closed} sold coins in profit` : "nothing sold yet"),
         statTile("Best coin", h.best ? `${h.best.symbol} ${mult(h.best.multiple)}` : "—", h.best ? "price now over your average buy" : "no buys recorded", multCls(h.best?.multiple)),
         statTile("Biggest win", h.biggestWin ? h.biggestWin.symbol : "—", h.biggestWin ? signedUsd(h.biggestWin.pnlUsd) : "", h.biggestWin ? "win" : "")));
+    // A range change or a background repaint is not a new milestone.
+    if (pnlBox.isConnected) {
+      const key = rangeQs(st);
+      const previous = streakHighs.get(key);
+      if (previous != null && h.streak.current > previous) popCount(pnlBox.querySelector(".pt-v"));
+      streakHighs.set(key, Math.max(previous ?? 0, h.streak.current));
+    }
   };
   drawPnl();
 

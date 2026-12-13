@@ -54,3 +54,25 @@ describe("unread message boundary", () => {
     expect(context.first([{ id: 1, isYou: true }], 1)).toBeNull();
   });
 });
+
+describe("payment confirmation feedback", () => {
+  it("draws once on confirmation, never on submission, failure or history", () => {
+    const check = vi.fn();
+    const context: any = {
+      PAY_STATUS: { sending: "Sending…", paid: "Paid", failed: "Failed" },
+      icon: () => "static", successCheck: check,
+      el: (_tag: string, props: { text: string }) => ({ ...props, classList: { add: vi.fn() }, prepend: vi.fn() }),
+    };
+    runInNewContext(source.slice(source.indexOf("const paymentStates ="), source.indexOf("function payCard(")), context);
+    const pill = context.paymentPill;
+    pill({ id: 1, status: "paid" });
+    pill({ id: 2, status: "failed" });
+    expect(pill({ id: 3, status: "sending" }).text).toBe("Sending…");
+    expect(pill({ id: 3, status: "sending", signature: "sample" }).text).toBe("Confirming…");
+    expect(check).not.toHaveBeenCalled();
+    pill({ id: 3, status: "paid" });
+    expect(check).toHaveBeenCalledTimes(1);
+    pill({ id: 3, status: "paid" });
+    expect(check).toHaveBeenCalledTimes(1);
+  });
+});
