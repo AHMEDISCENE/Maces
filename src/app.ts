@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { z } from "zod";
-import { readSession, safeEqual, SESSION_COOKIE, SESSION_TTL_MS, signSession } from "./auth/session.js";
+import { installDevices } from "./auth/devices.js";
+import { safeEqual } from "./auth/session.js";
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
 import { connectUrl, HANDSHAKE_TTL_MS, Handshakes, isMobileWallet, MOBILE_WALLETS, openReply, readConnect, signMessageUrl, walletError } from "./auth/mobile-wallet.js";
 import type { AlertService } from "./alerts/service.js";
@@ -89,36 +90,20 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const secureCookie = origin.protocol === "https:";
 
   // Judges get their own cookie, signed with a separate key, that opens the demo account read-only.
-  const JUDGE_COOKIE = "maces_judge";
-  const judgeSecret = config.SESSION_SECRET + ":judge";
   const judgeOn = config.JUDGE_ACCESS_CODE.length >= 12 && config.JUDGE_USER_ID > 0;
-  function judgeId(req: FastifyRequest): number | null {
-    if (!judgeOn || readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]) != null) return null;
-    const id = readSession(judgeSecret, req.cookies[JUDGE_COOKIE]);
-    return id === config.JUDGE_USER_ID ? id : null;
-  }
-  function userId(req: FastifyRequest): number | null {
-    return readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]) ?? judgeId(req);
-  }
-  // A deleted account is signed out everywhere: a session for a user that no longer exists is refused
-  // and its cookie cleared. Accounts that exist are remembered for 5 minutes, so this rarely costs a query.
-  const liveUsers = new Map<number, number>();
+  const devices = installDevices(app, db, config.SESSION_SECRET, secureCookie, config.JUDGE_USER_ID, config.JUDGE_ACCESS_CODE);
+  const { userId, judgeId } = devices;
+  const verifyAgain = "Verify a linked wallet again before changing this setting.";
   app.addHook("preHandler", async (req, reply) => {
-    if (!req.url.startsWith("/api/")) return;
-    const id = readSession(config.SESSION_SECRET, req.cookies[SESSION_COOKIE]);
-    if (id == null || (liveUsers.get(id) ?? 0) > Date.now()) return;
-    const { rows } = await db.query("SELECT 1 FROM users WHERE id = $1", [id]);
-    if (rows.length) { liveUsers.set(id, Date.now() + 5 * 60_000); return; }
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    if (req.url.startsWith("/api/auth/")) { delete req.cookies[SESSION_COOKIE]; return; } // signing in again starts fresh
-    return reply.code(401).send({ error: "Sign in first" });
+    if (userId(req) != null && !devices.recent(req) && req.method === "PUT" && req.routeOptions.url === "/api/pay/receiving")
+      return reply.code(403).send({ error: verifyAgain, verifyWallet: true });
   });
   // Read only: a judge can look, never change, send or link anything, and never see the demo phone's chat list.
   app.addHook("preHandler", async (req, reply) => {
     if (judgeId(req) == null) return;
-    const path = req.url.split("?")[0]!;
+    const path = req.routeOptions.url || req.url.split("?")[0]!;
     const write = req.method !== "GET" && req.method !== "HEAD" && path !== "/api/auth/logout";
-    if (write || path === "/api/whatsapp/chats" || path.startsWith("/api/invites")) {
+    if (write || path.startsWith("/api/auth/mobile/") || path === "/api/telegram/chats" || path === "/api/whatsapp/chats" || path.startsWith("/api/invites")) {
       return reply.code(403).send({ error: "Read only. Judges can look but not change anything." });
     }
   });
@@ -284,6 +269,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     );
     let uid = existing.rows[0]?.user_id ?? null;
     const signedIn = userId(req);
+    if (uid == null && signedIn != null && !devices.recent(req)) return { status: 403, error: verifyAgain };
     if (uid == null) {
       // A new wallet joins the signed-in user, or creates a new user.
       uid = signedIn ?? (await db.query<{ id: number }>("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0]!.id;
@@ -297,13 +283,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       return { status: 409, error: "This wallet is already linked to another Maces account" };
     }
 
-    reply.setCookie(SESSION_COOKIE, signSession(config.SESSION_SECRET, uid), {
-      path: "/",
-      httpOnly: true,
-      secure: secureCookie,
-      sameSite: "lax",
-      maxAge: Math.floor(SESSION_TTL_MS / 1000),
-    });
+    if (signedIn == null || existing.rows.length) await devices.issue(req, reply, uid);
     return { status: 200, body: { userId: uid, added: existing.rows.length === 0 && signedIn != null } };
   }
 
@@ -351,12 +331,6 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     return r.error ? back(reply, { mw_err: r.error }) : reply.redirect("/");
   });
 
-  app.post("/api/auth/logout", async (_req, reply) => {
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    reply.clearCookie(JUDGE_COOKIE, { path: "/" });
-    return { ok: true };
-  });
-
   // Judge sign-in with the access code from the submission README. Few tries, to stop guessing.
   const judgeTries = new Map<string, number[]>();
   app.post("/api/auth/judge", async (req, reply) => {
@@ -369,10 +343,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!body.success || !safeEqual(body.data.code.trim(), config.JUDGE_ACCESS_CODE)) {
       return reply.code(401).send({ error: "That code is not right. It is in the submission README." });
     }
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    reply.setCookie(JUDGE_COOKIE, signSession(judgeSecret, config.JUDGE_USER_ID), {
-      path: "/", httpOnly: true, secure: secureCookie, sameSite: "lax", maxAge: Math.floor(SESSION_TTL_MS / 1000),
-    });
+    await devices.issue(req, reply, config.JUDGE_USER_ID, true);
     return { ok: true };
   });
 
@@ -419,12 +390,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't be deleted" });
     const b = z.object({ confirm: z.literal("DELETE") }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Type DELETE to confirm" });
+    if (!devices.recent(req)) return reply.code(403).send({ error: verifyAgain, verifyWallet: true });
     if (wa) await wa.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "unlink before delete failed"));
     if (tg) await tg.disconnect(uid).catch((e) => app.log.warn({ err: String(e) }, "telegram unlink before delete failed"));
     await db.query("DELETE FROM users WHERE id = $1", [uid]);
-    liveUsers.delete(uid);
-    reply.clearCookie(SESSION_COOKIE, { path: "/" });
-    reply.clearCookie(JUDGE_COOKIE, { path: "/" });
+    devices.clear(reply);
     return { ok: true };
   });
 
@@ -450,6 +420,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const id = z.coerce.number().int().positive().safeParse(req.params.id);
     if (!id.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await ownWallet(uid, id.data))) return reply.code(404).send({ error: "Wallet not found" });
+    if (!devices.recent(req)) return reply.code(403).send({ error: verifyAgain, verifyWallet: true });
     // Your wallet is how you sign in, so the last one stays.
     const others = await db.query<{ enabled: boolean }>("SELECT enabled FROM wallets WHERE user_id = $1 AND id <> $2", [uid, id.data]);
     if (!others.rows.length) return reply.code(409).send({ error: "This is your only wallet. Link another one before removing it." });
@@ -536,9 +507,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const { rows } = await db.query<{ p: Record<string, boolean>; n: number }>(
-      "SELECT push_prefs AS p, (SELECT count(*)::int FROM push_subs WHERE user_id = $1) AS n FROM users WHERE id = $1", [uid]);
+      "SELECT push_prefs AS p, (SELECT count(*)::int FROM push_subs WHERE user_id = $1 AND session_id IN (SELECT id FROM device_sessions WHERE expires_at>now())) AS n FROM users WHERE id = $1", [uid]);
     const ep = typeof (req.query as { endpoint?: string }).endpoint === "string" ? (req.query as { endpoint: string }).endpoint : null;
-    const me = ep ? (await db.query<{ ok: Date | null; err: number | null }>("SELECT last_ok_at AS ok, last_error AS err FROM push_subs WHERE user_id = $1 AND endpoint = $2", [uid, ep])).rows[0] : undefined;
+    const me = ep ? (await db.query<{ ok: Date | null; err: number | null }>("SELECT last_ok_at AS ok, last_error AS err FROM push_subs WHERE user_id = $1 AND endpoint = $2 AND session_id=$3", [uid, ep, devices.sessionId(req)])).rows[0] : undefined;
     return { publicKey: pushKey(), prefs: rows[0]?.p ?? {}, devices: rows[0]?.n ?? 0, thisDevice: me ? { lastOkAt: me.ok, lastError: me.err } : null };
   });
   app.post("/api/push/subscribe", async (req, reply) => {
@@ -546,8 +517,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (uid == null) return;
     const b = z.object({ endpoint: z.string().url().max(1000).refine((u) => u.startsWith("https://")), keys: z.object({ p256dh: z.string().min(20).max(200), auth: z.string().min(8).max(100) }) }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "This browser's notification details look wrong" });
-    await db.query(`INSERT INTO push_subs (user_id, endpoint, p256dh, auth) VALUES ($1,$2,$3,$4)
-      ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`, [uid, b.data.endpoint, b.data.keys.p256dh, b.data.keys.auth]);
+    await db.query(`INSERT INTO push_subs (user_id, endpoint, p256dh, auth, session_id) VALUES ($1,$2,$3,$4,$5)
+      ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, session_id = EXCLUDED.session_id`, [uid, b.data.endpoint, b.data.keys.p256dh, b.data.keys.auth, devices.sessionId(req)]);
     return { ok: true };
   });
   app.post("/api/push/unsubscribe", async (req, reply) => {
@@ -563,7 +534,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (uid == null) return;
     // ?later=1: wait 15 seconds, so you can close Maces and check notifications arrive while it's closed.
     if ((req.query as { later?: string }).later) {
-      const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM push_subs WHERE user_id = $1", [uid]);
+      const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM push_subs WHERE user_id = $1 AND session_id IN (SELECT id FROM device_sessions WHERE expires_at>now())", [uid]);
       setTimeout(() => void pushNow([uid], "test", { title: "Maces", body: "Works with Maces closed too.", tag: "test", url: "/" }).catch(() => {}), 15_000).unref();
       return { devices: rows[0]?.n ?? 0, sent: rows[0]?.n ?? 0, failed: [], later: true };
     }
@@ -621,7 +592,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const sharing = new SharingService(db, sync);
   const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
-  await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser });
+  await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });

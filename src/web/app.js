@@ -19,6 +19,7 @@ const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.error === "Sign in first" && S.me) location.reload();
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
@@ -73,7 +74,7 @@ async function signOut() {
   const step = (path) => Promise.race([api("POST", path).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
   const leave = async (unlink) => {
     if (unlink) await Promise.all([S.wa?.status === "connected" ? step("/api/whatsapp/disconnect") : null, S.tg?.status === "connected" ? step("/api/telegram/disconnect") : null]);
-    await step("/api/auth/logout");
+    try { await api("POST", "/api/auth/logout"); } catch { toast("Could not sign out. Check your connection and try again."); closeModal(); return; }
     location.replace("/");
   };
   if (S.me?.judge || !linked.length) return leave(false);
@@ -416,7 +417,7 @@ async function signIn(w) {
   try { await linkWallet(w); await boot(); } catch (e) { $("ob-1-err").textContent = errText(e); }
 }
 // Connect a wallet and sign the Maces message. Signed in already, this adds the wallet to your account.
-async function linkWallet(w) {
+async function linkWallet(w, verifyOnly = false) {
   let address, sign;
   if (w.legacy) {
     const { publicKey } = await w.legacy.connect();
@@ -429,6 +430,7 @@ async function linkWallet(w) {
     address = account.address;
     sign = async (bytes) => (await w.features["solana:signMessage"].signMessage({ account, message: bytes }))[0].signature;
   }
+  if (verifyOnly && !S.me?.wallets.some((item) => item.address === address)) throw new Error("Choose a wallet already linked to this account.");
   const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
   const signature = await sign(new TextEncoder().encode(message));
   return { address, ...(await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) })) };
@@ -782,8 +784,9 @@ function notifySection(sec, row) {
   };
   (async () => {
     const sub = await pushSub().catch(() => null);
-    try { const r = await api("GET", "/api/push" + (sub ? "?endpoint=" + encodeURIComponent(sub.endpoint) : "")); prefs = r.prefs || {}; box.dataset.key = r.publicKey || ""; lastSent(r.thisDevice); } catch { /* shown as off */ }
-    main.checked = Notification.permission === "granted" && !!sub;
+    try { const r = await api("GET", "/api/push" + (sub ? "?endpoint=" + encodeURIComponent(sub.endpoint) : "")); prefs = r.prefs || {}; box.dataset.key = r.publicKey || ""; lastSent(r.thisDevice);
+      main.checked = Notification.permission === "granted" && !!sub && !!r.thisDevice;
+    } catch { main.checked = false; }
     drawKinds();
   })();
   main.addEventListener("change", async () => {
@@ -856,6 +859,10 @@ async function refreshList() {
 function startLive() {
   if (liveSrc || typeof EventSource === "undefined") return;
   liveSrc = new EventSource("/api/live");
+  liveSrc.addEventListener("session-ended", () => {
+    liveSrc?.close();
+    location.reload();
+  });
   liveSrc.onmessage = (ev) => {
     let e; try { e = JSON.parse(ev.data); } catch { return; }
     if (e.c === S.convoId) {
@@ -5250,6 +5257,7 @@ function walletList() {
         input.addEventListener("blur", () => { if (!input.disabled) save(); });
         t.replaceWith(input); input.focus(); input.select(); } }, icon("note", 15)),
       el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
+        if (!(await requireRecentWallet())) return;
         // Your only wallet is how you sign in: add the new one first, then remove this one.
         if (ws.length < 2) {
           if (await confirmBox({ title: "Add a wallet first", body: "This is your only wallet, and it's how you sign in to Maces. Add your new wallet, then come back and remove this one. Your calls, notes and settings stay.", ok: "Add a wallet" })) openAddWallet();
@@ -5258,11 +5266,11 @@ function walletList() {
         if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later. Your wallet app still lists Maces as connected: to remove it there too, open your wallet app's settings, then Connected apps (in Phantom: Settings, Connected apps).", ok: "Remove" }))) return;
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15))));
   });
-  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: openAddWallet }, icon("plus", 15), "Add a wallet"));
+  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet()) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
     el("span", { class: "muted small", text: ws.length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
-  const put = async (w, body) => { try { await api("PUT", "/api/pay/receiving", { walletId: w.id, ...body }); await reload(); } catch (e) { toast(errText(e)); await reload(); } };
+  const put = async (w, body) => { try { if (!(await requireRecentWallet())) { await reload(); return; } await api("PUT", "/api/pay/receiving", { walletId: w.id, ...body }); await reload(); } catch (e) { toast(errText(e)); await reload(); } };
   ws.forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `${walletName(w, i)} can receive payments`, checked: w.canReceive !== false, disabled: !!S.me?.judge,
       onchange: () => put(w, { canReceive: sw.checked }) });
@@ -5276,7 +5284,15 @@ function walletList() {
   box.append(rc);
   return box;
 }
-function openAddWallet() {
+async function requireRecentWallet() {
+  try {
+    if ((await api("GET", "/api/me/devices")).verified) return true;
+    openAddWallet(true);
+  } catch (e) { toast(errText(e)); }
+  return false;
+}
+function openAddWallet(mode) {
+  const verifyOnly = mode === true;
   const md = $("modal"); md.textContent = "";
   const err = el("p", { class: "err small", role: "alert" });
   const list = [...WALLETS.values()];
@@ -5285,18 +5301,26 @@ function openAddWallet() {
   const pick = async (w, btn) => {
     err.textContent = ""; btn.disabled = true;
     try {
-      const r = await linkWallet(w);
+      const r = await linkWallet(w, verifyOnly);
+      if (!r.added && liveSrc) {
+        liveSrc.close();
+        liveSrc = null;
+        startLive();
+      }
       S.me = await api("GET", "/api/me"); closeModal();
+      if (verifyOnly) { toast("Wallet verified. Repeat your change within five minutes."); openSettings("accounts"); return; }
       toast(r.added ? `Added ${short(r.address)}. Its coins join your portfolio after the first sync.` : `${short(r.address)} is already linked. Switch to another account in your wallet app to add a different one.`);
       openSettings("accounts");
     } catch (e) { err.textContent = errText(e); btn.disabled = false; }
   };
-  md.append(el("div", { class: "card aw" }, el("h2", { text: "Add a wallet" }),
+  md.append(el("div", { class: "card aw" }, el("h2", { text: verifyOnly ? "Verify your wallet" : "Add a wallet" }),
     el("ol", { class: "aw-steps" },
-      el("li", { text: "In your wallet app, switch to the account you want to add." }),
+      el("li", { text: verifyOnly ? "Use a wallet already linked to this account. After verification, repeat your change." : "In your wallet app, switch to the account you want to add." }),
       el("li", { text: "Pick the wallet below and approve the sign-in message. It costs nothing and sends no transaction." })),
     list.length ? el("div", { class: "aw-list" }, ...list.map((w) => { const b = el("button", { type: "button", class: "btn wallet-btn", onclick: () => pick(w, b) }, w.icon ? el("img", { src: w.icon, alt: "" }) : icon("wallet", 18), w.name); return b; }))
-      : el("p", { class: "muted small", text: "No Solana wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
+      : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
+        try { await api("POST", "/api/auth/logout"); location.replace("/"); } catch (e) { err.textContent = errText(e); }
+      } }) : el("p", { class: "muted small", text: "No Solana wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
     err, el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn", text: "Close", onclick: () => closeModal() }))));
   showDialog(md);
 }
@@ -7446,6 +7470,30 @@ async function openSettings(goTo = null) {
     ev.target.disabled = true; try { for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) await api("POST", `/api/wallets/${w.id}/sync`); toast("Wallets synced"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } });
   const pastBtn = el("button", { class: "btn small", text: "Look back", disabled: judge, onclick: async (ev) => {
     ev.target.disabled = true; try { let n = 0; for (const w of (S.me?.wallets || []).filter((x) => x.enabled !== false)) n += (await api("POST", `/api/wallets/${w.id}/backfill`)).added; toast(n + " past swaps added"); } catch (e) { toast(errText(e)); } ev.target.disabled = false; } });
+  const deviceList = el("div", { "aria-live": "polite" });
+  if (!judge) {
+    const loadDevices = async () => {
+      try {
+        const { devices } = await api("GET", "/api/me/devices");
+        deviceList.replaceChildren(...devices.map((d) => {
+          const label = (d.judge ? "Judge · " : "") + d.label;
+          const when = new Date(d.lastSeen).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+          const state = (d.current ? "This device" : "Last active " + when);
+          return row(label, [state, "Signed in " + new Date(d.signedIn).toLocaleString()], el("button", {
+            class: "btn small", text: "Sign out", "aria-label": "Sign out " + (d.current ? "this device" : label + " " + when),
+            onclick: async () => {
+              if (d.current) return signOut();
+              if (!(await confirmBox({ title: "Sign out " + label + "?", body: "WhatsApp and Telegram will stay linked.", ok: "Sign out" }))) return;
+              try { await api("DELETE", "/api/me/devices/" + d.id); toast("Device signed out"); }
+              catch (e) { toast(errText(e)); }
+              await loadDevices();
+            }
+          }));
+        }));
+      } catch { deviceList.replaceChildren(row("Couldn’t load devices", null, el("button", { class: "btn small", text: "Retry", onclick: loadDevices }))); }
+    };
+    void loadDevices();
+  }
   body.append(sec("accounts", "Accounts",
     walletList(),
     row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next check.", syncBtn),
@@ -7458,6 +7506,14 @@ async function openSettings(goTo = null) {
       S.tg.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; try { await api("POST", "/api/telegram/disconnect"); } catch (e) { return toast(errText(e)); } S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", disabled: judge, onclick: openLinkTg })) : "",
+    el("h4", { text: "Active devices" }),
+    judge ? row("This device", "Judge sessions last up to two hours.", el("button", { class: "btn small", text: "Sign out", onclick: signOut })) : deviceList,
+    judge ? "" : row("All devices", "Ends every Maces session, including this one. Chat apps stay linked.", el("button", {
+      class: "btn small", text: "Sign out all", onclick: async () => {
+        if (!(await confirmBox({ title: "Sign out everywhere?", body: "This signs you out of Maces on every device, including this one. WhatsApp and Telegram will stay linked.", ok: "Sign out all" }))) return;
+        try { await api("DELETE", "/api/me/devices/all"); location.replace("/"); } catch (e) { toast(errText(e)); }
+      }
+    })),
     judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))));
 
   // ---- About ----
@@ -7471,9 +7527,8 @@ async function openSettings(goTo = null) {
     el("p", { class: "set-nfa" }, el("b", { text: "Not financial advice." }))));
 
   // ---- Leaving: sign out, or delete everything ----
-  body.append(el("section", { class: "set-sec set-leave", "aria-label": "Sign out or delete your account" },
-    row("Sign out", "Your settings and calls stay.", el("button", { class: "btn small", text: "Sign out", onclick: signOut })),
-    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: deleteAccount })),
+  body.append(el("section", { class: "set-sec set-leave", "aria-label": "Account deletion" },
+    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: async () => { if (await requireRecentWallet()) deleteAccount(); } })),
     el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.

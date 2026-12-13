@@ -44,6 +44,7 @@ export class Push {
     const { rows } = await this.db.query<{ id: number; endpoint: string; p256dh: string; auth: string; preview: boolean }>(
       `SELECT s.id::int AS id, s.endpoint, s.p256dh, s.auth, COALESCE((u.push_prefs->>'preview')::boolean, true) AS preview
          FROM push_subs s JOIN users u ON u.id = s.user_id
+         JOIN device_sessions d ON d.id=s.session_id AND d.user_id=s.user_id AND d.expires_at>now()
         WHERE s.user_id = ANY($1::bigint[]) AND COALESCE((u.push_prefs->>$2)::boolean, true)`, [userIds, kind]);
     return Promise.all(rows.map(async (s) => {
       const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();

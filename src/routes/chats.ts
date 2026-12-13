@@ -28,6 +28,7 @@ interface Ctx {
   /** Leveraged positions shown in shared portfolios, as percent and leverage only. */
   perps?: JupiterPerps | null;
   appOrigin: string;
+  stillActive?: (req: FastifyRequest) => Promise<boolean>;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
 }
 
@@ -54,7 +55,13 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     res.write("retry: 3000\n\n");
     const off = onChange((e) => { if (follows.has(e.c)) res.write(`data: ${JSON.stringify(e)}\n\n`); });
     // A comment every 20s keeps proxies from closing a quiet connection.
-    const beat = setInterval(() => res.write(": ping\n\n"), 20_000);
+    const beat = setInterval(async () => {
+      if (ctx.stillActive && !(await ctx.stillActive(req).catch(() => false))) {
+        res.end("event: session-ended\ndata: {}\n\n");
+        return;
+      }
+      res.write(": ping\n\n");
+    }, 20_000);
     const refresh = setInterval(() => { readFollows().catch(() => {}); }, 60_000);
     req.raw.on("close", () => { off(); clearInterval(beat); clearInterval(refresh); tabClosed(uid); });
   });

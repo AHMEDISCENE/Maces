@@ -209,6 +209,8 @@ run("API end to end", () => {
     const ok = await app.inject({ method: "POST", url: "/api/auth/judge", payload: { code: "LONGTAIL-test-code" } });
     expect(ok.statusCode).toBe(200);
     const judge = String(ok.headers["set-cookie"]).match(/maces_judge=[^;]+/)![0];
+    expect(String(ok.headers["set-cookie"])).toContain("Max-Age=7200");
+    for (const url of ["/api/me/devices", "/api/telegram/chats"]) expect((await app.inject({ method: "GET", url, headers: { cookie: judge } })).statusCode).toBe(403);
     const me = await app.inject({ method: "GET", url: "/api/me", headers: { cookie: judge } });
     expect(me.json()).toMatchObject({ userId: 1, judge: true });
     expect((await app.inject({ method: "POST", url: `/api/wallets/${walletId}/sync`, headers: { cookie: judge } })).statusCode).toBe(403);
@@ -236,5 +238,45 @@ run("API end to end", () => {
     expect((await db.query("SELECT 1 FROM users WHERE id = $1", [uid])).rows).toHaveLength(0);
     expect((await db.query("SELECT 1 FROM wallets WHERE address = $1", [addr])).rows).toHaveLength(0);
     expect((await call("GET", "/api/me/prefs")).statusCode).toBe(401); // the old login stops working everywhere
+  });
+
+  it("revokes only owned sessions and requires a fresh linked wallet for sensitive changes", async () => {
+    const login = async (k: typeof kp, current = "") => {
+      const address = bs58.encode(k.publicKey);
+      const headers = { cookie: current };
+      const { nonce, message } = (await app.inject({ method: "POST", url: "/api/auth/nonce", headers, payload: { address } })).json();
+      const signature = bs58.encode(nacl.sign.detached(new TextEncoder().encode(message), k.secretKey));
+      const res = await app.inject({ method: "POST", url: "/api/auth/verify", headers, payload: { address, nonce, signature } });
+      expect(res.statusCode).toBe(200);
+      return String(res.headers["set-cookie"]).split(";")[0]!;
+    };
+    const get = (cookie: string, url = "/api/me") => app.inject({ method: "GET", url, headers: { cookie } });
+    const revoke = (cookie: string, id: string) => app.inject({ method: "DELETE", url: "/api/me/devices/" + id, headers: { cookie } });
+    const k = nacl.sign.keyPair();
+    const a = await login(k), b = await login(k);
+    const list = (await get(a, "/api/me/devices")).json();
+    expect(list.devices).toHaveLength(2);
+    expect(list.devices[0].current).toBe(true);
+    expect(JSON.stringify(list)).not.toContain("token");
+    expect((await revoke(cookie, list.devices[1].id)).statusCode).toBe(404);
+    expect((await get(b)).statusCode).toBe(200);
+    expect((await revoke(a, list.devices[1].id)).statusCode).toBe(200);
+    expect((await get(b)).statusCode).toBe(401);
+    await db.query("UPDATE device_sessions SET created_at=now()-interval '10 minutes' WHERE id=$1", [list.devices[0].id]);
+    expect((await app.inject({ method: "DELETE", url: "/api/me", headers: { cookie: a }, payload: { confirm: "DELETE" } })).statusCode).toBe(403);
+    expect((await app.inject({ method: "PUT", url: "/api/pay/receiving", headers: { cookie: a }, payload: {} })).statusCode).toBe(403);
+    const c = await login(k, a);
+    expect((await get(a)).statusCode).toBe(401);
+    expect((await get(c, "/api/me/devices")).json().verified).toBe(true);
+    const endpoint = "https://example.test/device";
+    expect((await app.inject({ method: "POST", url: "/api/push/subscribe", headers: { cookie: c },
+      payload: { endpoint, keys: { p256dh: "a".repeat(32), auth: "b".repeat(16) } } })).statusCode).toBe(200);
+    const d = await login(k);
+    expect((await revoke(c, "all")).statusCode).toBe(200);
+    expect((await db.query("SELECT id FROM push_subs WHERE endpoint=$1", [endpoint])).rowCount).toBe(0);
+    for (const token of [c, d]) expect((await get(token)).statusCode).toBe(401);
+    const e = await login(k);
+    await app.inject({ method: "POST", url: "/api/auth/logout", headers: { cookie: e } });
+    expect((await get(e)).statusCode).toBe(401);
   });
 });
