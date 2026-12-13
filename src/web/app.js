@@ -3355,6 +3355,12 @@ function closeSwipe(card) {
   card.classList.remove("swiped"); card.style.transition = `transform .3s ${PIN_EASE}`; card.style.transform = "";
   card.parentElement?.classList.remove("swiping");
 }
+function showFoldedToast() {
+  toast("Pinned calls folded", { label: "Show", onClick: () => setPinsHidden(false) });
+  const marker = icon("pin", 16);
+  marker.classList.add("folded-pin");
+  $("toast").prepend(marker);
+}
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
 function renderPinBar() {
   const bar = $("pin-bar"); const order = pinOrder();
@@ -3450,7 +3456,7 @@ function wireTop(stack) {
     if (axis === "y" && dy < -28 && pinOrder().length > 1) { top.style.opacity = ""; nextPin(); return; }
     if (axis === "y" && rawY > 56) {
       stack.style.transition = `opacity .2s ease, transform .24s ${PIN_EASE}`; stack.style.opacity = "0"; stack.style.transform = "translateY(10px) scale(.96)";
-      setTimeout(() => { setPinsHidden(true); toast("Pinned calls folded. Tap “Show” to bring them back."); }, 200);
+      setTimeout(() => { setPinsHidden(true); showFoldedToast(); }, 200);
       return;
     }
     top.style.transition = `transform .34s ${PIN_EASE}, opacity .2s ease`;

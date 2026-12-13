@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- Only the folded calls notice uses a compact themed Show action. Verified locally with sample data at 320, 390 and 1280px. Physical phone check pending.
+
 - Added one-shot payment and swap checks, toast transitions, copy feedback, search clear, payment amount validation shake, reactions, unread and streak feedback, shared avatar hover and Explore loading placeholders. Local sample checks at 320, 390 and 1280px, including reduced motion. No live payment or swap tested.
 
 - Phone wallet sign-in refreshes stale links and offers a clean retry for expired attempts. Payment requests can open while recipients load and show a way back to followed chats if the selected chat is unavailable. Signed-in device verification is pending.

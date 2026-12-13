@@ -4065,3 +4065,24 @@ body[data-me="1"][data-ov="all"] .me-full { padding-bottom: 80vh; }
   .members tr.click .nm .av { transition: translate .2s ease-out; }
   .members tr.click:hover .nm .av { translate: 0 -2px; }
 }
+
+/* Folded calls: leave room for the chat jump button beside the notice. */
+.toast:has(> .folded-pin) {
+  width: max-content; max-width: min(360px, 100vw - 88px); gap: 9px;
+  padding: 5px 6px 5px 14px; border-radius: 16px; border: 1px solid var(--t-line);
+  background: var(--t-surface); color: var(--t-ink); box-shadow: 0 6px 20px rgba(8,20,36,.22);
+  font-size: 14px; line-height: 1.3; font-weight: 600;
+}
+.toast > .folded-pin { flex: none; color: var(--t-muted); }
+.toast:has(> .folded-pin) .toast-act {
+  flex: none; min-height: 40px; padding: 0 13px; border-radius: 11px;
+  text-decoration: none; background: var(--t-accent); color: var(--t-accent-ink);
+}
+@media (max-width: 640px) {
+  body:has(#chat-jump:not([hidden])) .toast:has(> .folded-pin) {
+    left: 18px; right: 70px; margin-inline: auto; transform: none;
+  }
+}
+@media (max-width: 340px) {
+  .toast > .folded-pin { display: none; }
+}
