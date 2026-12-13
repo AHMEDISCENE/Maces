@@ -4086,3 +4086,17 @@ body[data-me="1"][data-ov="all"] .me-full { padding-bottom: 80vh; }
 @media (max-width: 340px) {
   .toast > .folded-pin { display: none; }
 }
+
+/* After Hours uses light accents on dark surfaces in both chat apps. */
+[data-theme="night"] :is(.drawer.wa-link .note, .onb-card .note, .wa-boxes b) {
+  background: var(--t-tint);
+  color: var(--t-ink);
+}
+[data-theme="night"] .wa-si { color: var(--t-accent); }
+[data-theme="night"] .onb-art p { color: var(--t-accent-ink); }
+[data-theme="night"] :is(.steps li.now .dot, .wa-n, .me-chip.on, .jump-count, .chart-pin.long b, .judge-go, .judge-bar, .jb-btn, .jb-out) {
+  color: var(--t-accent-ink);
+}
+[data-theme="night"] .judge-card { background: var(--card); color: var(--ink); }
+[data-theme="night"] .judge-ticks li::before { color: var(--ok); }
+[data-theme="night"] .jb-btn img { filter: none; }

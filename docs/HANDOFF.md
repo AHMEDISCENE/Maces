@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+- After Hours only: restored contrast for account-linking and setup notes, pairing codes and steps, portfolio filters, unread counts, long chart pins and Judge view. Checked sample states in Chrome at 390 and 1280px. No live account linking.
+
 - Only the folded calls notice uses a compact themed Show action. Verified locally with sample data at 320, 390 and 1280px. Physical phone check pending.
 
 - Added one-shot payment and swap checks, toast transitions, copy feedback, search clear, payment amount validation shake, reactions, unread and streak feedback, shared avatar hover and Explore loading placeholders. Local sample checks at 320, 390 and 1280px, including reduced motion. No live payment or swap tested.
