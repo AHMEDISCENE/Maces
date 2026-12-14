@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+14 Dec 2026: Share PNG uses the linked WhatsApp nickname and chosen Maces avatar or WhatsApp photo. Taller chart layout on phones. Migration 038 adds dated top-ten ranks for sale reports and alerts, plus cached 30-day price backfills on report reads for known related mints. 222 tests passed locally. Live provider coverage remains unverified.
+
 14 Dec 2026: Overview chat search and platform icons, chart caller photos and tap details, 1M/1Y price history. Unknown honeypot results no longer count as clear. On-demand sales sample matches current top 10 addresses and Jupiter developer against CoinGecko sales. Live API coverage unverified. Personal alerts sample up to four distinct held mints per cycle on rotation, using the background budget. Migration 037 stores per-user scan times and public token performance. Verified links require documented evidence. History starts with observations, no backfill.
 
 - 13 Dec 2026. Removed the usage API and credit counts in Settings. Server-side metering still enforces budgets. HTTP and worker logs omit diagnostic payloads. Existing logs and external infrastructure logging have not been inspected or erased. No live wallet sign-in tested.

@@ -1561,10 +1561,11 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
   .hl-sw { width: 44px; height: 44px; }
 }
 /* Share dialog */
-.share-card { width: min(640px, calc(100vw - 32px)); }
+.modal .card.share-card { border-radius: var(--mr-panel, 18px); }
+@media (max-width: 520px) { .modal .card.share-card { padding: 16px; max-height: 90dvh; overflow-y: auto; } }
 .share-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .share-top h2 { margin: 0; }
-.share-img { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 12px 0 14px; border-radius: var(--r-m); border: 1px solid var(--border); }
+.share-img { display: block; width: 100%; height: auto; margin: 12px 0 14px; border-radius: var(--r-m); border: 1px solid var(--border); }
 .share-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .share-acts .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; text-decoration: none; }
 .share-x { background: #0f1419; color: #fff; border-color: #0f1419; }

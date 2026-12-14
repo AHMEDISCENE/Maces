@@ -350,12 +350,13 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       "SELECT w.id::int AS id, w.network, w.address, w.label, w.enabled, w.can_receive AS \"canReceive\", (u.receive_wallet_id = w.id) IS TRUE AS \"isDefault\", w.linked_at, w.last_synced_at FROM wallets w JOIN users u ON u.id = w.user_id WHERE w.user_id = $1 ORDER BY w.id",
       [uid],
     );
-    const u = await db.query<{ display_name: string | null; avatar: string | null; pn_jid: string | null; lid_jid: string | null; platform: string | null }>(
-      `SELECT u.display_name, u.avatar, ci.pn_jid, ci.lid_jid, ci.platform FROM users u
-       LEFT JOIN LATERAL (SELECT pn_jid, lid_jid, platform FROM chat_identities WHERE user_id = u.id ORDER BY platform = 'whatsapp' DESC LIMIT 1) ci ON true WHERE u.id = $1 LIMIT 1`, [uid]);
+    const u = await db.query<{ display_name: string | null; avatar: string | null; wa_name: string | null; pn_jid: string | null; lid_jid: string | null; platform: string | null }>(
+      `SELECT u.display_name, u.avatar, ci.display_name AS wa_name, ci.pn_jid, ci.lid_jid, ci.platform FROM users u
+       LEFT JOIN LATERAL (SELECT pn_jid, lid_jid, platform, display_name FROM chat_identities WHERE user_id = u.id ORDER BY platform = 'whatsapp' DESC LIMIT 1) ci ON true WHERE u.id = $1 LIMIT 1`, [uid]);
     const r = u.rows[0];
     return {
       userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
+      waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
     };

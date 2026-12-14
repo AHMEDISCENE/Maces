@@ -1,3 +1,4 @@
+import { backfill } from "./backfill.js";
 import { transferCheck } from "./transfer-check.js";
 import { history, observe } from "./observations.js";
 import { recentSales } from "./sales.js";
@@ -175,7 +176,18 @@ export class MarketService {
     this.limit(userId);
     const hit = this.salesCache.get(mint);
     if (!hit || hit.until <= this.now()) {
-      const data = recentSales(this.cg, mint, this.jupiter?.developer?.(mint) ?? Promise.resolve(null), this.now());
+      const data = recentSales(this.cg, mint, this.jupiter?.developer?.(mint) ?? Promise.resolve(null), this.now(), this.db).then(async sample => {
+        // A rate-limited history request must not hold up the sales report.
+        // Its lease and cached result survive this short wait.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            backfill(this.db, this.cg, mint, sample),
+            new Promise<void>(resolve => { timer = setTimeout(resolve, 1800); }),
+          ]);
+        } finally { clearTimeout(timer); }
+        return sample;
+      });
       if (this.salesCache.size >= 256) this.salesCache.delete(this.salesCache.keys().next().value!);
       this.salesCache.set(mint, { until: this.now() + 60_000, data });
     }

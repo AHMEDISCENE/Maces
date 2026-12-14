@@ -280,7 +280,7 @@ export class AlertService {
     for (const mint of [...mints.slice(start), ...mints.slice(0, start)].slice(0, 4)) {
       this.previousMint = mint;
       const people = holdings.filter(w => w.address === mint);
-      const sample = await recentSales(this.cg, mint, this.developer?.(mint) ?? Promise.resolve(null), now.getTime())
+      const sample = await recentSales(this.cg, mint, this.developer?.(mint) ?? Promise.resolve(null), now.getTime(), this.db)
         .catch(() => null);
       if (!sample) continue;
       await observe(this.db, mint, sample, prices[mint]);
@@ -302,7 +302,7 @@ export class AlertService {
            AND EXISTS (SELECT 1 FROM alert_settings WHERE user_id=$1 AND enabled) RETURNING user_id`, args);
         if (!claim.rowCount) continue;
         const example = sales.find(m => m.developer) ?? sales[0]!;
-        const who = example.developer ? "Developer wallet" : "Current holder #" + example.rank;
+        const who = example.developer ? "Developer wallet" : (example.previousRank ? "Previously ranked holder #" : "Current holder #") + example.rank;
         const amount = example.usd ? " worth $" + example.usd.toLocaleString("en-US", {maximumFractionDigits: 2}) : "";
         const body = "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
           new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample. Data by CoinGecko and Jupiter.";

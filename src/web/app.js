@@ -4240,7 +4240,7 @@ async function openHoldings(m) {
           : el("div", { class: "pnl-big" }, el("b", { class: "muted", text: h === null ? "…" : "—" }))),
       el("div", { class: "pnl-acts" },
         el("button", { type: "button", class: "btn pnl-share", title: "Quote this portfolio in the chat, percent only", onclick: () => quotePortfolio(m, p, h) }, icon("quote", 16), "Quote"),
-        m.isYou && h && h.multiple != null ? el("button", { type: "button", class: "btn pnl-share", onclick: () => openShareCard(m, h) }, icon("share", 16), "Share") : ""));
+        m.isYou && h && h.multiple != null ? el("button", { type: "button", class: "btn pnl-share", onclick: () => openShareCard(h) }, icon("share", 16), "Share") : ""));
     hero.append(top, seg, h ? pnlChart(h.points) : el("div", { class: "pnl-chart pnl-wait", "aria-hidden": "true" }),
       el("div", { class: "pnl-sub" },
         el("span", {}, "Value ", el("b", { text: usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }) })),
@@ -4320,48 +4320,121 @@ async function openHoldings(m) {
   body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by CoinGecko, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
 }
 
-// ---- Share card: multiples only, never dollar amounts ----
-function drawShareCard(h, name) {
-  const W = 1200, H = 675, c = document.createElement("canvas"); c.width = W; c.height = H;
-  const g = c.getContext("2d");
-  const up = Number(h.multiple) >= 1;
-  const ink = "#0f1b2a", paper = "#f3efe6", accent = up ? "#0a8f5a" : "#c8362e";
-  g.fillStyle = paper; g.fillRect(0, 0, W, H);
-  // grain
-  for (let i = 0; i < 9000; i++) { g.fillStyle = `rgba(15,27,42,${Math.random() * 0.05})`; g.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4); }
-  const font = (w, s) => `${w} ${s}px Inter, "Helvetica Neue", Arial, sans-serif`;
-  g.fillStyle = ink; g.font = font(700, 26); g.textBaseline = "alphabetic";
-  g.fillText(`${(name || "MY").toUpperCase()} · SOLANA P&L · ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) }).toUpperCase()}`, 72, 92);
-  // The multiple, sized to leave room for the line on its right
-  let fs = 250; g.font = font(900, fs);
-  while (g.measureText(mult(h.multiple)).width > 560 && fs > 120) { fs -= 10; g.font = font(900, fs); }
-  const mw = g.measureText(mult(h.multiple)).width;
-  g.fillStyle = accent; g.fillText(mult(h.multiple), 62, 340);
-  // chart
-  const vals = h.points.map((p) => Number(p.v));
-  if (vals.length > 1) {
-    const x0 = Math.max(640, 62 + mw + 50), y0 = 150, cw = W - 72 - x0, ch = 220; const hi = Math.max(...vals), lo = Math.min(...vals), span = hi - lo || 1;
-    g.beginPath(); vals.forEach((v, i) => { const x = x0 + (i / (vals.length - 1)) * cw, y = y0 + ch * (1 - (v - lo) / span); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.lineWidth = 6; g.lineJoin = "round"; g.strokeStyle = accent; g.stroke();
-    g.lineTo(x0 + cw, y0 + ch + 30); g.lineTo(x0, y0 + ch + 30); g.closePath(); g.globalAlpha = 0.14; g.fillStyle = accent; g.fill(); g.globalAlpha = 1;
+// Only the linked WhatsApp nickname is eligible. Account labels can contain phone numbers.
+async function shareProfile(me) {
+  const nick = (me?.waNickname || "").trim().replace(/\s+/g, " ");
+  const name = !nick || /@|[1-9A-HJ-NP-Za-km-z]{32,}|(?:\d[\s()+.-]*){7}/.test(nick) ? "My portfolio" : nick;
+  for (const src of [me?.avatar && me.pic, me?.waPic]) {
+    if (!src || !/^\/(?:assets\/av\/|api\/wa-pic\/)/.test(src)) continue;
+    const photo = new Image();
+    photo.src = src;
+    let timeout;
+    try {
+      const ready = await Promise.race([photo.decode().then(() => true),
+        new Promise(resolve => { timeout = setTimeout(() => resolve(false), 1800); })]);
+      if (ready && photo.naturalWidth) return { name, photo };
+    } catch { /* Private or missing picture. */ }
+    finally { clearTimeout(timeout); }
   }
-  g.fillStyle = ink; g.fillRect(72, 420, W - 144, 3);
-  const cols = [
-    ["BEST COIN", h.best ? `${h.best.symbol} ${mult(h.best.multiple)}` : "—"],
-    ["GREEN DAYS IN A ROW", String(h.streak.current)],
-    ["WIN RATE", h.winRate ? `${h.winRate.pct}%` : "—"],
+  return { name, photo: null };
+}
+function drawShareCard(h, { name, photo }) {
+  const mobile = matchMedia("(max-width: 520px)").matches;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200; canvas.height = mobile ? 1050 : 675;
+  const g = canvas.getContext("2d");
+  const white = "#f5f9ff", soft = "#b5c9df", mint = "#71e4cf";
+  const multiple = num(h.multiple);
+  const accent = multiple == null || multiple === 1 ? soft : multiple > 1 ? mint : "#ff998c";
+  const period = rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) });
+  function text(value, x, y, width, size, weight, color, right = false) {
+    do { g.font = weight + " " + size-- + "px Inter, Arial, sans-serif"; }
+    while (g.measureText(value).width > width && size > 25);
+    g.fillStyle = color;
+    g.textAlign = right ? "right" : "left";
+    g.fillText(value, x, y, width);
+  }
+  const bg = g.createLinearGradient(0, 0, 1100, 675);
+  bg.addColorStop(0, "#102941"); bg.addColorStop(0.62, "#0c1b32"); bg.addColorStop(1, "#102c3b");
+  g.fillStyle = bg; g.fillRect(0, 0, 1200, canvas.height);
+  const logo = document.querySelector("#maces-logo path")?.getAttribute("d");
+  if (logo) {
+    g.save(); g.translate(55, 44); g.scale(0.32, 0.32);
+    g.fillStyle = white; g.fill(new Path2D(logo), "evenodd"); g.restore();
+  } else text("Maces", 56, 89, 220, 50, 900, white);
+  text((mobile ? "" : "Solana P&L  ·  ") + period[0].toUpperCase() + period.slice(1), 1144, 85, 805, mobile ? 44 : 35, 600, soft, true);
+  const radius = mobile ? 62 : 36, cy = mobile ? 240 : 187;
+  g.save();
+  g.beginPath(); g.arc(56 + radius, cy, radius, 0, 2 * Math.PI); g.clip();
+  if (photo) {
+    const side = Math.min(photo.naturalWidth, photo.naturalHeight);
+    g.drawImage(photo, (photo.naturalWidth-side)/2, (photo.naturalHeight-side)/2, side, side, 56, cy-radius, 2*radius, 2*radius);
+  } else {
+    g.fillStyle = mint; g.fill();
+    g.fillStyle = "#102941"; g.textAlign = "center"; g.font = "700 " + radius + "px Inter, sans-serif";
+    g.fillText(Array.from(name)[0].toUpperCase(), 56+radius, cy+radius*0.35, radius*1.6);
+  }
+  g.restore();
+  const label = Array.from(name);
+  text(label.length > 19 ? label.slice(0,18).join("") + "…" : name, mobile ? 207 : 148, mobile ? 232 : 201, mobile ? 505 : 410, mobile ? 57 : 41, 700, white);
+  if (mobile) text("Solana P&L", 207, 293, 440, 43, 500, soft);
+  if (mobile) text(mult(h.multiple), 1144, 287, 395, 145, 850, white, true);
+  else text(mult(h.multiple), 48, 385, 490, 173, 850, white);
+
+  const values = h.points.map(p => num(p.v)).filter(Number.isFinite);
+  if (values.length > 1) {
+    const low = Math.min(...values), high = Math.max(...values);
+    const span = Math.max(high - low, Math.abs(high) * 0.001, Number.EPSILON);
+    const left = mobile ? 64 : 594, right = 1136, mid = mobile ? 510 : 265;
+    const half = mobile ? 132 : 97, base = mid + half + 48;
+    g.save();
+    g.strokeStyle = "#ffffff26"; g.lineWidth = 2; g.setLineDash([6, 10]);
+    for (const y of [mid-half, mid, mid+half]) {
+      g.beginPath(); g.moveTo(left, y); g.lineTo(right, y); g.stroke();
+    }
+    g.setLineDash([]);
+    const line = new Path2D();
+    let end;
+    values.forEach((v, i) => {
+      const x = left + (right - left) * i / (values.length - 1);
+      end = mid - 2 * half * (v - (high + low) / 2) / span;
+      if (i) line.lineTo(x, end); else line.moveTo(x, end);
+    });
+    const area = new Path2D(line);
+    area.lineTo(right, base); area.lineTo(left, base); area.closePath();
+    const fade = g.createLinearGradient(0, mid-half, 0, base);
+    fade.addColorStop(0, accent + "59"); fade.addColorStop(1, accent + "00");
+    g.fillStyle = fade; g.fill(area);
+    g.strokeStyle = accent; g.lineWidth = 8; g.lineJoin = g.lineCap = "round"; g.stroke(line);
+    for (const radius of [20, 10]) {
+      g.fillStyle = radius === 20 ? accent + "40" : accent;
+      g.beginPath(); g.arc(right, end, radius, 0, 2 * Math.PI); g.fill();
+    }
+    g.restore();
+  } else text("Chart unavailable", mobile ? 56 : 620, mobile ? 500 : 275, 500, 34, 500, soft);
+  const offset = mobile ? 290 : 0;
+  g.fillStyle = "#ffffff20"; g.fillRect(56, offset + 434, 1088, 2);
+  const stats = [
+    ["Best coin", h.best ? h.best.symbol + " " + mult(h.best.multiple) : "—", 56, 388],
+    ["Green streak", h.streak.current + (h.streak.current === 1 ? " day" : " days"), 490, 300],
+    ["Win rate", h.winRate ? h.winRate.pct + "%" : "—", 886, 256],
   ];
-  cols.forEach(([k, v], i) => { const x = 72 + i * 360; g.font = font(700, 22); g.fillStyle = "rgba(15,27,42,.6)"; g.fillText(k, x, 478); g.font = font(800, 54); g.fillStyle = ink; g.fillText(v.length > 14 ? v.slice(0, 13) + "…" : v, x, 545); });
-  g.font = font(900, 34); g.fillStyle = ink; g.fillText("MACES", 72, 625);
-  const lw = g.measureText("MACES").width;
-  g.font = font(500, 22); g.fillStyle = "rgba(15,27,42,.6)"; g.fillText(location.host + " · not financial advice", 72 + lw + 18, 624);
-  return c;
+  for (const [label, value, x, width] of stats) {
+    text(label, x, offset + (mobile ? 515 : 492), width, mobile ? 44 : 34, 500, soft);
+    text(value, x, offset + (mobile ? 593 : 558), width, mobile ? 62 : 52, 750, white);
+  }
+  text(location.host, 56, canvas.height - 48, 660, mobile ? 36 : 28, 600, mint);
+  text("Not financial advice", 1144, canvas.height - 48, 415, mobile ? 36 : 28, 500, soft, true);
+  return canvas;
 }
 function shareText(h) {
   return `${mult(h.multiple)} on my Solana bag, ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) })}${h.best ? `. Best coin: ${h.best.symbol} ${mult(h.best.multiple)}` : ""}. Tracked with Maces ${location.origin}`;
 }
-async function openShareCard(m, h) {
-  const canvas = drawShareCard(h, (m.name || "").split(" ")[0]);
+async function openShareCard(h) {
+  const me = S.me;
+  const profile = await shareProfile(me);
+  if (S.me !== me) return;
+  const canvas = drawShareCard(h, profile);
   const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
   const file = new File([blob], "maces-pnl.png", { type: "image/png" });
   const text = shareText(h);
@@ -4372,7 +4445,7 @@ async function openShareCard(m, h) {
   };
   const m2 = $("modal"); m2.textContent = "";
   const box = el("div", { class: "card share-card" }); m2.append(box);
-  box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "Multiples only, like 1.35x. No dollar amounts, no wallet address.")), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
+  box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "This image includes your WhatsApp nickname and your Maces or WhatsApp picture when available. It excludes dollar balances and wallet addresses.")), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
     el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) })}` }),
     el("div", { class: "share-acts" },
       el("button", { type: "button", class: "btn share-x", onclick: async () => {
@@ -5011,17 +5084,17 @@ async function showToken(box, address, focus, { explore = false } = {}) {
       const data = await api("GET", "/api/market/tokens/" + address + "/sales");
       sales.replaceChildren(el("p", { text: "Last 24h · " + data.sales + " sales in " + data.tradeCount + " sampled trades · " + data.sellers + " identified wallets. Past sales do not guarantee you can sell." }));
       if (!data.developerKnown) sales.append(el("p", { text: "Developer wallet unavailable." }));
-      if (!data.holdersKnown) sales.append(el("p", { text: "Top holder data unavailable." }));
+      if (!data.holdersKnown) sales.append(el("p", { text: "Current top holder data unavailable." }));
       if (!data.matches.length && (data.developerKnown || data.holdersKnown)) sales.append(el("p", { text: "No matching sales in this sample." }));
       for (const m of data.matches.slice(0, 5)) sales.append(el("div", { class: "mk-ck" },
-        el("span", { text: (m.developer ? "Developer" : "Holder #" + m.rank) + " sold" + (m.usd ? " " + money(m.usd) : "") }),
+        el("span", { text: (m.developer ? "Developer" : (m.previousRank ? "Previously ranked #" : "Holder #") + m.rank) + " sold" + (m.usd ? " " + money(m.usd) : "") }),
         el("time", { text: new Date(m.at).toLocaleString() })));
       const groups = { creator: "Same developer", linked: "Verified linked developers", holder: "Same top holders" };
       sales.append(el("h4", { text: "Prior token performance" }));
       for (const row of data.history || []) sales.append(el("div", { class: "mk-ck" },
         el("span", { text: groups[row.category] }), el("span", { text: row.score == null ? "Insufficient history" : row.score + "% up · " + row.up + "/" + row.total })));
-      sales.append(el("p", { text: "Share of other tokens above their first observed price after 30 days. Requires 3 measured tokens per group. Holder overlap does not prove common ownership." }));
-      sales.append(el("small", { text: "CoinGecko trades and current holders · Jupiter developer data · " + new Date(data.sampledAt).toLocaleTimeString() }));
+      sales.append(el("p", { text: "Share of other tokens up after 30 days, from first observation or the earliest available daily close in the past year. Requires 3 measured tokens per group. Holder overlap does not prove common ownership or when someone held a token." }));
+      sales.append(el("small", { text: "CoinGecko trades and top 10 wallets seen now or within 24h before a sale · Jupiter developer data · " + new Date(data.sampledAt).toLocaleTimeString() }));
     } catch { sales.textContent = "Recent sales are unavailable. Try again later."; }
     finally { inspect.disabled = false; }
   } });

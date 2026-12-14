@@ -25,11 +25,13 @@ export async function history(db: Db, mint: string, sample: Sample) {
       UNION ALL SELECT 'linked', wallet FROM verified_market_links WHERE creator=$2
       UNION ALL SELECT 'holder', unnest($3::text[])
     ), prior AS (
-      SELECT DISTINCT ON (category, o.mint) category, o.mint, later_price > initial_price AS gain
+      SELECT DISTINCT ON (category, o.mint) category, o.mint,
+        CASE WHEN measured_at IS NOT NULL THEN later_price > initial_price ELSE b.end_price > b.start_price END AS gain
       FROM groups g JOIN market_observations o USING(wallet)
-      WHERE o.mint <> $1 AND o.measured_at IS NOT NULL
+      LEFT JOIN market_backfill b ON b.mint=o.mint
+      WHERE o.mint <> $1 AND (o.measured_at IS NOT NULL OR b.end_price IS NOT NULL)
         AND o.role = CASE WHEN category='holder' THEN 'holder' ELSE 'creator' END
-      ORDER BY category, o.mint, first_seen, o.wallet
+      ORDER BY category, o.mint, (o.measured_at IS NULL), first_seen, o.wallet
     )
     SELECT category, count(*)::int AS total, count(*) FILTER (WHERE gain)::int AS up FROM prior GROUP BY category`,
     [mint, sample.developer, sample.holders.filter(w => w !== sample.developer)]);

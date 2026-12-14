@@ -1,3 +1,5 @@
+import { recentSales } from "./market/sales.js";
+import { backfill, pricePair } from "./market/backfill.js";
 import { observe, history } from "./market/observations.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AlertService } from "./alerts/service.js";
@@ -24,12 +26,13 @@ run("personal alerts", () => {
   let freeze: "yes" | "no" = "no";
   const sent: { to: string; body: string }[] = [];
   let tokenInfoCalls = 0;
+  let exited = false;
   let saleAt: Date | null = null;
 
   const fakeCg = (async (input: URL | string) => {
     const u = new URL(String(input));
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
-    if (saleAt && u.pathname.endsWith("/top_holders")) return json({ data: { attributes: { holders: [{ address: WSOL, rank: 2 }] } } });
+    if (saleAt && u.pathname.endsWith("/top_holders")) return json({ data: { attributes: { holders: exited ? [] : [{ address: WSOL, rank: 2 }] } } });
     if (saleAt && u.pathname.endsWith("/trades")) return json({ data: [{ attributes: { kind: "sell", from_token_address: WIF, to_token_address: WSOL,
       tx_from_address: WSOL, tx_hash: "sample", block_timestamp: saleAt.toISOString(), volume_in_usd: "50" } }] });
     if (u.pathname.includes("/token_price/")) {
@@ -179,11 +182,56 @@ run("personal alerts", () => {
     expect(count()).toBe(1);
     await alerts.runOnce();
     expect(count()).toBe(1);
+    exited = true;
+    now = new Date(now.getTime() + 7200_000);
+    saleAt = new Date(now.getTime() - 60_000);
+    await alerts.runOnce();
+    await alerts.runOnce();
+    expect(sent.filter(m => m.body.includes("Previously ranked holder #2 sold"))).toHaveLength(1);
     await alerts.updateSettings(uid, { enabled: false });
+    exited = false;
     now = new Date(now.getTime() + 7200_000);
     saleAt = new Date(now.getTime() - 60_000);
     await alerts.runOnce();
     expect(count()).toBe(1);
+  });
+
+  it("ignores ranks older than 24 hours before a sale and ranks first seen after it", async () => {
+    const cg = new CoinGecko({ apiKey: "", fetchImpl: fakeCg });
+    const time = now.getTime() + 3 * 86400000;
+    saleAt = new Date(time - 60000);
+    exited = true;
+    await db.query("INSERT INTO market_ranks(mint,wallet,rank,observed_at) VALUES ($1,$2,3,$3),($1,$2,2,$4)",
+      [WIF, WSOL, new Date(time - 26 * 3600000), new Date(time - 30000)]);
+    const report = await recentSales(cg, WIF, Promise.resolve(null), time, db);
+    expect(report.sales).toBe(1);
+    expect(report.matches).toEqual([]);
+    exited = false;
+    saleAt = null;
+  });
+
+  it("backfills exact daily closes once per related mint and excludes missing days and unrelated wallets", async () => {
+    const wallet = "F".repeat(44), other = "G".repeat(44);
+    const data = { developer: wallet, holders: [other], sampledAt: now.getTime(), matches: [], developerKnown: true,
+      holdersKnown: true, tradeCount: 0, sales: 0, sellers: 0 };
+    const tokens = ["H","J","K","L"].map(c => c.repeat(44));
+    for (const mint of tokens) await observe(db, mint, data, "100");
+    const start = Math.floor(now.getTime()/86400000)*86400 - 40*86400;
+    let requests = 0;
+    const cg = new CoinGecko({apiKey:"", fetchImpl: async input => {
+      requests++;
+      const path = new URL(String(input)).pathname;
+      const index = tokens.findIndex(t => path.endsWith(t+"/ohlcv/day"));
+      if (index < 0 || index === 3) throw Error("Unexpected mint");
+      return Response.json({data:{attributes:{ohlcv_list:[
+        [start + 30*86400,0,0,0,index ? 2 : 0.5,2],[start,0,0,0,1,1]
+      ]}}});
+    }});
+    await Promise.all([1,2].map(() => backfill(db,cg,tokens[3]!,data)));
+    expect(requests).toBe(3);
+    expect((await history(db,tokens[3]!,data)).map(r=>r.score)).toEqual([67,null,67]);
+    expect(pricePair([[start,0,0,0,1],[start+29*86400,0,0,0,2]], now.getTime())).toBeUndefined();
+    expect(pricePair([[start,0,0,0,1],[start+30*86400,0,0,0,2]], (start+30*86400)*1000)).toBeUndefined();
   });
 
   it("requires measured prior tokens and separates creators, verified links and top holders", async () => {

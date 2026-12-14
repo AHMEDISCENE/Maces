@@ -1,3 +1,4 @@
+import type { Db } from "../db/pool.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import { z } from "zod";
 
@@ -12,7 +13,7 @@ const trades = z.object({ data: z.array(z.object({ attributes: z.object({
 }) })) });
 
 // Only the token being sold counts. A swap into this mint is not an exit.
-export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<string | null>, now: number) {
+export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<string | null>, now: number, db?: Db) {
   const path = "/onchain/networks/solana/tokens/" + mint;
   const [recent, top, dev] = await Promise.all([
     cg.get("token_trades", path + "/trades").then(r => trades.parse(r).data),
@@ -20,6 +21,25 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     creator.catch(() => null),
   ]);
   const ranks = new Map(top?.filter(h => h.rank <= 10).map(h => [h.address, h.rank]));
+  const prior = new Map<string, { at: number; rank: number }[]>();
+  if (db) {
+    const stamp = new Date(now);
+    await db.query("DELETE FROM market_ranks WHERE observed_at < $1::timestamptz - interval '48 hours'", [stamp]);
+    if (ranks.size) await db.query(
+      `INSERT INTO market_ranks(mint,observed_at,wallet,rank)
+       SELECT $1,$2,* FROM unnest($3::text[],$4::smallint[]) ON CONFLICT DO NOTHING`,
+      [mint, stamp, [...ranks.keys()], [...ranks.values()]]);
+    const { rows } = await db.query<{wallet:string; rank:number; observed_at:Date}>(
+      `SELECT wallet, rank, observed_at FROM market_ranks
+       WHERE mint=$1 AND observed_at < $2 AND observed_at >= $2::timestamptz - interval '48 hours'
+         AND wallet=ANY($3::text[]) ORDER BY observed_at DESC`,
+      [mint, stamp, recent.map(t => t.attributes.tx_from_address).filter(w => w && !ranks.has(w))]);
+    for (const r of rows) {
+      const list = prior.get(r.wallet) ?? [];
+      list.push({ rank: r.rank, at: r.observed_at.getTime() });
+      prior.set(r.wallet, list);
+    }
+  }
   const seen = new Set<string>(), sellers = new Set<string>();
   const matches = [];
   for (const { attributes: t } of recent) {
@@ -30,10 +50,11 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     const sender = wallet.safeParse(t.tx_from_address);
     if (!sender.success) continue;
     sellers.add(sender.data);
-    const rank = ranks.get(sender.data);
+    const previous = prior.get(sender.data)?.find(r => r.at <= at && at - r.at <= 86400000);
+    const rank = ranks.get(sender.data) ?? previous?.rank;
     if (sender.data !== dev && !rank) continue;
     const usd = Number(t.volume_in_usd);
-    matches.push({ at, usd: Number.isFinite(usd) && usd > 0 ? usd : null, developer: sender.data === dev, rank });
+    matches.push({ at, usd: Number.isFinite(usd) && usd > 0 ? usd : null, developer: sender.data === dev, rank, previousRank: !!previous });
   }
   return { developer: dev, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
     developerKnown: !!dev, holdersKnown: ranks.size > 0, matches: matches.sort((a,b) => b.at - a.at) };
