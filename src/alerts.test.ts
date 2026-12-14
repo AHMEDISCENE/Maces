@@ -1,3 +1,4 @@
+import { observe, history } from "./market/observations.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AlertService } from "./alerts/service.js";
 import { CoinGecko } from "./coingecko/client.js";
@@ -23,10 +24,14 @@ run("personal alerts", () => {
   let freeze: "yes" | "no" = "no";
   const sent: { to: string; body: string }[] = [];
   let tokenInfoCalls = 0;
+  let saleAt: Date | null = null;
 
   const fakeCg = (async (input: URL | string) => {
     const u = new URL(String(input));
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
+    if (saleAt && u.pathname.endsWith("/top_holders")) return json({ data: { attributes: { holders: [{ address: WSOL, rank: 2 }] } } });
+    if (saleAt && u.pathname.endsWith("/trades")) return json({ data: [{ attributes: { kind: "sell", from_token_address: WIF, to_token_address: WSOL,
+      tx_from_address: WSOL, tx_hash: "sample", block_timestamp: saleAt.toISOString(), volume_in_usd: "50" } }] });
     if (u.pathname.includes("/token_price/")) {
       return json({ data: { attributes: { token_prices: { [WIF]: wifPrice, [WSOL]: "80" }, total_reserve_in_usd: { [WIF]: "5000000", [WSOL]: "900000000" } } } });
     }
@@ -161,5 +166,42 @@ run("personal alerts", () => {
     expect(tgSent).toEqual([{ to: "777@tg", body: "Sample alert" }]);
     const last = (await db.query("SELECT delivery FROM alerts WHERE user_id = $1 ORDER BY id DESC LIMIT 1", [uid])).rows[0];
     expect(last.delivery).toBe("queued");
+  });
+
+  it("samples held tokens, skips old sales on first scan, deduplicates and respects opt-out", async () => {
+    saleAt = now;
+    await alerts.runOnce();
+    const count = () => sent.filter(m => m.body.includes("Current holder #2 sold")).length;
+    expect(count()).toBe(0);
+    now = new Date(now.getTime() + 300_000);
+    saleAt = new Date(now.getTime() - 60_000);
+    await alerts.runOnce();
+    expect(count()).toBe(1);
+    await alerts.runOnce();
+    expect(count()).toBe(1);
+    await alerts.updateSettings(uid, { enabled: false });
+    now = new Date(now.getTime() + 7200_000);
+    saleAt = new Date(now.getTime() - 60_000);
+    await alerts.runOnce();
+    expect(count()).toBe(1);
+  });
+
+  it("requires measured prior tokens and separates creators, verified links and top holders", async () => {
+    const data = { developer: WSOL, holders: [WIF], sampledAt: now.getTime(), matches: [], developerKnown: true,
+      holdersKnown: true, tradeCount: 0, sales: 0, sellers: 0 };
+    const other = "A".repeat(44);
+    await db.query("INSERT INTO verified_market_links VALUES ($1,$2,'sample evidence')", [WSOL,other]);
+    for (const i of [1,2,3]) {
+      await observe(db, "sample" + i, data, "10");
+      await observe(db, "linked" + i, { ...data, developer: other, holders: [] }, "10");
+    }
+    expect((await history(db, "target", data)).every(r => r.score == null)).toBe(true);
+    const later = { ...data, sampledAt: now.getTime() + 30 * 86400000 };
+    for (const i of [1,2,3]) {
+      await observe(db, "sample" + i, later, i === 1 ? "9" : "20");
+      await observe(db, "linked" + i, { ...later, developer: other, holders: [] }, "5");
+    }
+    expect((await history(db, "target", later)).map(r => r.score)).toEqual([67,0,67]);
+    expect((await history(db, "sample1", later))[0]?.score).toBeNull();
   });
 });

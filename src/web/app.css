@@ -4107,3 +4107,19 @@ body[data-me="1"][data-ov="all"] .me-full { padding-bottom: 80vh; }
 [data-theme="night"] .judge-card { background: var(--card); color: var(--ink); }
 [data-theme="night"] .judge-ticks li::before { color: var(--ok); }
 [data-theme="night"] .jb-btn img { filter: none; }
+
+.sc-face { position: relative; flex: none; display: inline-flex; }
+.sc-platform { position: absolute; right: -5px; bottom: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--card); color: var(--ink); }
+.sc-mi .sc-platform svg { color: inherit; }
+.chart-pin .av-ini { font-size: 10px; }
+.sc-menu .sc-search { flex: none; margin: 4px 8px; width: calc(100% - 16px); }
+.mk-price .mk-tf { display: flex; max-width: 100%; width: min(100%, 255px); }
+@media (max-width: 640px) { .mk-price .mk-tf { width: 100%; } .mk-price .grow { display: none; } }
+.mk-price .mk-tf button { min-width: 0; flex: 1 1 0; padding-inline: 6px; }
+button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.chart-pin b { max-width: 97px; padding: 2px 5px 2px 2px; }
+.chart-pin .av { width: 18px; height: 18px; font-size: 10px; flex: none; }
+.pin-name { overflow: hidden; text-overflow: ellipsis; }
+.call-readout { margin: 8px 0 0 calc(-1 * var(--yw, 56px)); max-height: 156px; overflow: auto; }
+.call-fact { display: flex; gap: 8px; align-items: center; padding: 8px; font-size: 13px; background: var(--mk-soft); border-radius: var(--r-s); overflow-wrap: anywhere; }
+.call-fact + .call-fact { margin-top: 4px; }

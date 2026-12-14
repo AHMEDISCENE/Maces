@@ -54,8 +54,8 @@ describe("token risk", () => {
   it("unknown values are 'not checked', never safe", () => {
     const r = tokenRisk({ ...base, info: info({ is_honeypot: "unknown" }) });
     expect(r.checks.find((c) => c.id === "honeypot")?.level).toBe("not_checked");
-    // other checks are known and fine, so the overall level is ok
-    expect(r.level).toBe("ok");
+    expect(r.level).toBe("not_checked");
+    expect(tokenRisk({ ...base, info: info({ is_honeypot: null, freeze_authority: "yes" }) }).level).toBe("danger");
   });
 
   it("no security data at all makes the whole token 'not checked'", () => {

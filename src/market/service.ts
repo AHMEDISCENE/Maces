@@ -1,3 +1,6 @@
+import { transferCheck } from "./transfer-check.js";
+import { history, observe } from "./observations.js";
+import { recentSales } from "./sales.js";
 import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
@@ -165,9 +168,27 @@ export class MarketService {
     return data;
   }
 
+  mintRpc?: string;
+  private salesCache = new Map<string, { until: number; data: ReturnType<typeof recentSales> }>();
+
+  async sales(userId: number, mint: string) {
+    this.limit(userId);
+    const hit = this.salesCache.get(mint);
+    if (!hit || hit.until <= this.now()) {
+      const data = recentSales(this.cg, mint, this.jupiter?.developer?.(mint) ?? Promise.resolve(null), this.now());
+      if (this.salesCache.size >= 256) this.salesCache.delete(this.salesCache.keys().next().value!);
+      this.salesCache.set(mint, { until: this.now() + 60_000, data });
+    }
+    const sample = await this.salesCache.get(mint)!.data;
+    const token = this.tokens.get(mint);
+    if (token && this.now() - token.at < TOKEN_TTL_MS) await observe(this.db, mint, sample, token.detail.priceUsd);
+    const { developer, holders, ...summary } = sample;
+    return { ...summary, history: await history(this.db, mint, sample) };
+  }
+
   private jupVerified = new Map<string, { at: number; ok: boolean }>();
   /** Optional second "verified" source; set by the app when swaps are on. */
-  jupiter: { verified(mints: string[]): Promise<Set<string>> } | null = null;
+  jupiter: { verified(mints: string[]): Promise<Set<string>>; developer?(mint: string): Promise<string | null> } | null = null;
 
   constructor(
     private readonly db: Db,
@@ -380,10 +401,14 @@ export class MarketService {
     const info = await this.latestInfo(address);
     const fetchedAt = new Date(this.now());
     const top = t.pools[0] ?? null;
-    const risk = tokenRisk({
+    let risk = tokenRisk({
       address, symbol: t.symbol, name: t.name, info, totalReserveUsd: t.total_reserve_in_usd,
       priceUsd: t.price_usd, priceFetchedAt: fetchedAt, now: fetchedAt,
     });
+    if (this.mintRpc && risk.checks.some(c => c.id === "honeypot" && c.level === "not_checked")) {
+      const check = await transferCheck(this.mintRpc, address);
+      if (check) risk = combine(risk.checks.map(c => c.id === "honeypot" ? check : c));
+    }
     const detail: TokenDetail = {
       address,
       symbol: cleanTokenText(t.symbol, 16),

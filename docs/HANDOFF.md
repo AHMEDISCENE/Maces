@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+14 Dec 2026: Overview chat search and platform icons, chart caller photos and tap details, 1M/1Y price history. Unknown honeypot results no longer count as clear. On-demand sales sample matches current top 10 addresses and Jupiter developer against CoinGecko sales. Live API coverage unverified. Personal alerts sample up to four distinct held mints per cycle on rotation, using the background budget. Migration 037 stores per-user scan times and public token performance. Verified links require documented evidence. History starts with observations, no backfill.
+
 - 13 Dec 2026. Removed the usage API and credit counts in Settings. Server-side metering still enforces budgets. HTTP and worker logs omit diagnostic payloads. Existing logs and external infrastructure logging have not been inspected or erased. No live wallet sign-in tested.
 
 - 13 Dec 2026. Migration 036 handles WhatsApp revocations and Telegram channel deletes. Personal deletions hide messages per viewer, including previews, search and media. Telegram uses per-account ids. Prior missed events and old delivery logs are not purged. New outgoing chat text stays out of the outbox log. Independent calls and alerts survive. Pinned Jayson 5.1.0 and a JS bigint conversion shim under Solana. Test with real linked devices after release. No live wallet or messaging tests performed.

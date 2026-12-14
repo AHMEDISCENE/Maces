@@ -121,6 +121,7 @@ run("workspace", () => {
       });
     }
     if (p.includes("/token_price/")) return json({ data: { attributes: { token_prices: { [BONK]: bonkPrice }, total_reserve_in_usd: { [BONK]: "1225640" } } } });
+    if (p.endsWith("/ohlcv/day")) return json({ data: { attributes: { ohlcv_list: [[1800000000, 1, 2, 1, Number(u.searchParams.get("limit")), 10]] } } });
     if (p.includes(`/pools/${POOL}/ohlcv/minute`)) return json({ data: { attributes: { ohlcv_list: [[1800000060, 2, 3, 1, 2.5, 10], [1800000000, 1, 2, 1, 2, 10]] } } });
     return new Response("{}", { status: 404 });
   }) as typeof fetch;
@@ -262,6 +263,10 @@ run("workspace", () => {
     expect(t.risk.checks.length).toBeGreaterThan(3);
     const c = (await req("Ada", "GET", `/api/market/tokens/${BONK}/candles?pool=${POOL}&frame=1h`)).json().candles;
     expect(c.map((x: any) => x.t)).toEqual([1800000000, 1800000060]); // oldest first
+    for (const [frame, limit] of [["1m", 31], ["1y", 365]]) {
+      const url = "/api/market/tokens/" + BONK + "/candles?pool=" + POOL + "&frame=" + frame;
+      expect((await req("Ada", "GET", url)).json().candles[0].c).toBe(limit);
+    }
     expect((await req("Ada", "GET", "/api/market/tokens/not-an-address")).statusCode).toBe(400);
   });
 

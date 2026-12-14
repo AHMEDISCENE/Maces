@@ -104,6 +104,12 @@ export class Jupiter {
     return out;
   }
 
+  async developer(mint: string): Promise<string | null> {
+    const rows = await this.call<{ id: string; dev?: string }[]>("GET", "/tokens/v2/search", { query: mint });
+    const dev = rows.find(row => row.id === mint)?.dev;
+    return typeof dev === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(dev) ? dev : null;
+  }
+
   /** A quote and, with a taker, the transaction for that wallet to sign. Amount is in base units. */
   async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null; excludeRouters?: string[] }): Promise<SwapOrder> {
     const q: Record<string, string> = { inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount };

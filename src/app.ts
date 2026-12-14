@@ -592,7 +592,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });
+  if (market && config.NODE_ENV !== "test") market.mintRpc = rpc;
   if (market && jup) market.jupiter = jup;
+  if (alerts && jup) alerts.developer = mint => jup.developer(mint);
 
   return app;
 }

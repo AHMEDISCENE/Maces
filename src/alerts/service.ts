@@ -1,3 +1,5 @@
+import { observe } from "../market/observations.js";
+import { recentSales } from "../market/sales.js";
 import { pushTo } from "../lib/push.js";
 import { changed } from "../lib/live.js";
 import { Decimal } from "decimal.js";
@@ -96,6 +98,7 @@ export class AlertService {
     );
     // Turning alerts on starts fresh: moves are measured from now, not from an old baseline.
     if (patch.enabled && !cur.enabled) await this.db.query("DELETE FROM alert_state WHERE user_id = $1", [userId]);
+    if (patch.enabled === false) await this.db.query("DELETE FROM sale_watch WHERE user_id = $1", [userId]);
     return next;
   }
 
@@ -260,11 +263,59 @@ export class AlertService {
         perUser.set(w.userId, (perUser.get(w.userId) ?? 0) + 1);
       }
     }
+    created += await this.checkSales(watched, prices, now, perUser);
     if (created) this.log.info({ created }, "alerts sent");
     return created;
   }
 
-  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move", body: string): Promise<void> {
+  // Share each mint across users, rotating the queue to bound background usage.
+  private previousMint = "";
+  developer?: (mint: string) => Promise<string | null>;
+
+  private async checkSales(watched: Watched[], prices: Record<string, string | null>, now: Date, counts: Map<number, number>) {
+    const holdings = watched.filter(w => w.address !== NATIVE_SOL && Number(w.amount) > 0 && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w.address));
+    const mints = [...new Set(holdings.map(w => w.address))].sort();
+    const start = Math.max(0, mints.findIndex(m => m > this.previousMint));
+    let created = 0;
+    for (const mint of [...mints.slice(start), ...mints.slice(0, start)].slice(0, 4)) {
+      this.previousMint = mint;
+      const people = holdings.filter(w => w.address === mint);
+      const sample = await recentSales(this.cg, mint, this.developer?.(mint) ?? Promise.resolve(null), now.getTime())
+        .catch(() => null);
+      if (!sample) continue;
+      await observe(this.db, mint, sample, prices[mint]);
+      for (const w of people) {
+        if ((counts.get(w.userId) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
+        const args = [w.userId, mint, now];
+        const { rows } = await this.db.query<{checked_at: Date}>(
+          `SELECT checked_at FROM sale_watch WHERE user_id=$1 AND token_address=$2`, args.slice(0, 2));
+        const since = Math.max(rows[0]?.checked_at.getTime() ?? now.getTime(), now.getTime() - 3600000);
+        const sales = sample.matches.filter(m => m.at > since);
+        await this.db.query(
+          `INSERT INTO sale_watch(user_id,token_address,checked_at) VALUES ($1,$2,$3)
+           ON CONFLICT(user_id,token_address) DO UPDATE SET checked_at=GREATEST(sale_watch.checked_at,EXCLUDED.checked_at)`, args);
+        if (!sales.length) continue;
+        // One message per holding per hour, even across overlapping deployments.
+        const claim = await this.db.query(
+          `UPDATE sale_watch SET notified_at=$3 WHERE user_id=$1 AND token_address=$2
+           AND (notified_at IS NULL OR notified_at <= $3::timestamptz - interval '1 hour')
+           AND EXISTS (SELECT 1 FROM alert_settings WHERE user_id=$1 AND enabled) RETURNING user_id`, args);
+        if (!claim.rowCount) continue;
+        const example = sales.find(m => m.developer) ?? sales[0]!;
+        const who = example.developer ? "Developer wallet" : "Current holder #" + example.rank;
+        const amount = example.usd ? " worth $" + example.usd.toLocaleString("en-US", {maximumFractionDigits: 2}) : "";
+        const body = "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
+          new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample. Data by CoinGecko and Jupiter.";
+        await this.deliver(w.userId, mint, "holder_sale", body);
+        created++;
+        counts.set(w.userId, (counts.get(w.userId) ?? 0) + 1);
+      }
+    }
+    return created;
+  }
+
+
+  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move" | "holder_sale", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
     // WhatsApp first; someone who only linked Telegram gets it in their Telegram Saved Messages.
     const wa = this.wa?.status(userId);

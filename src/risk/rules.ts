@@ -61,7 +61,7 @@ export function combine(checks: Check[]): RiskResult {
     ["honeypot", "freeze_authority", "mint_authority", "top10_holders"].includes(c.id),
   );
   let level: Level = known.reduce<Level>((acc, c) => (RANK[c.level] > RANK[acc] ? c.level : acc), "ok");
-  if (level === "ok" && !securityKnown) level = "not_checked";
+  if (level === "ok" && (!securityKnown || checks.some(c => c.id === "honeypot" && c.level === "not_checked"))) level = "not_checked";
   const reasons = [...known]
     .filter((c) => c.level === "danger" || c.level === "caution")
     .sort((a, b) => RANK[b.level] - RANK[a.level])
@@ -162,8 +162,8 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
       hp === "yes"
         ? { id: "honeypot", level: "danger", reason: "Honeypot: you may not be able to sell" }
         : hp === "no"
-          ? { id: "honeypot", level: "ok", reason: "Not a honeypot" }
-          : { id: "honeypot", level: "not_checked", reason: "Honeypot not checked" },
+          ? { id: "honeypot", level: "ok", reason: "CoinGecko did not flag a honeypot" }
+          : { id: "honeypot", level: "not_checked", reason: "CoinGecko has no honeypot result" },
     );
     const issuer = ISSUER_CONTROLLED[input.address];
     const fz = tri(input.info.freeze_authority);
