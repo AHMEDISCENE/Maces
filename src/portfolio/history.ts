@@ -147,6 +147,17 @@ export class PnlHistory {
     return custom ? pts.filter((p) => p.t <= range.to) : pts;
   }
 
+  // Home widgets only need a 24h estimate. Skip the month of candles used for streaks.
+  async widgetDay(walletIds: number[], portfolio: PortfolioView) {
+    const points = await this.series(walletIds, "24h", portfolio, new Set());
+    if (points.length < 2) return null;
+    const first = points[0]!.v, last = points.at(-1)!.v;
+    return {
+      changeUsd: (last - first).toFixed(2),
+      changePct: first > 0 ? (((last - first) / first) * 100).toFixed(2) : null,
+    };
+  }
+
   /** The graph for a range, the day streaks over the last 30 days, and coin stats. Cached 5 minutes. */
   async forWallet(walletIds: number[], range: PnlRange | Span, portfolio: PortfolioView, stats: CgPnlTokenStat[], exclude: Set<string>) {
     const key = `${walletIds.join("+")}:${typeof range === "object" ? `${range.from}-${range.to}` : range}:${[...exclude].sort().join(",")}`;

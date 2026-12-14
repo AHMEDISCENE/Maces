@@ -1,3 +1,4 @@
+import { registerWidgets } from "./routes/widgets.js";
 import { httpLogging } from "./lib/service-log.js";
 import { pushKey, pushNow } from "./lib/push.js";
 import { createHash } from "node:crypto";
@@ -582,6 +583,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
   await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
+  registerWidgets(app, { db, sharing, market, calls, sessionId: devices.sessionId, userId });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });

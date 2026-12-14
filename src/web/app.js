@@ -7403,6 +7403,69 @@ function deleteAccount() {
     el("div", { class: "row", style: "margin-top:16px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
   showDialog(m); setTimeout(() => input.focus(), 50);
 }
+// Home widgets receive a deliberately small snapshot. Never persist a pairing code in web storage.
+function widgetSettings() {
+  const box = el("details", { class: "home-widget" });
+  const summary = el("summary", {}, "Home screen widgets");
+  box.append(summary);
+  box.addEventListener("toggle", () => {
+    box.replaceChildren(summary);
+    if (!box.open) return;
+    const balance = el("input", { type: "checkbox" });
+    const group = el("select", { class: "field", "aria-label": "Group calls" },
+      el("option", { value: "" }, "Hide group calls"),
+      ...S.convos.filter(c => c.kind === "group").map(c => el("option", { value: c.id }, c.title || "Group")));
+    const tokens = el("div", { class: "hw-tokens" });
+    const addresses = watchList();
+    const picks = new Set(addresses.slice(0, 3));
+    if (!addresses.length) tokens.append("Star tokens in Explore to add them here.");
+    for (const a of addresses) {
+      const check = el("input", { type: "checkbox", checked: picks.has(a) });
+      check.onchange = () => {
+        if (check.checked && picks.size >= 3) { check.checked = false; toast("Pick up to three tokens"); return; }
+        if (check.checked) picks.add(a); else picks.delete(a);
+      };
+      const name = el("span", { text: short(a) });
+      tokens.append(el("label", {}, check, name));
+      name.dataset.address = a;
+    }
+    if (addresses.length) fetchExploreRows("/api/market/watch?a=" + addresses.join(",")).then(rows => {
+      for (const name of tokens.querySelectorAll("span")) {
+        const r = rows.find(x => x.address === name.dataset.address);
+        if (r?.symbol) name.textContent = r.symbol + " · " + short(r.address);
+      }
+    }).catch(() => {});
+    const status = el("div", { role: "status" });
+    const pair = el("button", { type: "button", class: "btn small" }, "Create pairing code");
+    const stop = el("button", { type: "button", class: "btn small" }, "Disconnect");
+    async function update(connect) {
+      pair.disabled = stop.disabled = true;
+      status.replaceChildren();
+      try {
+        if (!connect) {
+          await api("DELETE", "/api/widgets");
+          status.textContent = "Disconnected. Remove the widget to clear any old display.";
+          return;
+        }
+        const {code} = await api("POST", "/api/widgets", { balance: balance.checked,
+          chat: Number(group.value) || null, watch: [...picks], theme: document.documentElement.dataset.theme || "blue" });
+        if (!status.isConnected) return;
+        const field = el("input", { class: "field", readonly: true, "aria-label": "Pairing code", value: code });
+        field.onclick = () => field.select();
+        status.append("Paste in Maces Widgets within 5 minutes. Keep this code private.", field);
+        setTimeout(() => { if (field.isConnected) status.textContent = "Pairing window closed."; }, 300000);
+      } catch { status.textContent = "Could not update widgets. Please try again."; }
+      finally { pair.disabled = stop.disabled = false; }
+    }
+    pair.onclick = () => update(true);
+    stop.onclick = () => update(false);
+    box.append(el("p", {class:"muted small"}, "Install Maces Widgets on your phone. Anyone who sees the widget can see the details you choose. A new code replaces this device’s connection and uses your current theme."),
+      el("label", {}, balance, "Show my balance and 24h change"), group,
+      el("b", {}, "Watchlist · up to 3"), tokens, el("div", {class:"hw-actions"}, pair, stop), status);
+  });
+  return box;
+}
+
 async function openSettings(goTo = null) {
   const body = openDrawer();
   $("drawer").classList.add("settings");
@@ -7624,6 +7687,8 @@ async function openSettings(goTo = null) {
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
   body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col")));
+
+  if (!judge) body.querySelector("#set-appearance").append(widgetSettings());
 
   // ---- Accounts ----
   const syncBtn = el("button", { class: "btn small", text: "Sync now", disabled: judge, onclick: async (ev) => {

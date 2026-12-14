@@ -104,6 +104,22 @@ run("API end to end", () => {
     walletId = me.json().wallets[0].id;
   });
 
+  it("pairs a home widget once, with balances and calls disabled, then disconnects it", async () => {
+    const url = "/api/widgets";
+    const payload = { balance: false, chat: null, watch: [], theme: "night" };
+    const start = await app.inject({ method: "POST", url, headers: { cookie }, payload });
+    expect(start.statusCode).toBe(200);
+    const pair = () => app.inject({ method: "POST", url: url + "/pair", payload: start.json() });
+    const connected = await pair();
+    expect(connected.statusCode).toBe(200);
+    expect((await pair()).statusCode).toBe(401);
+    const read = () => app.inject({ method: "GET", url: url + "/snapshot",
+      headers: { authorization: "Bearer " + connected.json().key } });
+    expect((await read()).json()).toMatchObject({ theme: "night", account: null, pins: null, coins: [] });
+    expect((await app.inject({ method: "DELETE", url, headers: { cookie } })).statusCode).toBe(200);
+    expect((await read()).statusCode).toBe(401);
+  });
+
   it("does not expose usage reports to signed-in or anonymous visitors", async () => {
     for (const token of [cookie, ""]) {
       const r = await app.inject({ method: "GET", url: "/api/usage", headers: { cookie: token } });

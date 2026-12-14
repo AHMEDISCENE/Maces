@@ -4125,3 +4125,10 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .call-readout { margin: 8px 0 0 calc(-1 * var(--yw, 56px)); max-height: 156px; overflow: auto; }
 .call-fact { display: flex; gap: 8px; align-items: center; padding: 8px; font-size: 13px; background: var(--mk-soft); border-radius: var(--r-s); overflow-wrap: anywhere; }
 .call-fact + .call-fact { margin-top: 4px; }
+
+.home-widget { margin-top: 12px; font-size: 13px; }
+.home-widget summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
+.home-widget label, .hw-actions { display: flex; align-items: center; gap: 8px; min-height: 38px; flex-wrap: wrap; }
+.home-widget .field { display: block; width: 100%; margin: 8px 0 14px; font-size: 16px; color: var(--ink); background: var(--card); }
+.hw-tokens { max-height: 150px; overflow: auto; margin: 6px 0; }
+.home-widget [role=status] { margin-top: 6px; }
