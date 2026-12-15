@@ -20,14 +20,14 @@ The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
 **Overview terminal.** Follow a token from the message that mentioned it to the live call beside the chat. Compare the entry price with the current price and see how much it has moved since the call.
 
-![Desktop Overview showing live calls and price charts beside the Weekend Calls conversation](docs/overview-terminal.png)
+![Desktop Overview showing pinned HAMI and WEN calls, price charts and returns beside the Ahmedicine chat](docs/overview-terminal.png)
 
 | Mobile walkthrough | Profile rings | Widget settings |
 | --- | --- | --- |
 | ![Recording of a switch from Chat to Overview showing pinned HAMI and WEN calls](docs/chat-overview.gif) | ![Ahmed’s profile ring with individual token returns and separate Calls and Portfolio tabs](docs/profile-ring.png) | ![Charts widget preview with phone pairing, balance visibility and pinned chart controls](docs/widget-settings.png) |
 | Switch to **Overview** to review calls pinned in the conversation. | Tap a profile picture to see individual calls or a portfolio shared with you. | Preview a widget, pair an Android phone and choose which charts to pin. |
 
-The desktop screenshots use sample data. The GIF shows the mobile app in use. Market data is [powered by CoinGecko API](https://www.coingecko.com/en/api).
+The profile ring and widget previews use sample data. The GIF shows the mobile app in use. Market data is [powered by CoinGecko API](https://www.coingecko.com/en/api).
 
 [Shared portfolios](docs/shared-portfolios.png) · [Portfolio performance](docs/portfolio-performance.png) · [Original Figma concept](docs/workspace-design.png)
 

@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Replaced the README Overview example with the supplied desktop PNG and updated its description.
+
 README gallery now embeds three desktop captures and one mobile GIF. Earlier portfolio and concept images remain linked.
 
 README links the X submission first and keeps YouTube optional. Added two sample app screenshots from the walkthrough and retained the original concept. Judge access and form submission unverified.
