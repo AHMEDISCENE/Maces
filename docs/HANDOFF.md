@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+README leads with the submission video and links to the promo, slides and builder profile under Media & Resources.
+
 Updated the README Overview image with the supplied redacted PNG.
 
 15 Dec 2026: Jupiter token creation dates in Market stats, token and call risk details and Compare. Pool age stays separate. Age is informational and does not change risk levels. Live date coverage unverified.

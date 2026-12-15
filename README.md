@@ -1,5 +1,11 @@
 # Maces
 
+**[Watch the official 3-minute submission video on X](https://x.com/Ah_medicine/status/2132911750341148847)**
+
+- **Live app:** https://maces-production.up.railway.app
+- **[Judge View](https://maces-production.up.railway.app/judge)** · Explore Maces in read-only mode. The access code is provided in the **“Anything Else”** section of our hackathon submission. As an extra privacy precaution, we’ve kept it out of this public repository.
+- [Watch the full walkthrough on YouTube](https://youtu.be/i95H74AILT4) (optional)
+
 CoinGecko × Superteam Long Tail Hackathon · **[Trading & Financial Markets Track](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/)**
 
 **Lock in with your pals without leaving your chats to check apes.**
@@ -9,12 +15,6 @@ Maces puts Solana market data beside the WhatsApp and Telegram chats you choose.
 You decide which chats can see your portfolio. Friends can follow a call without sharing their own holdings.
 
 The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
-
-**[Watch the 3-minute submission on X](https://x.com/Ah_medicine/status/2132911750341148847)**
-
-- **Live app:** https://maces-production.up.railway.app
-- **[Judge View](https://maces-production.up.railway.app/judge)** · Explore Maces in read-only mode. The access code is provided in the **“Anything Else”** section of our hackathon submission. As an extra privacy precaution, we’ve kept it out of this public repository.
-- [Watch the full walkthrough on YouTube](https://youtu.be/i95H74AILT4) (optional)
 
 ## Maces in action
 
@@ -234,6 +234,14 @@ Data by CoinGecko.
 - **Leveraged trading with Phoenix.** About 115 markets (crypto, stocks, commodities, currencies) in a searchable picker showing each market's top leverage. The leverage slider turns green to yellow to red with a plain warning of how big a move against you closes the trade, and asks again above 20x. Each trade gets its own isolated Phoenix account; the first trade sets up the Phoenix account with one signature inside Maces. Maces builds each transaction for the user's own wallet with the Phoenix SDK, simulates it on Solana, and sends it only if every step that moves money is exactly what it built, for that person, once, within two minutes. Money left after closing moves back to the wallet in one tap. The code is in `src/perps/phoenix.ts` and `src/routes/phoenix.ts`.
 - **Leveraged trading with Jupiter Perps.** On the SOL, ETH and BTC token pages, the Trade tab opens a long or short with leverage, paid in USDC or the coin itself, with an optional take profit and stop loss. Open trades show in a Leveraged trades card, where you can close all or part, set, move or cancel take profit and stop loss, and add or take out collateral. Jupiter's Perps API builds each transaction for the user's own wallet; the wallet signs it in the browser; Maces checks the signed transaction is byte for byte the one Jupiter built for that person, sends it once, and never holds keys or funds. In shared portfolios friends see only the market, side, leverage and percent, never dollar sizes. `PERPS=off` turns it off; `PERPS_API_URL` overrides the API address.
 - **Send and request tokens in a chat, with no addresses.** Pick a person in the chat, a token and an amount; Maces builds a plain Solana transfer, your wallet signs it, and Maces sends it only if it is byte for byte the one it built. The person receiving decides where it lands: each wallet has a "Can receive payments" switch, and a switched-off (for example compromised) wallet is never paid. With one receiving wallet or a default, a send goes straight there; with several, they pick one first, then you tap Pay now. A request posts a card anyone in the chat on Maces can pay; requests and waiting sends expire after 24 hours. The token's risk grade shows before you confirm. Payments go through `SOLANA_RPC_URL` (default: Helius when `HELIUS_API_KEY` is set); `PAYMENTS=off` turns it off. Note: a transfer is public on Solana, so the sender can look up the receiving wallet on an explorer.
+
+## Media & Resources
+
+| Resource | Link |
+| --- | --- |
+| Motion graphics promo | [Watch on X](https://x.com/Ah_medicine/status/2132154240613118458) |
+| Product presentation | [View slides on X](https://x.com/Ah_medicine/status/2130655935718646125) |
+| Builder | [Mustapha Ayodeji (@Ah_medicine)](https://x.com/Ah_medicine) |
 
 ## License
 
