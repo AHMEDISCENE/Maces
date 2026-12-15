@@ -6,6 +6,14 @@ abstract class Face {
     static final int[] WIDTH = {332,160,332,332,332,332,332,332};
     static final int[] HEIGHT = {244,160,160,184,166,210,180,280};
     static class Item {
+        String source="",original="",originalSource="",calls="",portfolio="";
+        double[] originalLine,callLine,portfolioLine;
+        void select(String mode){
+            source=mode.isEmpty()?originalSource:mode;
+            change=mode.isEmpty()?original:mode.equals("portfolio")?portfolio:calls;
+            line=mode.isEmpty()?originalLine:mode.equals("portfolio")?portfolioLine:callLine;
+            if(change.isEmpty()){source="";change="—";}
+        }
         Object photo; String image=""; String[] rotation={};
         String name, price, change, period, address;
         double[] line;
@@ -14,7 +22,7 @@ abstract class Face {
         }
     }
     static class Data {
-        String theme="blue", stamp="", frame="1D", total="", move="", amount="", error="";
+        String mode="",theme="blue", stamp="", frame="1D", total="", move="", amount="", error="";
         String emptyCalls="Choose chats in Maces", emptyCoins="Pin tokens in Maces";
         Item[] coins={}, calls={}, trends={}, alerts={}, chats={};
         String emptyAlerts="Enable alerts in Maces";
@@ -78,7 +86,7 @@ abstract class Face {
         for(int i=0;i<3;i++) box(left+i*5,26-new int[]{7,13,10}[i],3,new int[]{7,13,10}[i],1.5f,accent);
         title(label,34,24,w-94);
         if(style!=1){
-            String tag=chart?d.frame:style==6?Integer.toString(d.alerts.length):style==5||style==7?"P&L":"24H";
+            String tag=chart?d.frame:style==6?Integer.toString(d.alerts.length):style==5||style==7?(d.mode.equals("portfolio")?"Port":d.mode.equals("calls")?"Call":"Auto"):"24H";
             box(right-40,10,40,19,9.5f,tint);
             text(tag,right-8,23,10,25,true,true,accent);
         }
@@ -134,11 +142,17 @@ abstract class Face {
                 if(style==6&&!d.demo)continue;
                 portrait(item,left,cy);
                 if((style==5||style==7)&&!item.change.equals("—")&&!item.change.isEmpty()&&!item.address.isEmpty()){
-                    int color=sign(item.change);
-                    for(int part=0;part<4;part++)for(int step=0;step<26;step++){
-                        double theta=Math.toRadians(part*90+5+step*3.2);
-                        box(left+11.1f+14.6f*(float)Math.cos(theta),cy-.9f+14.6f*(float)Math.sin(theta),1.8f,1.8f,.9f,color);
-                    }
+                    try{
+                        double change=Double.parseDouble(item.change.replace("%","").replace("−","-"));
+                        boolean neutral=Math.abs(change)<=10;
+                        double end=neutral?360:Math.min(360,Math.abs(change)*3.6);
+                        int color=neutral?(night?0xffffbb65:0xffd37b13):change<0?down:up;
+                        for(int degree=0;degree<360;degree+=2){
+                            if(degree>end&&degree%12!=0)continue;
+                            double theta=Math.toRadians(degree-90);
+                            box(left+11.1f+14.6f*(float)Math.cos(theta),cy-.9f+14.6f*(float)Math.sin(theta),1.8f,1.8f,.9f,degree<=end?color:muted);
+                        }
+                    }catch(NumberFormatException ignored){}
                 }
                 if(style==6){
                     title(item.name,left+33,cy-1,(w-66)*.48f);
@@ -150,7 +164,10 @@ abstract class Face {
                     if(d.demo||item.rotation.length==0) text(item.price,left+34,cy+12,10,width,false,true,muted);
                     if(item.line!=null && item.line.length>1)
                         chart(item,left+38+width,cy-8,w-133-width,16,sign(item.change));
-                    if(!item.change.equals("—"))end(item.change,right,cy+4,62,sign(item.change));
+                    if(!item.change.equals("—")){
+                        end(item.change,right,cy-1,62,sign(item.change));
+                        text(item.source.equals("portfolio")?"Portfolio":"Calls",right,cy+11,10,60,true,false,muted);
+                    }
                 }
             } else if(style==3) {
                 title(item.name,left,cy-1,75);

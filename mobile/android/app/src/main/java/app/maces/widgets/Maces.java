@@ -21,7 +21,7 @@ public class Maces extends AppWidgetProvider {
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){update(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle o){update(c);}
     @Override public void onDeleted(Context c,int[] ids){
-        for(int id:ids) Feed.prefs(c).edit().remove("focus"+id).apply();
+        for(int id:ids) Feed.prefs(c).edit().remove("focus"+id).remove("mode"+id).apply();
     }
     private void update(Context c) {
         if(!busy.compareAndSet(false,true)) return;
@@ -30,6 +30,11 @@ public class Maces extends AppWidgetProvider {
             try { Feed.refresh(c); }
             finally { busy.set(false); if(result!=null)result.finish(); }
         });
+    }
+    static double[] line(JSONArray a){
+        double[] out=new double[a==null?0:a.length()];
+        for(int i=0;i<out.length;i++)out[i]=a.optDouble(i,0);
+        return out;
     }
     static Face.Item[] items(JSONArray list,boolean calls){
         if(list==null)return new Face.Item[0];
@@ -50,6 +55,10 @@ public class Maces extends AppWidgetProvider {
                     entries[i].rotation[k]=call.optString("symbol")+"  "+call.optString("move");
                 }
             }
+            Face.Item item=entries[i];
+            item.original=item.change;item.originalSource=row.optString("source","");
+            item.originalLine=item.line;item.calls=row.optString("calls","");item.portfolio=row.optString("portfolio","");
+            item.callLine=line(row.optJSONArray("callLine"));item.portfolioLine=line(row.optJSONArray("portfolioLine"));
             entries[i].image=row.optString("image","");
         }
         return entries;
@@ -101,6 +110,10 @@ public class Maces extends AppWidgetProvider {
                     if((style==0||style==1)&&p!=null)at=Math.min(at,p.optLong("at",at));
                     data.stamp=(System.currentTimeMillis()-at>3600000?"Stale · ":"")+new SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date(at));
                 }
+                boolean social=style==5||style==7;
+                data.mode=social?Feed.prefs(c).getString("mode"+id,""):"";
+                if(social) for(Face.Item item:style==5?data.calls:data.chats)
+                    if(!item.address.isEmpty())item.select(data.mode);
                 AndroidFace face=new AndroidFace(w,h,c.getResources().getDisplayMetrics().density);
                 face.draw(data,style,focus,w,h);
                 RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.card);
@@ -127,7 +140,7 @@ public class Maces extends AppWidgetProvider {
                         v.setViewVisibility(portraits[i],ring?View.VISIBLE:View.GONE);
                         if(ring){
                             v.setContentDescription(portraits[i],"Performance for "+coin.name);
-                            v.setOnClickPendingIntent(portraits[i],open(c,"/?chat="+coin.address+"&widget=ring"));
+                            v.setOnClickPendingIntent(portraits[i],open(c,"/?chat="+coin.address+"&widget=ring&source="+coin.source));
                         }
                         if(chat)for(String label:coin.rotation){
                             RemoteViews line=new RemoteViews(c.getPackageName(),R.layout.call_line);
@@ -151,7 +164,14 @@ public class Maces extends AppWidgetProvider {
                     }
                 }
                 boolean choose=style==2&&data.coins.length>1;
-                v.setViewVisibility(R.id.choose,choose?View.VISIBLE:View.GONE);
+                v.setViewVisibility(R.id.choose,choose||social?View.VISIBLE:View.GONE);
+                if(social){
+                    v.setContentDescription(R.id.choose,"Ring preference");
+                    Intent preferences=new Intent(c,Choose.class).putExtra("widget",id).putExtra("rings",true)
+                        .putExtra("names",new String[]{"Follow chat preferences","Show calls","Show portfolio"})
+                        .putExtra("tokens",new String[]{"","calls","portfolio"});
+                    v.setOnClickPendingIntent(R.id.choose,PendingIntent.getActivity(c,id,preferences,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
+                }
                 if(choose){
                     String[] names=new String[data.coins.length],tokens=new String[names.length];
                     for(int i=0;i<names.length;i++){

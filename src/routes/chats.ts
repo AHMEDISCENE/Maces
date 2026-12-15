@@ -241,7 +241,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const { rows } = await db.query(
-      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, c.platform, f.pinned_at, me.pn_jid AS my_pn,
+      `SELECT c.id::int AS id, c.kind, c.title, c.member_count, c.external_id, c.platform, f.ring_view, f.pinned_at, me.pn_jid AS my_pn,
          (SELECT ci2.user_id::int FROM conversation_members m2 JOIN chat_identities ci2 ON ci2.platform = c.platform
             AND ((m2.pn_jid IS NOT NULL AND ci2.pn_jid = m2.pn_jid) OR (m2.lid_jid IS NOT NULL AND ci2.lid_jid = m2.lid_jid))
             WHERE m2.conversation_id = c.id AND ci2.user_id <> $1 LIMIT 1) AS other_user,
@@ -300,6 +300,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
         risk: r.risk ?? null,
         pinned: r.pinned_at != null,
         // Average result of this chat's live calls, for the ring on the chat's picture.
+        ringOverride:r.ring_view,
         callsPct: callAvg.has(r.id) ? callAvg.get(r.id)!.toFixed(1) : null,
         // Direct chats only: the other person has Maces open, or WhatsApp says they are online.
         online: r.kind === "direct" && (hasMacesOpen(r.other_user) || waOnline.has(otherJid(r) ?? "")),

@@ -2,14 +2,15 @@ import { expect,it,vi } from "vitest";
 import { combine,ringFor,split } from "./rings.js";
 const calls=[{symbol:"SOL",pct:20},{symbol:"JUP",pct:-10}];
 const portfolio={pct:-25,parts:[{symbol:"BONK",pct:-25}],trend:[0,-25]};
-it("uses one equal-weight overall and splits only visible sources",()=>{
-  expect(combine("both",calls,portfolio)).toMatchObject({pct:-10,calls:5,portfolio:-25});
-  expect(combine("portfolio",calls,portfolio)).toMatchObject({pct:-25,calls:null,callParts:[]});
-  expect(combine("calls",calls,portfolio)).toMatchObject({pct:5,portfolio:null,holdings:[]});
+it("prefers shared portfolio in Smart and keeps sources independent",()=>{
+  expect(combine("smart",calls,portfolio)).toMatchObject({pct:-25,source:"portfolio",calls:5,portfolio:-25});
+  expect(combine("portfolio",calls,portfolio)).toMatchObject({pct:-25,source:"portfolio"});
+  expect(combine("calls",calls,portfolio)).toMatchObject({pct:5,source:"calls"});
   expect(combine("portfolio",calls,null)).toBeNull();
-  expect(combine("both",calls,null)?.pct).toBe(5);
-  expect(combine("both",[],null)).toBeNull();
-  expect(split(Array(10).fill(calls[1]))[3]).toMatchObject({symbol:"Others",pct:-10,count:7});
+  expect(combine("smart",calls,null)?.pct).toBe(5);
+  expect(combine("smart",[],null)).toBeNull();
+  for(let n=1;n<=8;n++)expect(split(Array(n).fill(calls[0]))).toHaveLength(n);
+  expect(split(Array(10).fill(calls[1]))[7]).toMatchObject({symbol:"Others",pct:-10,count:3});
 });
 it("rechecks the viewer and never includes private holdings after sharing stops",async()=>{
   const exclude=new Set(["hidden"]);

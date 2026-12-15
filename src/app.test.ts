@@ -128,6 +128,12 @@ run("API end to end", () => {
     const update=(chats:number[],shortcuts:number[])=>app.inject({method:"PUT",url,headers:{cookie},payload:{...payload,chats,shortcuts,alerts:true}});
     expect((await update([id],[])).statusCode).toBe(400);
     await db.query("INSERT INTO follows(user_id,conversation_id) SELECT user_id,$1 FROM device_sessions LIMIT 1",[id]);
+    const override=(mode:string|null)=>app.inject({method:"PATCH",url:"/api/me/chat-ring",headers:{cookie},payload:{chat:id,mode}});
+    expect((await override("both")).statusCode).toBe(400);
+    expect((await override("calls")).statusCode).toBe(200);
+    expect((await db.query("SELECT ring_view FROM follows WHERE conversation_id=$1",[id])).rows[0].ring_view).toBe("calls");
+    expect((await override(null)).statusCode).toBe(200);
+    expect((await db.query("SELECT ring_view FROM follows WHERE conversation_id=$1",[id])).rows[0].ring_view).toBeNull();
     expect((await update([id,id],[])).statusCode).toBe(400);
     expect((await update([id],[id])).statusCode).toBe(200);
     expect(await stored()).toMatchObject({chats:[id],shortcuts:[id],alerts:true});
@@ -135,6 +141,7 @@ run("API end to end", () => {
     expect(display).toMatchObject({chatCalls:[{symbol:"Chat"}],conversations:[{address:String(id)}]});
     expect(JSON.stringify(display)).not.toContain("private");
     await db.query("DELETE FROM conversations WHERE id=$1",[id]);
+    expect((await override("portfolio")).statusCode).toBe(404);
     expect((await read()).json()).toMatchObject({chatCalls:[],conversations:[]});
     expect((await app.inject({ method: "DELETE", url, headers: { cookie } })).statusCode).toBe(200);
     expect((await read()).statusCode).toBe(401);
@@ -282,9 +289,9 @@ run("API end to end", () => {
     const v = await app.inject({ method: "POST", url: "/api/auth/verify", payload: { address: addr, nonce: n.nonce, signature } });
     const c = String(v.headers["set-cookie"]).split(";")[0]!;
     const call = (method: "GET" | "PATCH" | "DELETE", url: string, payload?: object) => app.inject({ method, url, headers: { cookie: c }, ...(payload ? { payload } : {}) });
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"calls", alertMovePct: 10, perpSlippageBps: 100 });
-    expect((await call("PATCH", "/api/me/prefs", { ringMode:"both", alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"both", alertMovePct: 25, perpSlippageBps: 200 });
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"smart", alertMovePct: 10, perpSlippageBps: 100 });
+    expect((await call("PATCH", "/api/me/prefs", { ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 });
     expect((await call("PATCH","/api/me/prefs",{ringMode:"private"})).statusCode).toBe(400);
     expect((await call("PATCH", "/api/me/prefs", { perpSlippageBps: 5000 })).statusCode).toBe(400);
     const uid = (await call("GET", "/api/me")).json().userId;

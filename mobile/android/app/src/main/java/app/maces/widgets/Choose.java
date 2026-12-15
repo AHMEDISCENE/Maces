@@ -11,9 +11,10 @@ public final class Choose extends Activity {
         String[] names=getIntent().getStringArrayExtra("names");
         String[] tokens=getIntent().getStringArrayExtra("tokens");
         if(id<0 || names==null || tokens==null){ finish(); return; }
-        new AlertDialog.Builder(this).setTitle("Choose pinned chart")
+        boolean rings=getIntent().getBooleanExtra("rings",false);
+        new AlertDialog.Builder(this).setTitle(rings?"Ring preference":"Choose pinned chart")
             .setItems(names,(dialog,i)->{
-                Feed.prefs(this).edit().putString("focus"+id,tokens[i]).apply();
+                Feed.prefs(this).edit().putString((rings?"mode":"focus")+id,tokens[i]).apply();
                 Feed.queue.execute(()->Feed.refresh(getApplicationContext()));
                 finish();
             }).setOnCancelListener(v->finish()).show();

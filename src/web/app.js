@@ -844,7 +844,9 @@ function showWorkspace() {
       if (widget === "portfolio") setScope(true,true);
       else if (widget === "ring" && hasSelectedChat) {
         const c=S.convos.find(x=>x.id===asked);
-        requestRing(asked).then(r=>r?showRing(c,r):toast("No performance data available"));
+        const source=qs.get("source");
+        const suffix=source==="calls"||source==="portfolio"?"&source="+source:"";
+        api("GET","/api/profile-rings?ids="+asked+suffix).then(d=>d[asked]?showRing(c,d[asked]):toast("No performance data available")).catch(()=>toast("Performance unavailable"));
       }
       else if (widget === "chat" && hasSelectedChat) { setMe(false); if(phone.matches)setMView("chat"); }
       else if (widget === "calls" && hasSelectedChat) pickChat(asked);
@@ -1062,6 +1064,7 @@ function chatMenu(c, anchor, row = null) {
   const item = (ic, label, fn, extra = "") => el("button", { type: "button", role: "menuitem", class: "ci-mi " + extra, onclick: () => { close(); fn(); } }, ic ? icon(ic, 16) : el("i", { class: "ci-mi-sp" }), el("span", { text: label }));
   const menu = el("div", { class: "ci-menu" + (sheet ? " sheet" : ""), role: "menu", "aria-label": `${c.title} options` },
     sheet ? el("div", { class: "ci-sh" }, avatar(c.title, "md", c.kind === "group", c.pic), el("b", { text: c.title || "Chat" })) : "",
+    !S.me?.judge&&c.kind==="direct"?item("eye","Ring preference",()=>chooseChatRing(c)):"",
     item(c.pinned ? "pin-off" : "pin", c.pinned ? "Unpin" : "Pin to top", () => setPinned(c, !c.pinned)),
     el("div", { class: "ci-sep" }),
     ...appFolders(appOf(c)).map((f) => {
@@ -1142,8 +1145,42 @@ function renderChatList(preservePosition = false) {
   $("m-count").textContent = `${S.convos.length} followed`;
 }
 // One overall ring. Only the detail view separates the underlying returns.
+function refreshRingViews(){
+  renderChatList(true);
+  document.querySelectorAll("[data-ring-face]").forEach(node=>{if(node.loadRing&&node.getClientRects().length)node.loadRing();});
+}
+function chooseChatRing(c){
+  const panel=el("dialog",{class:"profile-pop","aria-label":"Ring preference"});
+  panel.onclose=()=>panel.remove();
+  const box=el("div",{class:"ring-body"},el("div",{class:"ring-top"},el("b",{text:"Ring preference"}),
+    el("button",{type:"button","aria-label":"Close",onclick:()=>panel.close()},icon("x",18))),
+    el("p",{class:"muted",text:c.title||"Chat"}));
+  for(const [mode,label] of [[null,"Follow default"],["calls","Show calls"],["portfolio","Show portfolio"]]){
+    const chosen=(c.ringOverride??null)===mode;
+    box.append(el("button",{type:"button",class:"ring-choice","aria-pressed":String(chosen),onclick:async()=>{
+      for(const b of box.children)if(b.tagName==="BUTTON")b.disabled=true;
+      try{
+        await api("PATCH","/api/me/chat-ring",{chat:c.id,mode});
+        c.ringOverride=mode;
+        const current=S.convos.find(x=>x.id===c.id);
+        if(current)current.ringOverride=mode;
+        panel.close();refreshRingViews();toast("Ring preference saved");
+      }catch(e){toast(errText(e));for(const b of box.children)b.disabled=false;}
+    }},label,chosen?icon("check",18):""));
+  }
+  box.append(el("p",{class:"muted small",text:"Portfolio shows a plain photo when performance isn’t shared."}));
+  panel.append(box);document.body.append(panel);panel.showModal();
+}
 const ringText=n=>(n>0?"+":"")+n.toFixed(1)+"%";
-const ringColor=n=>n>0?"var(--ring-gain)":n<0?"var(--ring-loss)":"var(--muted)";
+const ringColor=n=>Math.abs(n)<=10?"var(--ring-even)":n>0?"var(--ring-gain)":"var(--ring-loss)";
+function progressRing(pct){
+  const svg=svgEl("svg",{class:"cring",viewBox:"0 0 56 56","aria-hidden":"true"});
+  const fill=Math.abs(pct)<=10?100:Math.min(100,Math.abs(pct));
+  const attrs={cx:28,cy:28,r:25,pathLength:100,transform:"rotate(-90 28 28)","stroke-linecap":"round"};
+  if(fill<100)svg.append(svgEl("circle",{...attrs,class:"cr-track","stroke-dasharray":"0.01 3.115"}));
+  svg.append(svgEl("circle",{...attrs,stroke:ringColor(pct),"stroke-dasharray":fill+" 100"}));
+  return el("span",{class:"cring-wrap"},svg);
+}
 function ringGraphic(parts){
   const svg=svgEl("svg",{class:"cring",viewBox:"0 0 56 56","aria-hidden":"true"});
   const span=100/parts.length;
@@ -1166,21 +1203,43 @@ function showRing(person,ring){
   const groups=[];
   if(ring.calls!=null)groups.push(["Calls",ring.calls,ring.callParts]);
   if(ring.portfolio!=null)groups.push(["Portfolio · 24h",ring.portfolio,ring.holdings]);
+  const source=el("small",{class:"muted"});
+  const headline=view.querySelector(".ring-top strong");
+  const explanation=el("p",{class:"muted small"});
+  const caption=el("div",{class:"ring-caption"},source,headline);
+  view.querySelector(".ring-top").after(caption);
   function draw(index){
-    const [,total,parts]=groups[index];
+    const [label,total,parts]=groups[index];
+    source.textContent=label;
+    headline.textContent=ringText(total);headline.style.color=ringColor(total);
+    explanation.textContent=label==="Calls"?"Return since each call · newest first":"24h portfolio change · largest holdings first";
     Array.from(tabs.children).forEach((b,i)=>{b.classList.toggle("on",index===i);b.setAttribute("aria-pressed",String(index===i));});
     const photo=avatar(name,"lg",person.kind==="group",person.pic);
-    orbit.replaceChildren(el("span",{class:"av-wrap"},photo,ringGraphic(parts.length?parts:Array(4).fill({pct:total}))));
+    const links=svgEl("svg",{viewBox:"0 0 300 280",class:"ring-links","aria-hidden":"true"});
+    orbit.replaceChildren(links,el("span",{class:"av-wrap"},photo,parts.length?ringGraphic(parts):progressRing(total)));
     parts.forEach((part,i)=>{
-      const theta=(i+.5)*2*Math.PI/parts.length;
+      const theta=parts.length===1?Math.PI/2:(i+.5)*2*Math.PI/parts.length;
+      const dx=Math.sin(theta),dy=-Math.cos(theta);
       const tag=el("span",{class:"ring-slice"},el("b",{text:part.symbol+(part.count?" ("+part.count+")":"")}),value(part.pct));
-      tag.style.left=(50+35*Math.sin(theta))+"%";tag.style.top=(50-35*Math.cos(theta))+"%";
+      // Clockwise on the right, counterclockwise on the left, so leaders never cross.
+      const rightCount=Math.ceil(parts.length/2);
+      const side=i<rightCount?1:-1;
+      const count=side>0?rightCount:parts.length-rightCount;
+      const slot=side>0?i:parts.length-1-i;
+      const spacing=[0,0,138,92,68][count];
+      const y=140+(slot-(count-1)/2)*spacing;
+      const x=150+side*117;
+      tag.style.left=x/3+"%";tag.style.top=y/2.8+"%";
+      const start=[150+53*dx,140+53*dy];
+      const end=[150+side*78,y];
+      const bend=[150+side*Math.min(68,Math.abs(dx)*53+Math.abs(y-start[1])),y];
+      links.append(svgEl("polyline",{points:[start,bend,end].join(" "),fill:"none",stroke:ringColor(part.pct),"stroke-width":1.45,"stroke-linejoin":"round"}));
       orbit.append(tag);
     });
   }
   groups.forEach(([title,pct],i)=>tabs.append(el("button",{type:"button",class:"cf-tab",onclick:()=>draw(i)},title," ",value(pct))));
-  draw(0);
-  view.append(orbit,tabs,el("p",{class:"muted small",text:groups.length===2?"Overall is the average of calls and portfolio.":ring.calls!=null?"Returns since each active call.":"Estimated 24h portfolio change."}));
+  draw(ring.source==="portfolio"?groups.length-1:0);
+  view.append(orbit,groups.length>1?tabs:"",explanation);
   panel.append(view);document.body.append(panel);panel.showModal();
 }
 const pendingRings=new Map();
@@ -1215,19 +1274,30 @@ function profileFace(person,size="",cid=person.id,member=null){
   const wrap=el("span",{class:"av-wrap"},avatar(name,size,person.kind==="group",person.pic),
     person.online?el("i",{class:"online-dot",role:"img","aria-label":"Online",title:"Online now"}):"");
   if(!cid)return wrap;
+  wrap.dataset.ringFace="";
+  let revision=0;
   wrap.loadRing=async()=>{
+    const turn=++revision;
     const ring=await requestRing(cid,member);
-    if(!wrap.isConnected||!ring)return;
-    wrap.append(ringGraphic(Array(4).fill(ring)));
+    if(!wrap.isConnected||turn!==revision)return;
+    wrap.querySelectorAll(".cring-wrap,.ring-source").forEach(n=>n.remove());
+    if(!ring){
+      for(const k of ["tabindex","role","aria-label","title"])wrap.removeAttribute(k);
+      wrap.onclick=wrap.onkeydown=null;return;
+    }
+    wrap.append(progressRing(ring.pct));
+    const label=ring.source==="portfolio"?"Portfolio · 24h":"Calls";
+    wrap.title=label+" "+ringText(ring.pct);
+    if(!size)wrap.append(el("small",{class:"ring-source","aria-hidden":"true",text:label[0]}));
     wrap.tabIndex=0;wrap.setAttribute("role","button");
-    wrap.setAttribute("aria-label",name+" · "+ringText(ring.pct)+" · Show breakdown");
-    wrap.onpointerdown=e=>e.stopPropagation();
+    wrap.setAttribute("aria-label",name+" · "+label+" "+ringText(ring.pct)+" · Show breakdown");
+
     wrap.onclick=async e=>{
       e.stopPropagation();
       const fresh=await requestRing(cid,member);
       if(!wrap.isConnected)return;
       if(fresh)showRing(person,fresh);
-      else wrap.querySelector(".cring-wrap")?.remove();
+      else wrap.loadRing();
     };
     wrap.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();wrap.click();}};
   };
@@ -7556,8 +7626,8 @@ function widgetSettings(row) {
   const box = el("div", {class:"wg-options"});
   const progress = el("span", {class:"muted small",role:"status"});
   const connection = el("div", {});
-  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.3.apk"}, "Download APK");
-  box.append(widgetGallery(),row("Android app",["v1.3 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
+  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.4.apk"}, "Download APK");
+  box.append(widgetGallery(),row("Android app",["v1.4 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
   const controls = el("div",{},"Loading preferences…");
   box.append(controls);
   async function load() {
@@ -7809,22 +7879,22 @@ async function openSettings(goTo = null) {
       b.setAttribute("aria-pressed",String(b.dataset.mode===mode));
     }
   }
-  for(const label of ["Calls","Portfolio","Both"]){
+  for(const label of ["Smart","Calls","Portfolio"]){
     const mode=label.toLowerCase();
     ringOptions.append(el("button",{type:"button",class:"cf-tab","data-mode":mode,onclick:async()=>{
       for(const b of ringOptions.children)b.disabled=true;
       try{
         await api("PATCH","/api/me/prefs",{ringMode:mode});
         S.prefs.ringMode=mode;selectRing(mode);savedTick(ringOptions.closest(".setting"));
-        renderChatList(true);if(S.convo?.members)renderMembers();
+        refreshRingViews();
       }catch(e){toast(errText(e));}
       finally{for(const b of ringOptions.children)b.disabled=false;}
     }},label));
   }
-  selectRing(prefs?.ringMode||"calls");
+  selectRing(prefs?.ringMode||"smart");
   body.append(sec("profile", "Profile",
     el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("div", { class: "set-lbl" }, el("b", { class: "set-name", text: name }), infoDot("About your name", "Your WhatsApp name. Others see you under the name they saved you as.")), judge ? "" : pickBtn)),
-    picker,judge?"":row("Profile ring","Calls uses your active calls in each chat. Portfolio uses your shared 24h change. Both averages them equally. People without portfolio access see calls in Both mode and a plain photo in Portfolio mode.",ringOptions,"set-col")));
+    picker));
 
   // ---- Sharing: the rules, then every chat with its own switch, then coins you keep to yourself ----
   const privacy = sec("privacy", "Sharing");
@@ -7971,7 +8041,8 @@ async function openSettings(goTo = null) {
   const drawFs = (v) => fsSeg.replaceChildren(...TEXT_SIZES.map(([z, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (z === v ? " on" : ""), "aria-checked": String(z === v),
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
-  body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col")));
+  body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
+    judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","P means 24h portfolio change. C means calls. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));
 
   if (!judge) body.append(sec("widgets", "Widgets", widgetSettings(row)));
 

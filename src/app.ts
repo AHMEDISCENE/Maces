@@ -367,18 +367,30 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    const { rows } = await db.query<{ m: string; s: number; ring_mode:string }>("SELECT ring_mode, alert_move_pct::text AS m, perp_slippage_bps AS s FROM users WHERE id = $1", [uid]);
-    return { ringMode: rows[0]?.ring_mode ?? "calls", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100 };
+    const { rows } = await db.query<{ m: string; s: number; ring_view:string }>("SELECT ring_view, alert_move_pct::text AS m, perp_slippage_bps AS s FROM users WHERE id = $1", [uid]);
+    return { ringMode: rows[0]?.ring_view ?? "smart", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100 };
   });
   app.patch("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't change settings" });
-    const b = z.object({ ringMode:z.enum(["calls","portfolio","both"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional() }).strict().safeParse(req.body);
+    const b = z.object({ ringMode:z.enum(["calls","portfolio","smart"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional() }).strict().safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Alerts can be 1% to 500%, slippage 0.1% to 10%" });
-    await db.query("UPDATE users SET ring_mode=COALESCE($4,ring_mode), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps) WHERE id = $1",
+    await db.query("UPDATE users SET ring_view=COALESCE($4,ring_view), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps) WHERE id = $1",
       [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null,b.data.ringMode ?? null]);
     return { ok: true };
+  });
+
+  app.patch("/api/me/chat-ring", async (req,reply)=>{
+    const uid=requireUser(req,reply);
+    if(uid==null)return;
+    if(judgeId(req)!=null)return reply.code(403).send();
+    const parsed=z.object({chat:z.number().int().positive().safe(),mode:z.enum(["calls","portfolio"]).nullable()}).strict().safeParse(req.body);
+    if(!parsed.success)return reply.code(400).send();
+    const {chat,mode}=parsed.data;
+    const result=await db.query("UPDATE follows SET ring_view=$3 WHERE user_id=$1 AND conversation_id=$2",[uid,chat,mode]);
+    if(!result.rowCount)return reply.code(404).send();
+    return {ok:true};
   });
 
   // ---- Delete my account: unlinks WhatsApp, then removes the user and everything that belongs to them ----
@@ -588,9 +600,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (requireUser(req, reply) == null) return;
     if (judgeId(req) != null) return reply.code(403).send();
     return reply.type("application/vnd.android.package-archive")
-      .header("Content-Disposition", 'attachment; filename="Maces-Widgets-1.3.apk"')
+      .header("Content-Disposition", 'attachment; filename="Maces-Widgets-1.4.apk"')
       .header("X-Content-Type-Options", "nosniff")
-      .send(readFileSync(join(webDir, "../../mobile/android/Maces-Widgets-1.3.apk")));
+      .send(readFileSync(join(webDir, "../../mobile/android/Maces-Widgets-1.4.apk")));
   });
   registerWidgets(app, { db, alerts, sharing, market, calls, sessionId: devices.sessionId, userId });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
