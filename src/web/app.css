@@ -884,11 +884,10 @@ textarea, input { caret-color: #087f76; }
 /* Stats: market cap leads (3 across, then 2 across); phone puts it full width on top */
 .mk-stats { grid-template-columns: repeat(6, 1fr); }
 .mk-stats > div:not(.mk-ca) { grid-column: span 2; }
-.mk-stats > div:nth-child(4), .mk-stats > div:nth-child(5) { grid-column: span 3; }
 @media (max-width: 640px) {
   .mk-stats { grid-template-columns: 1fr 1fr; }
-  .mk-stats > div:not(.mk-ca), .mk-stats > div:nth-child(4), .mk-stats > div:nth-child(5) { grid-column: span 1; }
-  .mk-stats > div:first-child { grid-column: 1 / -1; }
+  .mk-stats > div:not(.mk-ca) { grid-column: span 1; }
+  .mk-stats .mk-val { white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* Market card: every pinned call, each quotable (desktop and phone overview) */

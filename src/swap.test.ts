@@ -106,6 +106,21 @@ run("swaps", () => {
     const { rows } = await db.query("SELECT status, signature, in_amount, out_amount, wallet_address FROM swaps");
     expect(rows).toEqual([{ status: "success", signature: "testsig", in_amount: "20000000", out_amount: "1230000", wallet_address: addr.Ada }]);
   });
+  it("keeps coin creation separate from pool launch and ignores missing, future and conflicting dates", async () => {
+    const createdAt = "2024-01-01T00:00:00.000Z";
+    const j = new Jupiter({ fetchImpl: async () => Response.json([
+      { id: SOL, createdAt, firstPool: { createdAt: "2024-02-01T00:00:00Z" } },
+      { id: USDC, firstPool: { createdAt } },
+      { id: "future", createdAt: "2999-01-01T00:00:00Z" },
+      { id: "bad", createdAt: "invalid" },
+      { id: "conflict", createdAt, firstPool: { createdAt: "2023-12-03T00:00:00Z" } },
+      { id: "unrequested", createdAt },
+    ]) });
+    const dates = new Map<string, string>();
+    await j.verified([SOL, USDC, "future", "bad", "conflict"], dates);
+    expect([...dates]).toEqual([[SOL, createdAt]]);
+  });
+
   it("reads Jupiter's verified flag or tag for a batch of mints", async () => {
     const j = new Jupiter({ fetchImpl: fakeJup });
     const yes = await j.verified([SOL, USDC, "Other11111111111111111111111111111111111111"]);

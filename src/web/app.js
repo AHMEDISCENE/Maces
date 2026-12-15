@@ -3337,6 +3337,7 @@ function openCallBig(c, all) {
     const list = body.querySelector(".xc-checks"); list.textContent = "";
     const checks = [...(tk.risk?.checks || [])].sort((x, y) => ({ danger: 0, caution: 1, not_checked: 2, ok: 3 }[x.level] - { danger: 0, caution: 1, not_checked: 2, ok: 3 }[y.level]));
     if (!checks.length) list.append(el("p", { class: "muted small", text: "No checks for this token yet." }));
+    list.append(coinAgeRow(tk));
     for (const ck of checks) list.append(el("div", { class: "mk-ck" }, el("span", {}, ck.reason, RISK_HELP[ck.id] ? el("small", { class: "mk-why", text: RISK_HELP[ck.id].short }) : ""), el("span", { class: "mk-pill " + ck.level, text: LEVEL[ck.level] })));
   }).catch(() => {
     if (!body.isConnected) return;
@@ -4830,6 +4831,8 @@ function drawCmpBar() {
 async function openCompare() {
   TERM.el.root.querySelector(".tc")?.remove();
   const picks = [...TERM.picks.values()];
+  const details = new Map(picks.map(x => [x.address,
+    api("GET", "/api/market/tokens/" + x.address).then(r => r.token).catch(() => null)]));
   let frame = "1d";
   const chart = el("div", { class: "tc-chart", role: "img" });
   const frames = el("div", { class: "mk-tf", role: "group", "aria-label": "Range" });
@@ -4840,18 +4843,23 @@ async function openCompare() {
     el("thead", {}, el("tr", {}, el("th", {}), ...picks.map((x, i) => el("th", { scope: "col" }, el("i", { class: "tm-sw c" + (i + 1) }), x.symbol || "?")))),
     el("tbody", {}, stat("Price", (x) => (x.priceUsd ? price(x.priceUsd) : "—")), stat("1h", (x) => (x.ch1h == null ? "—" : pctEl(x.ch1h))), stat("24h", (x) => (x.ch24h == null ? "—" : pctEl(x.ch24h))),
       stat("Liquidity", (x) => money(x.liquidityUsd)), stat("Vol 24h", (x) => money(x.vol24hUsd)), stat("FDV", (x) => money(x.fdvUsd)),
-      stat("Buys / sells 24h", (x) => (x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—")), stat("Age", (x) => (x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—")),
+      stat("Buys / sells 24h", (x) => (x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—")), stat("Pool age", (x) => (x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—")),
+      stat("Coin age", (x) => {
+        const value = el("span", { text: "…" });
+        details.get(x.address).then(t => { value.textContent = coinAge(t); });
+        return value;
+      }),
       stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), "Buy"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
     el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
-    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. Data by CoinGecko." }));
+    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. Data by CoinGecko. Coin age by Jupiter." }));
   TERM.el.root.append(panel);
   async function load() {
     chart.replaceChildren(el("p", { class: "muted small", text: "Loading charts…" }));
     const series = await Promise.all(picks.map(async (x) => {
       try {
         let pool = x.pool;
-        if (!pool) pool = (await api("GET", `/api/market/tokens/${x.address}`)).token?.chartPool;
+        if (!pool) pool = (await details.get(x.address))?.chartPool;
         if (!pool) return null;
         const cs = (await api("GET", `/api/market/tokens/${x.address}/candles?pool=${pool}&frame=${frame}`)).candles || [];
         const base = cs.find((c) => c.c > 0)?.c;
@@ -5188,6 +5196,26 @@ function riskVerdict(tk, onGo) {
     onclick: onGo || (() => document.querySelector("#drawer .mk-risk")?.scrollIntoView({ behavior: "smooth", block: "start" })) },
     badge(lvl), el("span", { class: "mk-verdict-t", text }), icon("up", 14));
 }
+function coinAge(tk) {
+  const time = Date.parse(tk?.tokenCreatedAt);
+  const seconds = (Date.now() - time) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0) return "Unavailable";
+  for (const [scale, unit] of [[31557600, "yr"], [86400, "day"], [3600, "hr"], [60, "min"]]) {
+    if (seconds >= scale) {
+      const value = unit === "yr" ? Math.floor(seconds / scale * 10) / 10 : Math.floor(seconds / scale);
+      return value + " " + unit + (value !== 1 && unit === "day" ? "s" : "");
+    }
+  }
+  return "<1 min";
+}
+function coinAgeRow(tk) {
+  const age = coinAge(tk);
+  const date = age === "Unavailable" ? "Creation date unconfirmed" :
+    "Created " + new Date(tk.tokenCreatedAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + " · Jupiter";
+  return el("div", { class: "mk-ck" },
+    el("span", {}, "Coin age", el("small", { class: "mk-why", text: date })),
+    el("b", { text: age }));
+}
 async function showToken(box, address, focus, { explore = false } = {}) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
@@ -5237,6 +5265,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
     stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
+    stat("Coin age", coinAge(tk)),
     el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract" }), el("span", { class: "mk-ca-v", text: tk.address }),
       el("button", { type: "button", class: "mk-copy", "aria-label": "Copy contract address", onclick: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(tk.address); copiedIcon(b); b.lastChild.textContent = "Copied"; setTimeout(() => { b.lastChild.textContent = "Copy"; }, 1600); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14), el("span", { text: "Copy" }))),
     tokenLinks(tk.address)));
@@ -5244,6 +5273,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())),
     el("div", { class: "mk-ck mk-th" }, el("span", { text: "Check" }), el("span", { text: "Status" })));
+  risk.append(coinAgeRow(tk));
   for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", {}, c.reason, RISK_HELP[c.id] ? el("small", { class: "mk-why", text: RISK_HELP[c.id].short }) : ""), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
   const sales = el("div", { class: "mk-sub", role: "status" });
   const inspect = el("button", { type: "button", class: "link small mk-help", text: "Check developer and top 10 sales", onclick: async () => {

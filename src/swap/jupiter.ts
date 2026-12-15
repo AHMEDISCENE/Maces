@@ -91,13 +91,20 @@ export class Jupiter {
    * Which of these mints Jupiter marks as verified (Tokens API v2 search, up to 100 mints per call).
    * Best effort: any error means "no answer", never "not verified".
    */
-  async verified(mints: string[]): Promise<Set<string>> {
+  async verified(mints: string[], creationDates?: Map<string, string>): Promise<Set<string>> {
     const out = new Set<string>();
     for (let i = 0; i < mints.length; i += 100) {
       const chunk = mints.slice(i, i + 100);
       const d = await this.call<any>("GET", "/tokens/v2/search", { query: chunk.join(",") });
       for (const t of Array.isArray(d) ? d : []) {
         const id = t?.id ?? t?.address ?? t?.mint;
+        // A pool can be younger than the mint. Never substitute its launch for the creation date.
+        if (creationDates && chunk.includes(id) && typeof t.createdAt === "string") {
+          const created = Date.parse(t.createdAt);
+          const pool = Date.parse(t.firstPool?.createdAt);
+          if (Number.isFinite(created) && created > 0 && created <= Date.now() &&
+              (!Number.isFinite(pool) || created <= pool)) creationDates.set(id, new Date(created).toISOString());
+        }
         if (typeof id === "string" && (t.isVerified === true || (Array.isArray(t.tags) && t.tags.includes("verified")))) out.add(id);
       }
     }

@@ -66,6 +66,7 @@ const FRAMES: Record<Timeframe, { tf: "minute" | "hour" | "day"; agg: number; li
 };
 
 export interface TokenDetail {
+  tokenCreatedAt?: string | null;
   address: string;
   symbol: string | null;
   name: string | null;
@@ -198,9 +199,9 @@ export class MarketService {
     return { ...summary, history: await history(this.db, mint, sample) };
   }
 
-  private jupVerified = new Map<string, { at: number; ok: boolean }>();
+  private jupVerified = new Map<string, { at: number; ok: boolean; created?: string }>();
   /** Optional second "verified" source; set by the app when swaps are on. */
-  jupiter: { verified(mints: string[]): Promise<Set<string>>; developer?(mint: string): Promise<string | null> } | null = null;
+  jupiter: { verified(mints: string[], creationDates?: Map<string, string>): Promise<Set<string>>; developer?(mint: string): Promise<string | null> } | null = null;
 
   constructor(
     private readonly db: Db,
@@ -216,8 +217,9 @@ export class MarketService {
     const ask = mints.filter((m) => { const h = this.jupVerified.get(m); if (h && this.now() - h.at < 3600_000) { if (h.ok) out.add(m); return false; } return true; });
     if (ask.length) {
       try {
-        const yes = await this.jupiter.verified(ask);
-        for (const m of ask) { this.jupVerified.set(m, { at: this.now(), ok: yes.has(m) }); if (yes.has(m)) out.add(m); }
+        const dates = new Map<string, string>();
+        const yes = await this.jupiter.verified(ask, dates);
+        for (const m of ask) { this.jupVerified.set(m, { at: this.now(), ok: yes.has(m), created: dates.get(m) }); if (yes.has(m)) out.add(m); }
       } catch { /* Jupiter unreachable: CoinGecko's listing still counts */ }
     }
     return out;
@@ -443,6 +445,7 @@ export class MarketService {
       fetchedAt: fetchedAt.toISOString(),
     };
     const jupOk = (await this.jupiterVerified([address])).has(address);
+    detail.tokenCreatedAt = this.jupVerified.get(address)?.created ?? null;
     detail.verifiedBy = [...(isVerified(address, t.coingecko_coin_id) ? ["coingecko"] : []), ...(jupOk ? ["jupiter"] : [])];
     detail.verified = detail.verifiedBy.length > 0;
     this.tokens.set(address, { at: this.now(), detail });
