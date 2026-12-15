@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Updated the README Overview image with the supplied redacted PNG.
+
 15 Dec 2026: Jupiter token creation dates in Market stats, token and call risk details and Compare. Pool age stays separate. Age is informational and does not change risk levels. Live date coverage unverified.
 
 Replaced the README Overview example with the supplied desktop PNG and updated its description.
