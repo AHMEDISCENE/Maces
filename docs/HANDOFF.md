@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+README links the X submission first and keeps YouTube optional. Added two sample app screenshots from the walkthrough and retained the original concept. Judge access and form submission unverified.
+
 README refreshed against main through 887ad56. Covers Overview, sales sampling, profile rings and companion setup. Original design labelled as a concept. Documentation checks only, no live app tests.
 
 Web UI approved for release. Live notification delivery untested. Restored unobstructed online dots, removed the P/C badges and added a blue gradient to the ring breakdown. Slice sizes are unchanged. Settings groups notification switches, folds delivery tests and starts Chats collapsed unless opened directly.

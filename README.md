@@ -8,15 +8,36 @@ You decide which chats can see your portfolio. Friends can follow a call without
 
 The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
-Entry for the CoinGecko × Superteam "Long Tail" hackathon, Trading & Financial Markets track.
+**[Watch the 3-minute submission on X](https://x.com/Ah_medicine/status/2132911750341148847)** · [Long Tail, Trading & Financial Markets](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/)
 
 - **Live app:** https://maces-production.up.railway.app
 - **Read-only demo** · [Open the judge view](https://maces-production.up.railway.app/judge) with the access code provided separately.
 - [Watch the full walkthrough on YouTube](https://youtu.be/i95H74AILT4) (optional)
 
+## Maces in action
+
+These screenshots use sample conversations and portfolio figures. Market data in the app is [powered by CoinGecko API](https://www.coingecko.com/en/api).
+
+**Shared portfolios.** Open a chat to see who has shared their holdings with that group.
+
+![Weekend Calls showing one shared portfolio and two members who can be invited to share](docs/shared-portfolios.png)
+
+**Portfolio performance.** Open a profile to review the return over a selected period, realized and unrealized gains, and the current streak.
+
+![Sample portfolio with the 30-day chart and a seven-day streak](docs/portfolio-performance.png)
+
+<details>
+<summary>Original workspace concept</summary>
+
 ![Early Maces workspace design showing the chat list, conversation and market panel](docs/workspace-design.png)
 
 *Original Figma concept with sample data. The guide below describes the current app.*
+
+</details>
+
+## Built during Long Tail
+
+The repository history starts on 5 December 2026. During the build window we connected WhatsApp and Telegram to Solana wallet sign-in, turned token mentions into tracked calls and added permission-based portfolio sharing. We integrated CoinGecko pricing and risk checks, Jupiter swaps and Phoenix trading. The 15 December updates added home screen widgets and viewer controls for profile rings.
 
 ## For judges
 
