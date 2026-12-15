@@ -116,8 +116,25 @@ run("API end to end", () => {
     const read = () => app.inject({ method: "GET", url: url + "/snapshot",
       headers: { authorization: "Bearer " + connected.json().key } });
     expect((await read()).json()).toMatchObject({ theme: "night", account: null, pins: null, coins: [] });
+    const stored = () => app.inject({ method: "GET", url, headers: {cookie} }).then(r => r.json());
+    expect(await stored()).toMatchObject({ ...payload, connected:true, pending:false });
+    const next = { ...payload, balance:true, watch:[ADDRESS], frame:"4h" };
+    expect((await app.inject({ method:"PUT", url, headers:{cookie}, payload: next })).statusCode).toBe(200);
+    expect(await stored()).toMatchObject({ ...next, connected:true });
+    expect((await app.inject({ method:"PATCH", url:url+"/theme", headers:{cookie}, payload:{theme:"pistachio"} })).statusCode).toBe(200);
+    expect((await read()).json()).toMatchObject({ balance:true, theme:"pistachio", frame:"4h" });
+    expect((await app.inject({ method:"PUT", url, headers:{cookie}, payload:{...next,watch:[ADDRESS,ADDRESS,ADDRESS,ADDRESS]} })).statusCode).toBe(400);
     expect((await app.inject({ method: "DELETE", url, headers: { cookie } })).statusCode).toBe(200);
     expect((await read()).statusCode).toBe(401);
+  });
+
+  it("delivers the Android widget download only after sign-in", async () => {
+    const url="/api/widgets/android";
+    expect((await app.inject({ method:"GET", url })).statusCode).toBe(401);
+    const file=await app.inject({method:"GET",url,headers:{cookie}});
+    expect(file.statusCode).toBe(200);
+    expect(file.headers["content-disposition"]).toContain(".apk");
+    expect(file.rawPayload.subarray(0,2).toString()).toBe("PK");
   });
 
   it("does not expose usage reports to signed-in or anonymous visitors", async () => {

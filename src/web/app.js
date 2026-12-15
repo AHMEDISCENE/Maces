@@ -836,6 +836,15 @@ function showWorkspace() {
     document.body.dataset.ov = resumeChat ? "chat" : "all";
     setMe(!resumeChat);
   }
+  const widget = qs.get("widget");
+  if (widget) {
+    history.replaceState(null, "", location.pathname + location.hash);
+    requestAnimationFrame(() => {
+      if (widget === "portfolio") setScope(true,true);
+      else if (widget === "settings") openSettings("widgets");
+      else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(widget)) openMarket("",widget);
+    });
+  }
   S.booted = true;
   renderMe(); renderChatList(); loadSharing(); loadSol(); openConvo(S.convoId); loadPerps();
   if (isMe() && ovAll()) applyScope();
@@ -1303,6 +1312,7 @@ function applyTheme(t, animate = false, from = null) {
   };
   const set = () => { document.documentElement.dataset.theme = t; if (animate) icons(true); };
   localStorage.setItem("maces.theme", t);
+  if (animate && S.me && !S.me.judge) widgetRequest("PATCH", "/theme", { theme: t }).catch(() => toast("Widget theme could not sync"));
   if (animate) reveal(from, set, { duration: 240, easing: "linear" }); else set();
   // The first time, the icon set is defined further down the script.
   if (!animate) queueMicrotask(() => icons(false));
@@ -5049,6 +5059,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
+  if (!S.me?.judge) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
   box.append(planSlot);
@@ -7364,7 +7375,7 @@ function openRoadmap() {
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["accounts", "Accounts"], ["about", "About"]];
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
 // A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
 function savedTick(row) {
   if (!row) return;
@@ -7403,66 +7414,210 @@ function deleteAccount() {
     el("div", { class: "row", style: "margin-top:16px" }, go, el("button", { class: "btn", text: "Cancel", onclick: () => closeModal() }))));
   showDialog(m); setTimeout(() => input.focus(), 50);
 }
-// Home widgets receive a deliberately small snapshot. Never persist a pairing code in web storage.
-function widgetSettings() {
-  const box = el("details", { class: "home-widget" });
-  const summary = el("summary", {}, "Home screen widgets");
-  box.append(summary);
-  box.addEventListener("toggle", () => {
-    box.replaceChildren(summary);
-    if (!box.open) return;
-    const balance = el("input", { type: "checkbox" });
-    const group = el("select", { class: "field", "aria-label": "Group calls" },
-      el("option", { value: "" }, "Hide group calls"),
-      ...S.convos.filter(c => c.kind === "group").map(c => el("option", { value: c.id }, c.title || "Group")));
-    const tokens = el("div", { class: "hw-tokens" });
-    const addresses = watchList();
-    const picks = new Set(addresses.slice(0, 3));
-    if (!addresses.length) tokens.append("Star tokens in Explore to add them here.");
-    for (const a of addresses) {
-      const check = el("input", { type: "checkbox", checked: picks.has(a) });
-      check.onchange = () => {
-        if (check.checked && picks.size >= 3) { check.checked = false; toast("Pick up to three tokens"); return; }
-        if (check.checked) picks.add(a); else picks.delete(a);
-      };
-      const name = el("span", { text: short(a) });
-      tokens.append(el("label", {}, check, name));
-      name.dataset.address = a;
+// Pair once per device. Serialize edits so a fast reopen sees the most recent choice.
+let widgetWrites = Promise.resolve();
+function widgetRequest(method, path, body) {
+  const request = widgetWrites.then(() => api(method, "/api/widgets" + path, body));
+  widgetWrites = request.catch(() => {});
+  return request;
+}
+function widgetTheme() { return localStorage.getItem("maces.theme") || "blue"; }
+function widgetPrefs({ balance, chat, watch, frame }) {
+  return { balance, chat, watch: [...watch], frame, theme: widgetTheme() };
+}
+async function pinWidgetToken(address) {
+  try {
+    const prefs = await widgetRequest("GET", "");
+    if (prefs.watch.includes(address)) return toast("Already pinned to Widgets");
+    if (prefs.watch.length === 3) {
+      toast("Remove a pinned token to make room");
+      return openSettings("widgets");
     }
-    if (addresses.length) fetchExploreRows("/api/market/watch?a=" + addresses.join(",")).then(rows => {
-      for (const name of tokens.querySelectorAll("span")) {
-        const r = rows.find(x => x.address === name.dataset.address);
-        if (r?.symbol) name.textContent = r.symbol + " · " + short(r.address);
-      }
-    }).catch(() => {});
-    const status = el("div", { role: "status" });
-    const pair = el("button", { type: "button", class: "btn small" }, "Create pairing code");
-    const stop = el("button", { type: "button", class: "btn small" }, "Disconnect");
-    async function update(connect) {
-      pair.disabled = stop.disabled = true;
-      status.replaceChildren();
-      try {
-        if (!connect) {
-          await api("DELETE", "/api/widgets");
-          status.textContent = "Disconnected. Remove the widget to clear any old display.";
-          return;
-        }
-        const {code} = await api("POST", "/api/widgets", { balance: balance.checked,
-          chat: Number(group.value) || null, watch: [...picks], theme: document.documentElement.dataset.theme || "blue" });
-        if (!status.isConnected) return;
-        const field = el("input", { class: "field", readonly: true, "aria-label": "Pairing code", value: code });
-        field.onclick = () => field.select();
-        status.append("Paste in Maces Widgets within 5 minutes. Keep this code private.", field);
-        setTimeout(() => { if (field.isConnected) status.textContent = "Pairing window closed."; }, 300000);
-      } catch { status.textContent = "Could not update widgets. Please try again."; }
-      finally { pair.disabled = stop.disabled = false; }
-    }
-    pair.onclick = () => update(true);
-    stop.onclick = () => update(false);
-    box.append(el("p", {class:"muted small"}, "Install Maces Widgets on your phone. Anyone who sees the widget can see the details you choose. A new code replaces this device’s connection and uses your current theme."),
-      el("label", {}, balance, "Show my balance and 24h change"), group,
-      el("b", {}, "Watchlist · up to 3"), tokens, el("div", {class:"hw-actions"}, pair, stop), status);
+    prefs.watch.push(address);
+    await widgetRequest("PUT", "", widgetPrefs(prefs));
+    toast("Pinned to Widgets");
+  } catch { toast("Could not pin this token"); }
+}
+function widgetGallery() {
+  const styles = [["Charts",3,"4 × 2"],["Spotlight",2,"4 × 2"],["Portfolio",1,"2 × 2"],["Watchlist",4,"4 × 2"],["Group calls",5,"4 × 2"],["Overview",0,"4 × 3"]];
+  let index = 0, start;
+  const label = el("b", {"aria-live":"polite"});
+  const size = el("span", {class:"muted small"});
+  const demo = el("div", {class:"wg-sample"});
+  const dots = el("div", {class:"wg-dots"});
+  function draw(n) {
+    index = (n + styles.length) % styles.length;
+    const [name, id, cells] = styles[index];
+    label.textContent = name;
+    size.textContent = cells;
+    demo.replaceChildren(...Object.keys(THEMES).map(t => el("img", { "data-variant": t,
+      src: "/assets/img/widget-" + id + "-" + t + ".svg", alt: name + " widget, sample data", draggable: "false" })));
+    dots.replaceChildren(...styles.map((_,i) => el("span", {class:i===index?"active":""})));
+  }
+  const step = (by, name) => el("button", {type:"button",class:"wg-step", "aria-label":name, onclick:()=>draw(index+by)}, icon("chev",18));
+  const stage = el("div", {class:"wg-stage"},demo,
+    el("div", {class:"wg-caption"},step(-1,"Previous style"),el("div",{},label,size,dots),step(1,"Next style")));
+  demo.addEventListener("touchstart", e => { start=e.touches[0]; }, {passive:true});
+  demo.addEventListener("touchend", e => {
+    const last=e.changedTouches[0];
+    if (!start) return;
+    const dx=last.clientX-start.clientX, dy=last.clientY-start.clientY;
+    if(Math.abs(dx)>40 && Math.abs(dx)>Math.abs(dy)) draw(index+(dx<0?1:-1));
+    start=null;
   });
+  draw(0);
+  return stage;
+}
+function widgetSettings(row) {
+  const box = el("div", {class:"wg-options"});
+  const progress = el("span", {class:"muted small",role:"status"});
+  const connection = el("div", {});
+  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.1.apk"}, "Download APK");
+  box.append(widgetGallery(),row("Android app",["v1.1 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
+  const controls = el("div",{},"Loading preferences…");
+  box.append(controls);
+  async function load() {
+    let state;
+    try { state = await widgetRequest("GET",""); }
+    catch {
+      controls.replaceChildren(el("button",{type:"button",class:"btn small",onclick:load},"Retry loading widgets"));
+      return;
+    }
+    if (!box.isConnected) return;
+    if (state.theme && state.theme !== widgetTheme()) widgetRequest("PATCH","/theme",{theme:widgetTheme()}).catch(()=>toast("Widget theme could not sync"));
+    let version=0, dirty=false;
+    function save() {
+      const seq=++version;
+      dirty=true;
+      progress.textContent="Saving…";
+      widgetRequest("PUT","",widgetPrefs(state)).then(()=>{
+        if(seq!==version)return;
+        dirty=false;
+        progress.textContent="Saved";
+        setTimeout(()=>{if(seq===version)progress.textContent="";},2000);
+      }).catch(()=>{
+        if(seq===version) progress.replaceChildren(el("button",{type:"button",class:"btn small",onclick:save},"Not saved · Retry"));
+      });
+    }
+    const codeArea=el("div",{class:"wg-code",role:"status"});
+    let timer;
+    async function pollPair() {
+      if(!connection.isConnected)return;
+      try {
+        const data=await widgetRequest("GET","");
+        if(!data.pending){
+          state.connected=data.connected; state.pending=false;
+          codeArea.replaceChildren(); drawConnection(); return;
+        }
+      } catch {}
+      if(connection.isConnected)timer=setTimeout(pollPair,5000);
+    }
+    function drawConnection() {
+      const name=state.connected?"Connected":state.pending?"Waiting for app":"Not connected";
+      const action=el("button",{type:"button",class:"btn small"},state.connected?"Disconnect":state.pending?"New code":"Pair phone");
+      connection.replaceChildren(row("This device",[name,"Your theme follows Maces. Changes appear on the next widget refresh. Disconnect stops future updates. Remove the widget to clear the old display."],action),codeArea);
+      action.onclick=async()=>{
+        const removing=state.connected;
+        if(removing && !await confirmBox({title:"Disconnect widgets?",body:"This phone will stop receiving updates. Your widget preferences stay saved.",ok:"Disconnect"}))return;
+        action.disabled=true;
+        clearTimeout(timer);
+        try {
+          if(removing){
+            await widgetRequest("DELETE","");
+            state.connected=state.pending=false;codeArea.replaceChildren();
+          } else {
+            await widgetWrites;
+            if(dirty){toast("Save your widget changes first");return;}
+            const {code}=await widgetRequest("POST","",widgetPrefs(state));
+            if(!connection.isConnected)return;
+            const field=el("input",{class:"field",readonly:true,value:code,"aria-label":"Pairing code"});
+            field.onclick=()=>field.select();
+            const copy=el("button",{type:"button",class:"btn small",onclick:async()=>{
+              try{await navigator.clipboard.writeText(code);toast("Code copied");}catch{field.select();}
+            }},"Copy");
+            codeArea.replaceChildren(el("div",{},field,copy),el("p",{class:"small muted"},"Paste into Maces Widgets within 5 minutes. Keep this code private."));
+            state.pending=true;
+          }
+          drawConnection();
+        }catch{toast("Could not update this connection");if(state.pending)timer=setTimeout(pollPair,5000);}
+        finally{action.disabled=false;}
+      };
+      if(state.pending) timer=setTimeout(pollPair,5000);
+    }
+    drawConnection();
+    const balance=el("input",{type:"checkbox",role:"switch","aria-label":"Show my balance",checked:state.balance,
+      onchange:e=>{state.balance=e.target.checked;save();}});
+    const group=el("select",{class:"wg-choice","aria-label":"Group calls",onchange:e=>{state.chat=Number(e.target.value)||null;save();}},
+      el("option",{value:""},"Hidden"),...S.convos.filter(x=>x.kind==="group").map(x=>el("option",{value:x.id},x.title||"Group")));
+    group.value=state.chat||"";
+    const period=el("div",{class:"cf-tabs set-app-tabs wg-frame",role:"group","aria-label":"Chart period"});
+    function drawFrame(){
+      for(const b of period.children){
+        const active=b.dataset.frame===state.frame;
+        b.classList.toggle("on",active);b.setAttribute("aria-pressed",String(active));
+      }
+    }
+    for(const frame of ["1h","4h","1d","1w","1m"])period.append(el("button",{type:"button",class:"cf-tab","data-frame":frame,
+      onclick:()=>{state.frame=frame;drawFrame();save();}},frame.toUpperCase()));
+    drawFrame();
+    const pinned=el("div",{}), names=new Map(), count=el("span",{class:"muted small"});
+    const input=el("input",{type:"search",class:"field","aria-label":"Find a token",placeholder:"Search token or address"});
+    const results=el("div",{class:"wg-results"});
+    const picker=el("div",{},input,results);
+    const addressLabel=a=>names.get(a)?.symbol||short(a);
+    function item(a){
+      const x=names.get(a);
+      return el("div",{class:"wg-coin"},x?.imageUrl?tokenIcon(x):icon("coin",19),el("b",{},addressLabel(a)),
+        el("span",{class:"small muted"},x?.possibleCopy?"Check · "+short(a):x?.symbol?short(a):""));
+    }
+    function drawPins(){
+      pinned.replaceChildren();count.textContent=state.watch.length+" / 3";
+      picker.hidden=state.watch.length>=3;
+      state.watch.forEach((a,i)=>{
+        const name=addressLabel(a);
+        const button=(action,glyph,fn)=>el("button",{type:"button",class:"nt-tool","aria-label":action+" "+name,onclick:fn},icon(glyph,16));
+        pinned.append(el("div",{class:"wg-pin"},item(a),i?button("Move up","up",()=>{
+          [state.watch[i-1],state.watch[i]]=[a,state.watch[i-1]];drawPins();save();
+        }):"",button("Remove","x",()=>{state.watch.splice(i,1);drawPins();suggest();save();})));
+      });
+    }
+    const stars=watchList();
+    function suggest(list=stars,search=false){
+      results.replaceChildren();
+      for(const a of list.filter(a=>!state.watch.includes(a)).slice(0,search?6:3)){
+        results.append(el("button",{type:"button",class:"wg-option",onclick:()=>{
+          if(state.watch.length>=3||state.watch.includes(a))return;
+          state.watch.push(a);input.value="";drawPins();suggest();save();
+        }},item(a),icon("plus",16)));
+      }
+      if(search&&!results.children.length)results.textContent="No other matches";
+    }
+    let delay;
+    input.oninput=()=>{
+      clearTimeout(delay);const q=input.value.trim();
+      if(q.length<2)return suggest();
+      results.textContent="Searching…";
+      delay=setTimeout(async()=>{
+        try {
+          const r=await api("GET","/api/market/search?q="+encodeURIComponent(q));
+          if(input.value.trim()!==q)return;
+          for(const x of r.results)names.set(x.address,x);
+          suggest(r.results.map(x=>x.address),true);
+        }catch{if(input.value.trim()===q)results.textContent="Search unavailable. Try again.";}
+      },350);
+    };
+    drawPins();suggest();
+    const list=[...new Set([...state.watch,...stars.slice(0,6)])];
+    if(list.length)fetchExploreRows("/api/market/watch?a="+list.join(",")).then(rows=>{
+      for(const x of rows)names.set(x.address,x);
+      drawPins();if(!input.value)suggest();
+    }).catch(()=>{});
+    controls.replaceChildren(row("Show my balance","Display your balance and estimated 24h change on Portfolio and Overview.",balance),
+      row("Group calls","Only active pins from this followed group appear. Messages and caller names stay private.",group),
+      el("div",{class:"wg-line"},el("b",{},"Pinned charts"),count,progress),pinned,picker,
+      row("Chart period","Charts and Spotlight use this period. Watchlist always shows 24 hours.",period,"set-col"));
+  }
+  load();
   return box;
 }
 
@@ -7688,7 +7843,7 @@ async function openSettings(goTo = null) {
   drawFs(curFs);
   body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col")));
 
-  if (!judge) body.querySelector("#set-appearance").append(widgetSettings());
+  if (!judge) body.append(sec("widgets", "Widgets", widgetSettings(row)));
 
   // ---- Accounts ----
   const syncBtn = el("button", { class: "btn small", text: "Sync now", disabled: judge, onclick: async (ev) => {
@@ -7758,7 +7913,8 @@ async function openSettings(goTo = null) {
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.
   const scroller = $("drawer");
-  for (const [id, label] of SETTINGS_SECTIONS) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
+  const sections = SETTINGS_SECTIONS.filter(([id]) => id !== "widgets" || !judge);
+  for (const [id, label] of sections) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
     const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jumpBar.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
   } }, label));
   // One pill glides behind the chosen section; the row scrolls to keep it near the middle.
@@ -7786,7 +7942,7 @@ async function openSettings(goTo = null) {
     if (!$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
     const y = scroller.scrollTop + jumpBar.offsetHeight + 24;
     let curId = SETTINGS_SECTIONS[0][0];
-    for (const [id] of SETTINGS_SECTIONS) if ($("set-" + id).offsetTop <= y) curId = id;
+    for (const [id] of sections) if ($("set-" + id).offsetTop <= y) curId = id;
     if (!jump.querySelector(`.set-chip.on[data-s="${curId}"]`)) mark(curId);
   };
   scroller.addEventListener("scroll", onScroll, { passive: true });

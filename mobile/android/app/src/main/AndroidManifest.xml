@@ -7,9 +7,30 @@
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
-    <receiver android:name=".Maces" android:exported="false" android:label="Maces">
+    <receiver android:name=".Maces" android:exported="false" android:label="Overview">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/maces"/>
     </receiver>
+    <receiver android:name=".Portfolio" android:exported="false" android:label="Portfolio">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/portfolio"/>
+    </receiver>
+    <receiver android:name=".Spotlight" android:exported="false" android:label="Spotlight">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/spotlight"/>
+    </receiver>
+    <receiver android:name=".Charts" android:exported="false" android:label="Charts">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/charts"/>
+    </receiver>
+    <receiver android:name=".Watchlist" android:exported="false" android:label="Watchlist">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/watchlist"/>
+    </receiver>
+    <receiver android:name=".Calls" android:exported="false" android:label="Group calls">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/calls"/>
+    </receiver>
+    <activity android:name=".Choose" android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"/>
   </application>
 </manifest>

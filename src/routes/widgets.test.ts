@@ -13,7 +13,7 @@ it("limits a widget to selected data, removes private fields and preserves unava
     activeWallets:async () => [{id:2}] };
   const history = {widgetDay:async () => ({changePct:"1.5",changeUsd:"3.2"})};
   const data = await snapshot(selection,{market,calls,sharing} as never,history as never);
-  expect(data.coins).toEqual([{symbol:"SOL",price:"$122.44",change:"—",line:[4,5]}]);
+  expect(data.coins).toEqual([{address:"sample",period:"+25.00%",symbol:"SOL",price:"$122.44",change:"—",line:[4,5]}]);
   expect(data.trending).toBeNull();
   expect(data.account).toMatchObject({total:"$215.00",change:"+1.50%"});
   expect(data.pins).toEqual([{symbol:"SOL",at:10,action:"call"}]);

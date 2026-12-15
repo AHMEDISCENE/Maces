@@ -32,7 +32,7 @@ final class Feed {
             }
         } finally { h.disconnect(); }
     }
-    static void refresh(Context c) {
+    static boolean refresh(Context c) {
         SharedPreferences p = prefs(c);
         String key = p.getString("key","");
         String message = "Open Maces Widgets to connect";
@@ -41,8 +41,10 @@ final class Feed {
             try {
                 data = request(null,key);
                 if(data==null) p.edit().clear().apply();
+                else p.edit().putString("theme",data.optString("theme","blue")).apply();
             } catch(Exception e) { message = "Update unavailable"; }
         }
         Maces.show(c,data,message);
+        return data!=null;
     }
 }

@@ -4126,9 +4126,39 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .call-fact { display: flex; gap: 8px; align-items: center; padding: 8px; font-size: 13px; background: var(--mk-soft); border-radius: var(--r-s); overflow-wrap: anywhere; }
 .call-fact + .call-fact { margin-top: 4px; }
 
-.home-widget { margin-top: 12px; font-size: 13px; }
-.home-widget summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
-.home-widget label, .hw-actions { display: flex; align-items: center; gap: 8px; min-height: 38px; flex-wrap: wrap; }
-.home-widget .field { display: block; width: 100%; margin: 8px 0 14px; font-size: 16px; color: var(--ink); background: var(--card); }
-.hw-tokens { max-height: 150px; overflow: auto; margin: 6px 0; }
-.home-widget [role=status] { margin-top: 6px; }
+/* Android style gallery and per-device preferences */
+.wg-stage { margin: 12px 0 4px; padding: 14px 10px 5px; border-radius: var(--r-m); background: var(--panel); }
+.wg-sample { display: grid; grid-template: minmax(0,1fr) / minmax(0,1fr); place-items: center; height: clamp(164px, 41vw, 204px); touch-action: pan-y; }
+.wg-sample img { display: none; max-height: 100%; max-width: 100%; object-fit: contain; border-radius: 18px; }
+[data-theme="night"] .wg-stage { background: #0a1024; }
+[data-theme="blue"] .wg-stage { background: #deeaf2; }
+[data-theme="pistachio"] .wg-stage { background: #e6eddc; }
+[data-theme="blue"] .wg-sample [data-variant="blue"],
+[data-theme="night"] .wg-sample [data-variant="night"],
+[data-theme="pistachio"] .wg-sample [data-variant="pistachio"] { display: block; }
+.wg-caption,.wg-line,.wg-pin,.wg-coin,.wg-option,.wg-code > div,.wg-pin-action { display:flex; gap:9px; align-items:center; }
+.wg-caption { justify-content:space-between; padding-top:5px; text-align:center; }
+.wg-caption b { margin-right:8px; }
+.wg-step { background:none; border:0; color:var(--ink); width:44px; height:44px; cursor:pointer; display:grid; place-items:center; }
+.wg-step:first-child svg { transform:rotate(90deg); }
+.wg-step:last-child svg { transform:rotate(-90deg); }
+.wg-dots { display:flex; justify-content:center; gap:5px; margin:7px auto 2px; }
+.wg-dots span { width:5px; height:5px; background:var(--muted); opacity:.35; border-radius:8px; }
+.wg-dots .active { opacity:1; width:15px; background:var(--ink); }
+.wg-code:not(:empty) { padding:12px 0 0; }
+.wg-options .field { min-width:0; width:100%; font-size:16px; background:var(--card); color:var(--ink); height:40px; }
+.wg-choice { font:inherit; font-weight:600; background:var(--panel); color:var(--ink); max-width:49%; text-overflow:ellipsis; border:0; padding:8px 10px; border-radius:var(--r-m); }
+.wg-options .setting { gap:8px; }
+.wg-options .setting > a { flex:none; text-decoration:none; }
+.wg-options .setting > .btn { min-height:36px; }
+.wg-line { padding:14px 0 10px; }
+.wg-line [role=status] { margin-left:auto; }
+.wg-pin,.wg-option { min-height:44px; width:100%; }
+.wg-option { color:var(--ink); font:inherit; background:none; border:0; padding:0 10px 0 0; cursor:pointer; text-align:left; }
+.wg-coin { min-width:0; flex:1; }
+.wg-coin b,.wg-coin span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wg-coin .mk-icon { width:24px; height:24px; font-size:11px; }
+.wg-results { max-height:180px; overflow:auto; color:var(--muted); }
+.wg-frame.set-app-tabs { width:100%; margin:0; }
+.wg-frame .cf-tab { min-width:0; padding:0; flex:1; justify-content:center; }
+.wg-pin-action { min-height:36px; margin:4px 0 0 auto; }

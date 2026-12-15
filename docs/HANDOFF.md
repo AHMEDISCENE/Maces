@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves per session without re-pairing. Apply migration 040 after 039. Android 1.1 adds six themed providers and per-instance Spotlight selection. The authenticated download serves the test-signed APK in mobile/android. See mobile/README.md. Verify on a phone before distribution. iOS layouts unchanged.
+
 14 Dec 2026, Railway release. Android and iPhone home widgets in mobile/ with opt-in pairing under Settings > Appearance. Migration 039 and src/routes/widgets.ts are required. See mobile/README.md. Android test APK compiled and signature checked. Swift syntax checked only. 225 tests passed in 38 files with disposable PostgreSQL. No Xcode build, physical phone checks or live pairing yet. Native store distribution is pending.
 
 14 Dec 2026: Share PNG uses the linked WhatsApp nickname and chosen Maces avatar or WhatsApp photo. Taller chart layout on phones. Migration 038 adds dated top-ten ranks for sale reports and alerts, plus cached 30-day price backfills on report reads for known related mints. 222 tests passed locally. Live provider coverage remains unverified.

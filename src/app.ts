@@ -583,6 +583,15 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
   await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
+  // Only the signed companion, never the build directory or signing material.
+  app.get("/api/widgets/android", (req, reply) => {
+    if (requireUser(req, reply) == null) return;
+    if (judgeId(req) != null) return reply.code(403).send();
+    return reply.type("application/vnd.android.package-archive")
+      .header("Content-Disposition", 'attachment; filename="Maces-Widgets-1.1.apk"')
+      .header("X-Content-Type-Options", "nosniff")
+      .send(readFileSync(join(webDir, "../../mobile/android/Maces-Widgets-1.1.apk")));
+  });
   registerWidgets(app, { db, sharing, market, calls, sessionId: devices.sessionId, userId });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
