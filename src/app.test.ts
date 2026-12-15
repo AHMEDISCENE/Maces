@@ -124,6 +124,18 @@ run("API end to end", () => {
     expect((await app.inject({ method:"PATCH", url:url+"/theme", headers:{cookie}, payload:{theme:"pistachio"} })).statusCode).toBe(200);
     expect((await read()).json()).toMatchObject({ balance:true, theme:"pistachio", frame:"4h" });
     expect((await app.inject({ method:"PUT", url, headers:{cookie}, payload:{...next,watch:[ADDRESS,ADDRESS,ADDRESS,ADDRESS]} })).statusCode).toBe(400);
+    const {rows: [{id}]}=await db.query("INSERT INTO conversations(kind,external_id,title) VALUES('direct','widget-test','private') RETURNING id::int");
+    const update=(chats:number[],shortcuts:number[])=>app.inject({method:"PUT",url,headers:{cookie},payload:{...payload,chats,shortcuts,alerts:true}});
+    expect((await update([id],[])).statusCode).toBe(400);
+    await db.query("INSERT INTO follows(user_id,conversation_id) SELECT user_id,$1 FROM device_sessions LIMIT 1",[id]);
+    expect((await update([id,id],[])).statusCode).toBe(400);
+    expect((await update([id],[id])).statusCode).toBe(200);
+    expect(await stored()).toMatchObject({chats:[id],shortcuts:[id],alerts:true});
+    const display=(await read()).json();
+    expect(display).toMatchObject({chatCalls:[{symbol:"Chat"}],conversations:[{address:String(id)}]});
+    expect(JSON.stringify(display)).not.toContain("private");
+    await db.query("DELETE FROM conversations WHERE id=$1",[id]);
+    expect((await read()).json()).toMatchObject({chatCalls:[],conversations:[]});
     expect((await app.inject({ method: "DELETE", url, headers: { cookie } })).statusCode).toBe(200);
     expect((await read()).statusCode).toBe(401);
   });

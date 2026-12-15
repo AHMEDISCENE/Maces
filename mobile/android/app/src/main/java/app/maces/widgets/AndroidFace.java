@@ -15,6 +15,15 @@ final class AndroidFace extends Face {
         bitmap=Bitmap.createBitmap(Math.round(w*scale),Math.round(h*scale),Bitmap.Config.ARGB_8888);
         canvas=new Canvas(bitmap); canvas.scale(scale,scale);
     }
+    @Override void portrait(Item item,float x,float y){
+        if(!(item.photo instanceof Bitmap)){super.portrait(item,x,y);return;}
+        Bitmap b=(Bitmap)item.photo;
+        int half=Math.min(b.getWidth(),b.getHeight())/2,cx=b.getWidth()/2,cy=b.getHeight()/2;
+        canvas.save();
+        Path mask=new Path();mask.addCircle(x+12,y,12,Path.Direction.CW);canvas.clipPath(mask);
+        canvas.drawBitmap(b,new Rect(cx-half,cy-half,cx+half,cy+half),new RectF(x,y-12,x+24,y+12),new Paint(Paint.FILTER_BITMAP_FLAG));
+        canvas.restore();
+    }
     String description(){return spoken.toString();}
     void box(float x,float y,float width,float height,float radius,int color){
         pen.setStyle(Paint.Style.FILL); pen.setColor(color);

@@ -588,11 +588,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (requireUser(req, reply) == null) return;
     if (judgeId(req) != null) return reply.code(403).send();
     return reply.type("application/vnd.android.package-archive")
-      .header("Content-Disposition", 'attachment; filename="Maces-Widgets-1.1.apk"')
+      .header("Content-Disposition", 'attachment; filename="Maces-Widgets-1.2.apk"')
       .header("X-Content-Type-Options", "nosniff")
-      .send(readFileSync(join(webDir, "../../mobile/android/Maces-Widgets-1.1.apk")));
+      .send(readFileSync(join(webDir, "../../mobile/android/Maces-Widgets-1.2.apk")));
   });
-  registerWidgets(app, { db, sharing, market, calls, sessionId: devices.sessionId, userId });
+  registerWidgets(app, { db, alerts, sharing, market, calls, sessionId: devices.sessionId, userId });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });

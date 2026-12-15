@@ -13,8 +13,8 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class Maces extends AppWidgetProvider {
-    static final Class<?>[] styles={Maces.class,Portfolio.class,Spotlight.class,Charts.class,Watchlist.class,Calls.class};
-    static final int[] rows={R.id.first,R.id.second,R.id.third};
+    static final Class<?>[] styles={Maces.class,Portfolio.class,Spotlight.class,Charts.class,Watchlist.class,Calls.class,Alerts.class,Chats.class};
+    static final int[] rows={R.id.first,R.id.second,R.id.third,R.id.fourth,R.id.fifth};
     private static final AtomicBoolean busy=new AtomicBoolean();
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){update(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle o){update(c);}
@@ -40,6 +40,7 @@ public class Maces extends AppWidgetProvider {
             String value=calls?new SimpleDateFormat("MMM d, HH:mm",Locale.getDefault()).format(new Date(row.optLong("at"))):row.optString("price");
             entries[i]=new Face.Item(row.optString("symbol"),value,row.optString(calls?"action":"change"),
                 row.optString("period",row.optString("change")),row.optString("address"),points);
+            entries[i].image=row.optString("image","");
         }
         return entries;
     }
@@ -51,6 +52,13 @@ public class Maces extends AppWidgetProvider {
         result.coins=items(d.optJSONArray("coins"),false);
         result.trends=items(d.optJSONArray("trending"),false);
         result.calls=items(d.optJSONArray("pins"),true);
+        Face.Item[] selected=items(d.optJSONArray("chatCalls"),false);
+        if(selected.length>0)result.calls=selected;
+        result.chats=items(d.optJSONArray("conversations"),false);
+        result.alerts=items(d.optJSONArray("alerts"),false);
+        if(d.optBoolean("alertsEnabled"))result.emptyAlerts="No active alerts";
+        if(d.optBoolean("unavailable"))result.emptyAlerts=result.emptyCalls="Update unavailable";
+        Pictures.attach(result.calls,result.chats,result.alerts,result.coins);
         if(d.isNull("coins"))result.emptyCoins="Watchlist unavailable";
         if(d.optBoolean("group"))result.emptyCalls=d.isNull("pins")?"Calls unavailable":"No active calls";
         JSONObject account=d.optJSONObject("account");
@@ -73,7 +81,7 @@ public class Maces extends AppWidgetProvider {
                 int h=o.getInt(landscape?AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
                 if(w<=0)w=Face.WIDTH[style];
                 if(h<=0)h=Face.HEIGHT[style];
-                w=Math.max(style==1?120:240,w); h=Math.max(style==0?215:style==3?145:128,h);
+                w=Math.max(style==1?120:240,w); h=Math.max(style==0?215:style==7?220:style==5?180:style==6?165:style==3?145:128,h);
                 int focus=0;
                 String token=Feed.prefs(c).getString("focus"+id,"");
                 for(int i=0;i<data.coins.length;i++) if(token.equals(data.coins[i].address))focus=i;
@@ -90,16 +98,17 @@ public class Maces extends AppWidgetProvider {
                 v.setContentDescription(R.id.card,face.description());
                 String route="/?widget=portfolio";
                 if(style==2&&data.coins.length>0)route="/?widget="+Uri.encode(data.coins[focus].address);
-                if(style>=3)route="/?widget=settings";
+                if(style>=3)route=style==6&&json!=null&&json.optBoolean("alertsEnabled")?"/?widget=alerts":"/?widget=settings";
                 v.setOnClickPendingIntent(R.id.card,json==null?PendingIntent.getActivity(c,0,new Intent(c,Setup.class),PendingIntent.FLAG_IMMUTABLE):open(c,route));
-                boolean list=(style==3||style==4)&&data.coins.length>0;
+                Face.Item[] entries=style==5?data.calls:style==6?data.alerts:style==7?data.chats:data.coins;
+                boolean list=style>=3&&entries.length>0&&(style!=5||!entries[0].address.isEmpty());
                 v.setViewVisibility(R.id.targets,list?View.VISIBLE:View.GONE);
                 if(list) for(int i=0;i<rows.length;i++){
-                    v.setViewVisibility(rows[i],i<data.coins.length?View.VISIBLE:View.GONE);
-                    if(i<data.coins.length){
-                        Face.Item coin=data.coins[i];
+                    v.setViewVisibility(rows[i],i<entries.length?View.VISIBLE:View.GONE);
+                    if(i<entries.length){
+                        Face.Item coin=entries[i];
                         v.setContentDescription(rows[i],"Open "+coin.name);
-                        v.setOnClickPendingIntent(rows[i],open(c,"/?widget="+Uri.encode(coin.address)));
+                        v.setOnClickPendingIntent(rows[i],open(c,style==7?"/?chat="+coin.address+"&reply=1":style==5?"/?chat="+coin.address+"&widget=calls":style==6?route:"/?widget="+Uri.encode(coin.address)));
                     }
                 }
                 boolean choose=style==2&&data.coins.length>1;

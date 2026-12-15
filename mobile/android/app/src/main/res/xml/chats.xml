@@ -1,0 +1,5 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+ android:minWidth="240dp" android:minHeight="186dp" android:targetCellWidth="4" android:targetCellHeight="3"
+ android:minResizeWidth="240dp" android:minResizeHeight="186dp" android:resizeMode="horizontal|vertical"
+ android:previewImage="@drawable/preview7" android:updatePeriodMillis="1800000"
+ android:initialLayout="@layout/card" android:widgetCategory="home_screen"/>

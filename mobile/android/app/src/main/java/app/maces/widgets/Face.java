@@ -2,10 +2,11 @@ package app.maces.widgets;
 
 /** Shared geometry for native cards and their labelled, offline picker samples. */
 abstract class Face {
-    static final String[] NAMES = {"Overview","Portfolio","Spotlight","Charts","Watchlist","Group calls"};
-    static final int[] WIDTH = {332,160,332,332,332,332};
-    static final int[] HEIGHT = {244,160,160,184,166,162};
+    static final String[] NAMES = {"Overview","Portfolio","Spotlight","Charts","Watchlist","Chat calls","Price alerts","Chats"};
+    static final int[] WIDTH = {332,160,332,332,332,332,332,332};
+    static final int[] HEIGHT = {244,160,160,184,166,210,180,236};
     static class Item {
+        Object photo; String image="";
         String name, price, change, period, address;
         double[] line;
         Item(String name,String price,String change,String period,String address,double[] line) {
@@ -14,8 +15,9 @@ abstract class Face {
     }
     static class Data {
         String theme="blue", stamp="", frame="1D", total="", move="", amount="", error="";
-        String emptyCalls="Group calls hidden", emptyCoins="Pin tokens in Maces";
-        Item[] coins={}, calls={}, trends={};
+        String emptyCalls="Choose chats in Maces", emptyCoins="Pin tokens in Maces";
+        Item[] coins={}, calls={}, trends={}, alerts={}, chats={};
+        String emptyAlerts="Enable alerts in Maces";
         boolean demo;
     }
     int ink,muted,accent,tint,edge,paper,up,down;
@@ -23,6 +25,11 @@ abstract class Face {
     abstract void box(float x,float y,float w,float h,float radius,int color);
     abstract void text(String label,float x,float baseline,float size,float maxWidth,boolean right,boolean bold,int color);
     abstract void trace(float[] xy,float bottom,int color);
+    void portrait(Item item,float x,float y){
+        box(x,y-12,24,24,12,tint);
+        String label=item.name.isEmpty()?"?":item.name.substring(0,item.name.offsetByCodePoints(0,1));
+        text(label,x+8,y+4,11,14,false,true,accent);
+    }
     void title(String label,float x,float y,float max) { text(label,x,y,12,max,false,true,ink); }
     void end(String label,float x,float y,float max,int color) { text(label,x,y,12,max,true,true,color); }
     int sign(String n) { return n.startsWith("+")?up:n.startsWith("-")?down:muted; }
@@ -47,6 +54,10 @@ abstract class Face {
             new Item("BONK","$0.000021","+8.10%","+8.10%","",new double[]{3,5,6,4,3,6,5,6,8,6,8,11,9,10,8,13,12,15,11,14,13,17,18})};
         d.trends=new Item[]{d.coins[2],d.coins[0]};
         d.calls=new Item[]{new Item("SOL","09:16","Long","","",null),new Item("JUP","08:42","Short","","",null)};
+        d.calls=new Item[]{new Item("Alpha room","SOL","+12.8%","","1",d.coins[0].line),
+            new Item("Maya","JUP","-4.6%","","2",d.coins[1].line),new Item("Onchain","BONK","+8.1%","","3",d.coins[2].line)};
+        d.chats=d.calls;
+        d.alerts=new Item[]{new Item("SOL","$142.36","↑ $155","","",null),new Item("JUP","$0.842","±10%","","",null),new Item("BONK","$0.000021","↓ $0.000018","","",null)};
         return d;
     }
     void draw(Data d,int style,int focus,float w,float h) {
@@ -67,7 +78,7 @@ abstract class Face {
         for(int i=0;i<3;i++) box(left+i*5,26-new int[]{7,13,10}[i],3,new int[]{7,13,10}[i],1.5f,accent);
         title(label,34,24,w-94);
         if(style!=1){
-            String tag=chart?d.frame:style==5?"PINS":"24H";
+            String tag=chart?d.frame:style==5?"AVG":style==6?"SET":style==7?"DM":"24H";
             box(right-40,10,40,19,9.5f,tint);
             text(tag,right-8,23,10,25,true,true,accent);
         }
@@ -92,7 +103,7 @@ abstract class Face {
             float col=(w-44)/2;
             for(int k=0;k<2;k++){
                 float x=k==0?left:w/2+7;
-                text(k==0?"TRENDING":"GROUP CALLS",x,95,10,col,false,true,muted);
+                text(k==0?"TRENDING":"CHAT CALLS",x,95,10,col,false,true,muted);
                 Item[] items=k==0?d.trends:d.calls;
                 if(items.length==0) text(k==0?"No trends":d.emptyCalls,x,121,11,col,false,false,muted);
                 for(int i=0;i<Math.min(2,items.length);i++){
@@ -104,8 +115,8 @@ abstract class Face {
             }
             return;
         }
-        Item[] entries=style==5?d.calls:d.coins;
-        if(entries.length==0){ title(style==5?d.emptyCalls:d.emptyCoins,left,h/2+6,w-30);return; }
+        Item[] entries=style==5?d.calls:style==6?d.alerts:style==7?d.chats:d.coins;
+        if(entries.length==0){ title(style==5?d.emptyCalls:style==6?d.emptyAlerts:style==7?"Choose chats in Maces":d.emptyCoins,left,h/2+6,w-30);return; }
         if(style==2) {
             Item item=d.coins[focus];
             text(item.price,left,55,23,w-118,false,true,ink);
@@ -118,14 +129,30 @@ abstract class Face {
         for(int i=0;i<entries.length;i++){
             Item item=entries[i]; float cy=34+stride*(i+.5f);
             if(i>0) box(left,cy-stride/2,w-30,.7f,0,edge);
-            if(style==3) {
+            if(style>=5){
+                portrait(item,left,cy);
+                if(style==7){
+                    title(item.name,left+33,cy+4,w-105);
+                    end("Write",right,cy+4,42,accent);
+                } else if(style==6){
+                    title(item.name,left+33,cy-1,(w-66)*.48f);
+                    text(item.price,left+33,cy+12,11,(w-66)*.48f,false,false,muted);
+                    end(item.change,right,cy+4,(w-66)*.49f,accent);
+                } else {
+                    float width=(w-65)*.41f;
+                    title(item.name,left+33,cy-2,width);
+                    text(item.price,left+33,cy+12,11,width,false,true,muted);
+                    if(item.line!=null && item.line.length>1)
+                        chart(item,left+38+width,cy-8,w-133-width,16,sign(item.change));
+                    end(item.change,right,cy+4,62,sign(item.change));
+                }
+            } else if(style==3) {
                 title(item.name,left,cy-1,75);
                 text(item.price,left,cy+13,11,82,false,false,muted);
                 chart(item,left+91,cy-10,w-198,20,sign(item.period));
                 end(item.period,right,cy+5,66,sign(item.period));
             } else {
-                box(left,cy-11,22,22,11,tint);
-                text(Integer.toString(i+1),left+8,cy+4,11,12,false,true,accent);
+                portrait(item,left,cy);
                 title(item.name,left+30,cy+4,(w-60)*.31f);
                 text(item.price,w*.69f,cy+4,12,(w-60)*.36f,true,false,ink);
                 end(item.change,right,cy+4,w*.26f,style==5?accent:sign(item.change));

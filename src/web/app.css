@@ -4162,3 +4162,4 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .wg-frame.set-app-tabs { width:100%; margin:0; }
 .wg-frame .cf-tab { min-width:0; padding:0; flex:1; justify-content:center; }
 .wg-pin-action { min-height:36px; margin:4px 0 0 auto; }
+.wg-chats .wg-pin b { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }

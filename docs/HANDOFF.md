@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Android widgets 1.2, Railway release. Apply migration 041. Chat calls supports three followed chats, Chats supports five shortcuts and Price alerts shows three personal thresholds. Settings and the signed-in download require the matching server. Test-signed APK verified. Physical Android checks, and live pairing pending. iOS unchanged.
+
 Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves per session without re-pairing. Apply migration 040 after 039. Android 1.1 adds six themed providers and per-instance Spotlight selection. The authenticated download serves the test-signed APK in mobile/android. See mobile/README.md. Verify on a phone before distribution. iOS layouts unchanged.
 
 14 Dec 2026, Railway release. Android and iPhone home widgets in mobile/ with opt-in pairing under Settings > Appearance. Migration 039 and src/routes/widgets.ts are required. See mobile/README.md. Android test APK compiled and signature checked. Swift syntax checked only. 225 tests passed in 38 files with disposable PostgreSQL. No Xcode build, physical phone checks or live pairing yet. Native store distribution is pending.

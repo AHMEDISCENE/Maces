@@ -3,13 +3,17 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import type { MarketService, ExploreRow } from "../market/service.js";
-import type { CallService } from "../calls/service.js";
+import { picFor } from "../lib/pics.js";
+import type { AlertService } from "../alerts/service.js";
+import { bearish, type CallService } from "../calls/service.js";
 import type { SharingService } from "../sharing/service.js";
 import { PnlHistory } from "../portfolio/history.js";
 import { cleanTokenText } from "../risk/rules.js";
 
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const preferences = z.object({
+  chats:z.array(z.number().int().positive()).max(3).optional(),
+  shortcuts:z.array(z.number().int().positive()).max(5).optional(), alerts:z.boolean().optional(),
   balance: z.boolean(), chat: z.number().int().positive().nullable(),
   watch: z.array(z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)).max(3),
   frame: z.enum(["1h","4h","1d","1w","1m"]).default("1d"),
@@ -17,7 +21,7 @@ const preferences = z.object({
 }).strict();
 type Selection = z.input<typeof preferences> & { uid: number };
 interface Services {
-  db: Db; market: MarketService | null; calls: CallService | null; sharing: SharingService;
+  alerts: AlertService | null; db: Db; market: MarketService | null; calls: CallService | null; sharing: SharingService;
   sessionId(req: FastifyRequest): string | undefined;
   userId(req: FastifyRequest): number | null;
 }
@@ -29,8 +33,66 @@ function formatted(raw: string | null, percent = false) {
   return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function coin(r: ExploreRow) {
-  return { address: r.address, symbol: cleanTokenText(r.symbol, 10) || "?", price: formatted(r.priceUsd), change: formatted(r.ch24h, true) };
+  return { image:r.imageUrl??"", address: r.address, symbol: cleanTokenText(r.symbol, 10) || "?", price: formatted(r.priceUsd), change: formatted(r.ch24h, true) };
 }
+const selected = (field:string) => `ARRAY(SELECT x::int FROM unnest(w.${field}) WITH ORDINALITY a(x,n)
+  JOIN follows ff ON ff.user_id=d.user_id AND ff.conversation_id=x ORDER BY n)`;
+const extras = `${selected("call_chats")} AS chats, ${selected("shortcuts")} AS shortcuts, w.show_alerts AS alerts`;
+
+async function social(s:Selection, ctx:Services) {
+  const chats=s.chats??[], shortcuts=s.shortcuts??[];
+  const ids=[...new Set([...chats,...shortcuts])];
+  const contacts=new Map<number,{symbol:string,image:string,address:string}>();
+  if(ids.length){
+    const {rows}=await ctx.db.query(`SELECT c.id::int, c.kind, c.title, person.name, person.avatar,
+      CASE WHEN octet_length(p.image)<=65536 THEN p.image END AS photo
+      FROM conversations c JOIN follows f ON f.conversation_id=c.id AND f.user_id=$1
+      LEFT JOIN chat_identities me ON me.user_id=$1 AND me.platform=c.platform
+      LEFT JOIN LATERAL (SELECT COALESCE(contact_name($1,m.pn_jid,m.lid_jid),m.display_name) AS name,
+        maces_avatar(m.pn_jid,m.lid_jid) AS avatar, COALESCE(m.pn_jid,m.lid_jid) AS jid
+        FROM conversation_members m WHERE m.conversation_id=c.id AND c.kind='direct'
+        AND m.pn_jid IS DISTINCT FROM me.pn_jid LIMIT 1) person ON true
+      LEFT JOIN wa_photos p ON p.user_id=$1 AND p.jid=CASE WHEN c.kind='group' THEN c.external_id ELSE person.jid END
+      WHERE c.id=ANY($2::bigint[])`,[s.uid,ids]);
+    for(const r of rows) contacts.set(r.id,{
+      symbol:String((r.kind==="direct"?r.name:r.title)||"Chat").slice(0,48),
+      image:picFor(r.avatar,null) || (r.photo?"data:image/jpeg;base64,"+r.photo.toString("base64"):""),
+      address:String(r.id)
+    });
+  }
+  const conversations=shortcuts.flatMap(id=>contacts.get(id)??[]);
+  const groups=await Promise.all(chats.filter(id=>contacts.has(id)).map(async id=>({
+    contact:contacts.get(id)!, rows:await ctx.calls?.forConversation(id,10)??[]
+  })));
+  const targets=[];
+  if(s.alerts && ctx.alerts){
+    const [levels,list]=await Promise.all([ctx.alerts.targetsFor(s.uid,null),ctx.alerts.coinList(s.uid,null)]);
+    for(const t of levels.filter(t=>t.isYours&&!t.crossedAt))
+      targets.push({address:t.tokenAddress,symbol:t.symbol,change:(t.direction==="above"?"↑ ":"↓ ")+formatted(t.targetUsd)});
+    for(const t of list.own)
+      targets.push({address:t.tokenAddress,symbol:t.symbol,change:"±"+Number(t.movePct)+"%"});
+  }
+  const top=targets.slice(0,3);
+  const tokens=[...new Set([...groups.flatMap(g=>g.rows.map(r=>r.tokenAddress)),...top.map(t=>t.address)])];
+  const prices=tokens.length?await ctx.calls?.currentPrices(tokens).catch(()=>null):null;
+  const visible=[...new Set([...groups.flatMap(g=>g.rows.slice(0,1).map(r=>r.tokenAddress)),...top.map(t=>t.address)])];
+  const logos=visible.length?await ctx.market?.watch(visible,true).catch(()=>[]):[];
+  const logo=(a:string)=>logos?.find(x=>x.address===a)?.imageUrl||"";
+  const alerts=top.map(t=>({...t,symbol:cleanTokenText(t.symbol,10)||"?",price:formatted(prices?.get(t.address)??null),image:logo(t.address)}));
+  const chatCalls=groups.map(({contact,rows})=>{
+    const line=rows.flatMap(r=>{
+      const base=Number(r.priceAtCallUsd), now=Number(prices?.get(r.tokenAddress));
+      const move=(now/base-1)*(bearish(r.direction)?-100:100);
+      return base>0 && now>0 && Number.isFinite(move)?[move]:[];
+    }).reverse();
+    const latest=rows[0];
+    return {...contact, image:latest?logo(latest.tokenAddress)||contact.image:contact.image,
+      price:latest?cleanTokenText(latest.symbol,10)||"Token":"No active calls",line,
+      change:line.length?formatted(String(line.reduce((a,b)=>a+b,0)/line.length),true):"—"};
+  });
+  return {conversations,chatCalls,alerts};
+}
+
 export async function snapshot(s: Selection, ctx: Services, history: PnlHistory | null) {
   const { market, calls, sharing } = ctx;
   async function portfolio() {
@@ -58,14 +120,15 @@ export async function snapshot(s: Selection, ctx: Services, history: PnlHistory 
       return { ...coin(r), line, period };
     }));
   }
-  const [account, coins, trending, pins] = await Promise.all([
+  const [extra, account, coins, trending, pins] = await Promise.all([
+    social(s,ctx).catch(()=>({conversations:[],chatCalls:[],alerts:[],unavailable:true})),
     portfolio().catch(() => null), watch().catch(() => null),
     market?.explore("trending","24h").then(rows => rows.slice(0,2).map(coin)).catch(() => null) ?? null,
     s.chat && calls ? calls.forConversation(s.chat,2).then(rows => rows.map(r => ({
       symbol: cleanTokenText(r.symbol,10) || "?", action: r.direction || "call", at: r.calledAt.getTime()
     }))).catch(() => null) : null,
   ]);
-  return { at: Date.now(), frame:s.frame ?? "1d", theme:s.theme, balance:s.balance, group:!!s.chat, account, coins, trending, pins };
+  return { ...extra, alertsEnabled:!!s.alerts, at: Date.now(), frame:s.frame ?? "1d", theme:s.theme, balance:s.balance, group:!!s.chat, account, coins, trending, pins };
 }
 
 export function registerWidgets(app: FastifyInstance, ctx: Services) {
@@ -75,7 +138,7 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
   app.get("/api/widgets", async (req, reply) => {
     const sid = ctx.sessionId(req);
     if (!sid) return reply.code(401).send();
-    const {rows} = await db.query(`SELECT show_balance AS balance, f.conversation_id::int AS chat,
+    const {rows} = await db.query(`SELECT show_balance AS balance, f.conversation_id::int AS chat, ${extras},
       watch, theme, chart_frame AS frame, reader_hash IS NOT NULL AS connected,
       pair_hash IS NOT NULL AND pair_until > now() AS pending
       FROM home_widgets w JOIN device_sessions d ON w.session_id=d.id
@@ -100,14 +163,19 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
     const { balance, chat, watch, theme, frame } = data.data;
     if (chat && !(await db.query("SELECT 1 FROM follows JOIN conversations ON id=conversation_id WHERE user_id=$1 AND conversation_id=$2 AND kind='group'",[uid,chat])).rowCount)
       return reply.code(400).send();
+    const {chats=[],shortcuts=[],alerts=false}=data.data;
+    const ids=[...new Set([...chats,...shortcuts])];
+    if(new Set(chats).size!==chats.length || new Set(shortcuts).size!==shortcuts.length ||
+      (ids.length && (await db.query("SELECT 1 FROM follows WHERE user_id=$1 AND conversation_id=ANY($2::bigint[])",[uid,ids])).rowCount!==ids.length))
+      return reply.code(400).send();
     const code = req.method === "POST" ? randomBytes(12).toString("hex") : null;
-    await db.query(`INSERT INTO home_widgets AS w(session_id,pair_hash,pair_until,show_balance,chat_id,watch,theme,chart_frame)
-      VALUES($1,$2,now()+interval '5 minutes',$3,$4,$5,$6,$7)
+    await db.query(`INSERT INTO home_widgets AS w(session_id,pair_hash,pair_until,show_balance,chat_id,watch,theme,chart_frame,call_chats,shortcuts,show_alerts)
+      VALUES($1,$2,now()+interval '5 minutes',$3,$4,$5,$6,$7,$8,$9,$10)
       ON CONFLICT(session_id) DO UPDATE SET pair_hash=COALESCE(excluded.pair_hash,w.pair_hash),
       pair_until=CASE WHEN excluded.pair_hash IS NULL THEN w.pair_until ELSE excluded.pair_until END,
       show_balance=excluded.show_balance,chat_id=excluded.chat_id,watch=excluded.watch,
-      theme=excluded.theme,chart_frame=excluded.chart_frame`,
-      [sid,code ? digest(code) : null,balance,chat,[...new Set(watch)],theme,frame]);
+      theme=excluded.theme,chart_frame=excluded.chart_frame,call_chats=excluded.call_chats,shortcuts=excluded.shortcuts,show_alerts=excluded.show_alerts`,
+      [sid,code ? digest(code) : null,balance,chat,[...new Set(watch)],theme,frame,chats,shortcuts,alerts]);
     return code ? {code} : {ok:true};
   }});
   app.delete("/api/widgets", async (req,reply) => {
@@ -130,12 +198,12 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
     if (!key) return reply.code(401).send();
     const hash = digest(key);
     const {rows:[s]} = await db.query<Selection>(`SELECT d.user_id::int AS uid,w.show_balance AS balance,
-      f.conversation_id::int AS chat,w.watch,w.theme,w.chart_frame AS frame FROM home_widgets w JOIN device_sessions d ON w.session_id=d.id
+      f.conversation_id::int AS chat,${extras},w.watch,w.theme,w.chart_frame AS frame FROM home_widgets w JOIN device_sessions d ON w.session_id=d.id
       LEFT JOIN follows f ON f.user_id=d.user_id AND f.conversation_id=w.chat_id
       WHERE w.reader_hash=$1 AND NOT d.judge AND d.expires_at>now()`,[hash]);
     if (!s) return reply.code(401).send();
     // Include every content preference so a privacy change takes effect on the very next read.
-    const id = hash + JSON.stringify([s.chat,s.balance,s.watch,s.frame]);
+    const id = hash + JSON.stringify([s.chat,s.balance,s.watch,s.frame,s.chats,s.shortcuts,s.alerts]);
     const hit = cache.get(id);
     if (hit && hit.until>Date.now()) return {...await hit.value,theme:s.theme};
     for (const [k,v] of cache) if (v.until<=Date.now()) cache.delete(k);

@@ -841,6 +841,8 @@ function showWorkspace() {
     history.replaceState(null, "", location.pathname + location.hash);
     requestAnimationFrame(() => {
       if (widget === "portfolio") setScope(true,true);
+      else if (widget === "calls" && hasSelectedChat) pickChat(asked);
+      else if (widget === "alerts") { setScope(true,true); loadPriceAlerts().then(openAlertsBig); }
       else if (widget === "settings") openSettings("widgets");
       else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(widget)) openMarket("",widget);
     });
@@ -7422,8 +7424,8 @@ function widgetRequest(method, path, body) {
   return request;
 }
 function widgetTheme() { return localStorage.getItem("maces.theme") || "blue"; }
-function widgetPrefs({ balance, chat, watch, frame }) {
-  return { balance, chat, watch: [...watch], frame, theme: widgetTheme() };
+function widgetPrefs({ balance, chat, watch, frame, chats=[], shortcuts=[], alerts=false }) {
+  return { balance, chat, chats:[...chats], shortcuts:[...shortcuts], alerts, watch: [...watch], frame, theme: widgetTheme() };
 }
 async function pinWidgetToken(address) {
   try {
@@ -7439,7 +7441,7 @@ async function pinWidgetToken(address) {
   } catch { toast("Could not pin this token"); }
 }
 function widgetGallery() {
-  const styles = [["Charts",3,"4 × 2"],["Spotlight",2,"4 × 2"],["Portfolio",1,"2 × 2"],["Watchlist",4,"4 × 2"],["Group calls",5,"4 × 2"],["Overview",0,"4 × 3"]];
+  const styles = [["Charts",3,"4 × 2"],["Spotlight",2,"4 × 2"],["Portfolio",1,"2 × 2"],["Watchlist",4,"4 × 2"],["Chat calls",5,"4 × 3"],["Price alerts",6,"4 × 2"],["Chats",7,"4 × 3"],["Overview",0,"4 × 3"]];
   let index = 0, start;
   const label = el("b", {"aria-live":"polite"});
   const size = el("span", {class:"muted small"});
@@ -7472,8 +7474,8 @@ function widgetSettings(row) {
   const box = el("div", {class:"wg-options"});
   const progress = el("span", {class:"muted small",role:"status"});
   const connection = el("div", {});
-  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.1.apk"}, "Download APK");
-  box.append(widgetGallery(),row("Android app",["v1.1 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
+  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.2.apk"}, "Download APK");
+  box.append(widgetGallery(),row("Android app",["v1.2 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
   const controls = el("div",{},"Loading preferences…");
   box.append(controls);
   async function load() {
@@ -7547,9 +7549,33 @@ function widgetSettings(row) {
     drawConnection();
     const balance=el("input",{type:"checkbox",role:"switch","aria-label":"Show my balance",checked:state.balance,
       onchange:e=>{state.balance=e.target.checked;save();}});
-    const group=el("select",{class:"wg-choice","aria-label":"Group calls",onchange:e=>{state.chat=Number(e.target.value)||null;save();}},
-      el("option",{value:""},"Hidden"),...S.convos.filter(x=>x.kind==="group").map(x=>el("option",{value:x.id},x.title||"Group")));
-    group.value=state.chat||"";
+    const alerts=el("input",{type:"checkbox",role:"switch","aria-label":"Show price alerts",checked:!!state.alerts,
+      onchange:e=>{state.alerts=e.target.checked;save();}});
+    function chatPicker(key,label,max,info) {
+      const list=state[key]??=[];
+      const host=el("div",{class:"wg-chats"});
+      function render(){
+        const pick=el("select",{class:"wg-choice","aria-label":"Add to "+label,
+          onchange:e=>{if(e.target.value)change(Number(e.target.value),true);}},
+          el("option",{value:""},S.convos.length?"Add chat":"Follow a chat first"),
+          ...S.convos.filter(c=>!list.includes(c.id)).map(c=>el("option",{value:c.id},
+            (c.title||"Chat")+" · "+(c.kind==="group"?"Group":"Direct")+(c.platform==="telegram"?" · Telegram":""))));
+        pick.disabled=list.length>=max || pick.options.length===1;
+        host.replaceChildren(row(label,[list.length+" of "+max,info],pick));
+        function change(id,add){
+          if(add) list.push(id); else list.splice(list.indexOf(id),1);
+          if(key==="chats")state.chat=null;
+          render();save();
+        }
+        if(key==="chats"&&state.chat)host.append(el("button",{type:"button",class:"link small",onclick:()=>change(state.chat,false)},"Remove previous anonymous group"));
+        for(const id of list){
+          const c=S.convos.find(x=>x.id===id),name=c?.title||"Chat";
+          host.append(el("div",{class:"wg-pin"},avatar(name,"",c?.kind==="group",c?.pic),
+            el("b",{text:name}),el("button",{type:"button",class:"wg-step","aria-label":"Remove "+name+" from "+label,onclick:()=>change(id,false)},icon("x",16))));
+        }
+      }
+      render();return host;
+    }
     const period=el("div",{class:"cf-tabs set-app-tabs wg-frame",role:"group","aria-label":"Chart period"});
     function drawFrame(){
       for(const b of period.children){
@@ -7613,7 +7639,9 @@ function widgetSettings(row) {
       drawPins();if(!input.value)suggest();
     }).catch(()=>{});
     controls.replaceChildren(row("Show my balance","Display your balance and estimated 24h change on Portfolio and Overview.",balance),
-      row("Group calls","Only active pins from this followed group appear. Messages and caller names stay private.",group),
+      chatPicker("chats","Chat calls",3,"Shows each chat’s name and latest active token. The graph and average use returns on up to ten active calls, oldest first."),
+      chatPicker("shortcuts","Chats",5,"Show names and pictures only. Tap a chat to write a message."),
+      row("Price alerts","Show up to three personal price targets or movement alerts, with targets first.",alerts),
       el("div",{class:"wg-line"},el("b",{},"Pinned charts"),count,progress),pinned,picker,
       row("Chart period","Charts and Spotlight use this period. Watchlist always shows 24 hours.",period,"set-col"));
   }

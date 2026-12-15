@@ -78,7 +78,7 @@ public class Setup extends Activity {
         box.addView(label("Add as many as you like. Tap the period on Spotlight to choose one of your pinned tokens.",14,false));
         AppWidgetManager manager=AppWidgetManager.getInstance(this);
         Face.Data sample=Face.sample(theme);
-        for(int i:new int[]{3,2,1,4,5,0}){
+        for(int i:new int[]{5,7,6,3,2,1,4,0}){
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(6),dp(8),dp(6),dp(8));
             ImageView img=new ImageView(this);

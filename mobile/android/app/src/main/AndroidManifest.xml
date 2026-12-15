@@ -27,9 +27,17 @@
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/watchlist"/>
     </receiver>
-    <receiver android:name=".Calls" android:exported="false" android:label="Group calls">
+    <receiver android:name=".Calls" android:exported="false" android:label="Chat calls">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/calls"/>
+    </receiver>
+    <receiver android:name=".Alerts" android:exported="false" android:label="Price alerts">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/alerts"/>
+    </receiver>
+    <receiver android:name=".Chats" android:exported="false" android:label="Chats">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/chats"/>
     </receiver>
     <activity android:name=".Choose" android:exported="false" android:theme="@android:style/Theme.Material.Light.Dialog.NoActionBar"/>
   </application>
