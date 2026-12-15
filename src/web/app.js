@@ -770,17 +770,22 @@ function notifySection(sec, row) {
   const lastSent = (d) => { status.textContent = !d ? "" : d.lastError ? `Last try for this device failed (error ${d.lastError}). Switch 'On this device' off and on again.` : d.lastOkAt ? `Last notification for this device was handed to your phone's push service ${noteWhen(d.lastOkAt)}. If it didn't show, your phone held it back.` : "Nothing sent to this device yet."; };
   const recheck = () => setTimeout(async () => { const sub = await pushSub().catch(() => null); if (sub) lastSent((await api("GET", "/api/push?endpoint=" + encodeURIComponent(sub.endpoint)).catch(() => ({}))).thisDevice); }, 2500);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && status.isConnected) recheck(); });
-  const testRow = row("Check it works", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings. \"Test in 15 s\" lets you close Maces first.", el("span", { class: "set-btns" }, test, later));
+  const testRow = row("Send to enabled devices", "Sends one notification to every device you've turned on. If nothing comes, check that notifications are allowed for your browser in the phone's settings. \"Test in 15 s\" lets you close Maces first.", el("span", { class: "set-btns" }, test, later));
+  testRow.classList.add("set-col");
+  const delivery=el("details",{class:"set-delivery"},
+    el("summary",{}, "Test notifications",icon("chev",16)),testRow,status);
   box.append(mainRow, kinds);
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(testRow, status, ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
       return r;
     }));
+    kinds.lastElementChild.before(el("h4",{text:"Privacy"}));
+    kinds.append(delivery);
   };
   (async () => {
     const sub = await pushSub().catch(() => null);
@@ -1280,7 +1285,7 @@ function profileFace(person,size="",cid=person.id,member=null){
     const turn=++revision;
     const ring=await requestRing(cid,member);
     if(!wrap.isConnected||turn!==revision)return;
-    wrap.querySelectorAll(".cring-wrap,.ring-source").forEach(n=>n.remove());
+    wrap.querySelectorAll(".cring-wrap").forEach(n=>n.remove());
     if(!ring){
       for(const k of ["tabindex","role","aria-label","title"])wrap.removeAttribute(k);
       wrap.onclick=wrap.onkeydown=null;return;
@@ -1288,7 +1293,6 @@ function profileFace(person,size="",cid=person.id,member=null){
     wrap.append(progressRing(ring.pct));
     const label=ring.source==="portfolio"?"Portfolio · 24h":"Calls";
     wrap.title=label+" "+ringText(ring.pct);
-    if(!size)wrap.append(el("small",{class:"ring-source","aria-hidden":"true",text:label[0]}));
     wrap.tabIndex=0;wrap.setAttribute("role","button");
     wrap.setAttribute("aria-label",name+" · "+label+" "+ringText(ring.pct)+" · Show breakdown");
 
@@ -7953,13 +7957,24 @@ async function openSettings(goTo = null) {
 
   // ---- Chats: every chat you follow. Its switch shares your portfolio there; open it for that chat's options. ----
   const chats = sec("chats", "Chats");
+  const chatPanel = el("div", { id:"set-chat-panel", hidden:true });
+  const chatCount = el("span",{class:"set-count"});
+  function expandChats(expand){
+    chatPanel.hidden=!expand;
+    chatButton.setAttribute("aria-expanded",String(expand));
+  }
+  const chatButton=el("button",{type:"button",class:"set-disclosure","aria-expanded":"false",
+    "aria-controls":chatPanel.id,onclick:()=>expandChats(chatPanel.hidden)},
+    "Chats",chatCount,icon("chev",18));
+  chats.querySelector("h3").replaceChildren(chatButton);
+  chats.append(chatPanel);
   {
     const st = sh?.settings || { paused: false, shareWithAll: false, largeGroupLimit: 50 };
     const decision = new Map((sh?.shares || []).map((x) => [x.conversationId, x.status]));
     const excluded = new Set(sh?.excludedConversationIds || []);
     const isOn = (c) => { const d = decision.get(c.id); if (d === "approved") return true; if (d === "stopped" || d === "not_now") return false;
       return st.shareWithAll && !excluded.has(c.id) && (c.memberCount || 2) <= st.largeGroupLimit; };
-    const open = new Set(S.convoId ? [S.convoId] : []);
+    const open = new Set();
     const list = el("div", { class: "set-chats", role: "list", "aria-label": "Your chats" });
     // WhatsApp and Telegram chats are listed apart, on their own tab.
     let setApp_ = S.app;
@@ -7967,6 +7982,7 @@ async function openSettings(goTo = null) {
     const drawTabs = () => tabs && tabs.replaceChildren(...[["whatsapp", "WhatsApp"], ["telegram", "Telegram"]].map(([k, label]) =>
       el("button", { type: "button", role: "tab", "aria-selected": String(setApp_ === k), class: "cf-tab" + (setApp_ === k ? " on" : ""), onclick: () => { setApp_ = k; drawTabs(); drawChats(); } }, icon(k === "telegram" ? "tg" : "wa", 15), el("span", { text: label }))));
     drawChats = () => {
+      chatCount.textContent=String(S.convos.length);
       const mine = tgOn() ? (S.convos || []).filter((c) => appOf(c) === setApp_) : (S.convos || []);
       list.replaceChildren(...mine.map((c) => {
         const on = isOn(c), expanded = open.has(c.id);
@@ -7991,7 +8007,7 @@ async function openSettings(goTo = null) {
     };
     drawTabs(); drawChats();
     chats.querySelector("h3").append(infoDot("About Chats", "Switch a chat on to share your portfolio there. Tap the arrow for that chat's other options."));
-    chats.append(tabs, list,
+    chatPanel.append(tabs, list,
       judge ? "" : row("Follow more chats", tgOn() ? "Pick more WhatsApp or Telegram chats to show in Maces." : "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: () => { if (tgOn()) setApp(setApp_); openAddChats(); } })),
       judge ? "" : row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   }
@@ -8042,7 +8058,7 @@ async function openSettings(goTo = null) {
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
   body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
-    judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","P means 24h portfolio change. C means calls. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));
+    judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","Tap a photo to see the source and breakdown. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));
 
   if (!judge) body.append(sec("widgets", "Widgets", widgetSettings(row)));
 
@@ -8114,8 +8130,9 @@ async function openSettings(goTo = null) {
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.
   const scroller = $("drawer");
-  const sections = SETTINGS_SECTIONS.filter(([id]) => id !== "widgets" || !judge);
+  const sections = SETTINGS_SECTIONS.filter(([id]) => $("set-" + id));
   for (const [id, label] of sections) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
+    if(id==="chats")expandChats(true);
     const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jumpBar.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
   } }, label));
   // One pill glides behind the chosen section; the row scrolls to keep it near the middle.
@@ -8148,6 +8165,7 @@ async function openSettings(goTo = null) {
   };
   scroller.addEventListener("scroll", onScroll, { passive: true });
   const start = goTo || localStorage.getItem("maces.settings") || "profile";
+  if(goTo==="chats")expandChats(true);
   const target = $("set-" + start);
   mark(target ? start : "profile");
   if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jumpBar.offsetHeight - 8;
