@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+README refreshed against main through 887ad56. Covers Overview, sales sampling, profile rings and companion setup. Original design labelled as a concept. Documentation checks only, no live app tests.
+
 Web UI approved for release. Live notification delivery untested. Restored unobstructed online dots, removed the P/C badges and added a blue gradient to the ring breakdown. Slice sizes are unchanged. Settings groups notification switches, folds delivery tests and starts Chats collapsed unless opened directly.
 
 Railway 1.4 release. Migration 043 adds viewer defaults and per-follow overrides. The old owner preference remains untouched for rollback. Smart prefers authorized portfolio data, then calls. Settings > Look > Profile rings, direct chat menu and Android widget header provide three scopes. Test-signed APK built. Physical Android testing and live pairing pending.

@@ -2,40 +2,73 @@
 
 **Lock in with your pals without leaving your chats to check apes.**
 
-Maces brings the WhatsApp and Telegram chats you choose into one workspace with your Solana trading tools. Every token call is pulled out of the chatter, priced and risk-checked the moment it's posted with CoinGecko data, and one tap away from a swap or a leveraged trade you sign with your own wallet. Friends choose to share their portfolios with a chat, so when someone apes into a token that can be frozen, has thin liquidity or a few wallets holding most of it, the chat knows before the next message.
+Maces puts Solana market data beside the WhatsApp and Telegram chats you choose. When someone posts a token, you can see who called it, what it cost then and how it has moved since. Open the chart to check liquidity and risk, set an alert or review a trade before signing it in your wallet.
+
+You decide which chats can see your portfolio. Friends can follow a call without sharing their own holdings.
 
 The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
 Entry for the CoinGecko × Superteam "Long Tail" hackathon, Trading & Financial Markets track.
 
 - **Live app:** https://maces-production.up.railway.app
-- **Judges:** https://maces-production.up.railway.app/judge (read-only demo account, access code below)
-- **Demo video:** _link coming_
+- **Read-only demo** · [Open the judge view](https://maces-production.up.railway.app/judge) with the access code provided separately.
 
-![Maces workspace design](docs/workspace-design.png)
-_The workspace design (Figma, sample data). The live app follows it._
+![Early Maces workspace design showing the chat list, conversation and market panel](docs/workspace-design.png)
+
+*Original Figma concept with sample data. The guide below describes the current app.*
 
 ## For judges
 
-1. Open https://maces-production.up.railway.app/judge
-2. Type the access code: `JUDGE CODE GOES HERE`
-3. You land in the team's demo account, read only. Nothing you do posts anywhere, and every trade links to Solscan so the numbers can be checked.
+1. Open the [judge view](https://maces-production.up.railway.app/judge) and enter your access code. The demo is read-only.
+2. Choose a chat and open **Overview → Calls**. Compare a pinned call’s entry price with its current price. Open the token chart to see when the call was made.
+3. Open **Explore** and select up to three tokens. Compare their percentage changes over a day or a week, then open a token to inspect the evidence behind its risk checks.
 
 ## What it does
 
-- **Shared portfolios, by permission.** Each person decides which chats see their portfolio, can hide tokens and can pause sharing with one click. Wallet addresses are never shown to friends.
-- **Risk on every trade.** Honeypots, freeze or mint authority, thin liquidity, holder concentration, exit risk and copycat names, each with a plain reason (see [Risk rules](#risk-rules)). Unknown is never treated as safe.
-- **Calls and pins.** Pin a long or short call into a chat. Price and risk are frozen at the moment of the call, followers are tracked, and calls show on the market chart where they were made.
-- **Top callers.** Each chat ranks the last 30 days of calls by how they actually did, losses included. Bots are never ranked.
-- **Alerts.** Set a price level ("SOL < $78") and share it with the chat or keep it to yourself. Maces messages your own WhatsApp ("Message yourself"), or your Telegram Saved Messages if you only use Telegram, when it is crossed, when a token you hold moves sharply, or when its risk gets worse.
-- **WhatsApp, Telegram or both.** You pick which chats Maces follows (search by name or number). Everything else is ignored and never stored.
-- **Telegram trading bots work inside Maces.** Use a bot like BONKbot as in Telegram: its buttons, its command menu, and answers to its questions sent as real replies.
-- **Market drawer.** Search any Solana token by name, ticker or address, ranked by liquidity, with chart, volume, holders and GeckoTerminal score.
-- **Swap** through Jupiter in a wallet-style box, with rate, slippage, fee, route and a risk warning on the token you receive.
-- **Leverage on about 115 markets with Phoenix:** crypto, stocks (NVIDIA, Tesla, Apple, the S&P 500 fund), gold, silver, oil and currencies. Each trade sits in its own isolated account. Jupiter Perps trades (SOL, ETH, BTC) show and can be managed too.
-- **Pay a friend** in the chat by name, with no addresses. The receiver chooses the wallet.
-- **Your P&L, streaks and a share card** from on-chain trades, with gaps shown as unknown, never guessed.
-- **Installable** on phone and desktop, with day and night themes.
+### Follow a call from chat to chart
+
+- **Chats.** Follow selected WhatsApp and Telegram conversations, organize them into folders, search messages and forward a message to another chat with an optional note. Telegram trading bots support commands, buttons and replies.
+- **Calls.** Pin a Buy, Sell, Long or Short call. Maces records the entry price and risk, tracks performance and shows eligible followers under the chat’s sharing rules. The Top callers table ranks the last 30 days, including losses. Bots are excluded.
+- **Overview.** Search for tokens or messages, inspect a call and switch between Portfolio, Calls, Trades, Alerts and Notes. The market panel puts entry prices, current prices and changes since each call side by side.
+
+### Explore the market
+
+Browse Trending, New, Gainers and Volume. Star up to 30 tokens for a watchlist saved in this browser. Compare up to three on one percentage chart, with price, liquidity, volume, fully diluted valuation, buys, sells and age alongside it.
+
+Search by name, ticker or contract address. Open a token to see chart markers for pinned calls, alert levels, holder data and the GeckoTerminal score. Copy the contract or follow links to GeckoTerminal, DexScreener and Solscan.
+
+Select **Check developer and top 10 sales** to look for sales in a 24-hour sample, including wallets seen in the top ten within 24 hours before a sale. Review related tokens linked by developers or major holders and their available returns. An empty sample cannot rule out sales. See [Risk rules](#risk-rules).
+
+### Manage wallets and share performance
+
+- **Accounts.** Add and rename Solana wallets, review combined holdings and choose where to receive payments. Send or request tokens by name in chat.
+- **Portfolio.** Review realized and unrealized P&L, average entry, streaks and a personalized share card. Missing prices or cost data appear as unknown.
+- **Sharing.** Choose who can see your portfolio by chat, hide individual tokens or pause sharing. A viewer’s ring preference cannot grant access.
+
+In **Settings → Look → Profile rings**, choose what you see around chat photos. Long-press a direct chat and choose **Ring preference** to override the default for that conversation.
+
+| View | What the ring shows |
+| --- | --- |
+| Smart (default) | Estimated 24-hour portfolio change when shared and available, otherwise calls |
+| Calls | Active call performance for the person or group |
+| Portfolio | Shared 24-hour portfolio change. The photo stays plain if unavailable. |
+
+Within ±10% the ring is orange. Larger gains appear green and larger losses red. The solid arc shows the size of the move, with a dotted remainder. Tap the photo to see the source and a breakdown by token. Calls and portfolio returns stay separate.
+
+### Trade from the conversation
+
+- **Jupiter swaps.** Choose a paying wallet, compare routes and review slippage, fees and the receiving token’s risk before signing.
+- **Trade plans and recurring buys.** Set staged take-profit and stop-loss orders or use **Spread it** to split a SOL or USDC purchase into scheduled buys. Review progress or stop the plan from the token page. Live execution is unverified. Orders may go unfilled, and funds in Jupiter’s vault can be absent from wallet totals.
+- **Leverage.** Phoenix supports isolated positions across crypto, stocks, commodities and currencies. Manage Jupiter Perps trades for SOL, ETH and BTC. See [How Solana is used](#how-solana-is-used).
+
+### Alerts and home screen widgets
+
+Set a private price target or share one in chat. Personal alerts can flag sharp moves, worsening risk and sampled sales by developers or large holders. In **Settings → Notifications → On this device**, choose messages, calls, price alerts and payments separately. Turn off **Show message text** to hide previews. On iPhone, add the web app to the Home Screen first.
+
+Maces supports Blue Hour, Pistachio and After Hours themes. Native widgets require the companion app. In **Settings → Widgets**, choose what to display, then enter the single-use code in the companion within five minutes. Pairing is read-only and unavailable in judge mode. Anyone looking at your home screen can see the details you enable.
+
+- **Android.** Download the test APK from Widgets. Choose Overview, Portfolio, Spotlight, Charts, Watchlist, Chat calls, Chats or Price alerts. Pin up to three tokens for charts, follow calls from up to three chats or add five chat shortcuts. Tap a name to open the chat or a photo for the breakdown. Price alerts use existing alerts.
+- **iPhone.** The repository includes small, medium and large WidgetKit layouts for iOS 17+. Building the companion requires Xcode. See [companion setup and verification](mobile/README.md).
 
 ## Run it locally
 
@@ -71,20 +104,13 @@ TEST_DATABASE_URL=postgres://user:pass@localhost:5432/maces_test npm test
 
 Judges open `/judge`, type the access code, and see the team's demo account read-only: chats, shared portfolios, calls, price alerts and the market drawer. They cannot send messages, pin calls, set alerts, change sharing, or see the demo phone's full chat list; the server refuses every change. Set `JUDGE_ACCESS_CODE` (12+ characters) and `JUDGE_USER_ID` (the demo account's `userId` from `/api/me`) to turn it on.
 
-## The workspace
+## First sign-in
 
-Open the app's address and it walks you through three steps: connect a Solana wallet, link WhatsApp, Telegram or both, choose chats. Then:
-
-- **Left:** the chats you follow, and whether your portfolio is shared (one click to pause).
-- **Middle:** the conversation (text, stickers and GIFs), a box to reply, emoji, and GIFs from Giphy when `GIPHY_API_KEY` is set (searches go through the server, so the key is never sent to browsers). Maces adds private notices when someone in the chat buys a token rated Danger or Caution.
-- **Right:** the newest member trade with its risk and plain reasons, everyone's shared portfolio (click for holdings, entry, PnL, risk and exit risk), the latest call and your price alerts.
-- **Market drawer:** search any Solana token, see its chart, liquidity, volume, holders, GeckoTerminal score and every risk check, then pin a long or short call into the chat or set a price alert ("SOL < $78"). Maces messages you on WhatsApp or Telegram when the level is crossed.
-
-The old plain setup page is gone: its tools are in Settings, under Help & advanced.
+Connect a Solana wallet, link WhatsApp, Telegram or both, then choose the chats you want to follow. Open a conversation to see its Overview. Portfolio sharing and device notifications are opt-in.
 
 ## How it works
 
-1. **Sign in with your wallet.** You sign a plain-text message in Phantom. It is not a transaction and costs nothing. The server checks the signature against the wallet's public key (`src/auth/siws.ts`).
+1. **Sign in with your wallet.** You sign a plain-text message in a supported Solana wallet. It is not a transaction and costs nothing. The server checks the signature against the wallet's public key (`src/auth/siws.ts`).
 2. **Helius says "this wallet just did something".** A Helius webhook, protected by a shared secret, sends the transaction signature (`/webhooks/helius`).
 3. **CoinGecko supplies the priced facts.** Maces polls CoinGecko wallet trades until that exact transaction appears (about 15 seconds in tests), then refreshes balances, PnL and token risk (`src/trades/sync.ts`).
 4. **Maces does the maths and grades the risk** (`src/portfolio/engine.ts`, `src/risk/rules.ts`). Every raw CoinGecko response is stored with its fetch time, so each number can be traced to its source.
@@ -100,7 +126,7 @@ The old plain setup page is gone: its tools are in Settings, under Help & advanc
 
 ### Risk rules
 
-These thresholds are **Maces' own rules**, not CoinGecko's verdict. CoinGecko supplies the facts; Maces grades them.
+Maces applies its own thresholds to CoinGecko data and on-chain checks. A paused or non-transferable mint triggers Danger. A custom transfer hook triggers Caution. If no block is detected, honeypot status can still be unverified.
 
 | Check | Caution | Danger |
 |---|---|---|
@@ -147,7 +173,10 @@ When a member buys that token within 7 days, the trade is linked to the first ca
 Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, using **one** CoinGecko price call for all tokens together, and token risk refreshed at most every 30 minutes. It sends a message to your own WhatsApp "Message yourself" chat, or to your Telegram Saved Messages if you only linked Telegram, when:
 
 - a token you hold (worth $1 or more) moves at least 15% (you choose 5 to 90%) within 24 hours. The move is then measured again from the new price, so one drop is one alert;
-- a token's risk grade gets worse (OK to Caution, or to Danger), with the reasons.
+- a token's risk grade gets worse, with the reasons, or
+- the trade sample shows a developer or current or recent top-ten holder selling a token you hold.
+
+Sale monitoring rotates through up to four tokens per check. It sends at most one sale alert per user and token per hour. Some trades can be missed.
 
 At most 3 alerts per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
 
