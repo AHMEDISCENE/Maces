@@ -12,6 +12,7 @@ Entry for the CoinGecko × Superteam "Long Tail" hackathon, Trading & Financial 
 
 - **Live app:** https://maces-production.up.railway.app
 - **Read-only demo** · [Open the judge view](https://maces-production.up.railway.app/judge) with the access code provided separately.
+- [Watch the full walkthrough on YouTube](https://youtu.be/i95H74AILT4) (optional)
 
 ![Early Maces workspace design showing the chat list, conversation and market panel](docs/workspace-design.png)
 
