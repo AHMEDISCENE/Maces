@@ -1,5 +1,7 @@
 # Long Tail hackathon: product plan (working reference)
 
+> **Historical draft.** Initial plan from 5 December 2026. See the [Official three-minute submission](https://x.com/Ah_medicine/status/2132911750341148847) and the [current product guide](WRITEUP.md).
+
 Last updated: 5 Dec 2026. Status: planning complete, build starting.
 Hackathon: CoinGecko x Superteam "Long Tail", **Trading & Financial Markets track (decided)**.
 Deadline: **15 Dec 2026, 23:59:59 UTC** (verified on the official listing).

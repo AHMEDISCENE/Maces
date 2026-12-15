@@ -104,7 +104,7 @@ Live execution is unverified. Orders can go unfilled, and funds held in Jupiterâ
 ### Shared portfolios, only with permission
 
 - You choose which chats can see your portfolio. Hide any token, or pause sharing in one tap.
-- Friends see your holdings, P&L and risk, without displaying your wallet address in the shared portfolio. Leveraged trades show only the market, side, leverage and percentage, never the dollar size.
+- Approved viewers can see the total dollar value of visible holdings, individual coin values, returns and risk. Shared portfolios omit wallet addresses. Leveraged positions show market, side, leverage and percentage change without the dollar size.
 - Link more than one wallet and they add up to one portfolio.
 
 With **Share with all**, you can exclude individual chats. Groups above the size limit (50 members by default) still need approval. Hidden coins are excluded from shared totals. An empty shared wallet is marked as shared. You can ask a friend to share, then choose a preset period or custom dates to review their P&L.
@@ -181,7 +181,7 @@ Maces uses CoinGecko carefully:
 ## Privacy and wallet controls
 
 - **Wallet approval.** You authorize transactions in your wallet. Review the amounts and fees before signing. Approved orders can execute later, and funds may sit in a protocol vault while orders are open.
-- **Only the chats you pick.** Messages are stored as text. WhatsApp and Telegram logins are stored encrypted.
+- **Only the chats you pick.** Maces stores messages from followed chats and encrypts linked messaging sessions. Supported WhatsApp media can be cached for three days. Stickers you save remain until you remove them.
 - **Sensitive messages.** Maces masks recognized private keys and recovery phrases before saving messages. Never send these in chat. When Telegram reports a deleted bot message, Maces removes its copy.
 - **Portfolio access is optional.** Groups above your size limit require explicit approval.
 - **Maces doesn't post for you.** It only sends what you send or ask for, and slowly, to keep your accounts safe.

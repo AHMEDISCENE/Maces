@@ -1,5 +1,7 @@
 # Maces pitch video script
 
+> **Historical draft.** Four-minute rehearsal script. See the [Official three-minute submission](https://x.com/Ah_medicine/status/2132911750341148847) and the [current product guide](WRITEUP.md).
+
 About 4 minutes. Sample data on every screen, labelled as sample. "Not financial advice" on screen whenever trading appears.
 
 ---

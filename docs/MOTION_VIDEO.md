@@ -1,5 +1,7 @@
 # Maces motion video: project brief
 
+> **Historical draft.** Production brief for the short promotional video. See the [Official three-minute submission](https://x.com/Ah_medicine/status/2132911750341148847) and the [current product guide](WRITEUP.md).
+
 ## Specs
 
 | | |

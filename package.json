@@ -2,7 +2,7 @@
   "name": "maces",
   "version": "0.1.0",
   "private": true,
-  "description": "Shared, permission-based Solana portfolio monitoring beside your WhatsApp chats. Risk first.",
+  "description": "Solana token discovery, call tracking, risk checks and trading for WhatsApp and Telegram chats.",
   "type": "module",
   "engines": {
     "node": ">=20"

@@ -1,6 +1,6 @@
 ---
 name: Maces
-description: Lock in with your pals without ever leaving WhatsApp to check apes.
+description: Lock in with your pals without leaving your chats to check apes.
 colors:
   harbour-navy: "#173b56"
   send-teal: "#087f76"
@@ -172,7 +172,7 @@ A cool, low-saturation base with one confident navy, one action teal and a stric
 - **Risk Danger**, **Risk Caution**, **Risk OK**, each with its own light background, used for badges, notices and risk rows.
 
 ### Named Rules
-**The Risk Owns Red Rule.** Red and amber appear only to communicate risk (Danger, Caution) or errors. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip and on price charts: the token chart line and the mini price charts follow price direction (up green, falling red), and a chart's call markers and alert lines never use red or amber. Trade direction is not risk: Long is the up green with an up arrow, Short is Harbour Navy with a down arrow, in buttons, pills, chart pins and lists. A liquidation price is risk and stays red.
+**The Risk Owns Red Rule.** Use red and amber for risk and errors. In performance views, red also marks losses. Profile rings use orange within ±10%, green above and red below that range. Never for decoration, brand accents or price drops alone; a falling price uses a red tone only inside the price-change chip and on price charts: the token chart line and the mini price charts follow price direction (up green, falling red), and a chart's call markers and alert lines never use red or amber. Trade direction is not risk: Long is the up green with an up arrow, Short is Harbour Navy with a down arrow, in buttons, pills, chart pins and lists. A liquidation price is risk and stays red.
 
 **The Unknown Is Not Green Rule.** A token with missing or unchecked data never gets the OK colour. It shows as unknown or Caution with a plain reason.
 
@@ -220,7 +220,7 @@ Soft and rounded, scaled to size: small controls and badges about 6px, cards abo
 - **Shape:** gently rounded (6px) on desktop; full pills or circles for phone actions.
 - **Primary:** Harbour Navy with white bold text.
 - **Secondary:** white with a hairline border.
-- **Send:** a 50px Send Teal circle with a paper-plane icon, beside the chat field; dims when WhatsApp is disconnected.
+- **Send:** a 50px Send Teal circle with a paper-plane icon, beside the chat field; the microphone gives way to Send when composing a message.
 - **Hover / Focus / Active:** a slight brighten on hover, a 2px Send Teal focus ring for keyboards only, a small scale-down on press.
 
 ### Chat field
@@ -248,7 +248,7 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 ## Do's and Don'ts
 
 ### Do:
-- **Do** keep red and amber for risk and errors only.
+- **Do** use red and amber for risk and errors, with the performance exceptions above.
 - **Do** show every price with its source and how long ago it was fetched.
 - **Do** use drawn line icons (2px stroke) for actions; emoji belong in message content only.
 - **Do** keep motion short (about 0.2 to 0.3s), ease-out with no bounce, and respect reduced-motion settings. Three authored moments are longer on purpose: the phone nav's label glide (0.6s), the theme switch (a circle that grows from the pressed button over about 0.6s), and each theme icon's entrance (sun rises, glass tips, moon swings, with a small overshoot). The chat scroll thumb grows with scroll speed and fades when still.

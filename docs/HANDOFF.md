@@ -1,4 +1,4 @@
-# Maces handoff (updated 12 Dec 2026)
+# Maces handoff (updated 15 Dec 2026)
 
 > Start here. This file is `docs/HANDOFF.md` in the repo AHMEDISCENE/maces, branch `main`. `AGENTS.md` at the repo root holds the short rules. If you can't see either file, pull the latest `main`: both were added or updated on 11 to 12 Dec 2026.
 
@@ -14,7 +14,7 @@ Everything is pushed to main; `git log` shows the latest commit.
 - Sample data only, labelled as sample.
 - Don't touch the coloured edge design.
 - Follow DESIGN.md:
-  - red and amber only for risk and errors;
+  - use the performance colors in DESIGN.md for returns and rings, and reserve warning colors elsewhere for risk and errors,
   - shadows only on floating elements;
   - 2px line icons, no emoji;
   - motion lasts 0.2 to 0.3s;
@@ -32,24 +32,26 @@ Everything is pushed to main; `git log` shows the latest commit.
 - Phone wallet sign-in uses the Phantom and Solflare deeplink protocol: `src/auth/mobile-wallet.ts`, plus the `/api/auth/mobile/*` routes in `src/app.ts`.
 
 ## Tests
-There were 177 tests in 29 files, all passing, at the last run (12 Dec 2026). Without `TEST_DATABASE_URL` about 77 database tests are skipped, not passed.
+Use focused checks for changed files. Database tests require a disposable database. Skipped tests are unverified. For a full run when requested:
 ```bash
 TEST_DATABASE_URL=postgres://postgres@localhost:5499/postgres npx vitest run
 ```
-Point the test database URL at any local Postgres you have.
+Use a dedicated throwaway database, separate from development and production.
 
 ## Open items
 1. **Mercy missing from Send:** she signed in, linked WhatsApp and followed the chat. The `/api/pay/people` response now includes `missing: [{name, why}]`, and `why` is `not_following` or `other_copy`. The empty state shows the reason. **Waiting for the user to report the message they see**, then fix the root cause. If it says `other_copy`, check the server logs.
 2. **Check on a phone:** the New pools radar, sign out with unlink on, and the remove-wallet note. Also the earlier fixes:
    - no caution tag on SOL, USDC or USDT in Send;
    - the portfolio drawer name clears the close button.
-3. **Motion video (Remotion), not started:** the brief is in `docs/MOTION_VIDEO.md` (60s, 9:16). The user is collecting the James Wayne tweets, sounds and assets first.
+3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android with Chrome closed:** they show while Chrome is open, not after it's closed (Samsung S24 Ultra). Settings, Notifications now shows when the server last handed a notification to this device (`push_subs.last_ok_at`, migration 031) or the error code. If it shows a recent hand-off, the phone is holding it back (Samsung sleeping apps / background data); if an error, fix server side. Desktop works. The site address in the notification is added by Chrome and can't be removed; a custom domain would look cleaner.
 6. **Next feature: NFTs (phase 1)**, on the roadmap. Card in chat with floor price and volume from CoinGecko NFT endpoints, NFT search in Explore, floor alerts. Additive only; first confirm which CoinGecko NFT endpoints our plan allows. Not built: buying/selling, wallet NFTs, NFT calls.
-7. **Before 15 Dec:** submit using `docs/WRITEUP.md` and `docs/PITCH_SCRIPT.md`, and refresh their `.docx` copies if either changes.
+7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
 
 ## Recent work
+
+15 Dec 2026. Updated public privacy and terms copy, configuration example, product and design references and Word exports. Older entries below record past states. Use current source and README for present behavior. No live transactions tested.
 
 Cross-checked README and WRITEUP against the December feature inventory, earlier product write-up and current implementation. Kept planned features separate.
 
@@ -177,7 +179,7 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
   - Token page: "Your plan" card (order states, average entry, stop price, "Update targets" after a dip fills, "Stop plan").
   - Leverage: "Take profit and stop loss" on Phoenix trades Maces opened (`POST /api/phoenix/exits`, `place-position-conditional-order`, side `ask`/`bid`, orderKind `ioc`, confirmed in Phoenix's OpenAPI). Take-profit steps use exact lots; the stop uses `sizePercent: 100`. Percent is profit on the money in the trade (divided by leverage). Checked on Solana before the wallet sees it. Not built yet: removing exits from Maces, and Jupiter Perps partial take profit (field name unconfirmed).
   - Known limits: coins in waiting orders sit in Jupiter's vault (not in the portfolio); dip-bought coins are unprotected until "Update targets"; fills are not guaranteed.
-- Coming next gained "Trade plans" and "DCA into a coin". Not built. Checked against Jupiter's docs (developers.jup.ag/docs/trigger, 11 Dec 2026):
+- Historical planning note, superseded by the implementation of trade plans and Spread it. Live execution remains unverified.
   - Use Trigger API V2 (beta). Trigger V1 is deprecated and the Recurring API is unmaintained; DCA now lives in Trigger V2.
   - Stop loss is supported: `single` orders fire above or below a USD price, plus trailing stop loss (`trailingBps` 0.5% to 90%). `oco` pairs a take profit and stop loss; `otoco` buys first, then arms a TP/SL pair.
   - A laddered plan (sell 50% at +50%, rest at +100%, all at -40%) = split the coins into one OCO order per take-profit step, each with the same stop loss.

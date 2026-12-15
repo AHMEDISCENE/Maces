@@ -4,53 +4,37 @@
 
 ## Platform
 
-web
+Installable web app for desktop and mobile, with an Android widget test build and an iOS companion project.
 
 ## Users
 
-Two audiences, weighted equally:
-
-- **Friend groups** of people who trade Solana tokens together and already coordinate in WhatsApp chats (group chats and one-on-one).
-- **Trading communities**: larger groups where members post and follow calls.
-
-Both use Maces to see what everyone is actually buying, how it is doing, and how risky it is, without leaving the conversation.
-
-Hackathon judges (CoinGecko × Superteam "Long Tail", Trading & Financial Markets track) are a secondary audience. They evaluate through a read-only demo account at `/judge`.
+Friends, trading groups and tutors use selected WhatsApp and Telegram chats to discuss tokens. Judges can explore a read-only account through the [judge guide](README.md#for-judges).
 
 ## Product Purpose
 
-Maces sits beside WhatsApp. People choose to share their Solana portfolio with a chat, and everyone in it sees holdings, PnL and the risk of each token they buy, priced live by CoinGecko. When someone buys a token that can be frozen, has thin liquidity or is held by a few wallets, the chat finds out before the next message.
-
-Success: a group makes faster, better-informed calls together, and nobody gets caught by a risky token a friend just bought.
+Turn your WhatsApp and Telegram chats into a Solana trading workspace where friends discover long-tail tokens, track calls, assess risk and trade without leaving the conversation.
 
 ## Positioning
 
-Portfolio sharing, risk checks and trade calls live inside the chats people already use, by permission and per chat, not in a separate trading app or a public feed. Every member trade arrives with its risk and a plain reason.
+A call connects a message to a token, a time and an entry price. Readers can see how it performed, including losses, before deciding whether to trade.
 
 ## Operating Context
 
-- Used on phone and desktop equally. On a phone it sits next to the WhatsApp app (quick glances between messages); on desktop next to WhatsApp Web.
-- Setup: sign in with a Solana wallet (signed message, no transaction), link WhatsApp by QR or pairing code, pick which chats to follow.
-- Daily loop: read the chat, see member trades and their risk, look up tokens in Market, pin long or short calls, set price alerts that arrive on the user's own WhatsApp.
-- Prices and token data come from CoinGecko (onchain/GeckoTerminal); wallet activity arrives via Helius webhooks.
+Sign in with a Solana wallet, link one or both messaging services and choose chats. CoinGecko and GeckoTerminal supply market data. Helius provides wallet activity. The desktop workspace keeps Overview beside the conversation. On phones, users switch between them.
 
 ## Capabilities and Constraints
 
-- Follow only chosen WhatsApp chats; everything else is ignored and never stored. Messages are text only (no files or media sending).
-- Per-chat portfolio sharing with approval, hidden tokens and a pause switch.
-- Risk checks: honeypot, freeze/mint authority, liquidity, holder concentration, exit risk, copycat names.
-- Calls: long/short pins with price and risk frozen at the time of the call, followers tracked, shown on the Market chart; quotable in chat.
-- Price alerts delivered to the user's own WhatsApp.
-- Market drawer: search any Solana token by name, ticker or contract.
-- Sign-in works with any Wallet Standard Solana wallet; on phones, via wallet in-app browsers.
-- Judge view: read-only; the server refuses every change.
-- Stack: TypeScript, Fastify, Postgres, baileys (WhatsApp), vanilla JS front end with no build step and a strict CSP (`script-src 'self'`).
-- Solana only for now.
+- Follow selected chats, search messages, reply, react, forward and send voice notes, stickers or GIFs. Media availability varies by service.
+- Pin Buy, Sell, Long or Short calls. Compare up to three tokens in Explore, check liquidity and holder risk, and review call markers on charts.
+- Combine wallets for a private overview. Sharing lets approved viewers see visible holdings and dollar values. Hide coins or pause sharing. Profile rings respect those permissions.
+- Review swaps, plans, leverage and chat payments before authorizing them on Solana. Earlier approvals can trigger orders later. Live plan execution remains unverified.
+- Configure chat alerts, device notifications and read-only home screen widgets separately. See [widget support](mobile/README.md).
+- See the [README](README.md) for installation, current integrations and limits. Planned features are listed separately in the [roadmap](docs/WRITEUP.md#coming-next).
 
 ## Brand Commitments
 
 - Name: **maces.** (lowercase with a full stop in the logo).
-- Tagline in use: "Lock in with your pals without ever leaving WhatsApp to check apes."
+- Tagline in use: "Lock in with your pals without leaving your chats to check apes."
 - Voice: plain, friendly crypto-native language ("aped", "calls"), with risk explained in plain words.
 - Figma file `N7QitGKRXQB8G4EoTllZUl` is the design source of truth, including three themes (Blue Hour, Pistachio, After Hours) and the Inter typeface.
 
@@ -58,8 +42,8 @@ Portfolio sharing, risk checks and trade calls live inside the chats people alre
 
 - Live app: https://maces-production.up.railway.app
 - Figma designs and `docs/workspace-design.png` (sample data, labelled as such).
-- No real users, testimonials, metrics or press yet. Do not invent any; all demo data must be labelled as sample data.
-- Demo video: not made yet.
+- Label sample data and use only documented metrics and testimonials.
+- [Official three-minute submission](https://x.com/Ah_medicine/status/2132911750341148847).
 
 ## Product Principles
 
