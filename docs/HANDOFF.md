@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Updated WRITEUP.md with the judge tour, comparison, rings, widget availability and submission media.
+
 README leads with the submission video and links to the promo, slides and builder profile under Media & Resources.
 
 Updated the README Overview image with the supplied redacted PNG.
