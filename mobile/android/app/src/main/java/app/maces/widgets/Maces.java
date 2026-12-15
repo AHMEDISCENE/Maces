@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class Maces extends AppWidgetProvider {
     static final Class<?>[] styles={Maces.class,Portfolio.class,Spotlight.class,Charts.class,Watchlist.class,Calls.class,Alerts.class,Chats.class};
     static final int[] rows={R.id.first,R.id.second,R.id.third,R.id.fourth,R.id.fifth};
+    static final int[] portraits={R.id.profile0,R.id.profile1,R.id.profile2,R.id.profile3,R.id.profile4};
+    static final int[] flips={R.id.flip0,R.id.flip1,R.id.flip2,R.id.flip3,R.id.flip4};
     private static final AtomicBoolean busy=new AtomicBoolean();
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){update(c);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle o){update(c);}
@@ -40,6 +42,14 @@ public class Maces extends AppWidgetProvider {
             String value=calls?new SimpleDateFormat("MMM d, HH:mm",Locale.getDefault()).format(new Date(row.optLong("at"))):row.optString("price");
             entries[i]=new Face.Item(row.optString("symbol"),value,row.optString(calls?"action":"change"),
                 row.optString("period",row.optString("change")),row.optString("address"),points);
+            JSONArray moves=row.optJSONArray("rotation");
+            if(moves!=null){
+                entries[i].rotation=new String[moves.length()];
+                for(int k=0;k<moves.length();k++){
+                    JSONObject call=moves.optJSONObject(k);
+                    entries[i].rotation[k]=call.optString("symbol")+"  "+call.optString("move");
+                }
+            }
             entries[i].image=row.optString("image","");
         }
         return entries;
@@ -81,7 +91,7 @@ public class Maces extends AppWidgetProvider {
                 int h=o.getInt(landscape?AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT:AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
                 if(w<=0)w=Face.WIDTH[style];
                 if(h<=0)h=Face.HEIGHT[style];
-                w=Math.max(style==1?120:240,w); h=Math.max(style==0?215:style==7?220:style==5?180:style==6?165:style==3?145:128,h);
+                w=Math.max(style==1?120:240,w); h=Math.max(style==0?215:style==7?260:style==5?180:style==6?165:style==3?145:128,h);
                 int focus=0;
                 String token=Feed.prefs(c).getString("focus"+id,"");
                 for(int i=0;i<data.coins.length;i++) if(token.equals(data.coins[i].address))focus=i;
@@ -103,12 +113,41 @@ public class Maces extends AppWidgetProvider {
                 Face.Item[] entries=style==5?data.calls:style==6?data.alerts:style==7?data.chats:data.coins;
                 boolean list=style>=3&&entries.length>0&&(style!=5||!entries[0].address.isEmpty());
                 v.setViewVisibility(R.id.targets,list?View.VISIBLE:View.GONE);
+                int count=style==6?Math.min(entries.length,3):entries.length;
                 if(list) for(int i=0;i<rows.length;i++){
-                    v.setViewVisibility(rows[i],i<entries.length?View.VISIBLE:View.GONE);
-                    if(i<entries.length){
+                    v.setViewVisibility(rows[i],i<count?View.VISIBLE:View.GONE);
+                    if(i<count){
                         Face.Item coin=entries[i];
                         v.setContentDescription(rows[i],"Open "+coin.name);
-                        v.setOnClickPendingIntent(rows[i],open(c,style==7?"/?chat="+coin.address+"&reply=1":style==5?"/?chat="+coin.address+"&widget=calls":style==6?route:"/?widget="+Uri.encode(coin.address)));
+                        boolean chat=style==5||style==7;
+                        String target=chat?"/?chat="+coin.address+"&widget=chat":style==6?route:"/?widget="+Uri.encode(coin.address);
+                        v.setOnClickPendingIntent(rows[i],open(c,target));
+                        v.removeAllViews(flips[i]);
+                        boolean ring=chat&&!coin.change.equals("—")&&!coin.change.isEmpty();
+                        v.setViewVisibility(portraits[i],ring?View.VISIBLE:View.GONE);
+                        if(ring){
+                            v.setContentDescription(portraits[i],"Performance for "+coin.name);
+                            v.setOnClickPendingIntent(portraits[i],open(c,"/?chat="+coin.address+"&widget=ring"));
+                        }
+                        if(chat)for(String label:coin.rotation){
+                            RemoteViews line=new RemoteViews(c.getPackageName(),R.layout.call_line);
+                            line.setTextViewText(R.id.move,label);
+                            line.setTextColor(R.id.move,face.muted);
+                            line.setViewPadding(R.id.move,Math.round(49*c.getResources().getDisplayMetrics().density),Math.round(18*c.getResources().getDisplayMetrics().density),Math.round((w-49-(w-65)*.41f)*c.getResources().getDisplayMetrics().density),0);
+                            v.addView(flips[i],line);
+                        }
+                        if(style==6)for(int k=i;k<entries.length;k+=count){
+                            Face.Item alert=entries[k];
+                            RemoteViews line=new RemoteViews(c.getPackageName(),R.layout.alert_line);
+                            line.setTextViewText(R.id.quote,alert.name+"\n"+alert.price);
+                            line.setTextColor(R.id.quote,face.ink);
+                            line.setTextViewText(R.id.target,alert.change);
+                            line.setTextColor(R.id.target,face.accent);
+                            if(alert.photo instanceof android.graphics.Bitmap)line.setImageViewBitmap(R.id.token,(android.graphics.Bitmap)alert.photo);
+                            else line.setViewVisibility(R.id.token,View.GONE);
+                            v.addView(flips[i],line);
+                        }
+
                     }
                 }
                 boolean choose=style==2&&data.coins.length>1;

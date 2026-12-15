@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 final class Pictures {
     private static final ExecutorService pool=Executors.newFixedThreadPool(4);
     static final Map<String,Bitmap> cache=Collections.synchronizedMap(new LinkedHashMap<String,Bitmap>(32,.75f,true){
+        private static final long serialVersionUID=1L;
         protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>32;}
     });
     static Bitmap load(String source) throws Exception {

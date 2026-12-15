@@ -838,9 +838,15 @@ function showWorkspace() {
   }
   const widget = qs.get("widget");
   if (widget) {
+    if(asked&&hasSelectedChat)setApp(appOf(S.convos.find(c=>c.id===asked)));
     history.replaceState(null, "", location.pathname + location.hash);
     requestAnimationFrame(() => {
       if (widget === "portfolio") setScope(true,true);
+      else if (widget === "ring" && hasSelectedChat) {
+        const c=S.convos.find(x=>x.id===asked);
+        requestRing(asked).then(r=>r?showRing(c,r):toast("No performance data available"));
+      }
+      else if (widget === "chat" && hasSelectedChat) { setMe(false); if(phone.matches)setMView("chat"); }
       else if (widget === "calls" && hasSelectedChat) pickChat(asked);
       else if (widget === "alerts") { setScope(true,true); loadPriceAlerts().then(openAlertsBig); }
       else if (widget === "settings") openSettings("widgets");
@@ -1112,7 +1118,7 @@ function renderChatList(preservePosition = false) {
       oncontextmenu: (ev) => { ev.preventDefault(); if (row.dataset.longpress || press) return; chatMenu(c, more, row); },
       onpointerdown: (ev) => { if (ev.pointerType !== "touch") return; press = setTimeout(() => { press = null; row.dataset.longpress = "1"; navigator.vibrate?.(10); chatMenu(c, more, row); }, 480); },
       onpointerup: () => { clearTimeout(press); press = null; }, onpointercancel: () => { clearTimeout(press); press = null; }, onpointerleave: () => { clearTimeout(press); press = null; } },
-      el("span", { class: "av-wrap" }, callRing(c.callsPct), avatar(c.title, "", c.kind === "group", c.pic), c.online ? el("i", { class: "online-dot", role: "img", "aria-label": "Online", title: "Online now" }) : ""),
+      profileFace(c),
       el("span", { class: "grow" }, el("div", { class: "t", text: c.title || "Chat" }),
         el("div", { class: "sub", text: c.lastMessage ? `${c.lastMessage.isYou ? "You" : (c.kind === "group" ? (c.lastMessage.senderName || "Someone") : "") }${c.lastMessage.isYou || c.kind === "group" ? ": " : ""}${c.lastMessage.body}` : c.kind === "group" ? `Group · ${c.memberCount} members` : "Direct chat" })),
       el("span", { class: "ci-meta" },
@@ -1135,22 +1141,98 @@ function renderChatList(preservePosition = false) {
   }
   $("m-count").textContent = `${S.convos.length} followed`;
 }
-// The ring around a chat's picture: the average result of its live calls. It fills part-way round
-// by size (+40% fills 40%, 100% or more closes it): green for profit, red for loss, orange when
-// within ±2%. No live calls, no ring.
-function callRing(pctStr) {
-  if (pctStr == null) return "";
-  const pct = Number(pctStr); if (!Number.isFinite(pct)) return "";
-  // Orange full ring: about even, or down by less than 10%. Otherwise the arc shows how far, and
-  // the rest of the circle is a dotted track rather than left empty.
-  const cls = pct <= -10 ? "down" : pct < 2 ? "flat" : "up";
-  const frac = cls === "flat" ? 1 : Math.min(1, Math.abs(pct) / 100);
-  const R = 25, L = 2 * Math.PI * R;
-  const svg = svgEl("svg", { class: "cring " + cls, viewBox: "0 0 56 56", "aria-hidden": "true" });
-  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-track", "stroke-dasharray": `0.01 ${(L / 36).toFixed(2)}`, transform: "rotate(-90 28 28)" }),
-    svgEl("circle", { cx: 28, cy: 28, r: R, class: "cr-arc", "stroke-dasharray": `${(L * frac).toFixed(2)} ${L.toFixed(2)}`, transform: "rotate(-90 28 28)" }));
-  const say = `Live calls here average ${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
-  return el("span", { class: "cring-wrap", role: "img", title: say, "aria-label": say }, svg);
+// One overall ring. Only the detail view separates the underlying returns.
+const ringText=n=>(n>0?"+":"")+n.toFixed(1)+"%";
+const ringColor=n=>n>0?"var(--ring-gain)":n<0?"var(--ring-loss)":"var(--muted)";
+function ringGraphic(parts){
+  const svg=svgEl("svg",{class:"cring",viewBox:"0 0 56 56","aria-hidden":"true"});
+  const span=100/parts.length;
+  parts.forEach(({pct},i)=>svg.append(svgEl("circle",{cx:28,cy:28,r:25,pathLength:100,
+    stroke:ringColor(pct),"stroke-dasharray":(span-1.8)+" "+(100-span+1.8),
+    transform:"rotate("+(i*span*3.6-87)+" 28 28)"})));
+  return el("span",{class:"cring-wrap"},svg);
+}
+function showRing(person,ring){
+  if(!ring)return;
+  const panel=el("dialog",{class:"profile-pop","aria-label":"Performance breakdown"});
+  const name=person.title||person.name||"Profile";
+  const close=()=>panel.close();
+  panel.onclose=()=>panel.remove();
+  panel.onclick=e=>{if(e.target===panel)close();};
+  const value=n=>{const b=el("strong",{text:ringText(n)});b.style.color=ringColor(n);return b;};
+  const view=el("div",{class:"ring-body"},el("div",{class:"ring-top"},el("b",{text:name}),value(ring.pct),
+    el("button",{type:"button","aria-label":"Close",onclick:close},icon("x",18))));
+  const orbit=el("div",{class:"ring-orbit"}),tabs=el("div",{class:"cf-tabs set-app-tabs wg-frame"});
+  const groups=[];
+  if(ring.calls!=null)groups.push(["Calls",ring.calls,ring.callParts]);
+  if(ring.portfolio!=null)groups.push(["Portfolio · 24h",ring.portfolio,ring.holdings]);
+  function draw(index){
+    const [,total,parts]=groups[index];
+    Array.from(tabs.children).forEach((b,i)=>{b.classList.toggle("on",index===i);b.setAttribute("aria-pressed",String(index===i));});
+    const photo=avatar(name,"lg",person.kind==="group",person.pic);
+    orbit.replaceChildren(el("span",{class:"av-wrap"},photo,ringGraphic(parts.length?parts:Array(4).fill({pct:total}))));
+    parts.forEach((part,i)=>{
+      const theta=(i+.5)*2*Math.PI/parts.length;
+      const tag=el("span",{class:"ring-slice"},el("b",{text:part.symbol+(part.count?" ("+part.count+")":"")}),value(part.pct));
+      tag.style.left=(50+35*Math.sin(theta))+"%";tag.style.top=(50-35*Math.cos(theta))+"%";
+      orbit.append(tag);
+    });
+  }
+  groups.forEach(([title,pct],i)=>tabs.append(el("button",{type:"button",class:"cf-tab",onclick:()=>draw(i)},title," ",value(pct))));
+  draw(0);
+  view.append(orbit,tabs,el("p",{class:"muted small",text:groups.length===2?"Overall is the average of calls and portfolio.":ring.calls!=null?"Returns since each active call.":"Estimated 24h portfolio change."}));
+  panel.append(view);document.body.append(panel);panel.showModal();
+}
+const pendingRings=new Map();
+const ringQueue=new Map();
+function queueChatRing(cid){
+  return new Promise(resolve=>{
+    ringQueue.set(cid,resolve);
+    if(ringQueue.size!==1)return;
+    queueMicrotask(()=>{
+      const entries=[...ringQueue];ringQueue.clear();
+      while(entries.length){
+        const batch=entries.splice(0,8);
+        api("GET","/api/profile-rings?ids="+batch.map(([id])=>id).join(","))
+          .catch(()=>({})).then(data=>batch.forEach(([id,done])=>done(data[id])));
+      }
+    });
+  });
+}
+function requestRing(cid,member){
+  const url="/api/profile-rings?ids="+cid+(member?"&member="+member:"");
+  if(!pendingRings.has(url))pendingRings.set(url,(member?api("GET",url).then(d=>d.ring):queueChatRing(cid)).catch(()=>null).finally(()=>pendingRings.delete(url)));
+  return pendingRings.get(url);
+}
+const visibleRings=new IntersectionObserver(entries=>{
+  for(const e of entries)if(e.isIntersecting){
+    visibleRings.unobserve(e.target);
+    e.target.loadRing();
+  }
+});
+function profileFace(person,size="",cid=person.id,member=null){
+  const name=person.title||person.name||"Chat";
+  const wrap=el("span",{class:"av-wrap"},avatar(name,size,person.kind==="group",person.pic),
+    person.online?el("i",{class:"online-dot",role:"img","aria-label":"Online",title:"Online now"}):"");
+  if(!cid)return wrap;
+  wrap.loadRing=async()=>{
+    const ring=await requestRing(cid,member);
+    if(!wrap.isConnected||!ring)return;
+    wrap.append(ringGraphic(Array(4).fill(ring)));
+    wrap.tabIndex=0;wrap.setAttribute("role","button");
+    wrap.setAttribute("aria-label",name+" · "+ringText(ring.pct)+" · Show breakdown");
+    wrap.onpointerdown=e=>e.stopPropagation();
+    wrap.onclick=async e=>{
+      e.stopPropagation();
+      const fresh=await requestRing(cid,member);
+      if(!wrap.isConnected)return;
+      if(fresh)showRing(person,fresh);
+      else wrap.querySelector(".cring-wrap")?.remove();
+    };
+    wrap.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();wrap.click();}};
+  };
+  visibleRings.observe(wrap);
+  return wrap;
 }
 // ---- Phone layout: chat list, then a chat with Conversation / Group overview tabs ----
 const phone = matchMedia("(max-width: 640px)");
@@ -1525,7 +1607,7 @@ async function openConvo(id) {
   const sub = meta?.kind === "group" ? `${meta.memberCount} members` : "";
   $("m-sub").textContent = sub; $("m-sub").hidden = !sub;
   $("m-tab-ov").textContent = "Overview";
-  $("m-av").replaceChildren(meta ? avatar(meta.title, "m42", meta.kind === "group", meta.pic) : "");
+  $("m-av").replaceChildren(meta ? profileFace(meta,"m42") : "");
   $("chat-sub").textContent = sub;
   $("messages").replaceChildren(el("div", { class: "empty", text: id ? "Loading…" : "Follow a chat to start." }));
   $("members").replaceChildren(el("p", { class: "muted", text: id ? "Loading portfolios…" : "" }));
@@ -1592,7 +1674,7 @@ function renderMembers() {
       const s = m.summary; fetched = fetched && fetched < s.fetchedAt ? fetched : s.fetchedAt;
       const lvlText = `${LEVEL[s.level] || s.level} · ${riskWhy(s.level, s.summary)}`;
       t.append(el("tr", { class: "click", onclick: () => openHoldings(m) },
-        el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)),
+        el("td", {}, el("span", { class: "nm" }, m.userId ? profileFace(m,"md",S.convoId,m.userId) : avatar(m.name, "md", false, m.pic), name)),
         el("td", { class: "v", text: usd(s.totalValueUsd, { whole: true }) }),
         el("td", { class: "p" }, pctEl(s.unrealizedPnlPct)),
         el("td", { class: "rk lvl-" + s.level }, lvlText, m.isYou && m.sharedHere === false ? el("span", { class: "rk-ask", onclick: (ev) => ev.stopPropagation() }, " · ", el("button", { class: "link small", text: "Not shared · Share here", onclick: () => askToShare(c) })) : ""),
@@ -1615,7 +1697,7 @@ function renderMembers() {
             : ["not_approved", "not_now", "excluded", "large_group"].includes(m.why)
               ? el("span", { class: "rk-ask" }, el("span", { class: "muted small", text: (WHY[m.why] || "Not shared") + " · " }), askBtn())
               : el("span", { class: "muted small", text: WHY[m.why] || "Not shared" });
-      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, avatar(m.name, "md", false, m.pic), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
+      t.append(el("tr", {}, el("td", {}, el("span", { class: "nm" }, m.userId ? profileFace(m,"md",S.convoId,m.userId) : avatar(m.name, "md", false, m.pic), name)), el("td", { text: "—" }), el("td", { text: "—" }), el("td", {}, action), el("td", {})));
     }
   }
   box.append(t);
@@ -1718,7 +1800,7 @@ function renderMessages(messages, latest = true) {
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const voice = m.media?.mime?.startsWith("audio/");
-    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
+    const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, m.ringUser ? profileFace({name:who,pic:m.isYou?S.me?.pic:m.pic},"sm",S.convoId,m.ringUser) : avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
@@ -4233,7 +4315,7 @@ async function openHoldings(m) {
   catch (e) { body.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
   body.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
-  body.append(el("div", { class: "head" }, avatar(m.name, "lg", false, m.pic), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
+  body.append(el("div", { class: "head" }, m.userId ? profileFace(m,"lg",S.convoId,m.userId) : avatar(m.name, "lg", false, m.pic), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
     el("div", { class: "muted small", text: m.isYou ? "What this chat sees of your portfolio · your wallet address is hidden from them" : `Shared with ${chat?.title || "this chat"} · wallet address hidden` }))));
 
   const hero = el("section", { class: "pnl-hero", "aria-label": "Profit and loss" });
@@ -7474,8 +7556,8 @@ function widgetSettings(row) {
   const box = el("div", {class:"wg-options"});
   const progress = el("span", {class:"muted small",role:"status"});
   const connection = el("div", {});
-  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.2.apk"}, "Download APK");
-  box.append(widgetGallery(),row("Android app",["v1.2 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
+  const download = el("a", {class:"btn small", href:"/api/widgets/android",download:"Maces-Widgets-1.3.apk"}, "Download APK");
+  box.append(widgetGallery(),row("Android app",["v1.3 · Test build","Install Maces Widgets, connect this device, then choose a style in the app or Android’s widget picker. Anyone near your screen may see your widget."],download),connection);
   const controls = el("div",{},"Loading preferences…");
   box.append(controls);
   async function load() {
@@ -7639,9 +7721,9 @@ function widgetSettings(row) {
       drawPins();if(!input.value)suggest();
     }).catch(()=>{});
     controls.replaceChildren(row("Show my balance","Display your balance and estimated 24h change on Portfolio and Overview.",balance),
-      chatPicker("chats","Chat calls",3,"Shows each chat’s name and latest active token. The graph and average use returns on up to ten active calls, oldest first."),
-      chatPicker("shortcuts","Chats",5,"Show names and pictures only. Tap a chat to write a message."),
-      row("Price alerts","Show up to three personal price targets or movement alerts, with targets first.",alerts),
+      chatPicker("chats","Chat calls",3,"Rotate through active calls in up to three chats. Tap a picture for performance or a name to open the chat."),
+      chatPicker("shortcuts","Chats",5,"Show chat pictures, rotating calls and available performance. Message text stays private."),
+      row("Price alerts","Cycle through your existing targets and movement alerts. Pinned charts do not affect this list.",alerts),
       el("div",{class:"wg-line"},el("b",{},"Pinned charts"),count,progress),pinned,picker,
       row("Chart period","Charts and Spotlight use this period. Watchlist always shows 24 hours.",period,"set-col"));
   }
@@ -7720,9 +7802,29 @@ async function openSettings(goTo = null) {
   const pickBtn = el("button", { type: "button", class: "btn small", "aria-expanded": "false", onclick: () => {
     picker.hidden = !picker.hidden; pickBtn.setAttribute("aria-expanded", String(!picker.hidden)); pickBtn.textContent = picker.hidden ? "Change picture" : "Done";
   } }, "Change picture");
+  const ringOptions=el("div",{class:"cf-tabs set-app-tabs wg-frame",role:"group","aria-label":"Profile ring"});
+  function selectRing(mode){
+    for(const b of ringOptions.children){
+      b.classList.toggle("on",b.dataset.mode===mode);
+      b.setAttribute("aria-pressed",String(b.dataset.mode===mode));
+    }
+  }
+  for(const label of ["Calls","Portfolio","Both"]){
+    const mode=label.toLowerCase();
+    ringOptions.append(el("button",{type:"button",class:"cf-tab","data-mode":mode,onclick:async()=>{
+      for(const b of ringOptions.children)b.disabled=true;
+      try{
+        await api("PATCH","/api/me/prefs",{ringMode:mode});
+        S.prefs.ringMode=mode;selectRing(mode);savedTick(ringOptions.closest(".setting"));
+        renderChatList(true);if(S.convo?.members)renderMembers();
+      }catch(e){toast(errText(e));}
+      finally{for(const b of ringOptions.children)b.disabled=false;}
+    }},label));
+  }
+  selectRing(prefs?.ringMode||"calls");
   body.append(sec("profile", "Profile",
     el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("div", { class: "set-lbl" }, el("b", { class: "set-name", text: name }), infoDot("About your name", "Your WhatsApp name. Others see you under the name they saved you as.")), judge ? "" : pickBtn)),
-    picker));
+    picker,judge?"":row("Profile ring","Calls uses your active calls in each chat. Portfolio uses your shared 24h change. Both averages them equally. People without portfolio access see calls in Both mode and a plain photo in Portfolio mode.",ringOptions,"set-col")));
 
   // ---- Sharing: the rules, then every chat with its own switch, then coins you keep to yourself ----
   const privacy = sec("privacy", "Sharing");

@@ -697,7 +697,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const { rows } = await db.query(
       `SELECT msg.id::int AS id, msg.body, msg.kind, msg.sent_at, msg.markup,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
-              (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
+              ci.user_id::int AS ring_user, (ci.user_id = $2) AS is_you, msg.sender_pn, msg.sender_lid, (SELECT avatar FROM users WHERE id = ci.user_id) AS avatar,
               wm.mime AS media_mime, wm.url AS media_url, (wm.data IS NOT NULL) AS media_kept,
               (SELECT json_agg(json_build_object('e', x.emoji, 'n', x.n, 'mine', x.mine, 'who', x.who) ORDER BY x.n DESC, x.first)
                  FROM (SELECT y.emoji, count(*)::int AS n, min(y.reacted_at) AS first, bool_or(y.is_me) AS mine,
@@ -737,7 +737,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        WHERE mp.conversation_id = $1 AND mp.expires_at > now() ORDER BY mp.pinned_at DESC LIMIT 3`,
       [p.data.id, uid],
     )).rows.map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, expiresAt: r.expires_at }));
-    return { pins, messages: rows.reverse().map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
+    return { pins, messages: rows.reverse().map((r) => ({ ringUser:r.ring_user, id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
       media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null,
       // A bot's buttons, without the callback data (the server keeps that; the browser sends row and column).
       buttons: r.markup ? publicMarkup(r.markup) : null,

@@ -4,11 +4,31 @@
         android:scaleType="fitXY" android:src="@drawable/maces"/>
     <LinearLayout android:id="@+id/targets" android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="vertical" android:visibility="gone" android:paddingTop="34dp" android:paddingBottom="26dp">
-        <TextView android:id="@+id/first" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-        <TextView android:id="@+id/second" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-        <TextView android:id="@+id/third" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-        <TextView android:id="@+id/fourth" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-        <TextView android:id="@+id/fifth" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+        <FrameLayout android:id="@+id/first" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ViewFlipper android:id="@+id/flip0" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:autoStart="true" android:flipInterval="5000" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out"/>
+            <TextView android:id="@+id/profile0" android:layout_width="47dp" android:layout_height="match_parent" android:visibility="gone"/>
+        </FrameLayout>
+        <FrameLayout android:id="@+id/second" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ViewFlipper android:id="@+id/flip1" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:autoStart="true" android:flipInterval="5000" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out"/>
+            <TextView android:id="@+id/profile1" android:layout_width="47dp" android:layout_height="match_parent" android:visibility="gone"/>
+        </FrameLayout>
+        <FrameLayout android:id="@+id/third" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ViewFlipper android:id="@+id/flip2" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:autoStart="true" android:flipInterval="5000" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out"/>
+            <TextView android:id="@+id/profile2" android:layout_width="47dp" android:layout_height="match_parent" android:visibility="gone"/>
+        </FrameLayout>
+        <FrameLayout android:id="@+id/fourth" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ViewFlipper android:id="@+id/flip3" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:autoStart="true" android:flipInterval="5000" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out"/>
+            <TextView android:id="@+id/profile3" android:layout_width="47dp" android:layout_height="match_parent" android:visibility="gone"/>
+        </FrameLayout>
+        <FrameLayout android:id="@+id/fifth" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ViewFlipper android:id="@+id/flip4" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:autoStart="true" android:flipInterval="5000" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out"/>
+            <TextView android:id="@+id/profile4" android:layout_width="47dp" android:layout_height="match_parent" android:visibility="gone"/>
+        </FrameLayout>
     </LinearLayout>
     <TextView android:id="@+id/choose" android:layout_width="68dp" android:layout_height="44dp"
         android:layout_gravity="top|end" android:visibility="gone" android:contentDescription="Choose pinned chart"/>

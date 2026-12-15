@@ -4,9 +4,9 @@ package app.maces.widgets;
 abstract class Face {
     static final String[] NAMES = {"Overview","Portfolio","Spotlight","Charts","Watchlist","Chat calls","Price alerts","Chats"};
     static final int[] WIDTH = {332,160,332,332,332,332,332,332};
-    static final int[] HEIGHT = {244,160,160,184,166,210,180,236};
+    static final int[] HEIGHT = {244,160,160,184,166,210,180,280};
     static class Item {
-        Object photo; String image="";
+        Object photo; String image=""; String[] rotation={};
         String name, price, change, period, address;
         double[] line;
         Item(String name,String price,String change,String period,String address,double[] line) {
@@ -54,8 +54,8 @@ abstract class Face {
             new Item("BONK","$0.000021","+8.10%","+8.10%","",new double[]{3,5,6,4,3,6,5,6,8,6,8,11,9,10,8,13,12,15,11,14,13,17,18})};
         d.trends=new Item[]{d.coins[2],d.coins[0]};
         d.calls=new Item[]{new Item("SOL","09:16","Long","","",null),new Item("JUP","08:42","Short","","",null)};
-        d.calls=new Item[]{new Item("Alpha room","SOL","+12.8%","","1",d.coins[0].line),
-            new Item("Maya","JUP","-4.6%","","2",d.coins[1].line),new Item("Onchain","BONK","+8.1%","","3",d.coins[2].line)};
+        d.calls=new Item[]{new Item("Ahmed","SOL  +8.2%","+12.8%","","1",d.coins[0].line),
+            new Item("Jedaya","JUP  −4.6%","-4.6%","","2",d.coins[1].line),new Item("Onchain","BONK  +8%","+8.1%","","3",d.coins[2].line)};
         d.chats=d.calls;
         d.alerts=new Item[]{new Item("SOL","$142.36","↑ $155","","",null),new Item("JUP","$0.842","±10%","","",null),new Item("BONK","$0.000021","↓ $0.000018","","",null)};
         return d;
@@ -78,7 +78,7 @@ abstract class Face {
         for(int i=0;i<3;i++) box(left+i*5,26-new int[]{7,13,10}[i],3,new int[]{7,13,10}[i],1.5f,accent);
         title(label,34,24,w-94);
         if(style!=1){
-            String tag=chart?d.frame:style==5?"AVG":style==6?"SET":style==7?"DM":"24H";
+            String tag=chart?d.frame:style==6?Integer.toString(d.alerts.length):style==5||style==7?"P&L":"24H";
             box(right-40,10,40,19,9.5f,tint);
             text(tag,right-8,23,10,25,true,true,accent);
         }
@@ -125,26 +125,32 @@ abstract class Face {
             chart(item,left,68,w-32,h-103,sign(item.period));
             return;
         }
-        float stride=(h-60)/entries.length;
-        for(int i=0;i<entries.length;i++){
+        int count=style==6?Math.min(3,entries.length):entries.length;
+        float stride=(h-60)/count;
+        for(int i=0;i<count;i++){
             Item item=entries[i]; float cy=34+stride*(i+.5f);
             if(i>0) box(left,cy-stride/2,w-30,.7f,0,edge);
             if(style>=5){
+                if(style==6&&!d.demo)continue;
                 portrait(item,left,cy);
-                if(style==7){
-                    title(item.name,left+33,cy+4,w-105);
-                    end("Write",right,cy+4,42,accent);
-                } else if(style==6){
+                if((style==5||style==7)&&!item.change.equals("—")&&!item.change.isEmpty()&&!item.address.isEmpty()){
+                    int color=sign(item.change);
+                    for(int part=0;part<4;part++)for(int step=0;step<26;step++){
+                        double theta=Math.toRadians(part*90+5+step*3.2);
+                        box(left+11.1f+14.6f*(float)Math.cos(theta),cy-.9f+14.6f*(float)Math.sin(theta),1.8f,1.8f,.9f,color);
+                    }
+                }
+                if(style==6){
                     title(item.name,left+33,cy-1,(w-66)*.48f);
                     text(item.price,left+33,cy+12,11,(w-66)*.48f,false,false,muted);
                     end(item.change,right,cy+4,(w-66)*.49f,accent);
                 } else {
                     float width=(w-65)*.41f;
-                    title(item.name,left+33,cy-2,width);
-                    text(item.price,left+33,cy+12,11,width,false,true,muted);
+                    title(item.name,left+34,cy-2,width);
+                    if(d.demo||item.rotation.length==0) text(item.price,left+34,cy+12,10,width,false,true,muted);
                     if(item.line!=null && item.line.length>1)
                         chart(item,left+38+width,cy-8,w-133-width,16,sign(item.change));
-                    end(item.change,right,cy+4,62,sign(item.change));
+                    if(!item.change.equals("—"))end(item.change,right,cy+4,62,sign(item.change));
                 }
             } else if(style==3) {
                 title(item.name,left,cy-1,75);

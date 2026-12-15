@@ -282,9 +282,10 @@ run("API end to end", () => {
     const v = await app.inject({ method: "POST", url: "/api/auth/verify", payload: { address: addr, nonce: n.nonce, signature } });
     const c = String(v.headers["set-cookie"]).split(";")[0]!;
     const call = (method: "GET" | "PATCH" | "DELETE", url: string, payload?: object) => app.inject({ method, url, headers: { cookie: c }, ...(payload ? { payload } : {}) });
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ alertMovePct: 10, perpSlippageBps: 100 });
-    expect((await call("PATCH", "/api/me/prefs", { alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ alertMovePct: 25, perpSlippageBps: 200 });
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"calls", alertMovePct: 10, perpSlippageBps: 100 });
+    expect((await call("PATCH", "/api/me/prefs", { ringMode:"both", alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"both", alertMovePct: 25, perpSlippageBps: 200 });
+    expect((await call("PATCH","/api/me/prefs",{ringMode:"private"})).statusCode).toBe(400);
     expect((await call("PATCH", "/api/me/prefs", { perpSlippageBps: 5000 })).statusCode).toBe(400);
     const uid = (await call("GET", "/api/me")).json().userId;
     expect((await call("DELETE", "/api/me", { confirm: "yes" })).statusCode).toBe(400);

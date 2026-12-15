@@ -51,6 +51,8 @@ Point the test database URL at any local Postgres you have.
 
 ## Recent work
 
+Railway 1.3 release. 229 tests passed. Migration 042 adds a per-user Calls, Portfolio or Both preference. Chat pictures and Android widgets use one broken ring. Tapping opens the signed-in breakdown. See mobile/README.md for weighting, privacy and backward compatibility. Browser layouts checked and APK signature matched 1.2. Physical Android rotation and live pairing pending.
+
 Android widgets 1.2, Railway release. Apply migration 041. Chat calls supports three followed chats, Chats supports five shortcuts and Price alerts shows three personal thresholds. Settings and the signed-in download require the matching server. Test-signed APK verified. Physical Android checks, and live pairing pending. iOS unchanged.
 
 Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves per session without re-pairing. Apply migration 040 after 039. Android 1.1 adds six themed providers and per-instance Spotlight selection. The authenticated download serves the test-signed APK in mobile/android. See mobile/README.md. Verify on a phone before distribution. iOS layouts unchanged.

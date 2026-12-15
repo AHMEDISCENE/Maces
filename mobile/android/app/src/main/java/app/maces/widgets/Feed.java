@@ -13,7 +13,7 @@ final class Feed {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("widgets", Context.MODE_PRIVATE); }
     static JSONObject request(String code, String key) throws Exception {
         boolean pairing = code != null;
-        HttpURLConnection h = (HttpURLConnection)new URL(ROOT+"/api/widgets/"+(pairing?"pair":"snapshot")).openConnection();
+        HttpURLConnection h = (HttpURLConnection)new URL(ROOT+"/api/widgets/"+(pairing?"pair":"snapshot?layout=13")).openConnection();
         h.setConnectTimeout(2500);
         h.setReadTimeout(6000);
         h.setInstanceFollowRedirects(false);

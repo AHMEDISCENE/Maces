@@ -9,7 +9,7 @@ class Samples extends Face {
         System.out.printf("<rect x='%f' y='%f' width='%f' height='%f' rx='%f' fill='%s'/>",x,y,w,h,r,color(c));
     }
     void text(String label,float x,float y,float size,float width,boolean right,boolean bold,int c){
-        System.out.printf("<text x='%f' y='%f' font-family='Arial,sans-serif' font-size='%f' font-weight='%s' text-anchor='%s' fill='%s'>%s</text>",x,y,size,bold?"700":"400",right?"end":"start",color(c),label);
+        System.out.printf("<text x='%f' y='%f' font-family='Arial,sans-serif' font-size='%f' font-weight='%s' text-anchor='%s' fill='%s'>%s</text>",x,y,size,bold?"700":"400",right?"end":"start",color(c),label.replace("&","&amp;"));
     }
     int n;
     void trace(float[] p,float bottom,int c){

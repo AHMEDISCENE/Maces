@@ -5,7 +5,8 @@ import type { Db } from "../db/pool.js";
 import type { MarketService, ExploreRow } from "../market/service.js";
 import { picFor } from "../lib/pics.js";
 import type { AlertService } from "../alerts/service.js";
-import { bearish, type CallService } from "../calls/service.js";
+import { ringFor, callResults } from "./rings.js";
+import { type CallService } from "../calls/service.js";
 import type { SharingService } from "../sharing/service.js";
 import { PnlHistory } from "../portfolio/history.js";
 import { cleanTokenText } from "../risk/rules.js";
@@ -39,57 +40,60 @@ const selected = (field:string) => `ARRAY(SELECT x::int FROM unnest(w.${field}) 
   JOIN follows ff ON ff.user_id=d.user_id AND ff.conversation_id=x ORDER BY n)`;
 const extras = `${selected("call_chats")} AS chats, ${selected("shortcuts")} AS shortcuts, w.show_alerts AS alerts`;
 
-async function social(s:Selection, ctx:Services) {
+async function social(s:Selection, ctx:Services,history:PnlHistory|null) {
   const chats=s.chats??[], shortcuts=s.shortcuts??[];
   const ids=[...new Set([...chats,...shortcuts])];
+  const owners=new Map<number,{id:number|null;mode:"calls"|"portfolio"|"both"}>();
   const contacts=new Map<number,{symbol:string,image:string,address:string}>();
   if(ids.length){
-    const {rows}=await ctx.db.query(`SELECT c.id::int, c.kind, c.title, person.name, person.avatar,
+    const {rows}=await ctx.db.query(`SELECT c.id::int, c.kind, c.title, person.name, person.avatar,person.owner,person.ring_mode,
       CASE WHEN octet_length(p.image)<=65536 THEN p.image END AS photo
       FROM conversations c JOIN follows f ON f.conversation_id=c.id AND f.user_id=$1
       LEFT JOIN chat_identities me ON me.user_id=$1 AND me.platform=c.platform
       LEFT JOIN LATERAL (SELECT COALESCE(contact_name($1,m.pn_jid,m.lid_jid),m.display_name) AS name,
-        maces_avatar(m.pn_jid,m.lid_jid) AS avatar, COALESCE(m.pn_jid,m.lid_jid) AS jid
-        FROM conversation_members m WHERE m.conversation_id=c.id AND c.kind='direct'
-        AND m.pn_jid IS DISTINCT FROM me.pn_jid LIMIT 1) person ON true
+        maces_avatar(m.pn_jid,m.lid_jid) AS avatar, COALESCE(m.pn_jid,m.lid_jid) AS jid,
+        u.id::int AS owner,u.ring_mode
+        FROM conversation_members m LEFT JOIN chat_identities ci ON ci.platform=c.platform
+          AND (m.pn_jid=ci.pn_jid OR m.lid_jid=ci.lid_jid)
+        LEFT JOIN users u ON u.id=ci.user_id WHERE m.conversation_id=c.id AND c.kind='direct'
+        AND ci.user_id IS DISTINCT FROM $1 AND (m.pn_jid IS NULL OR m.pn_jid IS DISTINCT FROM me.pn_jid) LIMIT 1) person ON true
       LEFT JOIN wa_photos p ON p.user_id=$1 AND p.jid=CASE WHEN c.kind='group' THEN c.external_id ELSE person.jid END
       WHERE c.id=ANY($2::bigint[])`,[s.uid,ids]);
+    for(const r of rows) owners.set(r.id,{id:r.owner??null,mode:r.ring_mode??"calls"});
     for(const r of rows) contacts.set(r.id,{
       symbol:String((r.kind==="direct"?r.name:r.title)||"Chat").slice(0,48),
       image:picFor(r.avatar,null) || (r.photo?"data:image/jpeg;base64,"+r.photo.toString("base64"):""),
       address:String(r.id)
     });
   }
-  const conversations=shortcuts.flatMap(id=>contacts.get(id)??[]);
-  const groups=await Promise.all(chats.filter(id=>contacts.has(id)).map(async id=>({
-    contact:contacts.get(id)!, rows:await ctx.calls?.forConversation(id,10)??[]
+
+  const groups=await Promise.all(ids.filter(id=>contacts.has(id)).map(async id=>({
+    id,contact:contacts.get(id)!, rows:await ctx.calls?.forConversation(id,50)??[]
   })));
   const targets=[];
   if(s.alerts && ctx.alerts){
     const [levels,list]=await Promise.all([ctx.alerts.targetsFor(s.uid,null),ctx.alerts.coinList(s.uid,null)]);
     for(const t of levels.filter(t=>t.isYours&&!t.crossedAt))
       targets.push({address:t.tokenAddress,symbol:t.symbol,change:(t.direction==="above"?"↑ ":"↓ ")+formatted(t.targetUsd)});
-    for(const t of list.own)
+    for(const t of [...list.own,...(list.pins??[]).filter(p=>!p.muted)])
       targets.push({address:t.tokenAddress,symbol:t.symbol,change:"±"+Number(t.movePct)+"%"});
   }
-  const top=targets.slice(0,3);
+  const top=targets;
   const tokens=[...new Set([...groups.flatMap(g=>g.rows.map(r=>r.tokenAddress)),...top.map(t=>t.address)])];
   const prices=tokens.length?await ctx.calls?.currentPrices(tokens).catch(()=>null):null;
-  const visible=[...new Set([...groups.flatMap(g=>g.rows.slice(0,1).map(r=>r.tokenAddress)),...top.map(t=>t.address)])];
+  const visible=[...new Set([...top.map(t=>t.address)])];
   const logos=visible.length?await ctx.market?.watch(visible,true).catch(()=>[]):[];
   const logo=(a:string)=>logos?.find(x=>x.address===a)?.imageUrl||"";
   const alerts=top.map(t=>({...t,symbol:cleanTokenText(t.symbol,10)||"?",price:formatted(prices?.get(t.address)??null),image:logo(t.address)}));
-  const chatCalls=groups.map(({contact,rows})=>{
-    const line=rows.flatMap(r=>{
-      const base=Number(r.priceAtCallUsd), now=Number(prices?.get(r.tokenAddress));
-      const move=(now/base-1)*(bearish(r.direction)?-100:100);
-      return base>0 && now>0 && Number.isFinite(move)?[move]:[];
-    }).reverse();
-    const latest=rows[0];
-    return {...contact, image:latest?logo(latest.tokenAddress)||contact.image:contact.image,
-      price:latest?cleanTokenText(latest.symbol,10)||"Token":"No active calls",line,
-      change:line.length?formatted(String(line.reduce((a,b)=>a+b,0)/line.length),true):"—"};
-  });
+  const summaries=await Promise.all(groups.map(async ({id,contact,rows})=>{
+    const owner=owners.get(id)!;
+    const ring=await ringFor(s.uid,id,owner.id,owner.mode,rows,prices,ctx.sharing,history);
+    const rotation=callResults(rows.slice(0,10),prices).map(x=>({symbol:x.symbol,move:formatted(x.pct==null?null:String(x.pct),true)}));
+    return {...contact,rotation,ring,price:rotation[0]?.symbol??"No active calls",line:ring?.line??[],
+      change:formatted(ring?String(ring.pct):null,true)};
+  }));
+  const ordered=(list:number[])=>list.flatMap(id=>summaries.find(x=>x.address===String(id))??[]);
+  const conversations=ordered(shortcuts),chatCalls=ordered(chats);
   return {conversations,chatCalls,alerts};
 }
 
@@ -121,7 +125,7 @@ export async function snapshot(s: Selection, ctx: Services, history: PnlHistory 
     }));
   }
   const [extra, account, coins, trending, pins] = await Promise.all([
-    social(s,ctx).catch(()=>({conversations:[],chatCalls:[],alerts:[],unavailable:true})),
+    social(s,ctx,history).catch(()=>({conversations:[],chatCalls:[],alerts:[],unavailable:true})),
     portfolio().catch(() => null), watch().catch(() => null),
     market?.explore("trending","24h").then(rows => rows.slice(0,2).map(coin)).catch(() => null) ?? null,
     s.chat && calls ? calls.forConversation(s.chat,2).then(rows => rows.map(r => ({
@@ -135,6 +139,28 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
   const { db } = ctx;
   const history = ctx.market ? new PnlHistory(db,ctx.market) : null;
   const cache = new Map<string,{ until:number; value:ReturnType<typeof snapshot> }>();
+  app.get("/api/profile-rings",async(req,reply)=>{
+    const uid=ctx.userId(req);
+    if(!uid)return reply.code(401).send();
+    reply.header("Cache-Control","private, no-store");
+    const q=z.object({ids:z.string().regex(/^\d+(,\d+){0,7}$/).max(130),member:z.coerce.number().int().positive().optional()}).safeParse(req.query);
+    if(!q.success)return reply.code(400).send();
+    const ids=[...new Set(q.data.ids.split(",").map(Number))];
+    if(ids.some(x=>!Number.isSafeInteger(x)||x<=0))return reply.code(400).send();
+    if(q.data.member){
+      const cid=ids[0]!,owner=q.data.member;
+      const {rows}=await db.query(`SELECT u.ring_mode FROM follows f JOIN conversations c ON c.id=f.conversation_id
+        JOIN conversation_members m ON m.conversation_id=c.id JOIN chat_identities ci ON ci.platform=c.platform
+        AND (ci.pn_jid=m.pn_jid OR ci.lid_jid=m.lid_jid) JOIN users u ON u.id=ci.user_id
+        WHERE f.user_id=$1 AND c.id=$2 AND u.id=$3`,[uid,cid,owner]);
+      if(!rows.length)return reply.code(404).send();
+      const calls=await ctx.calls?.forConversation(cid,50)??[];
+      const prices=await ctx.calls?.currentPrices(calls.map(x=>x.tokenAddress)).catch(()=>null);
+      return {ring:await ringFor(uid,cid,owner,rows[0].ring_mode,calls,prices,ctx.sharing,history)};
+    }
+    const data=await social({uid,chats:ids,chat:null,watch:[],balance:false,theme:"blue"},ctx,history);
+    return Object.fromEntries(data.chatCalls.map(x=>[x.address,x.ring]));
+  });
   app.get("/api/widgets", async (req, reply) => {
     const sid = ctx.sessionId(req);
     if (!sid) return reply.code(401).send();
@@ -202,6 +228,16 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
       LEFT JOIN follows f ON f.user_id=d.user_id AND f.conversation_id=w.chat_id
       WHERE w.reader_hash=$1 AND NOT d.judge AND d.expires_at>now()`,[hash]);
     if (!s) return reply.code(401).send();
+    reply.header("Cache-Control","private, no-store");
+    // Recheck recipients, hidden holdings, live calls and alerts on each social refresh.
+    if(s.chats?.length||s.shortcuts?.length||s.alerts){
+      const data=await snapshot(s,ctx,history);
+      const modern=(req.query as {layout?:string}).layout==="13";
+      // The photo opens the authenticated app. Only display fields go to the reader.
+      const summary=({ring, ...entry}: (typeof data.chatCalls)[number])=>entry;
+      return {...data,conversations:data.conversations.map(summary),chatCalls:data.chatCalls.map(summary),
+        alerts:modern?data.alerts:data.alerts.slice(0,3)};
+    }
     // Include every content preference so a privacy change takes effect on the very next read.
     const id = hash + JSON.stringify([s.chat,s.balance,s.watch,s.frame,s.chats,s.shortcuts,s.alerts]);
     const hit = cache.get(id);

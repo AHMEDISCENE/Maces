@@ -148,11 +148,12 @@ export class PnlHistory {
   }
 
   // Home widgets only need a 24h estimate. Skip the month of candles used for streaks.
-  async widgetDay(walletIds: number[], portfolio: PortfolioView) {
-    const points = await this.series(walletIds, "24h", portfolio, new Set());
+  async widgetDay(walletIds: number[], portfolio: PortfolioView, exclude = new Set<string>()) {
+    const points = await this.series(walletIds, "24h", portfolio, exclude);
     if (points.length < 2) return null;
     const first = points[0]!.v, last = points.at(-1)!.v;
     return {
+      trend: first > 0 ? points.map(p => Number((100*(p.v/first-1)).toFixed(2))) : [],
       changeUsd: (last - first).toFixed(2),
       changePct: first > 0 ? (((last - first) / first) * 100).toFixed(2) : null,
     };

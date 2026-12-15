@@ -4163,3 +4163,18 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .wg-frame .cf-tab { min-width:0; padding:0; flex:1; justify-content:center; }
 .wg-pin-action { min-height:36px; margin:4px 0 0 auto; }
 .wg-chats .wg-pin b { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+:root { --ring-gain:#09815e; --ring-loss:#c74245; }
+[data-theme="night"] { --ring-gain:#62dfb4; --ring-loss:#ff908b; }
+.av-wrap[role=button] { cursor:pointer; }
+.profile-pop { width:min(360px,94vw); margin:auto; border:1px solid var(--line); padding:0; background:var(--card); color:var(--ink); border-radius:24px; font:inherit; font-variant-numeric:tabular-nums; }
+.profile-pop::backdrop { background:#071326a8; backdrop-filter:blur(5px); }
+.ring-body { padding:16px; text-align:center; }
+.ring-top { display:flex; align-items:center; gap:12px; font-size:17px; }
+.ring-top b { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; margin-right:auto; }
+.ring-top button { display:grid; place-items:center; border:none; background:none; color:inherit; width:36px; height:36px; cursor:pointer; }
+.ring-orbit { position:relative; width:100%; max-width:300px; aspect-ratio:1.06; margin:0 auto; display:grid; place-items:center; }
+.ring-orbit .av-wrap { width:34%; aspect-ratio:1; }
+.ring-orbit .av { width:100%; height:100%; }
+.ring-slice { position:absolute; transform:translate(-50%,-50%); display:grid; gap:3px; font-size:12px; width:30%; border-radius:13px; padding:8px 1px; background:var(--panel); }
+.ring-slice b { overflow:hidden; text-overflow:ellipsis; }
+.ring-body .cf-tab { display:flex; flex-direction:column; gap:3px; padding:6px; height:auto; }
