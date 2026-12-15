@@ -18,24 +18,18 @@ The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
 ## Maces in action
 
-These screenshots use sample conversations and portfolio figures. Market data in the app is [powered by CoinGecko API](https://www.coingecko.com/en/api).
+**Overview terminal.** Follow a token from the message that mentioned it to the live call beside the chat. Compare the entry price with the current price and see how much it has moved since the call.
 
-**Shared portfolios.** Open a chat to see who has shared their holdings with that group.
+![Desktop Overview showing live calls and price charts beside the Weekend Calls conversation](docs/overview-terminal.png)
 
-![Weekend Calls showing one shared portfolio and two members who can be invited to share](docs/shared-portfolios.png)
+| Mobile walkthrough | Profile rings | Widget settings |
+| --- | --- | --- |
+| ![Recording of a switch from Chat to Overview showing pinned HAMI and WEN calls](docs/chat-overview.gif) | ![Ahmed’s profile ring with individual token returns and separate Calls and Portfolio tabs](docs/profile-ring.png) | ![Charts widget preview with phone pairing, balance visibility and pinned chart controls](docs/widget-settings.png) |
+| Switch to **Overview** to review calls pinned in the conversation. | Tap a profile picture to see individual calls or a portfolio shared with you. | Preview a widget, pair an Android phone and choose which charts to pin. |
 
-**Portfolio performance.** Open a profile to review the return over a selected period, realized and unrealized gains, and the current streak.
+The desktop screenshots use sample data. The GIF shows the mobile app in use. Market data is [powered by CoinGecko API](https://www.coingecko.com/en/api).
 
-![Sample portfolio with the 30-day chart and a seven-day streak](docs/portfolio-performance.png)
-
-<details>
-<summary>Original workspace concept</summary>
-
-![Early Maces workspace design showing the chat list, conversation and market panel](docs/workspace-design.png)
-
-*Original Figma concept with sample data. The guide below describes the current app.*
-
-</details>
+[Shared portfolios](docs/shared-portfolios.png) · [Portfolio performance](docs/portfolio-performance.png) · [Original Figma concept](docs/workspace-design.png)
 
 ## Built during Long Tail
 
