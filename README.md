@@ -1,5 +1,7 @@
 # Maces
 
+CoinGecko × Superteam Long Tail Hackathon · **[Trading & Financial Markets Track](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/)**
+
 **Lock in with your pals without leaving your chats to check apes.**
 
 Maces puts Solana market data beside the WhatsApp and Telegram chats you choose. When someone posts a token, you can see who called it, what it cost then and how it has moved since. Open the chart to check liquidity and risk, set an alert or review a trade before signing it in your wallet.
@@ -8,7 +10,7 @@ You decide which chats can see your portfolio. Friends can follow a call without
 
 The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 
-**[Watch the 3-minute submission on X](https://x.com/Ah_medicine/status/2132911750341148847)** · [Long Tail, Trading & Financial Markets](https://superteam.fun/earn/listing/long-tail-trading-and-financial-markets-with-coingecko-data/)
+**[Watch the 3-minute submission on X](https://x.com/Ah_medicine/status/2132911750341148847)**
 
 - **Live app:** https://maces-production.up.railway.app
 - **Read-only demo** · [Open the judge view](https://maces-production.up.railway.app/judge) with the access code provided separately.
