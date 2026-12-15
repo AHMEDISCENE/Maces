@@ -13,7 +13,7 @@ The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 **[Watch the 3-minute submission on X](https://x.com/Ah_medicine/status/2132911750341148847)**
 
 - **Live app:** https://maces-production.up.railway.app
-- **Read-only demo** · [Open the judge view](https://maces-production.up.railway.app/judge) with the access code provided separately.
+- **[Judge View](https://maces-production.up.railway.app/judge)** · Explore Maces in read-only mode. The access code is provided in the **“Anything Else”** section of our hackathon submission. As an extra privacy precaution, we’ve kept it out of this public repository.
 - [Watch the full walkthrough on YouTube](https://youtu.be/i95H74AILT4) (optional)
 
 ## Maces in action
@@ -43,7 +43,7 @@ The repository history starts on 5 December 2026. During the build window we con
 
 ## For judges
 
-1. Open the [judge view](https://maces-production.up.railway.app/judge) and enter your access code. The demo is read-only.
+1. Open the [judge view](https://maces-production.up.railway.app/judge) and enter the access code from **“Anything Else”** in our hackathon submission.
 2. Choose a chat and open **Overview → Calls**. Compare a pinned call’s entry price with its current price. Open the token chart to see when the call was made.
 3. Open **Explore** and select up to three tokens. Compare their percentage changes over a day or a week, then open a token to inspect the evidence behind its risk checks.
 
