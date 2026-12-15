@@ -27,20 +27,22 @@ You could move everyone to a Web3 messaging app, but you already have an app you
 ### Your chats, the ones you choose
 
 - Link **WhatsApp**, **Telegram** or both. WhatsApp links as a device, like WhatsApp Web. Telegram signs in as your own account, like Telegram Desktop. You can add the other one later.
-- Pick which chats Maces follows. Everything else is ignored and never stored.
+- Pick which chats Maces follows. Maces saves messages from the chats you follow.
 - Read and reply as normal, with emoji, stickers, GIFs and voice notes.
 - Find a chat by typing its name or number above the chat list, and search any chat's messages from its menu: tap a result to jump straight to it.
 - **Telegram trading bots work inside Maces.** Open your chat with a trading bot like BONKbot and use it as you would in Telegram: press its Buy and Sell buttons, tap its command menu (/start, /buy, /positions), and answer its questions ("How much SOL?"). Maces sends your answer as a proper reply, so the bot accepts it. When the bot updates a message after you tap a button, Maces updates too.
+
+Type `$` and at least two letters to search for a token. Choose a result to include its ticker and contract in one message. Use the smiley for quick reactions or search for an emoji. On desktop, double-click a message to like it.
 
 Organize chats into folders or forward a message to another chat with an optional note. For example, you can send a call to your trading group and ask what they think of the liquidity.
 
 ### Calls, out of the noise
 
-- Maces can recognize contract addresses, supported trading links and known $TICKER symbols in followed chats. Pin a Buy, Sell, Long or Short call to track it.
+- Maces detects Solana contracts, well-known tickers and links from DEX Screener, Birdeye, pump.fun and GeckoTerminal. It records the caller, price and risk grade when it identifies a call.
 - Pinned calls stay visible above the conversation with their entry and current prices.
-- Pin your own long or short call from the market view. Price and risk are locked in when you pin, so nobody can edit history.
-- When a friend buys a called token within 7 days, Maces links the trade to the call, so you see how the people who followed it did.
-- **Top callers** ranks the last 30 days of calls in each chat by how they actually did. Losses count as much as wins. Bots are never ranked, so buy bots and contract bots can't flood the board.
+- Pin a Buy, Sell, Long or Short call. Use the arrow beside **Pin call** to include more chats. Turn off **Offer to buy after pinning** in Trading settings if you prefer to review calls first.
+- When someone buys within seven days, Maces links the purchase to the first call for that token in the chat. Sharing permissions control what other members see.
+- **Top callers** ranks the last 30 days or a past month with calls. Losses count and bots are excluded.
 
 ### From a message to a chart
 
@@ -59,11 +61,15 @@ Open a token to see which checks have results and which are still unknown.
 
 Unknown is never shown as safe. Real USDC and USDT are recognised, so their issuer controls show as facts, not warnings.
 
+When a shared trade is rated Caution or Danger, you can see a private notice in the chat. Missing checks appear as **Not checked**.
+
 **Check developer and top 10 sales** looks for sales in a 24-hour sample. It includes wallets seen among the top ten holders in the 24 hours before a sale. An empty sample cannot rule out sales.
 
 ### Explore and compare tokens
 
 Browse **Trending**, **New**, **Gainers** or **Volume**. Filter by liquidity, volume or pool age. Star up to 30 tokens to keep a watchlist in this browser.
+
+The visible terminal refreshes every 30 seconds. Use **Compact** to keep the chat in view or switch to the full sortable table. Choose a time window where available, from five minutes to 24 hours. Tap a token on mobile to open its chart, watch it, copy the contract, pin a call, set an alert or start a purchase.
 
 Select up to three tokens to compare their percentage moves over a day or a week. The shared scale makes it possible to compare tokens with very different prices. Check liquidity, trading volume, buys and sells alongside the chart. **Pool age** tells you how long that market has existed. **Coin age**, when available, helps distinguish a new token from an older one trading in a new pool.
 
@@ -74,12 +80,20 @@ Open a token to copy its contract address or inspect it on GeckoTerminal, DexScr
 - Search any Solana token by name, ticker or contract, ranked by liquidity. See its chart (1H, 4H, 1D, 1W), volume, holders, GeckoTerminal score, every risk check, and the calls made on it, marked on the chart.
 - Swap through **Jupiter** in a wallet-style box: pay with coins you hold, use Half or Max, and see the rate, price against the market, slippage, fee and route before you sign. If the token you're buying has risks, the warning sits right there.
 
-**Trade plans and recurring buys.** Set staged take-profit and stop-loss orders or use **Spread it** to schedule smaller purchases with SOL or USDC. Live execution is unverified. Orders can go unfilled, and funds held in Jupiter’s vault may be absent from wallet totals.
+**Compare routes** lets you choose among up to three Jupiter quotes. **Cost by size** compares quotes for $100, $1,000 and $10,000 against CoinGecko prices. A bigger gap on the larger order can help you spot thin liquidity.
+
+### Trade plans and recurring buys
+
+A Buy, Long or Short call can carry a plan. Choose **Follow plan**, **Edit plan** or trade without it. For a spot purchase, split take profit into up to four steps and stop loss into up to three. Schedule extra buys on dips or rises, then review **Update targets** if your average entry changes. Open **Your plan** on the token page to review orders or stop the plan.
+
+**Spread it** divides a SOL or USDC purchase into 2 to 100 parts. For example, a $100 budget can fund ten daily $10 purchases. Other intervals are hourly, every four hours or weekly. Each scheduled part or Jupiter trigger order needs at least $10.
+
+Live execution is unverified. Orders can go unfilled, and funds held in Jupiter’s vault may be absent from wallet totals.
 
 ### Trade with leverage: crypto, stocks, gold and more
 
 - Phoenix markets include crypto, stocks, commodities and currencies. Availability and leverage limits vary by market.
-- Each market shows its top leverage (for example BTC 40x, NVIDIA 20x, gold 25x).
+- The market picker shows current leverage limits. Phoenix exit steps use the gain or loss on your margin. Review the trigger prices before applying them to an open trade.
 - The leverage slider turns from green to yellow to red, tells you in plain words how big a move against you would close the trade, and asks you to confirm again above 20x.
 - Before you sign, you see the trade size, price, fee and how much comes out of your wallet.
 - Every trade sits in its own isolated account, so one trade going wrong can't touch the others.
@@ -90,8 +104,10 @@ Open a token to copy its contract address or inspect it on GeckoTerminal, DexScr
 ### Shared portfolios, only with permission
 
 - You choose which chats can see your portfolio. Hide any token, or pause sharing in one tap.
-- Friends see your holdings, P&L and risk, but never your wallet address. Leveraged trades show only the market, side, leverage and percentage, never the dollar size.
+- Friends see your holdings, P&L and risk, without displaying your wallet address in the shared portfolio. Leveraged trades show only the market, side, leverage and percentage, never the dollar size.
 - Link more than one wallet and they add up to one portfolio.
+
+With **Share with all**, you can exclude individual chats. Groups above the size limit (50 members by default) still need approval. Hidden coins are excluded from shared totals. An empty shared wallet is marked as shared. You can ask a friend to share, then choose a preset period or custom dates to review their P&L.
 
 ### Profile rings
 
@@ -105,18 +121,24 @@ The solid arc shows the size of the move. Changes within ±10% appear orange, la
 
 ### Your P&L
 
+Choose **Your portfolio** in Overview to see combined value, daily change and gain since entry. Check how much of your money sits in one coin or in higher-risk tokens. Filter by gains, losses, risk or holdings under $1. Compare wallets, or see how your gain since entry compares with friends who share with you.
+
+Select a date range for the P&L chart, streaks, win rate and biggest win. In **Call history**, switch between All, Mine, Taken and Friends. Taken shows calls you bought after. Ended calls use the price at expiry. Trade history totals your buys and sells for the period.
+
 - Profit and loss, average buy price and green-day streaks come from your real on-chain trades. Anything Maces can't price is shown as unknown, never guessed.
 - A shareable P&L card shows your multiples, never dollar amounts.
 
 ### Pay a friend in the chat
 
-Send or request tokens from someone in the chat by name, with no addresses to copy. The person receiving chooses which of their wallets gets it. Requests expire after 24 hours.
+Send by name or post a request card that another Maces member in the chat can pay. Enable receiving on the wallet you want to use. If the recipient needs to choose a wallet, wait for their choice before selecting **Pay now**. Review the token risk before confirming. Requests and pending sends expire after 24 hours. Transfers are public on Solana, so a sender can look up the receiving address.
 
 ### Alerts
 
 - Set price levels ("SOL < $78") and keep them to yourself or share them with the chat.
-- Get told when a coin you hold or a call you follow moves sharply, or when its risk gets worse.
+- Set a 24-hour move threshold from 5% to 90% for eligible holdings (15% by default). You can also receive worsening risk grades and sampled developer or top-holder sales. A separate one-time alert can warn you if your own call moves 70% against its direction.
 - Alerts arrive in your own WhatsApp ("Message yourself"), or in your Telegram Saved Messages if you only use Telegram.
+
+For a pinned call or a coin you add yourself, set a percentage move above or below the starting price. Personal chat alerts share a daily limit of 20 outgoing messages. For device notifications, open **Settings → Notifications → On this device**. Enable messages, calls, price alerts or payments separately. Hide message text on the lock screen and use **Send a test**. On supported devices, **Reply** opens the conversation and **Buy** opens a quote. On iPhone, add Maces to the Home Screen first.
 
 ### Works like an app
 
@@ -156,12 +178,12 @@ Maces uses CoinGecko carefully:
 
 ---
 
-## Safe by design
+## Privacy and wallet controls
 
-- **Your keys, your funds.** Every transaction is built for your own wallet, checked on Solana first, and signed by you. Maces sends it only if it's exactly what was built, for you, once, within two minutes.
+- **Wallet approval.** You authorize transactions in your wallet. Review the amounts and fees before signing. Approved orders can execute later, and funds may sit in a protocol vault while orders are open.
 - **Only the chats you pick.** Messages are stored as text. WhatsApp and Telegram logins are stored encrypted.
-- **Private keys are never stored.** If a bot shows your wallet's private key or a secret phrase, Maces hides it. When the bot deletes that message in Telegram, Maces deletes its copy too.
-- **Nothing is shared until you say so.** Big groups always ask first.
+- **Sensitive messages.** Maces masks recognized private keys and recovery phrases before saving messages. Never send these in chat. When Telegram reports a deleted bot message, Maces removes its copy.
+- **Portfolio access is optional.** Groups above your size limit require explicit approval.
 - **Maces doesn't post for you.** It only sends what you send or ask for, and slowly, to keep your accounts safe.
 - No analytics and no tracking cookies.
 
@@ -176,6 +198,16 @@ Maces uses CoinGecko carefully:
 Then lock in with your group. Friends who opt in share trades, positions and P&L, with wallet addresses kept out of view. Hide tokens or pause sharing whenever you like.
 
 **Good to know:** Maces is free, Solana only, and trades with real money on mainnet. Leverage needs USDC and a little SOL; start small. Risk checks are information, not a guarantee. Nothing in Maces is financial advice.
+
+To change your sign-in wallet, add another one before removing the old one. Also remove Maces from **Connected apps** in the wallet app to disconnect it there. **Delete my account** removes your Maces data and unlinks WhatsApp and Telegram. Public blockchain records remain on Solana.
+
+## Coming next
+
+These items are planned and have no confirmed release dates.
+
+- **Networks and markets** include Ethereum, Base, BNB Chain, EVM wallets, Hyperliquid, Bitcoin and Ordinals, NFTs and prediction odds.
+- **Chats and discovery** include Discord, trending tokens compared with chat activity, alerts for specific callers, weekly recaps and chat summaries.
+- **Trading and reporting** include copying a caller and exporting trade history for taxes.
 
 ## Media & Resources
 

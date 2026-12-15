@@ -31,7 +31,7 @@ The profile ring and widget previews use sample data. The GIF shows the mobile a
 
 [Shared portfolios](docs/shared-portfolios.png) · [Portfolio performance](docs/portfolio-performance.png) · [Original Figma concept](docs/workspace-design.png)
 
-## Built during Long Tail
+## Built during Long Tail (from 1 December 2026)
 
 The repository history starts on 5 December 2026. During the build window we connected WhatsApp and Telegram to Solana wallet sign-in, turned token mentions into tracked calls and added permission-based portfolio sharing. We integrated CoinGecko pricing and risk checks, Jupiter swaps and Phoenix trading. The 15 December updates added home screen widgets and viewer controls for profile rings.
 
@@ -46,12 +46,18 @@ The repository history starts on 5 December 2026. During the build window we con
 ### Follow a call from chat to chart
 
 - **Chats.** Follow selected WhatsApp and Telegram conversations, organize them into folders, search messages and forward a message to another chat with an optional note. Telegram trading bots support commands, buttons and replies.
-- **Calls.** Pin a Buy, Sell, Long or Short call. Maces records the entry price and risk, tracks performance and shows eligible followers under the chat’s sharing rules. The Top callers table ranks the last 30 days, including losses. Bots are excluded.
+- **Calls.** Pin a Buy, Sell, Long or Short call. Maces records the entry price and risk, tracks performance and shows eligible followers under the chat’s sharing rules. Top callers ranks the last 30 days or a past month with calls, including losses. Bots are excluded.
 - **Overview.** Search for tokens or messages, inspect a call and switch between Portfolio, Calls, Trades, Alerts and Notes. The market panel puts entry prices, current prices and changes since each call side by side.
+
+Type `$` followed by at least two letters in the message box. Selecting a result inserts the ticker and contract together. Use the smiley to react or double-click a message on desktop to like it. Reactions go to the linked chat.
+
+Use the arrow beside **Pin call** to pick additional chats. A Buy, Long or Short call can include a plan. Recipients can follow it, edit the steps or trade without it. **Settings → Trading** controls whether a swap opens after pinning. Opening a quote does not execute a trade.
 
 ### Explore the market
 
-Browse Trending, New, Gainers and Volume. Star up to 30 tokens for a watchlist saved in this browser. Compare up to three on one percentage chart, with price, liquidity, volume, fully diluted valuation, buys, sells and age alongside it.
+Browse Trending, New, Gainers and Volume. Star up to 30 tokens for a watchlist saved in this browser. Compare up to three on one percentage chart, with price, liquidity, volume, fully diluted valuation, buys and sells alongside it. **Pool age** refers to the trading pool. **Coin age** uses the token creation date from Jupiter and shows “Unavailable” when the date cannot be confirmed.
+
+Turn **Compact** on for the side panel or off for the full sortable table. The browser remembers the choice. The visible terminal refreshes every 30 seconds. Where available, switch between 5m, 1h, 6h and 24h windows. Each row offers Buy, Pin call, Price alert and Copy contract. On mobile, tap the token for more actions.
 
 Search by name, ticker or contract address. Open a token to see chart markers for pinned calls, alert levels, holder data and the GeckoTerminal score. Copy the contract or follow links to GeckoTerminal, DexScreener and Solscan.
 
@@ -62,6 +68,10 @@ Select **Check developer and top 10 sales** to look for sales in a 24-hour sampl
 - **Accounts.** Add and rename Solana wallets, review combined holdings and choose where to receive payments. Send or request tokens by name in chat.
 - **Portfolio.** Review realized and unrealized P&L, average entry, streaks and a personalized share card. Missing prices or cost data appear as unknown.
 - **Sharing.** Choose who can see your portfolio by chat, hide individual tokens or pause sharing. A viewer’s ring preference cannot grant access.
+
+Open **Your portfolio** in Overview to see allocation by coin, risk exposure, individual wallets and friends who share with you. Filter holdings by performance, risk or value. Review call history across chats under All, Mine, Taken or Friends. Taken means you bought after the call. Ended calls use their end price. Trade history shows purchases and sales over the selected dates.
+
+To remove your only sign-in wallet, add a replacement first. Removing a wallet from Maces leaves its connection in the wallet app until you remove Maces under **Connected apps**.
 
 In **Settings → Look → Profile rings**, choose what you see around chat photos. Long-press a direct chat and choose **Ring preference** to override the default for that conversation.
 
@@ -75,13 +85,17 @@ Within ±10% the ring is orange. Larger gains appear green and larger losses red
 
 ### Trade from the conversation
 
-- **Jupiter swaps.** Choose a paying wallet, compare routes and review slippage, fees and the receiving token’s risk before signing.
+- **Jupiter swaps.** Choose a paying wallet, compare up to three routes and review slippage, fees and the receiving token’s risk before signing. **Cost by size** compares available $100, $1,000 and $10,000 quotes with CoinGecko prices.
 - **Trade plans and recurring buys.** Set staged take-profit and stop-loss orders or use **Spread it** to split a SOL or USDC purchase into scheduled buys. Review progress or stop the plan from the token page. Live execution is unverified. Orders may go unfilled, and funds in Jupiter’s vault can be absent from wallet totals.
 - **Leverage.** Phoenix supports isolated positions across crypto, stocks, commodities and currencies. Manage Jupiter Perps trades for SOL, ETH and BTC. See [How Solana is used](#how-solana-is-used).
+
+A spot plan supports up to four take-profit steps and three stop-loss steps. Extra buys can trigger above or below the starting price. Review **Update targets** after a fill changes your average entry. **Spread it** divides a purchase into 2 to 100 equal parts, hourly, every four hours, daily or weekly. Each Jupiter order or scheduled part must be worth at least $10.
 
 ### Alerts and home screen widgets
 
 Set a private price target or share one in chat. Personal alerts can flag sharp moves, worsening risk and sampled sales by developers or large holders. In **Settings → Notifications → On this device**, choose messages, calls, price alerts and payments separately. Turn off **Show message text** to hide previews. On iPhone, add the web app to the Home Screen first.
+
+Device notifications are opt-in. Use **Send a test** to check delivery. Where notification actions are supported, **Reply** opens the chat and **Buy** opens a quote for review. These actions do not send a message or sign a transaction.
 
 Maces supports Blue Hour, Pistachio and After Hours themes. Native widgets require the companion app. In **Settings → Widgets**, choose what to display, then enter the single-use code in the companion within five minutes. Pairing is read-only and unavailable in judge mode. Anyone looking at your home screen can see the details you enable.
 
@@ -144,6 +158,8 @@ Connect a Solana wallet, link WhatsApp, Telegram or both, then choose the chats 
 
 ### Risk rules
 
+The chat can show a private notice when another member’s shared activity carries a Caution or Danger rating. Only you see the notice. Missing checks remain unknown.
+
 Maces applies its own thresholds to CoinGecko data and on-chain checks. A paused or non-transferable mint triggers Danger. A custom transfer hook triggers Caution. If no block is detected, honeypot status can still be unverified.
 
 | Check | Caution | Danger |
@@ -188,15 +204,17 @@ When a member buys that token within 7 days, the trade is linked to the first ca
 
 ### Alerts
 
-Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, using **one** CoinGecko price call for all tokens together, and token risk refreshed at most every 30 minutes. It sends a message to your own WhatsApp "Message yourself" chat, or to your Telegram Saved Messages if you only linked Telegram, when:
+Off until you turn them on. Every 5 minutes Maces checks the holdings of everyone with alerts on, batching up to 100 unique token addresses per CoinGecko price request. Risk data is cached for 30 minutes. It sends a message to your own WhatsApp "Message yourself" chat, or to your Telegram Saved Messages if you only linked Telegram, when:
 
 - a token you hold (worth $1 or more) moves at least 15% (you choose 5 to 90%) within 24 hours. The move is then measured again from the new price, so one drop is one alert;
 - a token's risk grade gets worse, with the reasons, or
 - the trade sample shows a developer or current or recent top-ten holder selling a token you hold.
 
+For a pinned call or a coin you add yourself, set a percentage move in either direction from the starting price. A separate one-time alert can notify the caller when a call moves at least 70% against its direction. This measures performance since the call, independently of the wallet price-move setting.
+
 Sale monitoring rotates through up to four tokens per check. It sends at most one sale alert per user and token per hour. Some trades can be missed.
 
-At most 3 alerts per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
+At most 3 alerts per user per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
 
 ## How CoinGecko API is used
 
@@ -222,7 +240,7 @@ The server counts calls by day and endpoint internally.
 - **Two priorities.** Requests a person is waiting for (sign-in, Sync now, their own new trade) always go first. Maces' own background work (alerts, call detection, prices on the calls list, history backfill) pauses for the rest of the day once `COINGECKO_DAILY_BUDGET` (default 15,000) is used.
 - **Hard stop:** all calls stop at `COINGECKO_TOTAL_BUDGET` (default 480,000 of the 500,000 credits), so a reserve is left for judging day. Saved data still shows; the API answers 503 with a plain message instead of failing.
 - **Webhook savings:** a transaction Helius labels as not a swap (transfer, airdrop, staking) skips the trade-list polling and only refreshes balances; signals that arrive while a refresh is waiting join it.
-- **Caching:** token risk 30 minutes, call prices 1 minute, one price call for all watched tokens per alert check, nothing fetched for spam tokens.
+- **Caching:** token risk 30 minutes, call prices 1 minute, watched tokens priced in batches of up to 100, nothing fetched for spam tokens.
 
 Data by CoinGecko.
 
@@ -231,9 +249,13 @@ Data by CoinGecko.
 - Users prove wallet ownership by signing a message (Sign-In With Solana).
 - Helius watches linked wallets on mainnet and signals each new transaction. Maces reads swaps from those transactions when CoinGecko does not list them, and uses the Helius history API to fill in past swaps.
 - Every trade, holding and PnL figure comes from on-chain Solana activity, priced from real Solana DEX pools.
-- **Leveraged trading with Phoenix.** About 115 markets (crypto, stocks, commodities, currencies) in a searchable picker showing each market's top leverage. The leverage slider turns green to yellow to red with a plain warning of how big a move against you closes the trade, and asks again above 20x. Each trade gets its own isolated Phoenix account; the first trade sets up the Phoenix account with one signature inside Maces. Maces builds each transaction for the user's own wallet with the Phoenix SDK, simulates it on Solana, and sends it only if every step that moves money is exactly what it built, for that person, once, within two minutes. Money left after closing moves back to the wallet in one tap. The code is in `src/perps/phoenix.ts` and `src/routes/phoenix.ts`.
+- **Leveraged trading with Phoenix.** The searchable picker shows available crypto, stock, commodity and currency markets and their leverage limits. The leverage slider turns green to yellow to red with a plain warning of how big a move against you closes the trade, and asks again above 20x. Each trade gets its own isolated Phoenix account; the first trade sets up the Phoenix account with one signature inside Maces. Maces builds each transaction for the user's own wallet with the Phoenix SDK, simulates it on Solana, and sends it only if every step that moves money is exactly what it built, for that person, once, within two minutes. Money left after closing moves back to the wallet in one tap. The code is in `src/perps/phoenix.ts` and `src/routes/phoenix.ts`.
 - **Leveraged trading with Jupiter Perps.** On the SOL, ETH and BTC token pages, the Trade tab opens a long or short with leverage, paid in USDC or the coin itself, with an optional take profit and stop loss. Open trades show in a Leveraged trades card, where you can close all or part, set, move or cancel take profit and stop loss, and add or take out collateral. Jupiter's Perps API builds each transaction for the user's own wallet; the wallet signs it in the browser; Maces checks the signed transaction is byte for byte the one Jupiter built for that person, sends it once, and never holds keys or funds. In shared portfolios friends see only the market, side, leverage and percent, never dollar sizes. `PERPS=off` turns it off; `PERPS_API_URL` overrides the API address.
 - **Send and request tokens in a chat, with no addresses.** Pick a person in the chat, a token and an amount; Maces builds a plain Solana transfer, your wallet signs it, and Maces sends it only if it is byte for byte the one it built. The person receiving decides where it lands: each wallet has a "Can receive payments" switch, and a switched-off (for example compromised) wallet is never paid. With one receiving wallet or a default, a send goes straight there; with several, they pick one first, then you tap Pay now. A request posts a card anyone in the chat on Maces can pay; requests and waiting sends expire after 24 hours. The token's risk grade shows before you confirm. Payments go through `SOLANA_RPC_URL` (default: Helius when `HELIUS_API_KEY` is set); `PAYMENTS=off` turns it off. Note: a transfer is public on Solana, so the sender can look up the receiving wallet on an explorer.
+
+## Roadmap
+
+**Settings → About → Coming next** lists planned work, including additional chains, EVM wallets, Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
 
 ## Media & Resources
 
