@@ -23,6 +23,7 @@ describe("sampled sales", () => {
   it("uses exact accounts and excludes buys, other mints, old and duplicate transactions", async () => {
     const result = await recentSales(client(), mint, Promise.resolve(dev), now);
     expect(result.sales).toBe(2);
+    expect(result.sellersInMinute).toBe(2);
     expect(result.matches).toMatchObject([{ developer: true, usd: 12 }, { developer: false, rank: 4 }]);
   });
   it("reports unavailable identities separately from an empty result", async () => {

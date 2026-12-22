@@ -305,7 +305,9 @@ export class AlertService {
         const who = example.developer ? "Developer wallet" : (example.previousRank ? "Previously ranked holder #" : "Current holder #") + example.rank;
         const amount = example.usd ? " worth $" + example.usd.toLocaleString("en-US", {maximumFractionDigits: 2}) : "";
         const body = "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
-          new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample. Data by CoinGecko and Jupiter.";
+          new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample." +
+          (sample.sellersInMinute > 1 ? " " + sample.sellersInMinute + " tracked wallets sold within one minute in the 24h sample." : "") +
+          " Data by CoinGecko and Jupiter.";
         await this.deliver(w.userId, mint, "holder_sale", body);
         created++;
         counts.set(w.userId, (counts.get(w.userId) ?? 0) + 1);

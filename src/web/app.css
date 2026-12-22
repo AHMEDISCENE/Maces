@@ -4218,3 +4218,21 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .set-delivery .set-btns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .set-delivery .btn { min-height:40px; white-space:normal; justify-content:center; text-align:center; }
 .set-delivery p { line-height:1.5; margin:6px 0; }
+
+.risk-list { margin-top: 10px; }
+.risk-line, .risk-line > button:first-child:not(.rk-dot) {
+  display: flex; align-items: center; gap: 10px; min-height: 46px;
+  color: var(--mk-ink, var(--ink)); font-size: 14px; text-align: left;
+}
+.risk-line { border-top: 1px solid var(--mk-line, var(--line)); padding: 3px 4px; }
+.risk-line > button:first-child:not(.rk-dot) { flex: 1; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.risk-line b { margin-left: auto; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
+.risk-line button[aria-expanded]:not(.rk-dot)::after {
+  content: ""; flex: none; width: 6px; height: 6px; border: solid currentColor;
+  border-width: 0 2px 2px 0; transform: rotate(-45deg); margin: 0 4px; opacity: .7;
+}
+.risk-line button[aria-expanded=true]:not(.rk-dot)::after { transform: rotate(45deg); }
+.risk-body { padding: 0 6px 12px; font-size: 13px; line-height: 1.55; color: var(--mk-muted, var(--muted)); }
+.risk-body summary { cursor: pointer; }
+.risk-body .rk-dot { margin-left: 6px; vertical-align: middle; }
+.risk-body .link { color: var(--mk-ink, var(--ink)); text-decoration: underline; }

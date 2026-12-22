@@ -178,6 +178,21 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
+  app.get<{ Params: { address: string } }>("/api/market/tokens/:address/trace", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const market = marketOr503(reply);
+    if (!market) return;
+    const mint = SOLANA_KEY.safeParse(req.params.address);
+    if (!mint.success) return reply.code(400).send({ error: "Not a Solana token address" });
+    try {
+      return await market.investigate(uid, mint.data);
+    } catch (e) {
+      if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });
+      return reply.code(502).send({ error: "Wallet records are unavailable. Try again later." });
+    }
+  });
+
   app.get<{ Params: { address: string } }>("/api/market/explore/:address/trade-pools", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

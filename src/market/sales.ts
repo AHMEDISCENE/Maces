@@ -48,7 +48,7 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     }
   }
   const seen = new Set<string>(), sellers = new Set<string>();
-  const matches = [];
+  const matches: { at: number; seller: string; usd: number | null; developer: boolean; rank: number | undefined; previousRank: boolean }[] = [];
   for (const { attributes: t } of recent) {
     const at = Date.parse(t.block_timestamp);
     if (t.kind !== "sell" || t.from_token_address !== mint || t.to_token_address === mint ||
@@ -61,8 +61,11 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     const rank = ranks.get(sender.data) ?? previous?.rank;
     if (sender.data !== dev && !rank) continue;
     const usd = Number(t.volume_in_usd);
-    matches.push({ at, usd: Number.isFinite(usd) && usd > 0 ? usd : null, developer: sender.data === dev, rank, previousRank: !!previous });
+    matches.push({ at, seller: sender.data, usd: Number.isFinite(usd) && usd > 0 ? usd : null, developer: sender.data === dev, rank, previousRank: !!previous });
   }
-  return { developer: dev, developerSource: jupiter ? "Jupiter" : dev ? "CoinGecko" : null, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
-    developerKnown: !!dev, holdersKnown: ranks.size > 0, matches: matches.sort((a,b) => b.at - a.at) };
+  // Count distinct matching sellers within a minute, without inferring coordination.
+  const clustered = matches.reduce((max, m) => Math.max(max, new Set(matches
+    .filter(other => other.at >= m.at && other.at < m.at + 60000).map(other => other.seller)).size), 0);
+  return { sellersInMinute: clustered, developer: dev, developerSource: jupiter ? "Jupiter" : dev ? "CoinGecko" : null, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
+    developerKnown: !!dev, holdersKnown: ranks.size > 0, matches: matches.sort((a,b) => b.at - a.at).map(({ seller, ...match }) => match) };
 }

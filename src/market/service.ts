@@ -1,5 +1,6 @@
 import { backfill } from "./backfill.js";
-import { transferCheck } from "./transfer-check.js";
+import { TraceCache } from "./trace.js";
+import { inspectMint } from "./transfer-check.js";
 import { history, observe } from "./observations.js";
 import { recentSales } from "./sales.js";
 import { Decimal } from "decimal.js";
@@ -171,6 +172,19 @@ export class MarketService {
   }
 
   mintRpc?: string;
+  private traces = new TraceCache();
+
+  async investigate(userId: number, mint: string) {
+    this.limit(userId);
+    if (!this.mintRpc) throw Error("RPC unavailable");
+    const hit = this.salesCache.get(mint);
+    const sample = hit && hit.until > this.now() ? await hit.data.catch(() => null) : null;
+    const developer = sample?.developer ?? await this.jupiter?.developer?.(mint).catch(() => null)
+      ?? (await this.latestInfo(mint))?.developer_address;
+    if (!developer || !SOLANA_KEY.test(developer)) return { trace: null };
+    return { trace: await this.traces.get(this.db, this.mintRpc, mint, developer) };
+  }
+
   private salesCache = new Map<string, { until: number; data: ReturnType<typeof recentSales> }>();
 
   async sales(userId: number, mint: string) {
@@ -410,9 +424,22 @@ export class MarketService {
     const hit = this.tokens.get(address);
     if (hit && this.now() - hit.at < TOKEN_TTL_MS) return hit.detail;
 
-    const t = await this.cg.token(address);
+    const native = address === NATIVE_SOL || address === KNOWN_TOKENS.SOL;
+    const mintTask = this.mintRpc && !native ? inspectMint(this.mintRpc, address) : Promise.resolve(null);
+    const t = await this.cg.token(address).catch(async error => {
+      const mint = await mintTask;
+      if (!mint) throw error;
+      return { symbol: null, name: null, price_usd: null, total_reserve_in_usd: null, pools: [],
+        volume_usd: null, market_cap_usd: null, fdv_usd: null, decimals: mint.decimals,
+        image_url: null, coingecko_coin_id: null };
+    });
     await this.sync.ensureRisk([address]);
-    const info = await this.latestInfo(address);
+    const mint = await mintTask;
+    const saved = await this.latestInfo(address);
+    const info: CgTokenInfo | null = mint ? {
+      address, symbol: t.symbol, name: t.name, gt_score: null, is_honeypot: null, ...saved,
+      freeze_authority: mint.freeze ? "yes" : "no", mint_authority: mint.issue ? "yes" : "no",
+    } : saved;
     const fetchedAt = new Date(this.now());
     const top = t.pools[0] ?? null;
     let risk = tokenRisk({
@@ -420,10 +447,12 @@ export class MarketService {
       priceUsd: t.price_usd, priceFetchedAt: fetchedAt, now: fetchedAt,
     });
     const hp = risk.checks.find(c => c.id === "honeypot");
-    if (this.mintRpc && hp && hp.level !== "danger" && address !== NATIVE_SOL && address !== KNOWN_TOKENS.SOL) {
-      const check = await transferCheck(this.mintRpc, address);
+    if (mint && hp && hp.level !== "danger") {
+      const check = mint.check;
       if (check && (check.level !== "not_checked" || hp.level === "not_checked")) risk = combine(risk.checks.map(c => c.id === "honeypot" ? check : c));
     }
+    if (mint?.maxBps) risk = combine([...risk.checks, { id: "transfer_fee", level: "caution",
+      reason: "Configured transfer fees up to " + mint.maxBps / 100 + "%" }]);
     const detail: TokenDetail = {
       address,
       symbol: cleanTokenText(t.symbol, 16),

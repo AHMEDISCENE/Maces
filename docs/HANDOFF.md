@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Compact risk rows in Market and call details, comparison checks and timed seller counts. On-demand /trace uses standard RPC, up to 3 wallets and 8 sampled transactions each. Migration 044 caches public evidence only. Supports direct SOL, Pump create/create_v2 and sell, Raydium CPMM withdraw. Never promotes transfers into verified links. RPC limits are per process. Live authenticated wallet traces, provider coverage and alert delivery still need verification.
+
 - Risk checks now accept CoinGecko boolean and legacy honeypot flags. The optional Jupiter sell quote uses no wallet and never clears an unknown verdict. Developer history uses saved CoinGecko addresses alongside Jupiter observations, reports coverage and needs three measured returns for summaries. Links still require verified evidence.
 
 15 Dec 2026. Updated public privacy and terms copy, configuration example, product and design references and Word exports. Older entries below record past states. Use current source and README for present behavior. No live transactions tested.

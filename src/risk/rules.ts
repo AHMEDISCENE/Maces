@@ -27,6 +27,7 @@ export type Level = "ok" | "caution" | "danger" | "not_checked";
 
 export interface Check {
   id:
+    | "transfer_fee"
     | "honeypot"
     | "freeze_authority"
     | "mint_authority"

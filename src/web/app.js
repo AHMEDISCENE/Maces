@@ -3335,10 +3335,7 @@ function openCallBig(c, all) {
     const lvl = tk.risk?.level || "not_checked";
     body.querySelector(".xc-lvl").replaceChildren(badge(lvl), el("b", { class: "lvl-" + lvl, text: " " + (LEVEL[lvl] || lvl) }));
     const list = body.querySelector(".xc-checks"); list.textContent = "";
-    const checks = [...(tk.risk?.checks || [])].sort((x, y) => ({ danger: 0, caution: 1, not_checked: 2, ok: 3 }[x.level] - { danger: 0, caution: 1, not_checked: 2, ok: 3 }[y.level]));
-    if (!checks.length) list.append(el("p", { class: "muted small", text: "No checks for this token yet." }));
-    list.append(coinAgeRow(tk));
-    for (const ck of checks) list.append(el("div", { class: "mk-ck" }, el("span", {}, ck.reason, RISK_HELP[ck.id] ? el("small", { class: "mk-why", text: RISK_HELP[ck.id].short }) : ""), el("span", { class: "mk-pill " + ck.level, text: LEVEL[ck.level] })));
+    riskRows(list, tk);
   }).catch(() => {
     if (!body.isConnected) return;
     const lvl = c.riskAtCall?.level || "not_checked";
@@ -4839,11 +4836,23 @@ async function openCompare() {
   const drawFrames = () => frames.replaceChildren(...[["1d", "1D"], ["1w", "1W"]].map(([f, l]) => el("button", { type: "button", class: frame === f ? "on" : null, "aria-pressed": String(frame === f), onclick: () => { frame = f; drawFrames(); load(); } }, l)));
   drawFrames();
   const stat = (label, f) => el("tr", {}, el("th", { scope: "row", text: label }), ...picks.map((x) => el("td", {}, f(x))));
+  const riskStat = (label, id, format) => stat(label, x => {
+    const value = el("button", { type: "button", class: "link", text: "…", onclick: () => openMarket(null, x.address) });
+    details.get(x.address).then(t => {
+      const check = t?.risk?.checks?.find(c => c.id === id);
+      value.textContent = check ? format(check) : "Unknown";
+      value.title = check?.reason || "Check unavailable";
+      if (check && ["caution","danger"].includes(check.level)) value.classList.add("lvl-" + check.level);
+    });
+    return value;
+  });
   const table = el("table", { class: "tc-table" },
     el("thead", {}, el("tr", {}, el("th", {}), ...picks.map((x, i) => el("th", { scope: "col" }, el("i", { class: "tm-sw c" + (i + 1) }), x.symbol || "?")))),
     el("tbody", {}, stat("Price", (x) => (x.priceUsd ? price(x.priceUsd) : "—")), stat("1h", (x) => (x.ch1h == null ? "—" : pctEl(x.ch1h))), stat("24h", (x) => (x.ch24h == null ? "—" : pctEl(x.ch24h))),
       stat("Liquidity", (x) => money(x.liquidityUsd)), stat("Vol 24h", (x) => money(x.vol24hUsd)), stat("FDV", (x) => money(x.fdvUsd)),
       stat("Buys / sells 24h", (x) => (x.buys24h != null ? `${compactN(x.buys24h)} / ${compactN(x.sells24h ?? 0)}` : "—")), stat("Pool age", (x) => (x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—")),
+      riskStat("Sell check", "honeypot", c => c.level === "ok" ? "No flag" : c.level === "not_checked" ? "Unverified" : LEVEL[c.level]),
+      riskStat("Top 10", "top10_holders", c => c.reason.match(/[\d.]+%/)?.[0] || "Unknown"),
       stat("Coin age", (x) => {
         const value = el("span", { text: "…" });
         details.get(x.address).then(t => { value.textContent = coinAge(t); });
@@ -5208,14 +5217,128 @@ function coinAge(tk) {
   }
   return "<1 min";
 }
-function coinAgeRow(tk) {
-  const age = coinAge(tk);
-  const date = age === "Unavailable" ? "Creation date unconfirmed" :
-    "Created " + new Date(tk.tokenCreatedAt).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) + " · Jupiter";
-  return el("div", { class: "mk-ck" },
-    el("span", {}, "Coin age", el("small", { class: "mk-why", text: date })),
-    el("b", { text: age }));
+function evidenceDot(title, text) {
+  return popDot(title, () => [el("b", { class: "rk-h", text: title }), el("div", { text })]);
 }
+
+function walletTrail(box, tk) {
+  const records = el("div", { role: "status" });
+  const link = (type, value, label) => el("a", { class: "link", href: "https://solscan.io/" + type + "/" + encodeURIComponent(value),
+    target: "_blank", rel: "noopener noreferrer", text: label, title: value });
+  const button = el("button", { type: "button", class: "link small mk-help", text: "Trace wallet activity", onclick: async () => {
+    button.disabled = true;
+    records.textContent = "Checking public transactions…";
+    try {
+      const { trace } = await api("GET", "/api/market/tokens/" + tk.address + "/trace");
+      if (!trace) { records.textContent = "Developer wallet unavailable."; return; }
+      if (!trace.reviewed) { records.textContent = "No transactions available to review. Try again later."; return; }
+      records.replaceChildren(el("p", {}, "Starting wallet ", link("account", trace.developer, short(trace.developer))),
+        el("p", { text: trace.reviewed + " transactions sampled · " + new Date(trace.checkedAt).toLocaleString() }),
+        el("p", { text: "Transfers alone cannot establish shared ownership." }));
+      if (!trace.events.length) records.append("No supported activity in this sample.");
+      for (const e of trace.events) {
+        const launch = e.kind === "launch";
+        if (e.kind === "sale" || e.kind === "withdraw") {
+          const target = e.pool || e.mint;
+          records.append(el("div", { class: "mk-ck" }, el("div", {},
+            el("strong", { text: e.pool ? "Raydium liquidity withdrawal" : "Pump sale" }),
+            el("div", {}, link("account", e.wallet, short(e.wallet)), e.pool ? " · Pool " : " · Token ", link("account", target, short(target)))),
+            link("tx", e.signature, new Date(e.at).toLocaleDateString())));
+          continue;
+        }
+        const from = e.kind === "in" ? e.other : e.wallet;
+        const to = launch ? e.mint : e.kind === "in" ? e.wallet : e.other;
+        records.append(el("div", { class: "mk-ck" }, el("div", {},
+          el("strong", { text: launch ? (from === trace.developer ? "Pump launch" : "Other wallet’s Pump launch") : e.lamports / 1e9 + " SOL" }),
+          el("div", {}, link("account", from, short(from)), launch ? " created " : " → ", link("account", to, short(to)))),
+          link("tx", e.signature, new Date(e.at).toLocaleDateString())));
+      }
+      if (trace.limited) records.append(el("p", { text: "Partial history. Some transactions were outside the scan." }));
+    } catch { records.textContent = "Wallet history unavailable. Try again later."; }
+    finally { button.disabled = false; }
+  } });
+  box.append(button, evidenceDot("Wallet activity", "Samples direct SOL transfers, Pump launches and sales, and Raydium CPMM withdrawals across up to three wallets. Withdrawals can be routine. Small payments and busy intermediaries stop the trace. Tap a date for the transaction."), records);
+}
+
+function riskRows(box, tk) {
+  const checks = tk.risk.checks;
+  const rank = { danger: 0, caution: 1, not_checked: 2, ok: 3 };
+  const rows = [];
+  function row(name, status, level, help, expandable = false) {
+    const line = el("div", { class: "risk-line" });
+    const label = el("span", { text: name });
+    const value = el("b", { class: level ? "mk-pill " + level : "", text: status });
+    const body = el("div", { class: "risk-body", hidden: true });
+    let onOpen;
+    if (expandable) {
+      const toggle = el("button", { type: "button", "aria-expanded": "false", onclick: () => {
+        body.hidden = !body.hidden;
+        toggle.setAttribute("aria-expanded", String(!body.hidden));
+        if (!body.hidden) onOpen?.();
+      } }, label, value);
+      line.append(toggle);
+    } else line.append(label, value);
+    if (help) line.append(evidenceDot(name, help));
+    rows.push({ priority: level ? rank[level] : 2, node: el("div", {}, line, body) });
+    return { body, value, load(fn) { onOpen = fn; } };
+  }
+  const hp = checks.find(c => c.id === "honeypot");
+  const sell = hp && row("Can I sell?", hp.level === "not_checked" ? "Unverified" : hp.level === "ok" ? "No flag" : LEVEL[hp.level], hp.level,
+    "A transfer check, a recent sale or a Jupiter quote cannot guarantee your sale. The route check requests a quote for about $10 without signing or trading.", true);
+  const sample = el("div", { role: "status" });
+  if (sell) {
+    sell.body.append(el("div", { text: hp.reason }), sample);
+    addSellPreview(sell.body, tk);
+  }
+  const trades = row("Developer & top 10 sales", "Check", null, "CoinGecko sample from the past 24 hours. Includes holders ranked now or in the 24 hours before a sale.", true);
+  const prior = row("Developer history", "Explore", null, "Returns use the first observation or the earliest complete 30-day price pair in the past year. Three measured tokens are required for a summary. Holder overlap does not establish common ownership.", true);
+  const history = el("div");
+  prior.body.append(history);
+  walletTrail(prior.body, tk);
+  let pending;
+  function load() {
+    if (pending) return;
+    sample.textContent = trades.body.textContent = history.textContent = "Checking…";
+    pending = api("GET", "/api/market/tokens/" + tk.address + "/sales").then(data => {
+      sample.textContent = data.sales + " sales sampled · " + data.sellers + " identified sellers · 24h";
+      trades.value.textContent = data.matches.length ? data.matches.length + " matched" :
+        data.developerKnown && data.holdersKnown ? "No sample matches" : "Partial data";
+      trades.body.textContent = data.sales + " sales in " + data.tradeCount + " trades sampled · " + new Date(data.sampledAt).toLocaleTimeString();
+      if (data.sellersInMinute > 1) trades.body.append(el("p", { text: data.sellersInMinute + " tracked wallets sold within one minute." }));
+      if (!data.developerKnown) trades.body.append(el("p", { text: "Developer unknown." }));
+      if (!data.holdersKnown) trades.body.append(el("p", { text: "Top holders unavailable." }));
+      for (const m of data.matches.slice(0, 5)) trades.body.append(el("div", { class: "mk-ck" },
+        el("span", { text: (m.developer ? "Developer" : (m.previousRank ? "Former holder #" : "Holder #") + m.rank) + " sold" + (m.usd ? " " + money(m.usd) : "") }),
+        el("time", { text: new Date(m.at).toLocaleTimeString() })));
+      const count = data.history?.find(r => r.category === "creator")?.found;
+      prior.value.textContent = count ? count + " prior " + (count === 1 ? "token" : "tokens") : "Limited data";
+      history.replaceChildren();
+      renderPriorTokens(history, data);
+    }).catch(() => {
+      sample.textContent = trades.body.textContent = history.textContent = "Sample unavailable. Reopen to retry.";
+      pending = null;
+    });
+  }
+  sell?.load(load);
+  trades.load(load);
+  prior.load(load);
+  const controls = checks.filter(c => ["mint_authority", "freeze_authority"].includes(c.id));
+  const revoked = controls.length === 2 && controls.every(c => c.level === "ok" && c.reason.endsWith("revoked"));
+  if (revoked) {
+    const controlsRow = row("Token controls", "Revoked", null, "The issuer cannot mint more tokens or freeze accounts with these authorities.", true);
+    controlsRow.body.append(...controls.map(c => el("div", { text: c.reason })));
+  }
+  for (const c of checks) {
+    if (c === hp || (revoked && controls.includes(c))) continue;
+    const help = RISK_HELP[c.id]?.long;
+    if (c.id === "top10_holders" && c.level === "ok") row("Top 10 wallets", c.reason.match(/[\d.]+%/)?.[0] || c.reason, null, help);
+    else if (c.id === "pool_liquidity" && c.level === "ok") row("Liquidity", money(tk.liquidityUsd), null, help);
+    else row(c.reason, LEVEL[c.level], c.level, help);
+  }
+  row("Coin age", coinAge(tk), null, tk.tokenCreatedAt ? "Created " + new Date(tk.tokenCreatedAt).toLocaleDateString() + " · Jupiter" : "Creation date unavailable.");
+  box.append(el("div", { class: "risk-list" }, ...rows.sort((a,b) => a.priority - b.priority).map(r => r.node)));
+}
+
 function renderPriorTokens(sales, data) {
   const account = address => el("a", { href: "https://solscan.io/account/" + address,
     target: "_blank", class: "link", rel: "noopener noreferrer", text: short(address) + " on Solscan", title: address });
@@ -5240,17 +5363,16 @@ function renderPriorTokens(sales, data) {
     }
     sales.append(line);
   }
-  sales.append(el("p", { text: "Returns use the first observation or the earliest complete 30-day price pair in the past year. Shared holders do not prove ownership during that period." }));
-  sales.append(el("small", { text: "CoinGecko trades and top 10 wallets seen now or within 24h before a sale · " + new Date(data.sampledAt).toLocaleTimeString() }));
+
 }
 
 function addSellPreview(risk, tk) {
-  if (S.me?.judge || !tk.risk.checks.some(c => c.id === "honeypot" && c.level === "not_checked")) return;
+  if (S.me?.judge || tk.address === SOL_MINT || tk.risk.checks.some(c => c.id === "honeypot" && c.level === "danger")) return;
   if (!Number.isInteger(tk.decimals) || tk.decimals < 0 || !(Number(tk.priceUsd) > 0)) return;
   const amount = Math.floor(10 * 10 ** tk.decimals / Number(tk.priceUsd));
   if (!Number.isSafeInteger(amount) || amount < 1) return;
   const result = el("div", { class: "mk-sub", role: "status" });
-  const button = el("button", { type: "button", class: "link small mk-help", text: "Check $10 sell route to SOL", onclick: async () => {
+  const button = el("button", { type: "button", class: "link small mk-help", text: "Check sell route to SOL", onclick: async () => {
     button.disabled = true;
     result.textContent = "Checking Jupiter…";
     try {
@@ -5304,7 +5426,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
   fillPlans();
 
   // Stats
-  const liqLvl = (tk.risk.checks.find((c) => c.id === "liquidity") || {}).level;
+  const liqLvl = (tk.risk.checks.find((c) => c.id === "pool_liquidity") || {}).level;
   const score = tk.gtScore;
   const stat = (label, value, cls) => el("div", {}, el("div", { class: "mk-lbl", text: label }), el("div", { class: "mk-val" + (cls ? " " + cls : ""), text: value }));
   box.append(el("section", { class: "mk-card mk-stats" },
@@ -5319,29 +5441,8 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     tokenLinks(tk.address)));
 
   // Risk checks
-  const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())),
-    el("div", { class: "mk-ck mk-th" }, el("span", { text: "Check" }), el("span", { text: "Status" })));
-  risk.append(coinAgeRow(tk));
-  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", {}, c.reason, RISK_HELP[c.id] ? el("small", { class: "mk-why", text: RISK_HELP[c.id].short }) : ""), el("span", { class: "mk-pill " + c.level, text: c.id === "honeypot" && c.level === "not_checked" ? "Unverified" : LEVEL[c.level] })));
-  addSellPreview(risk, tk);
-  const sales = el("div", { class: "mk-sub", role: "status" });
-  const inspect = el("button", { type: "button", class: "link small mk-help", text: "Check developer and top 10 sales", onclick: async () => {
-    inspect.disabled = true;
-    sales.textContent = "Checking recent swaps…";
-    try {
-      const data = await api("GET", "/api/market/tokens/" + address + "/sales");
-      sales.replaceChildren(el("p", { text: "Last 24h · " + data.sales + " sales in " + data.tradeCount + " sampled trades · " + data.sellers + " identified wallets. Past sales do not guarantee you can sell." }));
-      if (!data.developerKnown) sales.append(el("p", { text: "Developer wallet unavailable." }));
-      if (!data.holdersKnown) sales.append(el("p", { text: "Current top holder data unavailable." }));
-      if (!data.matches.length && (data.developerKnown || data.holdersKnown)) sales.append(el("p", { text: "No matching sales in this sample." }));
-      for (const m of data.matches.slice(0, 5)) sales.append(el("div", { class: "mk-ck" },
-        el("span", { text: (m.developer ? "Developer" : (m.previousRank ? "Previously ranked #" : "Holder #") + m.rank) + " sold" + (m.usd ? " " + money(m.usd) : "") }),
-        el("time", { text: new Date(m.at).toLocaleString() })));
-      renderPriorTokens(sales, data);
-    } catch { sales.textContent = "Recent sales are unavailable. Try again later."; }
-    finally { inspect.disabled = false; }
-  } });
-  risk.append(inspect, sales);
+  const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())));
+  riskRows(risk, tk);
   risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
 
@@ -7557,7 +7658,8 @@ function askToShare(c) {
 
 // ---- Risk help: what each check means, in plain words ----
 const RISK_HELP = {
-  honeypot: { name: "Honeypot", short: "Whether you can sell after you buy.", long: "Some tokens let you buy but block selling. Maces checks CoinGecko for a honeypot flag. If unavailable, Market checks the Solana mint for transfer restrictions. You can also check recent sales. Other wallets selling does not guarantee you can sell." },
+  transfer_fee: { name: "Transfer fees", short: "Fees may reduce the amount received.", long: "Shows the higher of the two configured Solana fee schedules. The active rate and fee cap determine the actual deduction." },
+  honeypot: { name: "Honeypot", short: "Whether you can sell after you buy.", long: "Some tokens let you buy but block selling. Maces checks CoinGecko for a honeypot flag. Market also checks the Solana mint for transfer restrictions. You can also check recent sales. Other wallets selling does not guarantee you can sell." },
   freeze_authority: { name: "Freeze authority", short: "Whether the creator can lock your tokens.", long: "If the creator still has freeze authority, they can lock your tokens so you can't move or sell them. Regulated stablecoins keep it on purpose." },
   mint_authority: { name: "Mint authority", short: "Whether the creator can print more tokens.", long: "If the creator can still mint, they can create new tokens at will, which can push the price of yours down." },
   top10_holders: { name: "Top 10 holders", short: "How much the 10 biggest wallets own.", long: "Caution above 50%, Danger above 80%. A few big wallets can move or dump the price on everyone else." },

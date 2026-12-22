@@ -15,3 +15,24 @@ it("detects non-transferable mints without treating ordinary mints or unavailabl
   expect((await transferCheck("sample", mint, sample(TOKEN_PROGRAM_ID.toBase58(), data.subarray(0,82))))?.level).toBe("not_checked");
   expect(await transferCheck("sample", mint, async () => new Response("", {status:503}))).toBeNull();
 });
+
+it("keeps on-chain controls visible through a market outage", async () => {
+  const { MarketService } = await import("./service.js");
+  const data = Buffer.alloc(82);
+  data[45] = 1;
+  data[44] = 6;
+  const oldFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => Response.json({result:{value:{owner:TOKEN_PROGRAM_ID.toBase58(),data:[data.toString("base64"),"base64"]}}});
+    const service = new MarketService({query:async()=>({rows:[]})} as any,
+      {token:async()=>{throw Error("offline")}} as any,{ensureRisk:async()=>{}} as any);
+    service.mintRpc = "sample";
+    const result = await service.token("A".repeat(44));
+    expect(result.priceUsd).toBeNull();
+    expect(result.risk.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:"honeypot",level:"not_checked"}),
+      expect.objectContaining({id:"freeze_authority",level:"ok"}),
+      expect.objectContaining({id:"mint_authority",level:"ok"}),
+    ]));
+  } finally { globalThis.fetch = oldFetch; }
+});
