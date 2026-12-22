@@ -5,7 +5,7 @@ import type { Db } from "../db/pool.js";
 const pump = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 type Event = { wallet: string; signature: string; at: number; slot: number } &
   ({ kind: "launch" | "sale"; mint: string } | { kind: "withdraw"; pool: string } | { kind: "in" | "out"; other: string; lamports: number });
-export type Trace = { developer: string; checkedAt: number; reviewed: number; limited: boolean; events: Event[] };
+export type Trace = { developer: string; checkedAt: number; reviewed: number; limited: boolean; sources?: string[]; events: Event[] };
 
 function valid(key: unknown): key is string {
   try { return typeof key === "string" && new PublicKey(key).toBase58() === key; }
@@ -57,6 +57,33 @@ export function parseEvidence(tx: any, wallet: string, mint: string): Event[] {
   return events;
 }
 
+// Reconstruct only the chain actually sampled. A transfer is evidence of a
+// payment, never evidence that the same person controls the two accounts.
+export function fundingPath(report: Trace) {
+  const seen = new Set([report.developer]);
+  const path = [];
+  let recipient = report.developer;
+  let before = Infinity;
+  for (const source of report.sources ?? []) {
+    const edge = report.events.find(e => e.kind === "in" && e.wallet === recipient &&
+      e.signature === source && e.slot < before);
+    if (edge?.kind !== "in" || seen.has(edge.other)) break;
+    const sender = edge.other;
+    seen.add(sender);
+    const prior = report.events.filter(e => e.wallet === sender && e.slot < edge.slot);
+    const launches = prior.flatMap(e => e.kind === "launch" ? [{ mint:e.mint, signature:e.signature }] : []);
+    const payments = new Set(report.events.filter(e => e.kind === "in" && e.wallet === recipient &&
+      e.other === sender && e.slot < before).map(e => e.signature)).size;
+    const returned = report.events.find(e => e.kind === "out" && e.wallet === recipient &&
+      e.other === sender && e.slot > edge.slot && e.slot < before);
+    path.push({ sender, recipient, signature:edge.signature, lamports:edge.lamports, at:edge.at,
+      payments, returnSignature:returned?.signature, launches });
+    before = edge.slot;
+    recipient = sender;
+  }
+  return path.reverse();
+}
+
 type Rpc = (method: string, params: unknown[]) => Promise<any>;
 export async function trace(mint: string, developer: string, rpc: Rpc): Promise<Trace> {
   const report: Trace = { developer, checkedAt: Date.now(), reviewed: 0, limited: false, events: [] };
@@ -83,9 +110,11 @@ export async function trace(mint: string, developer: string, rpc: Rpc): Promise<
         events.push(...parsed);
       }
 
-      const first = eligible.at(-1);
-      const incoming = events.find(e => e.kind === "in" && e.signature === first?.signature);
-      if (busy || incoming?.kind !== "in" || incoming.lamports < 10000000 || !PublicKey.isOnCurve(incoming.other)) break;
+      // Ignore dust and account housekeeping before the earliest material transfer.
+      const incoming = events.sort((a,b) => a.slot - b.slot).find(e => e.kind === "in" && e.lamports >= 10000000 &&
+        !visited.has(e.other) && PublicKey.isOnCurve(e.other));
+      if (busy || incoming?.kind !== "in" || hop === 2) break;
+      (report.sources ??= []).push(incoming.signature);
       beforeSlot = incoming.slot;
       wallet = incoming.other;
     }

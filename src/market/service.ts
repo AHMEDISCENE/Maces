@@ -1,5 +1,5 @@
 import { backfill } from "./backfill.js";
-import { TraceCache } from "./trace.js";
+import { TraceCache, fundingPath } from "./trace.js";
 import { inspectMint } from "./transfer-check.js";
 import { history, observe } from "./observations.js";
 import { recentSales } from "./sales.js";
@@ -182,7 +182,16 @@ export class MarketService {
     const developer = sample?.developer ?? await this.jupiter?.developer?.(mint).catch(() => null)
       ?? (await this.latestInfo(mint))?.developer_address;
     if (!developer || !SOLANA_KEY.test(developer)) return { trace: null };
-    return { trace: await this.traces.get(this.db, this.mintRpc, mint, developer) };
+    const trace = await this.traces.get(this.db, this.mintRpc, mint, developer);
+    const path = fundingPath(trace);
+    const wallets = [developer, ...path.map(step => step.sender)];
+    // Only include explicit creator observations. Never turn these into verified links.
+    const known = await this.db.query<{wallet:string; mint:string}>(`
+      SELECT wallet,mint FROM (
+        SELECT wallet,mint,row_number() OVER (PARTITION BY wallet ORDER BY first_seen DESC,mint) AS rn
+        FROM market_observations WHERE role='creator' AND wallet=ANY($1::text[]) AND mint<>$2
+      ) t WHERE rn<=5`, [wallets,mint]);
+    return { trace: { ...trace, path, known: known.rows } };
   }
 
   private salesCache = new Map<string, { until: number; data: ReturnType<typeof recentSales> }>();

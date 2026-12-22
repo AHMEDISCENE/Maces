@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import bs58 from "bs58";
-import { trace, parseEvidence } from "./trace.js";
+import { trace, parseEvidence, fundingPath } from "./trace.js";
 const [a,b,c,d,mint] = [1,2,3,4,5].map(n => bs58.encode(Buffer.alloc(32,n)));
 const signature = "A".repeat(88);
 function transfer(source:string, destination:string,slot=4) {
@@ -73,4 +73,33 @@ it("uses a shared saved trace without contacting RPC", async () => {
   const results=await Promise.all([cache.get(db,"sample",mint,a),cache.get(db,"sample",mint,a)]);
   expect(queries).toBe(1);
   expect(results.map(r=>r.reviewed)).toEqual([4,4]);
+});
+
+it("shows earlier launches and return payments without mixing later launches into funding", () => {
+  const base = {at: 1, signature, slot: 5, wallet:b, lamports:20000000};
+  const path = fundingPath({developer:b,checkedAt:1,reviewed:6,limited:false,sources:[signature],events:[
+    {...base,kind:"in",other:a},
+    {...base,kind:"in",other:a,slot:6,signature:"second"},
+    {...base,kind:"out",other:a,slot:7,signature:"return"},
+    {...base,kind:"launch",wallet:a,mint,slot:4,signature:"prior"},
+    {...base,kind:"launch",wallet:a,mint:d,slot:9,signature:"future"},
+    {...base,kind:"launch",wallet:c,mint:d,slot:3,signature:"other"},
+  ]});
+  expect(path).toHaveLength(1);
+  expect(path[0]).toMatchObject({sender:a,recipient:b,payments:2,returnSignature:"return"});
+  expect(path[0]?.launches).toEqual([{mint,signature:"prior"}]);
+});
+
+it("ignores dust and follows the earliest qualifying sampled transfer", async () => {
+  const sigs = ["A","B","C"].map(x=>x.repeat(88));
+  const result = await trace(mint,b,async(method,args)=>{
+    if (method==="getSignaturesForAddress") return args[0]===b ?
+      sigs.map((signature,i)=>({signature,slot:10-i,err:null})) : [];
+    const index=sigs.indexOf(String(args[0]));
+    const tx=transfer(index===1?a:c,b,10-index);
+    tx.transaction.signatures[0]=sigs[index]!;
+    if(index===2) tx.transaction.message.instructions[0]!.parsed.info.lamports=1;
+    return tx;
+  });
+  expect(fundingPath(result).map(step=>step.sender)).toEqual([a]);
 });

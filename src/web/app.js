@@ -5235,12 +5235,29 @@ function walletTrail(box, tk) {
       records.replaceChildren(el("p", {}, "Starting wallet ", link("account", trace.developer, short(trace.developer))),
         el("p", { text: trace.reviewed + " transactions sampled · " + new Date(trace.checkedAt).toLocaleString() }),
         el("p", { text: "Transfers alone cannot establish shared ownership." }));
+      if (trace.path?.length) {
+        records.append(el("strong", { text: "SOL funding path" }));
+        for (const step of trace.path) {
+          const line = el("div", {}, el("div", {}, link("account", step.sender, short(step.sender)), " → ",
+            link("account", step.recipient, short(step.recipient))), link("tx", step.signature, step.lamports / 1e9 + " SOL"),
+            step.payments > 1 ? " · " + step.payments + " transfers observed" : "");
+          if (step.returnSignature) line.append(el("div", {}, link("tx", step.returnSignature, "Later transfer back")));
+          for (const launch of step.launches) line.append(el("div", {}, "Earlier Pump launch ", link("account", launch.mint, short(launch.mint)),
+            " · ", link("tx", launch.signature, "View launch")));
+          const tokens = (trace.known || []).filter(t => t.wallet === step.sender && !step.launches.some(l => l.mint === t.mint));
+          if (tokens.length) line.append(el("div", {}, "Other tokens recorded for this sender ",
+            ...tokens.map(t => link("account", t.mint, short(t.mint) + " "))));
+          records.append(el("div", { class: "mk-ck" }, line));
+        }
+      }
+      const activity = el("details", {}, el("summary", { text: "Transaction evidence (" + trace.events.length + ")" }));
+      if (trace.events.length) records.append(activity);
       if (!trace.events.length) records.append("No supported activity in this sample.");
       for (const e of trace.events) {
         const launch = e.kind === "launch";
         if (e.kind === "sale" || e.kind === "withdraw") {
           const target = e.pool || e.mint;
-          records.append(el("div", { class: "mk-ck" }, el("div", {},
+          activity.append(el("div", { class: "mk-ck" }, el("div", {},
             el("strong", { text: e.pool ? "Raydium liquidity withdrawal" : "Pump sale" }),
             el("div", {}, link("account", e.wallet, short(e.wallet)), e.pool ? " · Pool " : " · Token ", link("account", target, short(target)))),
             link("tx", e.signature, new Date(e.at).toLocaleDateString())));
@@ -5248,7 +5265,7 @@ function walletTrail(box, tk) {
         }
         const from = e.kind === "in" ? e.other : e.wallet;
         const to = launch ? e.mint : e.kind === "in" ? e.wallet : e.other;
-        records.append(el("div", { class: "mk-ck" }, el("div", {},
+        activity.append(el("div", { class: "mk-ck" }, el("div", {},
           el("strong", { text: launch ? (from === trace.developer ? "Pump launch" : "Other wallet’s Pump launch") : e.lamports / 1e9 + " SOL" }),
           el("div", {}, link("account", from, short(from)), launch ? " created " : " → ", link("account", to, short(to)))),
           link("tx", e.signature, new Date(e.at).toLocaleDateString())));
@@ -5257,7 +5274,7 @@ function walletTrail(box, tk) {
     } catch { records.textContent = "Wallet history unavailable. Try again later."; }
     finally { button.disabled = false; }
   } });
-  box.append(button, evidenceDot("Wallet activity", "Samples direct SOL transfers, Pump launches and sales, and Raydium CPMM withdrawals across up to three wallets. Withdrawals can be routine. Small payments and busy intermediaries stop the trace. Tap a date for the transaction."), records);
+  box.append(button, evidenceDot("Wallet activity", "Samples direct SOL transfers, Pump launches and sales, and Raydium CPMM withdrawals across up to three wallets. Withdrawals can be routine. Follows the earliest sampled incoming payment of at least 0.01 SOL from a new wallet. Busy intermediaries stop the trace. A sender could be a shared service. Tap a date for the transaction."), records);
 }
 
 function riskRows(box, tk) {
@@ -5284,7 +5301,7 @@ function riskRows(box, tk) {
   }
   const hp = checks.find(c => c.id === "honeypot");
   const sell = hp && row("Can I sell?", hp.level === "not_checked" ? "Unverified" : hp.level === "ok" ? "No flag" : LEVEL[hp.level], hp.level,
-    "A transfer check, a recent sale or a Jupiter quote cannot guarantee your sale. The route check requests a quote for about $10 without signing or trading.", true);
+    "A transfer check, a recent sale or a Jupiter quote cannot guarantee your sale. The route check requests a quote for about $0.10 without signing or trading.", true);
   const sample = el("div", { role: "status" });
   if (sell) {
     sell.body.append(el("div", { text: hp.reason }), sample);
@@ -5369,8 +5386,11 @@ function renderPriorTokens(sales, data) {
 function addSellPreview(risk, tk) {
   if (S.me?.judge || tk.address === SOL_MINT || tk.risk.checks.some(c => c.id === "honeypot" && c.level === "danger")) return;
   if (!Number.isInteger(tk.decimals) || tk.decimals < 0 || !(Number(tk.priceUsd) > 0)) return;
-  const amount = Math.floor(10 * 10 ** tk.decimals / Number(tk.priceUsd));
-  if (!Number.isSafeInteger(amount) || amount < 1) return;
+  const amount = Math.floor(0.10 * 10 ** tk.decimals / Number(tk.priceUsd));
+  if (!Number.isSafeInteger(amount) || amount < 1) {
+    risk.append(el("div", { text: "A $0.10 check is unavailable at this token’s precision." }));
+    return;
+  }
   const result = el("div", { class: "mk-sub", role: "status" });
   const button = el("button", { type: "button", class: "link small mk-help", text: "Check sell route to SOL", onclick: async () => {
     button.disabled = true;
@@ -5379,7 +5399,7 @@ function addSellPreview(risk, tk) {
       const params = new URLSearchParams({ preview: "1", inputMint: tk.address, outputMint: SOL_MINT, amount: String(amount) });
       const data = await api("GET", "/api/swap/quote?" + params);
       result.textContent = data.routeQuoted ? "Jupiter quoted a route. A quote does not guarantee a sale." :
-        "No quote for this amount. This alone cannot confirm a honeypot.";
+        "No quote at $0.10. The amount may be too small.";
     } catch { result.textContent = "Route check unavailable. Sellability remains unverified."; }
     finally { button.disabled = false; }
   } });
@@ -5400,12 +5420,12 @@ function addSellPreview(risk, tk) {
           no_balance: "No tokens in this wallet’s associated account. You can still check the route.",
           frozen: "This wallet’s token account is frozen.",
           fees: "Insufficient SOL for fees.",
-          no_order: "Jupiter could not prepare a sale. Try again later.",
+          no_order: "Jupiter could not prepare this small sale. Sellability is unverified.",
         })[r.status] || "Simulation unavailable. Try again later.";
       } catch { report.textContent = "Simulation unavailable. Try again later."; }
       finally { simulate.disabled = false; }
     } });
-  risk.append(el("div", {}, simulate, evidenceDot("Simulate sale", "Uses the displayed wallet’s public address with Jupiter and Solana. Tests up to about $10 of available tokens. No signature, trade or fee.")), report);
+  risk.append(el("div", {}, simulate, evidenceDot("Simulate sale", "Uses the displayed wallet’s public address with Jupiter and Solana. Tests up to about $0.10 of available tokens. No signature, trade or fee.")), report);
 }
 
 async function showToken(box, address, focus, { explore = false } = {}) {
