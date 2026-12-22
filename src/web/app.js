@@ -5216,6 +5216,54 @@ function coinAgeRow(tk) {
     el("span", {}, "Coin age", el("small", { class: "mk-why", text: date })),
     el("b", { text: age }));
 }
+function renderPriorTokens(sales, data) {
+  const account = address => el("a", { href: "https://solscan.io/account/" + address,
+    target: "_blank", class: "link", rel: "noopener noreferrer", text: short(address) + " on Solscan", title: address });
+  if (data.developerAddress) sales.append(el("p", {}, "Developer · " + data.developerSource + " ", account(data.developerAddress)));
+  sales.append(el("h4", { text: "Prior tokens · 30-day returns" }));
+  if (!data.history) return sales.append(el("p", { text: "Token history unavailable. Try again later." }));
+  const groups = { creator: "Same developer", linked: "Verified linked developers", holder: "Same top holders" };
+  const pct = n => (n > 0 ? "+" : "") + n.toFixed(1) + "%";
+  for (const row of data.history) {
+    const missing = row.category === "holder" ? "Holder data unavailable" :
+      !data.developerKnown ? "Developer unknown" : "No verified links";
+    const status = !row.available ? missing : !row.found ? "No other tokens found in Maces" :
+      row.score == null ? row.found + " found · " + row.total + " measured · 3 needed" :
+      row.score + "% up (" + row.up + "/" + row.total + ") · Median " + pct(row.median);
+    const line = el("div", { class: "mk-ck" }, el("div", {}, el("strong", { text: groups[row.category] }),
+      el("div", { text: status })));
+    if (row.tokens?.length) {
+      const list = el("details", {}, el("summary", { text: "View tokens (" + row.tokens.length + " of " + row.found + ")" }));
+      for (const t of row.tokens) list.append(el("div", { class: "mk-ck" }, account(t.mint),
+        el("span", { text: t.gain == null ? "No 30-day pair yet" : pct(t.gain) })));
+      line.firstChild.append(list);
+    }
+    sales.append(line);
+  }
+  sales.append(el("p", { text: "Returns use the first observation or the earliest complete 30-day price pair in the past year. Shared holders do not prove ownership during that period." }));
+  sales.append(el("small", { text: "CoinGecko trades and top 10 wallets seen now or within 24h before a sale · " + new Date(data.sampledAt).toLocaleTimeString() }));
+}
+
+function addSellPreview(risk, tk) {
+  if (S.me?.judge || !tk.risk.checks.some(c => c.id === "honeypot" && c.level === "not_checked")) return;
+  if (!Number.isInteger(tk.decimals) || tk.decimals < 0 || !(Number(tk.priceUsd) > 0)) return;
+  const amount = Math.floor(10 * 10 ** tk.decimals / Number(tk.priceUsd));
+  if (!Number.isSafeInteger(amount) || amount < 1) return;
+  const result = el("div", { class: "mk-sub", role: "status" });
+  const button = el("button", { type: "button", class: "link small mk-help", text: "Check $10 sell route to SOL", onclick: async () => {
+    button.disabled = true;
+    result.textContent = "Checking Jupiter…";
+    try {
+      const params = new URLSearchParams({ preview: "1", inputMint: tk.address, outputMint: SOL_MINT, amount: String(amount) });
+      const data = await api("GET", "/api/swap/quote?" + params);
+      result.textContent = data.routeQuoted ? "Jupiter quoted a route. A quote does not guarantee a sale." :
+        "No quote for this amount. This alone cannot confirm a honeypot.";
+    } catch { result.textContent = "Route check unavailable. Sellability remains unverified."; }
+    finally { button.disabled = false; }
+  } });
+  risk.append(button, result);
+}
+
 async function showToken(box, address, focus, { explore = false } = {}) {
   drawerToken = address;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
@@ -5274,7 +5322,8 @@ async function showToken(box, address, focus, { explore = false } = {}) {
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())),
     el("div", { class: "mk-ck mk-th" }, el("span", { text: "Check" }), el("span", { text: "Status" })));
   risk.append(coinAgeRow(tk));
-  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", {}, c.reason, RISK_HELP[c.id] ? el("small", { class: "mk-why", text: RISK_HELP[c.id].short }) : ""), el("span", { class: "mk-pill " + c.level, text: LEVEL[c.level] })));
+  for (const c of tk.risk.checks) risk.append(el("div", { class: "mk-ck" }, el("span", {}, c.reason, RISK_HELP[c.id] ? el("small", { class: "mk-why", text: RISK_HELP[c.id].short }) : ""), el("span", { class: "mk-pill " + c.level, text: c.id === "honeypot" && c.level === "not_checked" ? "Unverified" : LEVEL[c.level] })));
+  addSellPreview(risk, tk);
   const sales = el("div", { class: "mk-sub", role: "status" });
   const inspect = el("button", { type: "button", class: "link small mk-help", text: "Check developer and top 10 sales", onclick: async () => {
     inspect.disabled = true;
@@ -5288,12 +5337,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
       for (const m of data.matches.slice(0, 5)) sales.append(el("div", { class: "mk-ck" },
         el("span", { text: (m.developer ? "Developer" : (m.previousRank ? "Previously ranked #" : "Holder #") + m.rank) + " sold" + (m.usd ? " " + money(m.usd) : "") }),
         el("time", { text: new Date(m.at).toLocaleString() })));
-      const groups = { creator: "Same developer", linked: "Verified linked developers", holder: "Same top holders" };
-      sales.append(el("h4", { text: "Prior token performance" }));
-      for (const row of data.history || []) sales.append(el("div", { class: "mk-ck" },
-        el("span", { text: groups[row.category] }), el("span", { text: row.score == null ? "Insufficient history" : row.score + "% up · " + row.up + "/" + row.total })));
-      sales.append(el("p", { text: "Share of other tokens up after 30 days, from first observation or the earliest available daily close in the past year. Requires 3 measured tokens per group. Holder overlap does not prove common ownership or when someone held a token." }));
-      sales.append(el("small", { text: "CoinGecko trades and top 10 wallets seen now or within 24h before a sale · Jupiter developer data · " + new Date(data.sampledAt).toLocaleTimeString() }));
+      renderPriorTokens(sales, data);
     } catch { sales.textContent = "Recent sales are unavailable. Try again later."; }
     finally { inspect.disabled = false; }
   } });

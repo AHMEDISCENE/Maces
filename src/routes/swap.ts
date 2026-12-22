@@ -57,6 +57,7 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!jup) return;
     const q = z.object({
       inputMint: MINT, outputMint: MINT,
+      preview: z.literal("1").optional(),
       amount: z.string().regex(/^[1-9]\d{0,29}$/).optional(),
       minimumOutput: z.string().regex(/^[1-9]\d{0,19}$/).optional(),
       walletId: z.coerce.number().int().positive().optional(),
@@ -68,13 +69,15 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     }
     if (q.data.inputMint === q.data.outputMint) return reply.code(400).send({ error: "Pick two different tokens" });
     if (limited(uid)) return reply.code(429).send({ error: "Too many quotes, wait a few seconds" });
-    const wallet = await walletOf(uid, q.data.walletId);
+    if (q.data.preview && (q.data.walletId || q.data.minimumOutput)) return reply.code(400).send({ error: "Preview requires only an input amount" });
+    const wallet = q.data.preview ? null : await walletOf(uid, q.data.walletId);
     if (q.data.walletId && !wallet) return reply.code(404).send({ error: "Wallet not found" });
     try {
       const { inputMint, outputMint, amount, minimumOutput } = q.data;
       const order = minimumOutput && wallet
         ? await jup.orderForMinimum({ inputMint, outputMint, minimumOutput, taker: wallet.address })
         : await jup.order({ inputMint, outputMint, amount: amount!, taker: wallet?.address ?? null });
+      if (q.data.preview) return { routeQuoted: !order.errorMessage && Number(order.outAmount) > 0 };
       sweep();
       if (order.transaction && order.requestId && wallet) {
         orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });

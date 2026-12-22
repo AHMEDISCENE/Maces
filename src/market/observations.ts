@@ -1,7 +1,7 @@
 import type { Db } from "../db/pool.js";
 import type { recentSales } from "./sales.js";
 
-type Sample = Awaited<ReturnType<typeof recentSales>>;
+export type Sample = Pick<Awaited<ReturnType<typeof recentSales>>, "developer" | "holders" | "sampledAt">;
 
 export async function observe(db: Db, mint: string, sample: Sample, price: string | null | undefined) {
   if (!price || !Number.isFinite(Number(price)) || Number(price) <= 0) return;
@@ -18,25 +18,46 @@ export async function observe(db: Db, mint: string, sample: Sample, price: strin
        AND $2::timestamptz < first_seen + interval '31 days'`, [mint, at, price]);
 }
 
+// Discover other mints from saved token info even when nobody opened their sales panel.
+// Only use explicit developer addresses. Never infer links from trades or shared holders.
+export const priorTokens = `WITH groups AS (
+  SELECT 'creator' AS category, $2::text AS wallet WHERE $2::text IS NOT NULL
+  UNION SELECT 'linked', wallet FROM verified_market_links WHERE creator=$2
+  UNION SELECT 'holder', w FROM unnest($3::text[]) w WHERE w IS DISTINCT FROM $2
+), associations AS (
+  SELECT g.category, o.mint, o.first_seen, o.wallet,
+    CASE WHEN o.measured_at IS NOT NULL THEN o.later_price / o.initial_price END AS ratio
+  FROM groups g JOIN market_observations o USING(wallet)
+  WHERE o.mint <> $1 AND o.role = CASE WHEN category='holder' THEN 'holder' ELSE 'creator' END
+  UNION ALL
+  SELECT g.category, s.token_address, s.fetched_at, g.wallet, NULL
+  FROM groups g JOIN risk_snapshots s ON s.payload->>'developer_address'=g.wallet
+  WHERE g.category <> 'holder' AND s.network='solana' AND s.token_address <> $1
+    AND s.id=(SELECT id FROM risk_snapshots r WHERE r.network=s.network AND r.token_address=s.token_address
+              ORDER BY fetched_at DESC, id DESC LIMIT 1)
+    AND NOT EXISTS (SELECT 1 FROM market_observations o WHERE o.mint=s.token_address AND o.role='creator')
+), prior AS (
+  SELECT DISTINCT ON (category,a.mint) category, a.mint, b.retry_at,
+    ((COALESCE(a.ratio,b.end_price / b.start_price)-1)*100)::float8 AS gain
+  FROM associations a LEFT JOIN market_backfill b ON b.mint=a.mint
+  ORDER BY category,a.mint,(a.ratio IS NULL),a.first_seen,a.wallet
+)`;
+
 export async function history(db: Db, mint: string, sample: Sample) {
-  const { rows } = await db.query<{ category: string; total: number; up: number }>(
-    `WITH groups AS (
-      SELECT 'creator' AS category, $2::text AS wallet
-      UNION ALL SELECT 'linked', wallet FROM verified_market_links WHERE creator=$2
-      UNION ALL SELECT 'holder', unnest($3::text[])
-    ), prior AS (
-      SELECT DISTINCT ON (category, o.mint) category, o.mint,
-        CASE WHEN measured_at IS NOT NULL THEN later_price > initial_price ELSE b.end_price > b.start_price END AS gain
-      FROM groups g JOIN market_observations o USING(wallet)
-      LEFT JOIN market_backfill b ON b.mint=o.mint
-      WHERE o.mint <> $1 AND (o.measured_at IS NOT NULL OR b.end_price IS NOT NULL)
-        AND o.role = CASE WHEN category='holder' THEN 'holder' ELSE 'creator' END
-      ORDER BY category, o.mint, (o.measured_at IS NULL), first_seen, o.wallet
-    )
-    SELECT category, count(*)::int AS total, count(*) FILTER (WHERE gain)::int AS up FROM prior GROUP BY category`,
-    [mint, sample.developer, sample.holders.filter(w => w !== sample.developer)]);
+  const { rows } = await db.query<{ category: string; mint: string | null; gain: number | null }>(
+    `${priorTokens}
+     SELECT category, mint, gain FROM (SELECT DISTINCT category FROM groups) g
+     LEFT JOIN prior USING(category) ORDER BY category,gain IS NULL,mint`,
+    [mint, sample.developer, sample.holders]);
   return ["creator", "linked", "holder"].map(category => {
-    const { total, up } = rows.find(r => r.category === category) ?? { total: 0, up: 0 };
-    return { category, total, up, score: total >= 3 ? Math.round(up * 100 / total) : null };
+    const group = rows.filter(r => r.category === category);
+    const tokens = group.flatMap(r => r.mint ? [{ mint: r.mint, gain: r.gain }] : []);
+    const gains = tokens.flatMap(t => t.gain == null ? [] : [t.gain]).sort((a,b) => a-b);
+    const total = gains.length;
+    const up = gains.filter(n => n > 0).length;
+    const mid = Math.floor(total / 2);
+    const median = total >= 3 ? (gains[mid]! + gains[Math.floor((total-1)/2)]!) / 2 : null;
+    return { category, available: group.length > 0, found: tokens.length, tokens: tokens.slice(0, 6),
+      total, up, median, score: total >= 3 ? Math.round(up * 100 / total) : null };
   });
 }

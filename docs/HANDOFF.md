@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Risk checks now accept CoinGecko boolean and legacy honeypot flags. The optional Jupiter sell quote uses no wallet and never clears an unknown verdict. Developer history uses saved CoinGecko addresses alongside Jupiter observations, reports coverage and needs three measured returns for summaries. Links still require verified evidence.
+
 15 Dec 2026. Updated public privacy and terms copy, configuration example, product and design references and Word exports. Older entries below record past states. Use current source and README for present behavior. No live transactions tested.
 
 Cross-checked README and WRITEUP against the December feature inventory, earlier product write-up and current implementation. Kept planned features separate.

@@ -106,7 +106,8 @@ export interface CgTokenInfo {
   } | null;
   mint_authority: TriState | null;
   freeze_authority: TriState | null;
-  is_honeypot: TriState | null;
+  is_honeypot: TriState | boolean | null;
+  developer_address?: string | null;
 }
 
 export interface CgTokenInfoResponse {

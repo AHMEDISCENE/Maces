@@ -74,6 +74,12 @@ run("swaps", () => {
   });
   afterAll(async () => { await app?.close(); await db?.end(); });
 
+  it("checks a route without sending a wallet or returning a transaction", async () => {
+    const r = await req("Ada", "GET", `/api/swap/quote?preview=1&inputMint=${SOL}&outputMint=${USDC}&amount=10000000`);
+    expect(r.json()).toEqual({ routeQuoted: true });
+    expect(seen.at(-1)?.taker).toBeNull();
+  });
+
   it("quotes for the signed-in wallet only, and checks the input", async () => {
     const r = await req("Ada", "GET", `/api/swap/quote?inputMint=${SOL}&outputMint=${USDC}&amount=10000000`);
     expect(r.statusCode).toBe(200);

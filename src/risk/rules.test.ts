@@ -47,6 +47,11 @@ describe("token risk", () => {
     expect(m.reasons).toContain("Creator can create more tokens");
   });
 
+  it.each([[true, "danger"], [false, "ok"]] as const)("reads boolean honeypot %s", (value, level) => {
+    const risk = tokenRisk({ ...base, info: info({ is_honeypot: value }) });
+    expect(risk.checks.find(c => c.id === "honeypot")?.level).toBe(level);
+  });
+
   it("honeypot yes is danger", () => {
     expect(tokenRisk({ ...base, info: info({ is_honeypot: "yes" }) }).level).toBe("danger");
   });

@@ -157,7 +157,8 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
   } else if (!input.info) {
     checks.push({ id: "honeypot", level: "not_checked", reason: "No security data from CoinGecko yet" });
   } else {
-    const hp = tri(input.info.is_honeypot);
+    const flag = input.info.is_honeypot;
+    const hp = flag === true ? "yes" : flag === false ? "no" : tri(flag);
     checks.push(
       hp === "yes"
         ? { id: "honeypot", level: "danger", reason: "Honeypot: you may not be able to sell" }

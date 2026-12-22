@@ -1,6 +1,6 @@
 import type { CoinGecko } from "../coingecko/client.js";
 import type { Db } from "../db/pool.js";
-import type { recentSales } from "./sales.js";
+import { priorTokens, type Sample } from "./observations.js";
 
 const day = 86400;
 
@@ -15,23 +15,19 @@ export function pricePair(rows: unknown, now: number) {
     if (Number.isInteger(t) && t % day === 0 && t >= today - 365 * day && t < today &&
         Number.isFinite(close) && close > 0) prices.set(t, close);
   }
-  const start = Math.min(...prices.keys());
-  const end = prices.get(start + 30 * day);
-  if (end) return { date: new Date(start * 1000).toISOString().slice(0,10), initial: prices.get(start)!, end };
+  for (const start of [...prices.keys()].sort((a, b) => a - b)) {
+    const end = prices.get(start + 30 * day);
+    if (end) return { date: new Date(start * 1000).toISOString().slice(0,10), initial: prices.get(start)!, end };
+  }
 }
 
 // Use only established wallet associations. Historical price moves do not establish historical ownership.
-export async function backfill(db: Db, cg: CoinGecko, mint: string, sample: Awaited<ReturnType<typeof recentSales>>) {
+export async function backfill(db: Db, cg: CoinGecko, mint: string, sample: Sample) {
   const { rows } = await db.query<{mint:string}>(`
-    WITH candidates AS (
-      SELECT DISTINCT o.mint FROM market_observations o
-      LEFT JOIN market_backfill b ON b.mint=o.mint
-      WHERE o.mint <> $1 AND o.measured_at IS NULL AND b.end_price IS NULL
-        AND (b.retry_at IS NULL OR b.retry_at <= now())
-        AND ((o.role='creator' AND (o.wallet=$2 OR o.wallet IN
-              (SELECT wallet FROM verified_market_links WHERE creator=$2)))
-          OR (o.role='holder' AND o.wallet=ANY($3::text[]) AND o.wallet IS DISTINCT FROM $2))
-      ORDER BY o.mint LIMIT 3
+    ${priorTokens}, candidates AS (
+      SELECT mint FROM prior
+      WHERE gain IS NULL AND (retry_at IS NULL OR retry_at <= now())
+      GROUP BY mint ORDER BY bool_or(category='creator') DESC, mint LIMIT 3
     )
     INSERT INTO market_backfill(mint,retry_at)
     SELECT mint,now()+interval '15 minutes' FROM candidates

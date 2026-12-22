@@ -15,11 +15,18 @@ const trades = z.object({ data: z.array(z.object({ attributes: z.object({
 // Only the token being sold counts. A swap into this mint is not an exit.
 export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<string | null>, now: number, db?: Db) {
   const path = "/onchain/networks/solana/tokens/" + mint;
-  const [recent, top, dev] = await Promise.all([
+  const [recent, top, jupiter] = await Promise.all([
     cg.get("token_trades", path + "/trades").then(r => trades.parse(r).data),
     cg.get("top_holders", path + "/top_holders", { holders: 10 }).then(r => owners.parse(r).data.attributes.holders).catch(() => null),
     creator.catch(() => null),
   ]);
+  let dev = jupiter;
+  if (!dev && db) {
+    const result = await db.query<{ developer: string | null }>(
+      `SELECT payload->>'developer_address' AS developer FROM risk_snapshots
+       WHERE network='solana' AND token_address=$1 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [mint]);
+    dev = wallet.safeParse(result.rows[0]?.developer).data ?? null;
+  }
   const ranks = new Map(top?.filter(h => h.rank <= 10).map(h => [h.address, h.rank]));
   const prior = new Map<string, { at: number; rank: number }[]>();
   if (db) {
@@ -56,6 +63,6 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     const usd = Number(t.volume_in_usd);
     matches.push({ at, usd: Number.isFinite(usd) && usd > 0 ? usd : null, developer: sender.data === dev, rank, previousRank: !!previous });
   }
-  return { developer: dev, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
+  return { developer: dev, developerSource: jupiter ? "Jupiter" : dev ? "CoinGecko" : null, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
     developerKnown: !!dev, holdersKnown: ranks.size > 0, matches: matches.sort((a,b) => b.at - a.at) };
 }

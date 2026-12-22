@@ -229,9 +229,22 @@ run("personal alerts", () => {
     }});
     await Promise.all([1,2].map(() => backfill(db,cg,tokens[3]!,data)));
     expect(requests).toBe(3);
+    expect(pricePair([[start,0,0,0,1],[start+86400,0,0,0,2],[start+31*86400,0,0,0,3]], now.getTime()))
+      .toMatchObject({ initial: 2, end: 3 });
     expect((await history(db,tokens[3]!,data)).map(r=>r.score)).toEqual([67,null,67]);
     expect(pricePair([[start,0,0,0,1],[start+29*86400,0,0,0,2]], now.getTime())).toBeUndefined();
     expect(pricePair([[start,0,0,0,1],[start+30*86400,0,0,0,2]], (start+30*86400)*1000)).toBeUndefined();
+  });
+
+  it("discovers developer history from cached token info without counting missing prices", async () => {
+    const dev = "B".repeat(44), mint = "C".repeat(44), other = "D".repeat(44);
+    await db.query(`INSERT INTO risk_snapshots(network,token_address,payload)
+      SELECT 'solana', t, $2::jsonb FROM unnest($1::text[]) t`, [[mint,other,other], JSON.stringify({developer_address:dev})]);
+    const sample = await recentSales(new CoinGecko({apiKey:"", fetchImpl: async () => Response.json({data:[]})}), mint, Promise.resolve(null), now.getTime(), db);
+    expect(sample).toMatchObject({developer: dev, developerSource: "CoinGecko"});
+    const rows = await history(db,mint,sample);
+    expect(rows[0]).toMatchObject({found:1,total:0,score:null,median:null});
+    expect(rows[1]?.available).toBe(false);
   });
 
   it("requires measured prior tokens and separates creators, verified links and top holders", async () => {

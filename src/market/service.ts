@@ -6,7 +6,7 @@ import { Decimal } from "decimal.js";
 import type { CoinGecko } from "../coingecko/client.js";
 import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
-import { cleanTokenText, combine, KNOWN_TOKENS, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
+import { cleanTokenText, combine, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
 
 /**
@@ -196,7 +196,7 @@ export class MarketService {
     const token = this.tokens.get(mint);
     if (token && this.now() - token.at < TOKEN_TTL_MS) await observe(this.db, mint, sample, token.detail.priceUsd);
     const { developer, holders, ...summary } = sample;
-    return { ...summary, history: await history(this.db, mint, sample) };
+    return { ...summary, developerAddress: developer, history: await history(this.db, mint, sample).catch(() => null) };
   }
 
   private jupVerified = new Map<string, { at: number; ok: boolean; created?: string }>();
@@ -419,9 +419,10 @@ export class MarketService {
       address, symbol: t.symbol, name: t.name, info, totalReserveUsd: t.total_reserve_in_usd,
       priceUsd: t.price_usd, priceFetchedAt: fetchedAt, now: fetchedAt,
     });
-    if (this.mintRpc && risk.checks.some(c => c.id === "honeypot" && c.level === "not_checked")) {
+    const hp = risk.checks.find(c => c.id === "honeypot");
+    if (this.mintRpc && hp && hp.level !== "danger" && address !== NATIVE_SOL && address !== KNOWN_TOKENS.SOL) {
       const check = await transferCheck(this.mintRpc, address);
-      if (check) risk = combine(risk.checks.map(c => c.id === "honeypot" ? check : c));
+      if (check && (check.level !== "not_checked" || hp.level === "not_checked")) risk = combine(risk.checks.map(c => c.id === "honeypot" ? check : c));
     }
     const detail: TokenDetail = {
       address,
