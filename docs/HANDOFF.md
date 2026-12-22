@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Market and call details now offer an optional unsigned sale simulation under Can I sell? Uses the selected wallet, its associated token balance, Jupiter and standard Solana RPC. No executable order is saved. Tested with mocked providers and PostgreSQL. Live funded-wallet simulation still needs verification.
+
 - Compact risk rows in Market and call details, comparison checks and timed seller counts. On-demand /trace uses standard RPC, up to 3 wallets and 8 sampled transactions each. Migration 044 caches public evidence only. Supports direct SOL, Pump create/create_v2 and sell, Raydium CPMM withdraw. Never promotes transfers into verified links. RPC limits are per process. Live authenticated wallet traces, provider coverage and alert delivery still need verification.
 
 - Risk checks now accept CoinGecko boolean and legacy honeypot flags. The optional Jupiter sell quote uses no wallet and never clears an unknown verdict. Developer history uses saved CoinGecko addresses alongside Jupiter observations, reports coverage and needs three measured returns for summaries. Links still require verified evidence.

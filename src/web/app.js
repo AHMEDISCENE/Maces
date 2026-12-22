@@ -5384,6 +5384,28 @@ function addSellPreview(risk, tk) {
     finally { button.disabled = false; }
   } });
   risk.append(button, result);
+  const wallet = swapWallet();
+  if (!wallet || wallet.enabled === false || wallet.network !== "solana") return;
+  const report = el("div", { class: "mk-sub", role: "status" });
+  const simulate = el("button", { type: "button", class: "link small mk-help", text: "Simulate sale · " + short(wallet.address),
+    onclick: async () => {
+      simulate.disabled = true;
+      report.textContent = "Simulating without signing…";
+      try {
+        const r = await api("POST", "/api/swap/simulate-sale", { mint: tk.address, walletId: Number(wallet.id), cap: String(amount) });
+        const size = r.amount ? fromBase(r.amount, tk.decimals) + " " + (tk.symbol || "tokens") : "";
+        report.textContent = ({
+          passed: "Simulation passed for " + size + ". A live sale can still fail.",
+          failed: "Simulation failed for " + size + ". This alone cannot confirm a honeypot.",
+          no_balance: "No tokens in this wallet’s associated account. You can still check the route.",
+          frozen: "This wallet’s token account is frozen.",
+          fees: "Insufficient SOL for fees.",
+          no_order: "Jupiter could not prepare a sale. Try again later.",
+        })[r.status] || "Simulation unavailable. Try again later.";
+      } catch { report.textContent = "Simulation unavailable. Try again later."; }
+      finally { simulate.disabled = false; }
+    } });
+  risk.append(el("div", {}, simulate, evidenceDot("Simulate sale", "Uses the displayed wallet’s public address with Jupiter and Solana. Tests up to about $10 of available tokens. No signature, trade or fee.")), report);
 }
 
 async function showToken(box, address, focus, { explore = false } = {}) {

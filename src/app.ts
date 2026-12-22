@@ -607,11 +607,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   registerWidgets(app, { db, alerts, sharing, market, calls, sessionId: devices.sessionId, userId });
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
-  await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser });
+  const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
+  await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser, rpc });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
   await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });
-  const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
   const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);

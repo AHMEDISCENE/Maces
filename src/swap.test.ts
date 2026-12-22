@@ -74,6 +74,16 @@ run("swaps", () => {
   });
   afterAll(async () => { await app?.close(); await db?.end(); });
 
+  it("isolates sell simulations by wallet and rejects supplied transaction data", async () => {
+    const url = "/api/swap/simulate-sale";
+    const { rows } = await db.query("SELECT id::int AS id FROM wallets WHERE address=$1", [addr.Tobi]);
+    const payload = { walletId: rows[0].id, mint: USDC, cap: "10000" };
+    expect((await app.inject({method:"POST",url,payload})).statusCode).toBe(401);
+    expect((await req("Ada","POST",url,payload)).statusCode).toBe(404);
+    expect((await req("Tobi","POST",url,{...payload, transaction:"sample"})).statusCode).toBe(400);
+    expect((await req("Tobi","POST",url,{...payload, cap:"18446744073709551616"})).statusCode).toBe(400);
+  });
+
   it("checks a route without sending a wallet or returning a transaction", async () => {
     const r = await req("Ada", "GET", `/api/swap/quote?preview=1&inputMint=${SOL}&outputMint=${USDC}&amount=10000000`);
     expect(r.json()).toEqual({ routeQuoted: true });

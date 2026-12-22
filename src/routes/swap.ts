@@ -1,3 +1,4 @@
+import { simulateSale } from "../swap/simulate.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
@@ -11,6 +12,7 @@ import type { WalletRef, WalletSync } from "../trades/sync.js";
  * Maces never sees a private key and never moves funds by itself.
  */
 interface Ctx {
+  rpc: string;
   db: Db;
   sync: WalletSync;
   jupiter: Jupiter | null;
@@ -49,6 +51,25 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     return false;
   }
   function sweep() { for (const [k, o] of orders) if (now() - o.at > ORDER_TTL_MS) orders.delete(k); }
+
+  app.post("/api/swap/simulate-sale", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const jup = jupiterOr503(reply);
+    if (!jup) return;
+    const input = z.object({
+      mint: MINT.refine(m => m !== KNOWN_TOKENS.SOL),
+      walletId: z.number().int().positive(),
+      cap: z.string().regex(/^[1-9]\d{0,19}$/).refine(v => !/^\d{1,20}$/.test(v) || BigInt(v) < 2n ** 64n),
+    }).strict().safeParse(req.body);
+    if (!input.success) return reply.code(400).send({ error: "Invalid simulation request" });
+    if (limited(uid)) return reply.code(429).send({ error: "Wait a moment before trying again" });
+    const { walletId, mint, cap } = input.data;
+    const wallet = await walletOf(uid, walletId);
+    if (!wallet) return reply.code(404).send({ error: "Wallet not found" });
+    reply.header("Cache-Control", "no-store");
+    return simulateSale(ctx.rpc, jup, wallet.address, mint, cap);
+  });
 
   app.get<{ Querystring: Record<string, string | undefined> }>("/api/swap/quote", async (req, reply) => {
     const uid = requireUser(req, reply);
