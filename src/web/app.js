@@ -2812,13 +2812,14 @@ function reactMenu(m, anchor, payment = false) {
   } }, icon("smile", 20));
   const bar = canReact ? el("div", { class: "rx-bar", role: "group", "aria-label": payment ? "React to payment" : "React to message" }, el("div", { class: "rx-row" }, ...(tele ? TELE_REACT : QUICK_REACT).map((e) => em(e))), plus) : "";
   // The lifted copy is only a picture of the message: the real one stays in the chat.
-  const lift = row.cloneNode(true); lift.removeAttribute("data-mid"); lift.classList.remove("act-on", "swiping", "flash"); lift.classList.add("rx-lift"); lift.inert = true; lift.querySelectorAll(".m-act,.sw-hint").forEach((x) => x.remove());
+  const lift = row.cloneNode(true); lift.removeAttribute("data-mid"); lift.classList.remove("act-on", "swiping", "flash"); lift.classList.add("rx-lift"); lift.inert = true; lift.querySelectorAll(".m-act,.sw-hint").forEach((x) => x.remove()); lift.querySelectorAll(".tilting").forEach((x) => { x.classList.remove("tilting"); x.style.transform = ""; });
   const who = (m.reactions || []).length ? el("div", { class: "rx-who" }, ...m.reactions.map((r) => el("div", {}, el("span", { class: "m-re", text: r.e }), el("span", { text: (r.who || []).join(", ") + (r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : "") })))) : "";
   // The same buttons the message has on a computer, as a list. Each is pressed on the real message.
   const tools = [...row.querySelectorAll(".m-act button:not([hidden])")].map((b, i) => [b, i]).filter(([b]) => b.title !== "React");
   const acts = el("div", { class: "rx-acts" }, ...tools.map(([b, i]) => el("button", { type: "button", "aria-label": b.getAttribute("aria-label"), onclick: () => { close(true); rowNow()?.querySelectorAll(".m-act button:not([hidden])")[i]?.click(); } }, el("span", { text: b.title || b.getAttribute("aria-label") }), b.querySelector("svg")?.cloneNode(true) || "")));
+  const veil = el("div", { class: "rx-veil", onclick: () => close() });
   const layer = el("div", { class: "rx-layer" + (own ? " me" : ""), role: "dialog", tabindex: "-1", "aria-modal": "true", "aria-label": payment ? "Payment" : "Message", onclick: (ev) => { if (ev.target === layer) close(); }, oncontextmenu: (ev) => ev.preventDefault() },
-    bar, lift, el("div", { class: "rx-under" }, more, who, acts, tele && canReact ? el("small", { class: "rx-note", text: "Telegram groups can limit which reactions are allowed." }) : ""));
+    veil, bar, lift, el("div", { class: "rx-under" }, more, who, acts, tele && canReact ? el("small", { class: "rx-note", text: "Telegram groups can limit which reactions are allowed." }) : ""));
   const under = layer.lastElementChild, from = row.getBoundingClientRect();
   document.body.append(layer);
   function place() {
@@ -2827,13 +2828,15 @@ function reactMenu(m, anchor, payment = false) {
     const top = (viewport?.offsetTop ?? 0) + edge, height = (viewport?.height ?? innerHeight) - 2 * edge, width = viewport?.width ?? innerWidth;
     lift.style.width = from.width / zoom + "px"; lift.style.maxHeight = "";
     // Laid-out sizes: the panels are still growing in when this first runs.
-    const badge = lift.classList.contains("has-rx") ? 16 : 0, bh = bar ? bar.offsetHeight * zoom + gap + badge : badge, uh = under.offsetHeight * zoom + gap;
+    const pane = $("chat-panel").getBoundingClientRect();
+    if (!phone.matches) Object.assign(veil.style, { left: pane.left / zoom + "px", top: pane.top / zoom + "px", width: pane.width / zoom + "px", height: pane.height / zoom + "px" });
+    const badge = lift.classList.contains("has-rx") ? 14 : 0, bh = bar ? bar.offsetHeight * zoom + gap : 0, uh = under.offsetHeight * zoom + gap + badge;
     const room = Math.max(72, height - bh - uh), tall = Math.min(from.height, room);
     if (from.height > room) lift.style.maxHeight = room / zoom + "px";
     const y = Math.max(top + bh, Math.min(top + height - uh - tall, from.top));
     lift.style.left = from.left / zoom + "px"; lift.style.top = y / zoom + "px";
     const side = (node, at) => { const w = node.offsetWidth * zoom; node.style.left = Math.max(edge, Math.min(width - w - edge, own ? from.right - w : from.left)) / zoom + "px"; node.style.top = at / zoom + "px"; };
-    if (bar) side(bar, y - bh); side(under, y + tall + gap);
+    if (bar) side(bar, y - bh); side(under, y + tall + gap + badge);
     return y;
   }
   const keys = (ev) => {
@@ -2879,9 +2882,10 @@ const TILT = ".ca-card,.p5-card,.mc-inline,.pay-card";
     if (hit !== card) flat();
     if (!hit || hit.closest(".rx-layer,.swiping")) return flat();
     card = hit; card.classList.add("tilting");
-    const r = card.parentElement.getBoundingClientRect(), b = card.getBoundingClientRect(), max = 7;
+    const r = card.parentElement.getBoundingClientRect(), b = card.getBoundingClientRect(), max = 13;
     const px = Math.max(-1, Math.min(1, (ev.clientX - (b.left + b.width / 2)) / (b.width / 2 || r.width))), py = Math.max(-1, Math.min(1, (ev.clientY - (b.top + b.height / 2)) / (b.height / 2 || r.height)));
-    card.style.transform = `perspective(720px) rotateX(${(-py * max).toFixed(2)}deg) rotateY(${(px * max).toFixed(2)}deg) scale(1.012)`;
+    card.style.transform = `perspective(640px) rotateX(${(-py * max).toFixed(2)}deg) rotateY(${(px * max).toFixed(2)}deg) translateZ(14px)`;
+    card.style.setProperty("--tx", px.toFixed(2)); card.style.setProperty("--ty", py.toFixed(2));
   };
   const box = $("messages");
   box.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") lean(ev); }, { passive: true });
@@ -3001,9 +3005,9 @@ function parseQuote(q) {
   if ((m = q.match(/^↪️? From (.+?) · (.+?): (.*)$/s))) return { kind: "forward", title: `${m[2]} in ${m[1]}`, sub: m[3] };
   return { kind: "plain", title: null, sub: q.replace(/^📌 /, "") };
 }
-const QUOTE_ICON = { token: "coin", call: "pin", portfolio: "chart", reply: "quote", forward: "out", plain: "quote" };
+// Like WhatsApp: a thick line on the left and the words. A coin keeps its picture, except above the text box.
 function quoteCard(q, extra = null) {
-  return [q.coin || q.address ? tokenIcon(q.coin || { symbol: q.title, address: q.address }, 28) : el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
+  return [q.coin || q.address ? tokenIcon(q.coin || { symbol: q.title, address: q.address }, 28) : "",
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
 }
 // A contract address posted as plain text becomes a token card, like a shared token, with the
@@ -3055,7 +3059,7 @@ function caBody(t) {
   return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest" }, ...linkify(t.rest)) : "",
     el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
       el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
-        el("span", { class: "ca-tag" }, icon(t.call ? "pin" : "coin", 12), t.call ? "Call" : "Token"),
+        tokenIcon({ symbol: t.symbol, address: t.address }, 38), el("span", { class: "ca-tag", text: t.call ? "Call" : "Token" }),
         el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol }), t.name ? el("span", { class: "ca-name", text: t.name }) : ""),
         t.line ? el("span", { class: "ca-px" }, t.line, t.then ? el("span", { class: "ca-then", text: " when posted" }) : "") : ""),
       el("div", { class: "ca-line" }, el("span", { class: "ca-lbl", text: "CA" }), el("span", { class: "ca-v", text: t.address }), copy),
@@ -3844,7 +3848,7 @@ function quoteCall(c) { setQuote(quoteLine(c)); }
 function setQuote(line) {
   S.quote = line;
   const chip = $("quote-chip"); chip.hidden = false;
-  chip.replaceChildren(el("span", { class: "qc in-chip" }, ...quoteCard(parseQuote(line))), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
+  chip.replaceChildren(el("span", { class: "qc in-chip" }, ...quoteCard({ ...parseQuote(line), address: null })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
@@ -4859,7 +4863,7 @@ function noteItem(n, all, onGone, onEdit) {
 // Pickers open as a small dialog, so they work the same in the side column and on a phone.
 function pickerDialog(title, fill) {
   const md = $("modal"); md.textContent = "";
-  const card = el("div", { class: "card nt-pick" }, el("div", { class: "nt-pick-h" }, el("h2", { text: title }), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))));
+  const card = el("div", { class: "card nt-pick" }, el("div", { class: "nt-pick-h" }, el("h2", { text: title }), el("button", { type: "button", class: "mk-close mk-away down", "aria-label": "Close", title: "Close", onclick: () => closeModal() }, icon("chev", 18))));
   md.append(card); fill(card, (v) => closeModal() || v); showDialog(md);
 }
 function pickNoteToken(done) {
@@ -4904,7 +4908,7 @@ async function openAllNotes() {
   const chips = el("div", { class: "nt-filter", role: "group", "aria-label": "Show notes tagged" });
   const list = el("div", { class: "nt-list" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: "All notes" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("div", { class: "mk-title" }, el("h2", { text: "All notes" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
     el("p", { class: "note-priv", style: "margin:0 0 8px" }, icon("lock", 12), "Only you can see these"),
     el("label", { class: "mk-search" }, icon("search", 17), input)), chips, list);
   const beginEdit = (note) => {
@@ -5961,7 +5965,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close", "aria-label": "Close", onclick: closeDrawer }, icon("x", 20))),
+    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => {
         input.value = "";

@@ -3389,9 +3389,9 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .msg .ca-rest { margin-bottom: 8px; white-space: pre-wrap; }
 .msg .ca-card { display: flex; flex-direction: column; min-width: min(280px, 100%); margin: 2px 0; border-radius: var(--r-s); background: var(--mk-soft, #f2f5f7); border: 1px solid var(--mk-line, #e5edf1); overflow: hidden; }
 .msg .ca-card .quote.qc { display: flex; width: 100%; margin: 0; background: transparent; border: 0; color: inherit; font: inherit; text-align: left; }
-.ca-head { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "tag" "id" "px"; gap: 3px; width: 100%; padding: 10px 12px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ca-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); grid-template-areas: "pic tag" "pic id" "pic px"; align-items: center; gap: 3px 12px; width: 100%; padding: 10px 12px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ca-tag { grid-area: tag; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mk-muted, var(--muted)); }
-.ca-card.is-call .ca-tag { color: #087f76; }
+.ca-card.is-call .ca-tag { color: #06756d; }
 [data-theme="night"] .ca-card.is-call .ca-tag { color: #7fd6c8; }
 .ca-id { grid-area: id; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .ca-sym { font-size: 16px; white-space: nowrap; }
@@ -3914,22 +3914,23 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 }
 
 /* ---- Message reactions ---- */
-/* One badge on the outer top corner of the bubble, with the two small dots of a thought. */
-.m-reacts { position: absolute; z-index: 2; top: -21px; right: -10px; display: inline-flex; align-items: center; gap: 1px; min-width: 32px; height: 30px; padding: 0 8px; justify-content: center; border: 2px solid var(--t-bg, var(--bg)); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
-:is(.msg, .pay-wrap).me .m-reacts { right: auto; left: -10px; }
+/* One badge hanging off the bottom edge of the bubble. */
+.m-reacts { position: absolute; z-index: 2; bottom: -17px; left: 10px; display: inline-flex; align-items: center; gap: 1px; min-width: 32px; height: 28px; padding: 0 8px; justify-content: center; border: 2px solid var(--t-bg, var(--bg)); border-radius: 16px; background: var(--card); color: var(--ink); font: inherit; cursor: pointer; }
+:is(.msg, .pay-wrap).me .m-reacts { left: auto; right: 10px; }
 .m-reacts::before { content: ""; position: absolute; inset: -8px; }
-.m-reacts::after { content: ""; position: absolute; bottom: -4px; left: 3px; width: 7px; height: 7px; border-radius: 50%; background: inherit; }
-:is(.msg, .pay-wrap).me .m-reacts::after { left: auto; right: 3px; }
 .m-reacts .m-re { font-size: 15px; line-height: 1; }
 .m-reacts .m-rn { margin-left: 3px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .m-reacts.mine { background: var(--navy); color: #fff; }
 [data-theme="night"] .m-reacts.mine { color: #192f39; }
-#messages .has-rx { margin-top: 18px; }
+#messages .has-rx { margin-bottom: 20px; }
 .rx-layer:focus { outline: 0; }
 #messages :is(.msg, .pay-wrap) { transition: transform .22s cubic-bezier(.22,.9,.3,1); }
 #messages .holding:not(.swiping) { transform: scale(.975); }
 @media (pointer: coarse) { #messages :is(.msg, .pay-wrap) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } #messages .m-act { visibility: hidden; } }
-.rx-layer { position: fixed; inset: 0; z-index: 400; background: color-mix(in oklab, var(--t-bg, var(--bg)) 62%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); touch-action: none; animation: rx-fade .2s ease-out; }
+.rx-layer { position: fixed; inset: 0; z-index: 400; touch-action: none; animation: rx-fade .2s ease-out; }
+/* Only the chat behind goes soft, and you can still make it out. The rest of the page stays as it is. */
+.rx-veil { inset: 0; background: color-mix(in oklab, var(--t-bg, var(--bg)) 22%, transparent); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+[data-theme="night"] .rx-veil { background: rgba(4, 8, 18, .34); }
 .rx-layer.out { opacity: 0; transition: opacity .18s ease-out; pointer-events: none; }
 .rx-layer > * { position: absolute; }
 .rx-layer > .rx-lift { margin: 0; overflow: hidden; box-sizing: border-box; max-width: none; pointer-events: none; }
@@ -3967,9 +3968,19 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 @keyframes rx-pop { from { opacity: 0; transform: scale(.4); } }
 @media (prefers-reduced-motion: reduce) { .rx-layer, .rx-bar, .rx-row .rx, .rx-under { animation: none; } #messages .holding { transform: none; } }
 
-/* Cards in the chat lean toward the pointer or finger. */
-#messages :is(.ca-card, .p5-card, .mc-inline, .pay-card) { transition: transform .28s cubic-bezier(.22,.9,.3,1); }
-#messages .tilting { transition-duration: .1s; will-change: transform; }
+/* Cards in the chat lean toward the pointer or finger. Their parts stand at different heights, light slides across, and the shadow falls the other way. */
+#messages :is(.ca-card, .p5-card, .mc-inline, .pay-card) { position: relative; transition: transform .38s cubic-bezier(.2,.9,.3,1.15), box-shadow .38s ease-out; }
+#messages :is(.ca-card, .p5-card, .mc-inline, .pay-card) > * { transition: transform .38s cubic-bezier(.2,.9,.3,1.15); }
+#messages :is(.ca-card, .p5-card, .mc-inline, .pay-card)::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s ease-out; background: radial-gradient(circle at calc(50% + var(--tx, 0) * 50%) calc(50% + var(--ty, 0) * 50%), rgba(255,255,255,.55), rgba(255,255,255,0) 58%); }
+#messages .tilting { z-index: 4; overflow: visible; transform-style: preserve-3d; transition-duration: .12s; will-change: transform; box-shadow: calc(var(--tx, 0) * -14px) calc(12px - var(--ty, 0) * 10px) 26px -6px rgba(12, 30, 48, .34); }
+#messages .tilting::after { opacity: 1; }
+[data-theme="night"] #messages .tilting::after { opacity: .16; }
+#messages .tilting > * { transform: translateZ(12px); transition-duration: .2s; }
+#messages .tilting > .ca-head { transform: translateZ(20px); transform-style: preserve-3d; }
+#messages .tilting > :is(.ca-acts, .p5-act) { transform: translateZ(14px); }
+#messages .tilting .cpic { transform: translateZ(20px); } .cpic { transition: transform .3s ease-out; }
+#messages .ca-act:first-child { border-bottom-left-radius: var(--r-s); } #messages .ca-act:last-child { border-bottom-right-radius: var(--r-s); }
+@media (prefers-reduced-motion: reduce) { #messages .tilting, #messages .tilting * { transform: none !important; } }
 
 /* Your portfolio: donut, filters, histories */
 .me-alloc { display: flex; align-items: center; gap: 20px; }
@@ -4546,3 +4557,15 @@ p.cp-use { margin: 0; }
   .tr-row:has(> .cpic) { row-gap: 0; }
 }
 @media (max-width: 350px) { .pc-open:has(> .cpic) { padding-left: 38px; } .pc-open > .cpic { --s: 28px !important; } }
+
+.ca-head > .cpic { grid-area: pic; align-self: center; }
+/* Quotes, like WhatsApp: a thick line on the left, then only the words. */
+.quote.qc, .quote-chip:not([hidden]) { position: relative; padding-left: 16px !important; border-left: 0 !important; overflow: hidden; }
+.quote.qc::before, .quote-chip::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--t-send, #087f76); }
+[data-theme="night"] :is(.quote.qc, .quote-chip)::before { background: #7fd6a0; }
+.ca-card > .quote.qc { padding-left: 16px !important; }
+.nt-att.q { border-left: 5px solid #087f76; }
+/* Closing a panel is a chevron that points where it goes. A cross only ever clears or removes something. */
+.mk-away svg { transform: rotate(-90deg); } .mk-away.down svg { transform: none; }
+@media (max-width: 640px) { .mk-away svg { transform: none; } }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-left: 6px; cursor: pointer; background: currentColor; opacity: .5; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zM8.500 7 12 10.500 15.500 7 17 8.500 13.500 12 17 15.500 15.500 17 12 13.500 8.500 17 7 15.500 10.500 12 7 8.500z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill-rule='evenodd' d='M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22zM8.500 7 12 10.500 15.500 7 17 8.500 13.500 12 17 15.500 15.500 17 12 13.500 8.500 17 7 15.500 10.500 12 7 8.500z'/%3E%3C/svg%3E") center / contain no-repeat; }
