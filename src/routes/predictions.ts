@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
-import { lead, PolyError, SPANS, TOPIC_KEYS, type PolyEvent, type Span } from "../predictions/polymarket.js";
+import { alike, lead, PolyError, SPANS, TOPIC_KEYS, type PolyEvent, type Span } from "../predictions/polymarket.js";
 import type { Predictions, Split } from "../predictions/service.js";
 import type { SocialService } from "../social/service.js";
 
@@ -27,9 +27,15 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
   /** A row in a list: the question, and the one choice worth showing. */
   const row = (e: PolyEvent, counts: Record<string, number>, splits: Record<string, Split>) => {
     const c = lead(e), one = e.choices.length === 1;
-    return { event: e.id, market: c.id, a: c.a, b: c.b, title: one ? c.question : e.title, topic: e.topic, volume: e.volumeUsd, volume24h: e.volume24hUsd, ends: e.ends ?? c.ends, choices: e.choices.length, label: c.a !== "Yes" ? c.a : one ? c.a : c.name ?? c.a, odds: c.odds, change24h: c.change24h, predicted: counts[e.id] ?? 0, split: splits[c.id] ?? null };
+    return { event: e.id, market: c.id, a: c.a, b: c.b, title: one ? c.question : e.title, topic: e.topic, volume: e.volumeUsd, volume24h: e.volume24hUsd, ends: (e.exclusive ? e.ends : null) ?? c.ends ?? e.ends, starts: e.kickoff ?? null, league: e.league ?? null, choices: e.choices.length, label: c.a !== "Yes" ? c.a : one ? c.a : c.name ?? c.a, odds: c.odds, change24h: c.change24h, predicted: counts[e.id] ?? 0, split: splits[c.id] ?? null };
   };
-  const rows = async (uid: number, p: Predictions, list: PolyEvent[]) => { const [counts, splits] = await Promise.all([p.counts(uid), p.splits(uid, null, list.map((e) => lead(e).id))]); return list.map((e) => row(e, counts, splits)); };
+  const rows = async (uid: number, p: Predictions, list: PolyEvent[]) => { const [counts, splits] = await Promise.all([p.counts(uid), p.splits(uid, null, list.map((e) => lead(e).id))]); return fold(list, list.map((e) => row(e, counts, splits))); };
+  /** The same question for another day goes under the first one, so a list isn't five Bitcoin prices in a row. */
+  const fold = <T extends object>(list: PolyEvent[], all: T[]) => {
+    const first = new Map<string, T & { more: T[] }>(), out: (T & { more: T[] })[] = [];
+    all.forEach((r, i) => { const k = alike(list[i]!), had = k && first.get(k); if (had) return void had.more.push(r); const x = { ...r, more: [] as T[] }; if (k) first.set(k, x); out.push(x); });
+    return out;
+  };
 
   app.get("/api/predictions/markets", route(async (uid, p, req, reply) => {
     const q = z.object({ sort: z.enum(["popular", "new", "ending"]).default("popular"), topic: TOPIC.optional() }).safeParse(req.query);

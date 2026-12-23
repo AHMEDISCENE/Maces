@@ -22,7 +22,7 @@ export interface Choice {
   a: string; b: string; odds: number; change24h: number | null; volumeUsd: number; ends: string | null; starts: string | null;
   status: Status; /** 1: side a was right. 0: side b. */ result: number | null; token: string; rules: string;
 }
-export interface PolyEvent { id: string; slug: string; title: string; topic: Topic | null; volumeUsd: number; volume24hUsd: number; ends: string | null; created: string | null; /** Only one choice can win. */ exclusive: boolean; choices: Choice[] }
+export interface PolyEvent { id: string; slug: string; title: string; topic: Topic | null; volumeUsd: number; volume24hUsd: number; ends: string | null; created: string | null; /** Only one choice can win. */ exclusive: boolean; /** Matches only: when it starts, and the league. */ kickoff?: string | null; league?: string | null; choices: Choice[] }
 export type Sort = "popular" | "new" | "ending";
 export const SPANS = { "24h": [1, 900], "7d": [7, 3600], "30d": [30, 14_400], all: [450, 86_400] } as const;
 export type Span = keyof typeof SPANS;
@@ -55,17 +55,25 @@ export function readEvent(e: any): PolyEvent | null {
   if (!choices.length || !title) return null;
   const exclusive = e.negRisk === true, at = new Map<string, number>(all.map((m: any) => [String(m.id), num(m.groupItemThreshold) ?? 0]));
   choices.sort((x: Choice, y: Choice) => exclusive ? y.odds - x.odds : at.get(x.id)! - at.get(y.id)!);
-  return { id: String(e.id), slug: e.slug, title, topic: ORDER.find((t) => tags.has(TOPICS[t][1])) ?? (tags.has(GEOPOLITICS) ? "politics" : (e.tags ?? []).some((t: any) => MONEY.has(t?.slug)) ? "economics" : null), volumeUsd: num(e.volume) ?? 0, volume24hUsd: num(e.volume24hr) ?? 0, ends: when(e.endDate), created: when(e.startDate ?? e.createdAt), exclusive, choices };
+  const match = all.find((m: any) => m.sportsMarketType === "moneyline"), kickoff = match ? when(match.gameStartTime ?? e.startTime) : null;
+  return { id: String(e.id), slug: e.slug, title, kickoff, league: kickoff ? text(e.series?.[0]?.title, 40).replace(/\s*20\d\d(?:[-/]\d+)?$/, "") || null : null, topic: ORDER.find((t) => tags.has(TOPICS[t][1])) ?? (tags.has(GEOPOLITICS) ? "politics" : (e.tags ?? []).some((t: any) => MONEY.has(t?.slug)) ? "economics" : null), volumeUsd: num(e.volume) ?? 0, volume24hUsd: num(e.volume24hr) ?? 0, ends: when(e.endDate), created: when(e.startDate ?? e.createdAt), exclusive, choices };
 }
 /** The choice a list shows. With one winner it's the favourite; otherwise the busiest one that isn't settled in all but name. */
-export function lead(e: PolyEvent): Choice {
-  const open = e.choices.filter((c) => c.status === "open"), from = open.length ? open : e.choices;
+export function lead(e: PolyEvent, now = Date.now()): Choice {
+  const open = e.choices.filter((c) => c.status === "open"), ahead = open.filter((c) => !c.ends || Date.parse(c.ends) > now), from = ahead.length ? ahead : open.length ? open : e.choices;
   if (e.exclusive) return from.reduce((a, b) => (b.odds > a.odds ? b : a));
   const alive = from.filter((c) => c.odds > .03 && c.odds < .97);
   return (alive.length ? alive : from).reduce((a, b) => (b.volumeUsd > a.volumeUsd ? b : a));
 }
 /** Something is still undecided: a list of markets at 99.9% is no use to anyone. */
 export const alive = (e: PolyEvent) => e.choices.some((c) => c.status === "open" && c.odds > .01 && c.odds < .99);
+/** Worth someone's time in a list: still undecided, not started or about to close, and with enough money in it for the odds to mean something. */
+export function worth(e: PolyEvent, now: number, sort: Sort = "popular"): boolean {
+  const c = lead(e, now), end = Date.parse(e.kickoff ?? c.ends ?? e.ends ?? "");
+  return c.status === "open" && c.odds >= .04 && c.odds <= .96 && !(end < now + (e.kickoff ? 0 : HOUR)) && e.volumeUsd >= (sort === "new" ? 10_000 : 25_000);
+}
+/** What a question is about without its dates and numbers, so "Bitcoin in December" and "Bitcoin in 2026" sit together. */
+export const alike = (e: PolyEvent) => e.kickoff ? null : e.title.toLowerCase().replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b(?:christmas|new year'?s?) (?:eve|day)\b|\d+(?:st|nd|rd|th)?/g, " ").replace(/\b(?:on|in|by|before|between|end|of|week|the|and)\b|[^\p{L}#]+/gu, " ").replace(/\s+/g, " ").trim() || null;
 /** Five-minute coin flips and the extra markets of a match only bury the real questions. */
 const noise = (e: PolyEvent) => /\bup or down\b/i.test(e.title) || /-more-markets$/.test(e.slug);
 
@@ -124,7 +132,7 @@ export class Polymarket {
     }, 30 * MIN);
   }
   /** One topic, or all six. Weather and the rest of what Polymarket has can still be searched for. */
-  async markets(sort: Sort, topic: Topic | null): Promise<PolyEvent[]> { return (await this.sorted(sort, topic)).filter((e) => e.topic && alive(e)); }
+  async markets(sort: Sort, topic: Topic | null): Promise<PolyEvent[]> { return (await this.sorted(sort, topic)).filter((e) => e.topic && worth(e, this.now(), sort)); }
   private async sorted(sort: Sort, topic: Topic | null): Promise<PolyEvent[]> {
     const order = sort === "popular" ? "order=volume24hr&ascending=false" : sort === "new" ? "order=startDate&ascending=false&volume_min=5000" : `order=endDate&ascending=true&volume_min=5000&end_date_min=${new Date(this.now()).toISOString()}`;
     const plain = this.keep(`l|${sort}|${topic}`, 3 * MIN, () => this.events(`limit=${topic ? 50 : 100}&exclude_tag_id=${GAMES}&${order}${topic ? "&tag_id=" + TOPICS[topic][1] : ""}`), 30 * MIN);
@@ -136,7 +144,7 @@ export class Polymarket {
   /** The busiest open markets of every topic. Messages are compared with this here, so nothing anyone writes leaves Maces. */
   index(): Promise<PolyEvent[]> {
     return this.keep("index", 15 * MIN, async () => {
-      const parts = await Promise.all(TOPIC_KEYS.map((t) => this.markets("popular", t).catch(() => [] as PolyEvent[])));
+      const parts = await Promise.all(TOPIC_KEYS.map((t) => this.sorted("popular", t).then((l) => l.filter((e) => e.topic && alive(e))).catch(() => [] as PolyEvent[])));
       const all = new Map(parts.flat().map((e) => [e.id, e]));
       if (!all.size) throw new PolyError("Polymarket didn't answer. Try again in a moment.");
       return [...all.values()];
@@ -146,8 +154,8 @@ export class Polymarket {
   search(q: string): Promise<PolyEvent[]> {
     const k = q.trim().toLowerCase().slice(0, 80);
     return this.keep("s|" + k, 2 * MIN, async () => {
-      const d = await this.gamma(`/public-search?q=${encodeURIComponent(k)}&events_status=active&keep_closed_markets=0&limit_per_type=12`);
-      return this.read(d?.events);
+      const d = await this.gamma(`/public-search?q=${encodeURIComponent(k)}&events_status=active&keep_closed_markets=0&limit_per_type=25`), now = this.now();
+      return this.read(d?.events).filter((e) => alive(e) && !(Date.parse(e.kickoff ?? lead(e, now).ends ?? "") < now));
     });
   }
   event(id: string): Promise<PolyEvent | null> {

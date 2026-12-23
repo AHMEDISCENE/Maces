@@ -4213,7 +4213,8 @@ function bigCard(cls, title, sub, fill, action) {
   if (innerWidth > 640 && r && r.width > 0) {
     const swap = bigGone && performance.now() - bigGone.at < 60; if (swap) bigGone.layer.remove();
     const layer = el("div", { class: "xc-layer" + (swap ? " swap" : "") }, el("div", { class: "xc-scrim", onclick: closeBig }), card);
-    const place = () => { const q = panel.getBoundingClientRect(); Object.assign(layer.style, { left: q.left + "px", top: q.top + "px", width: q.width + "px", height: q.height + "px" }); };
+    if (TERM.open) layer.classList.add("full");
+    const place = () => { const q = TERM.open ? { left: 0, top: 0, width: innerWidth, height: innerHeight } : panel.getBoundingClientRect(); Object.assign(layer.style, { left: q.left + "px", top: q.top + "px", width: q.width + "px", height: q.height + "px" }); };
     place(); document.body.append(layer); if (!swap) growFrom(card);
     const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); closeBig(); } };
     const onSize = () => (innerWidth <= 640 ? closeBig() : place());
@@ -4681,6 +4682,7 @@ async function loadPerpTable() {
   const draw = () => {
     if (!ok()) return;
     const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0;
+    if (narrowTerm.matches && rows.length) { T.wrap.replaceChildren(el("div", { class: "tm-scroll tm-list p5-list" }, ...rows.slice(0, EXP.shown).map(perpItem), moreRows(rows.length, draw))); T.wrap.firstChild.scrollTop = top; return; }
     T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t p5-t" }, el("thead", {}, el("tr", {}, th("Coin", 1), th("Price"), th("24h"), th("Funding"), th("Open interest"), th("24h volume"), th("Your chats"), th(""))), el("tbody", {}, ...rows.slice(0, EXP.shown).map(row))), moreRows(rows.length, draw))
       : el("p", { class: "muted tm-empty", text: q ? termNone() : NO_PERP_CALLS }));
     const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
@@ -4859,7 +4861,7 @@ async function openHlPositions() {
 
 // ---- Prediction markets: public odds from Polymarket, and a record of what people here said ----
 // A prediction is only ever made by tapping Predict. It can't be edited or deleted, and Maces can't place a bet.
-const PM = { prefs: { shown: true, suggest: true, hidden: [] }, chat: null, cards: [], tab: "popular", topic: "", span: "30d", lists: {}, sparks: {} };
+const PM = { more: new Set(), prefs: { shown: true, suggest: true, hidden: [] }, chat: null, cards: [], tab: "popular", topic: "", span: "30d", lists: {}, sparks: {} };
 const PM_TOPICS = { crypto: "Crypto", sports: "Sports", politics: "Politics", tech: "Technology", economics: "Economics", entertainment: "Entertainment" };
 const PM_TABS = [["popular", "Popular"], ["mine", "Your chats"], ["new", "New"], ["ending", "Ending soon"]];
 const predsOn = () => !!S.me?.predictions && PM.prefs.shown;
@@ -4928,13 +4930,37 @@ function sharePost(title, text, back, only) {
 }
 
 // 1. Predictions in Market.
-const pmMeta = (m) => [PM_TOPICS[m.topic], `${money(m.volume)} traded`, m.result != null ? "decided" : m.choices > 1 ? `${m.choices} choices` : `ends ${pmDay(m.ends)}`].filter(Boolean).join(" · ");
+const pmMeta = (m, under) => [(m.league || PM_TOPICS[m.topic]) === under ? "" : m.league || PM_TOPICS[m.topic], m.result != null ? "decided" : pmWhen(m), `${money(m.volume)} traded`, m.choices > 1 && m.result == null ? `${m.choices} choices` : ""].filter(Boolean).join(" · ");
 const pmLabel = (m) => m.result === .5 ? "No clear answer" : m.result != null ? "Decided" : m.label ?? m.a;
 const pmFig = (m) => m.result != null ? (m.result === .5 ? "50/50" : pmShort(m.result ? m.a : m.b, 12)) : odd(m.odds);
 const pmGo = (m) => openPred(m.event, { market: m.choices ? null : m.market });
-const predItem = (m) => el("button", { type: "button", class: "p6-row", "aria-label": `${m.title} ${pmLabel(m)} ${pmFig(m)}`, onclick: () => pmGo(m) },
-  el("span", {}, el("b", { text: m.title }), el("small", { text: pmMeta(m) }), m.predicted ? el("small", { class: "p5-said", text: `${nOf(m.predicted, "prediction")} in your chats` }) : ""),
+const predItem = (m, under) => el("button", { type: "button", class: "p6-row", "aria-label": `${m.title} ${pmLabel(m)} ${pmFig(m)}`, onclick: () => pmGo(m) },
+  el("span", {}, el("b", { text: m.title }), el("small", { text: pmMeta(m, under) }), m.predicted ? el("small", { class: "p5-said", text: `${nOf(m.predicted, "prediction")} in your chats` }) : ""),
   el("span", {}, el("b", { text: pmFig(m) }), el("small", { text: pmShort(pmLabel(m), 26) }), m.change24h == null || m.result != null ? "" : el("small", { class: "p6-ch", text: `${points(m.change24h)} 24h` })));
+/** When a match starts, or how long is left. */
+function pmWhen(m) {
+  const d = new Date(m.starts || m.ends || NaN), left = d - Date.now(); if (isNaN(d)) return "no end date";
+  if (m.starts) { const day = (x) => new Date(x).toDateString(), n = Date.now(); return left < 0 ? "playing now" : `${day(d) === day(n) ? "today" : day(d) === day(n + 86400e3) ? "tomorrow" : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`; }
+  return left < 0 ? `ended ${pmDay(m.ends)}` : left < 3600e3 ? "ends within the hour" : left < 86400e3 ? `ends in ${Math.floor(left / 3600e3)}h` : `ends ${pmDay(m.ends)}`;
+}
+/** A list in groups: by topic under Popular, by league under Sports, by day under Ending soon. */
+function predGroups(rows, redraw, q) {
+  const soon = (m) => { const h = (new Date(m.starts || m.ends) - Date.now()) / 36e5; return h < 24 ? "Next 24 hours" : h < 168 ? "This week" : "Later"; };
+  const by = q || PM.tab === "new" || PM.tab === "mine" ? null : PM.tab === "ending" ? soon : !PM.topic ? (m) => m.topic : PM.topic === "sports" ? (m) => m.league || "More sports" : null;
+  const out = [], put = (m) => { out.push({ m }); if (!m.more?.length) return; const on = PM.more.has(m.market); if (on) out.push(...m.more.map((x) => ({ m: x, sub: true }))); out.push({ m, like: on ? "Show fewer" : `${m.more.length} more like this` }); };
+  if (!by) { rows.forEach(put); return out; }
+  const g = new Map(); for (const m of rows) { const k = by(m); if (!g.has(k)) g.set(k, []); g.get(k).push(m); }
+  const byTopic = PM.tab === "popular" && !PM.topic;
+  for (const [k, list] of g) { out.push({ head: byTopic ? PM_TOPICS[k] : k, all: byTopic && list.length > 5 ? () => { PM.topic = k; redraw(); } : null }); (byTopic ? list.slice(0, 5) : list).forEach(put); }
+  return out;
+}
+const pmHead = (x) => [el("b", { text: x.head }), x.all ? el("button", { type: "button", class: "link small", "aria-label": `See all ${x.head}`, onclick: x.all }, "See all") : ""];
+const pmMore = (x, draw) => el("button", { type: "button", class: "link small p6-like", "aria-expanded": String(PM.more.has(x.m.market)), onclick: () => { PM.more.has(x.m.market) ? PM.more.delete(x.m.market) : PM.more.add(x.m.market); draw(); } }, x.like);
+/** The same list in rows, for the side panel and for phones. */
+function predListOf(rows, redraw, draw, q) {
+  const all = predGroups(rows, redraw, q); let under = "";
+  return [...all.slice(0, EXP.shown).map((x) => { if (x.head) { under = x.head; return el("div", { class: "p6-sec" }, ...pmHead(x)); } if (x.like) return pmMore(x, draw); const r = predItem(x.m, under); if (x.sub) r.classList.add("sub"); return r; }), moreRows(all.length, draw)];
+}
 async function predRows(fresh) {
   const k = PM.tab + "|" + PM.topic, had = PM.lists[k];
   if (!fresh && had && Date.now() - had.at < 60_000) return had.rows;
@@ -4950,7 +4976,7 @@ async function drawPredList(pane) {
   const redraw = () => { pane.textContent = ""; drawPredList(pane); }, list = el("div", { class: "p6-list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
   pane.append(predTabs(redraw), el("div", { class: "p6-ctl" }, predSource(), predTopics(redraw), wide.matches ? compactSwitch(true, () => { closeDrawer(); openTerminal(); }) : ""), list);
   let rows; const live = () => list.isConnected && !$("drawer").hidden;
-  const draw = () => list.replaceChildren(...(rows.length ? rows.slice(0, EXP.shown).map(predItem) : [el("p", { class: "muted", text: predEmpty() })]), moreRows(rows.length, draw), el("p", { class: "drawer-foot", text: "Predictions here use no money. Odds from Polymarket." }));
+  const draw = () => list.replaceChildren(...(rows.length ? predListOf(rows, redraw, draw) : [el("p", { class: "muted", text: predEmpty() })]), el("p", { class: "drawer-foot", text: "Predictions here use no money. Odds from Polymarket." }));
   try { rows = await predRows(); if (live()) draw(); }
   catch (e) { if (live()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); return; }
   clearTimeout(EXP.live);
@@ -4963,19 +4989,20 @@ async function loadPredTable() {
   if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(exploreSkeleton());
   let rows; try { rows = TERM.q ? (await api("GET", "/api/predictions/search?q=" + encodeURIComponent(TERM.q))).markets : await predRows(TERM.at && Date.now() - TERM.at > 55_000); if (!ok()) return; TERM.at = Date.now(); TERM.failed = false; }
   catch (e) { if (!ok()) return; TERM.failed = true; drawLive(); if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadPredTable })); return; }
-  drawLive();
+  drawLive(); const regroup = () => { EXP.shown = 40; drawCtrl(); loadTerm(); };
   const th = (t, l) => el("th", { scope: "col", class: "p6-th" + (l ? " l" : "") }, t), judge = S.me?.judge;
-  const row = (m) => { const s = m.split, spark = el("td", { class: "p6-sp", "data-m": m.market }); pmSpark(spark, PM.sparks[m.market]);
+  const row = (m, sub) => { const s = m.split, spark = el("td", { class: "p6-sp", "data-m": m.market }); pmSpark(spark, PM.sparks[m.market]);
     const share = s ? (s.a >= s.b ? [s.a / s.people, m.a] : [s.b / s.people, m.b]) : null, one = !(m.choices > 1) && m.result == null;
-    return el("tr", {}, el("td", { class: "p6-tq" }, el("button", { type: "button", class: "tm-tok", onclick: () => pmGo(m) }, el("b", { text: m.title })), el("div", { class: "muted small", text: [PM_TOPICS[m.topic], m.choices > 1 ? `${m.choices} choices` : ""].filter(Boolean).join(" · ") })),
-      el("td", {}, el("b", { class: "p6-od", text: pmFig(m) }), el("div", { class: "muted small", text: pmShort(pmLabel(m)) })), el("td", { text: m.change24h == null ? "—" : points(m.change24h) }), spark, el("td", { text: money(m.volume) }), el("td", { text: pmDay(m.ends) }),
+    return el("tr", { class: sub ? "sub" : null }, el("td", { class: "p6-tq" }, el("button", { type: "button", class: "tm-tok", onclick: () => pmGo(m) }, el("b", { text: m.title })), el("div", { class: "muted small", text: [m.league || PM_TOPICS[m.topic], m.choices > 1 ? `${m.choices} choices` : ""].filter(Boolean).join(" · ") })),
+      el("td", {}, el("b", { class: "p6-od", text: pmFig(m) }), el("div", { class: "muted small", text: pmShort(pmLabel(m)) })), el("td", { text: m.change24h == null ? "—" : points(m.change24h) }), spark, el("td", { text: money(m.volume) }), el("td", { text: pmWhen(m).replace(/^ends (?!within)/, "") }),
       el("td", { class: "p6-tg" }, s ? [el("div", { class: "small", text: `${Math.round(share[0] * 100)}% ${pmShort(m.choices > 1 ? `${share[1]} on ${m.label}` : share[1], 26)} · ${s.people} ${s.people === 1 ? "person" : "people"}` }), pmBar(share[0], share[1], "the rest")] : el("span", { class: "muted small", text: m.predicted ? nOf(m.predicted, "prediction") : "Nobody yet" })),
       el("td", {}, one && !judge ? el("span", { class: "p6-two" }, ...["a", "b"].map((k) => el("button", { type: "button", class: "btn small", onclick: () => openPredict({ event: m.event, market: m.market, side: k }) }, `Predict ${pmShort(m[k], 12)}`))) : el("button", { type: "button", class: "btn small", onclick: () => pmGo(m) }, m.choices > 1 ? "See choices" : "View")));
   };
   const draw = () => {
     if (!ok()) return;
-    const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0, shown = rows.slice(0, EXP.shown);
-    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("Ends"), th("Your chats", 1), th(""))), el("tbody", {}, ...shown.map(row))), moreRows(rows.length, draw)) : el("p", { class: "muted tm-empty", text: TERM.q ? termNone() : predEmpty() }));
+    const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0, all = predGroups(rows, regroup, TERM.q), entries = all.slice(0, EXP.shown), shown = entries.filter((x) => x.m && !x.like).map((x) => x.m);
+    if (narrowTerm.matches && rows.length) { T.wrap.replaceChildren(el("div", { class: "tm-scroll tm-list p6-list" }, ...predListOf(rows, regroup, draw, TERM.q))); T.wrap.firstChild.scrollTop = top; return; }
+    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("When"), th("Your chats", 1), th(""))), el("tbody", {}, ...entries.map((x) => x.head ? el("tr", { class: "p6-tsec" }, el("th", { colspan: "8", scope: "colgroup" }, el("div", { class: "p6-sec" }, ...pmHead(x)))) : x.like ? el("tr", { class: "p6-tlike" }, el("td", { colspan: "8" }, pmMore(x, draw))) : row(x.m, x.sub)))), moreRows(all.length, draw)) : el("p", { class: "muted tm-empty", text: TERM.q ? termNone() : predEmpty() }));
     const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
     const need = PM.tab === "mine" && !TERM.q ? [] : shown.map((m) => m.market).filter((m) => !PM.sparks[m]);
     for (let i = 0; i < need.length; i += 20) { const part = need.slice(i, i + 20); api("GET", "/api/predictions/sparks?m=" + part.join(",")).then((r) => { Object.assign(PM.sparks, r.sparks); if (ok()) for (const td of T.wrap.querySelectorAll(".p6-sp")) if (part.includes(td.dataset.m)) pmSpark(td, PM.sparks[td.dataset.m]); }).catch(() => {}); }
@@ -5025,11 +5052,12 @@ function predOne(body, e, c, said, chat, sub) {
   load();
 }
 function predChoices(body, e, chat, sub) {
-  let shown = 6; const all = e.choices.filter((c) => c.status === "open").concat(e.choices.filter((c) => c.status !== "open")), box = el("div", { class: "p6-box p6-ch-l" }), more = el("button", { type: "button", class: "link small", onclick: () => { shown += 10; draw(); } });
+  const open = e.choices.filter((c) => c.status === "open"), real = open.filter((c) => c.odds > .03 && c.odds < .97), rest = open.filter((c) => !real.includes(c)), all = [...real, ...rest, ...e.choices.filter((c) => c.status !== "open")];
+  let shown = Math.min(8, real.length || 4); const box = el("div", { class: "p6-box p6-ch-l" }), more = el("button", { type: "button", class: "link small", onclick: () => { shown += 10; draw(); } });
   cpHead(body, e.title, sub);
   const draw = () => { box.replaceChildren(...all.slice(0, shown).map((c) => el("button", { type: "button", class: "p6-row", onclick: () => openPred(e.id, { chat, market: c.id }) }, el("span", {}, el("b", { text: c.name || (c.a !== "Yes" ? `${c.a} or ${c.b}` : c.question) }), c.result != null ? "" : pmBar(c.odds, c.a, c.b), c.split ? el("small", { class: "p5-said", text: `${nOf(c.split.people, "prediction")} in ${chat ? "this chat" : "your chats"}` }) : ""),
     el("span", {}, el("b", { text: pmFig(c) }), el("small", { class: "p6-ch", text: c.result != null ? "Decided" : c.status !== "open" ? "Being checked" : c.change24h == null ? "" : `${points(c.change24h)} 24h` })))));
-    more.hidden = shown >= all.length; more.textContent = `Show ${Math.min(10, all.length - shown)} more`; };
+    more.hidden = shown >= all.length; more.textContent = shown >= real.length && rest.length ? `Show ${Math.min(10, all.length - shown)} that are nearly decided` : `Show ${Math.min(10, all.length - shown)} more`; };
   draw();
   body.replaceChildren(cpNote("Each one is its own Yes or No. Tap one to see its chart or predict."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
     cpFoot(el("a", { class: "btn primary", href: e.url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13)), S.me?.judge ? "" : cpBtn("Share", () => sharePost(e.title, `${e.title}\n${all.slice(0, 3).map((c) => `${c.name || c.a} ${odd(c.odds)}`).join(", ")} on Polymarket\n${e.url}`, () => openPred(e.id, { chat })))));
@@ -6544,7 +6572,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     try {
       const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !focus && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
       // Predictions come after the coins, or first when that's the tab you searched from. They never hold the coins up.
-      const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map(predItem), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
+      const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map((m) => predItem(m)), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
       const predsFirst = EXP.view === "preds"; if (predsFirst) results.prepend(preds);
       const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : "")), wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
       if (mine !== asked) return;

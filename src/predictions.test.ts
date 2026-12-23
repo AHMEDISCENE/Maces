@@ -8,7 +8,7 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { marketLink, matchMessage } from "./predictions/match.js";
-import { lead, Polymarket, readChoice, readEvent, type PolyEvent } from "./predictions/polymarket.js";
+import { alike, lead, Polymarket, readChoice, readEvent, worth, type PolyEvent } from "./predictions/polymarket.js";
 import { Predictions } from "./predictions/service.js";
 import { WalletSync } from "./trades/sync.js";
 
@@ -25,6 +25,31 @@ const RAW = [
   ev("Thunder vs. Pelicans", [mk("Thunder vs. Pelicans", { outcomes: '["Thunder","Pelicans"]', sportsMarketType: "moneyline", endDate: "2026-06-11T01:00:00Z" }), mk("Spread: Thunder (-1.5)", { outcomes: '["Thunder","Pelicans"]', sportsMarketType: "spreads" })], { tags: [{ id: "1" }] }),
 ];
 const EVENTS = RAW.map(readEvent) as PolyEvent[], match = (t: string) => { const m = matchMessage(t, EVENTS, NOW); return m ? m.choice?.question ?? m.event.title : null; };
+
+describe("what a list shows", () => {
+  const now = +NOW, one = (o: object, e: object = {}) => readEvent(ev("Will it rain?", [mk("Will it rain?", o)], e))!;
+  it("leaves out what is decided, finished, about to close or barely traded", () => {
+    expect(worth(one({}), now)).toBe(true);
+    expect(worth(one({ outcomePrices: '["0.985","0.015"]' }), now)).toBe(false);
+    expect(worth(one({ endDate: "2026-06-10T04:59:00Z" }), now)).toBe(false);
+    expect(worth(one({ endDate: "2026-06-10T12:20:00Z" }), now)).toBe(false);
+    expect(worth(one({}, { volume: 6_500 }), now)).toBe(false);
+    expect(worth(one({}, { volume: 12_000 }), now, "new")).toBe(true);
+  });
+  it("shows a match until it starts, with its league", () => {
+    const game = (gameStartTime: string) => readEvent(ev("A vs. B", [mk("A vs. B", { outcomes: '["A","B"]', sportsMarketType: "moneyline", gameStartTime })], { series: [{ title: "NBA 2026" }], tags: [{ id: "1" }] }))!;
+    expect(worth(game("2026-06-10 12:30:00+00"), now)).toBe(true);
+    expect(worth(game("2026-06-10 11:30:00+00"), now)).toBe(false);
+    expect(game("2026-06-10 12:30:00+00").league).toBe("NBA");
+    expect(alike(game("2026-06-10 12:30:00+00"))).toBeNull();
+  });
+  it("puts the same question for other days together, and no others", () => {
+    const k = (t: string) => alike({ ...one({}), title: t });
+    expect(new Set(["What price will Bitcoin hit in 2026?", "What price will Bitcoin hit in December?", "What price will Bitcoin hit December 21-27?", "What price will Bitcoin hit on December 23?"].map(k)).size).toBe(1);
+    expect(k("What price will Ethereum hit in 2026?")).not.toBe(k("What price will Bitcoin hit in 2026?"));
+    expect(k("Democratic Presidential Nominee 2028")).not.toBe(k("Republican Presidential Nominee 2028"));
+  });
+});
 
 describe("reading Polymarket", () => {
   it("knows open, being checked, disputed, decided and split apart", () => {
