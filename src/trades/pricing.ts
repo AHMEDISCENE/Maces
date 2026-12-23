@@ -56,7 +56,7 @@ export async function priceSwap(cg: CoinGecko, swap: OnchainSwap): Promise<SwapP
       soldUsd: (s.side === "sold" ? known : other).toString(),
       boughtUsd: (s.side === "sold" ? other : known).toString(),
       volumeUsd: volume.toDecimalPlaces(6).toString(),
-      note: `Priced by Maces from the on-chain amounts, valued at the ${minute} UTC price in the ${ref.label} (CoinGecko)`,
+      note: `Priced by Maces from the on-chain amounts, valued at the ${minute} UTC price ${candle.source ? `from ${candle.source}` : `in the ${ref.label} (CoinGecko)`}`,
     };
   }
   return null;

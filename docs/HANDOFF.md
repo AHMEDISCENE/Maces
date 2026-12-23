@@ -51,6 +51,11 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- CoinGecko is optional (23 Dec 2026). `FreeMarket` (`src/market/free.ts`) extends `CoinGecko` and answers every method in the same shape from Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal and Solana RPC. `MarketSource` (`src/market/source.ts`) uses the paid key first and moves to free per call; a refused key, a spent plan or five failures in a row rest CoinGecko for ten minutes. `MARKET_SOURCE=free` forces the free path. New market calls must be added to all three classes.
+  - Credits: never write "Data by CoinGecko" in new code. Server: `credit()`; app: `credit` and `dataSrc()`.
+  - Unknown stays unknown: `sellBlock` says "no" only when GoPlus answered every field.
+  - GeckoTerminal allows only a few calls a minute, so Explore lists are saved in `market_cache`, and a chain that is late is named by `missingNote`.
+  - Trades need Helius on the free path (`WalletSync.history`). Without its key, new swaps are not found.
 - Multichain, one market: Explore and Market search cover every chain switched on in Settings, "All chains" by default, with one chain filter (`chainMenu`). CoinGecko's megafilter takes all networks in one call (`src/market/networks.ts` maps names and well-known contracts). `/api/market/search` stays Solana-only unless `chains` is sent: swap, pay, pin and alert pickers must never send it. Coins elsewhere open the same Market page (`?net=`), read-only, with GoPlus and CoinGecko checks. One caller ranking (`SCORED` in `src/calls/service.ts`), and a viewer's chain settings never change a score. Migration 046 keeps the caller on `evm_calls`. The separate EVM search, EVM callers and "Solana only" are gone. Tested with sample data; live CoinGecko answers for Ethereum, Base and BNB Chain not yet seen.
 
 - Migration 045 adds separate EVM calls, sampled quotes, preferences and one-time alerts. DEX Screener receives public contracts and searches, GoPlus receives contracts on risk lookup. Set MACES_MULTICHAIN=0 and restart to pause. No EVM execution. Validate native reply delivery on linked test accounts before relying on it.

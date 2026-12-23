@@ -86,12 +86,37 @@ export class WalletSync extends EventEmitter {
       cursor = res.meta?.next_cursor ?? undefined;
       if (!cursor || res.data.length === 0) break;
     }
+    if (!this.cg.listsTrades) fresh.push(...(await this.readRecent(w)));
     return fresh;
+  }
+
+  /** The wallet's history API, set at start when there is a key. */
+  history: HeliusApi | null = null;
+  /** With no trade list to ask, new swaps are read from the wallet's latest transactions. */
+  private async readRecent(w: WalletRef): Promise<CgTrade[]> {
+    if (!this.history) return [];
+    const { rows } = await this.db.query<{ last: Date | null }>("SELECT max(block_time) AS last FROM trades WHERE wallet_id = $1", [w.id]);
+    const since = Math.max(rows[0]?.last ? rows[0].last.getTime() - 600_000 : 0, Date.now() - 7 * 86400_000) / 1000;
+    const out: CgTrade[] = [];
+    try {
+      for (const tx of await this.history.transactions(w.address)) {
+        if (Number(tx?.timestamp) < since) break;
+        const t = await this.recordOnchainSwap(w, tx);
+        if (t) out.push(t);
+      }
+    } catch (err) { this.log.warn({ err: String(err), walletId: w.id }, "recent transactions unavailable"); }
+    return out;
   }
 
   /** Balances and PnL, stored raw so every number can be traced back to CoinGecko. */
   async refreshSnapshots(w: WalletRef): Promise<void> {
     const [balances, pnl] = await Promise.all([this.cg.walletBalances(w.address, w.network), this.cg.walletPnl(w.address, w.network)]);
+    // The free sources have no P&L of their own. Entry prices CoinGecko worked out earlier are kept,
+    // for coins bought before Maces started recording this wallet's swaps.
+    if (pnl.data.attributes.source === "free") {
+      const { rows } = await this.db.query<{ payload: any }>("SELECT payload FROM wallet_snapshots WHERE wallet_id = $1 AND kind = 'pnl' ORDER BY fetched_at DESC LIMIT 1", [w.id]);
+      pnl.data.attributes.token_stats = rows[0]?.payload?.data?.attributes?.token_stats ?? [];
+    }
     await this.db.query("INSERT INTO wallet_snapshots (wallet_id, kind, payload) VALUES ($1, 'balances', $2), ($1, 'pnl', $3)", [
       w.id,
       JSON.stringify(balances),
@@ -221,7 +246,10 @@ export class WalletSync extends EventEmitter {
        FROM trades WHERE wallet_id = $1 ORDER BY block_time`,
       [w.id],
     );
-    return mergeStats(cgStats, statsFromTrades(own.rows, w.network)).filter((t) => !ex.has(t.address));
+    const mine = statsFromTrades(own.rows, w.network);
+    // Kept from an earlier day, CoinGecko's numbers only fill in what Maces' own record is missing.
+    const old = pnlPayload?.data?.attributes?.source === "free";
+    return (old ? mergeStats(mine, cgStats) : mergeStats(cgStats, mine)).filter((t) => !ex.has(t.address));
   }
 
   /** Full refresh: trades, then balances, PnL and risk. */
@@ -345,7 +373,8 @@ export class WalletSync extends EventEmitter {
         const lookFor = batch.items.filter((i) => !i.tx || needsTradePoll(i.tx, w.address));
         const signatures = lookFor.map((i) => i.signature);
         let fresh: CgTrade[] = [];
-        if (lookFor.length) {
+        // With no trade list to wait for, the swap is read from the transaction straight away.
+        if (lookFor.length && this.cg.listsTrades) {
           for (const delay of TX_POLL_DELAYS_MS) {
             await this.sleep(delay);
             fresh = fresh.concat(await this.syncTrades(w));

@@ -1,3 +1,4 @@
+import { credit } from "../market/credit.js";
 import { Decimal } from "decimal.js";
 import type { Level } from "../risk/rules.js";
 
@@ -56,7 +57,7 @@ export function priceMoveMessage(a: { symbol: string; pct: Decimal; from: string
   return [
     `Maces alert: ${a.symbol} is ${dir} ${a.pct.abs().toFixed(1)}% in ${since(a.since, a.now)} (${fmtPrice(a.from)} → ${fmtPrice(a.to)}).`,
     `You hold ${new Decimal(a.amount).toSignificantDigits(6).toString()} ${a.symbol}, now about ${fmtUsd(value)}.`,
-    "Data by CoinGecko. Not financial advice.",
+    credit() + ". Not financial advice.",
   ].join("\n");
 }
 
@@ -64,6 +65,6 @@ export function riskWorseMessage(a: { symbol: string; from: Level; to: Level; re
   return [
     `Maces alert: ${a.symbol} risk went from ${LABEL[a.from]} to ${LABEL[a.to]}.`,
     a.reasons.length ? `Why: ${a.reasons.slice(0, 3).join("; ")}.` : "",
-    "Risk thresholds are Maces' own rules, facts from CoinGecko. Not financial advice.",
+    "Risk thresholds are Maces' own rules, facts from " + credit().replace("Data by ", "") + ". Not financial advice.",
   ].filter(Boolean).join("\n");
 }

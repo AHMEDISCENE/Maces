@@ -20,12 +20,13 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
     cg.get("top_holders", path + "/top_holders", { holders: 10 }).then(r => owners.parse(r).data.attributes.holders).catch(() => null),
     creator.catch(() => null),
   ]);
-  let dev = jupiter;
+  let dev = jupiter, savedBy = "CoinGecko";
   if (!dev && db) {
-    const result = await db.query<{ developer: string | null }>(
-      `SELECT payload->>'developer_address' AS developer FROM risk_snapshots
+    const result = await db.query<{ developer: string | null; source: string | null }>(
+      `SELECT payload->>'developer_address' AS developer, payload->>'source' AS source FROM risk_snapshots
        WHERE network='solana' AND token_address=$1 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [mint]);
     dev = wallet.safeParse(result.rows[0]?.developer).data ?? null;
+    if (dev && result.rows[0]?.source === "free") savedBy = "Jupiter";
   }
   const ranks = new Map(top?.filter(h => h.rank <= 10).map(h => [h.address, h.rank]));
   const prior = new Map<string, { at: number; rank: number }[]>();
@@ -66,6 +67,6 @@ export async function recentSales(cg: CoinGecko, mint: string, creator: Promise<
   // Count distinct matching sellers within a minute, without inferring coordination.
   const clustered = matches.reduce((max, m) => Math.max(max, new Set(matches
     .filter(other => other.at >= m.at && other.at < m.at + 60000).map(other => other.seller)).size), 0);
-  return { sellersInMinute: clustered, developer: dev, developerSource: jupiter ? "Jupiter" : dev ? "CoinGecko" : null, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
+  return { sellersInMinute: clustered, developer: dev, developerSource: jupiter ? "Jupiter" : dev ? savedBy : null, holders: [...ranks.keys()], sampledAt: now, tradeCount: recent.length, sales: seen.size, sellers: sellers.size,
     developerKnown: !!dev, holdersKnown: ranks.size > 0, matches: matches.sort((a,b) => b.at - a.at).map(({ seller, ...match }) => match) };
 }

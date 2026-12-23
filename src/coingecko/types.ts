@@ -87,6 +87,8 @@ export interface CgPnlResponse {
       total_realized_pnl_usd: string | null;
       total_unrealized_pnl_usd: string | null;
       token_stats: CgPnlTokenStat[];
+      /** "free" when CoinGecko was not asked: the stats, if any, are kept from an earlier day. */
+      source?: "free";
     };
   };
 }
@@ -108,6 +110,8 @@ export interface CgTokenInfo {
   freeze_authority: TriState | null;
   is_honeypot: TriState | boolean | null;
   developer_address?: string | null;
+  /** "free" when the facts came from the free sources (GoPlus, Jupiter). */
+  source?: "free";
 }
 
 export interface CgTokenInfoResponse {

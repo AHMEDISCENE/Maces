@@ -1,3 +1,4 @@
+import { credit } from "../market/credit.js";
 import { NETWORKS } from "../market/networks.js";
 import { pushTo } from "../lib/push.js";
 import { picFor } from "../lib/pics.js";
@@ -488,7 +489,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       sharingCount: rows.filter((r) => r.visible && !r.isYou).length + (rows.find((r) => r.isYou) ? 1 : 0),
       needsSharingDecision: await sharing.needsPrompt(uid, convo.id),
       members: rows,
-      attribution: "Data by CoinGecko",
+      attribution: credit(),
     };
   });
 
@@ -529,7 +530,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     // Their open perps, if any: market, side, leverage and percent, never dollars. Waits 3 seconds at most.
     const addrs = (wallets ?? []).filter((w) => w.network === "solana").map((w) => w.address);
     const perps = await Promise.race([perpsSummary(ctx.perps ?? null, addrs), new Promise<[]>((r) => setTimeout(() => r([]), 3000).unref?.())]);
-    return { ...portfolio, perps, attribution: "Data by CoinGecko" };
+    return { ...portfolio, perps, attribution: credit() };
   });
 
   // Your own portfolio for the general Overview (not tied to a chat). Only you see this.
@@ -537,14 +538,14 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const portfolio = await sharing.myPortfolio(uid);
-    return { portfolio, attribution: "Data by CoinGecko" };
+    return { portfolio, attribution: credit() };
   });
 
   // General Overview: your live calls in every chat you follow, each tagged with its chat.
   app.get("/api/me/calls", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    if (!ctx.calls) return { calls: [], attribution: credit() };
     const mine = await ctx.calls.forCaller(uid);
     const byConvo = new Map<number, CallRow[]>();
     for (const c of mine) byConvo.set(c.conversationId, [...(byConvo.get(c.conversationId) ?? []), c]);
@@ -552,7 +553,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const out = [];
     for (const [cid, calls] of byConvo) for (const c of await shapeCalls(uid, cid, calls)) out.push({ ...c, chat: { id: cid, title: titles.get(cid) ?? "Chat" } });
     out.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
-    return { calls: out, attribution: "Data by CoinGecko" };
+    return { calls: out, attribution: credit() };
   });
 
   // Call history in every chat you follow: yours, ones you took, or friends', live and ended, by date.
@@ -562,7 +563,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
     const q = z.object({ who: z.enum(["all", "mine", "taken", "friends"]).default("all"), from: day.optional(), to: day.optional() }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "Bad filter" });
-    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    if (!ctx.calls) return { calls: [], attribution: credit() };
     const span = { who: q.data.who, from: q.data.from ? new Date(q.data.from + "T00:00:00Z") : null, to: q.data.to ? new Date(q.data.to + "T23:59:59Z") : null };
     const [rows, evm] = await Promise.all([ctx.calls.history(uid, span), ctx.calls.evmHistory(uid, span)]);
     const byConvo = new Map<number, CallRow[]>();
@@ -571,7 +572,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const out: ({ calledAt: Date } & Record<string, unknown>)[] = evm.map(({ conversationId, ...c }) => ({ ...c, chat: { id: conversationId, title: titles.get(conversationId) ?? "Chat" } }));
     for (const [cid, calls] of byConvo) for (const c of await shapeCalls(uid, cid, calls)) out.push({ ...c, chat: { id: cid, title: titles.get(cid) ?? "Chat" } });
     out.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
-    return { calls: out, attribution: "Data by CoinGecko" };
+    return { calls: out, attribution: credit() };
   });
 
   // General Overview: your call record over 30 days, in total and per chat.
@@ -581,7 +582,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!ctx.calls) return { total: null, byChat: [], days: 30 };
     const r = await ctx.calls.myRecord(uid, 30);
     const titles = await chatTitles(uid, r.byChat.map((x) => x.conversationId));
-    return { total: r.total, byChat: r.byChat.map((x) => ({ ...x, title: titles.get(x.conversationId) ?? "Chat" })), days: 30, attribution: "Data by CoinGecko" };
+    return { total: r.total, byChat: r.byChat.map((x) => ({ ...x, title: titles.get(x.conversationId) ?? "Chat" })), days: 30, attribution: credit() };
   });
 
   /** Chat names as the viewer sees them: the group title, or the other person's saved name. */
@@ -611,7 +612,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     // One ranking for every chain; `network` narrows it only when the viewer asks.
     const network = (NETWORKS as readonly string[]).includes(req.query.network ?? "") ? req.query.network! : null;
     const [callers, months] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month, network), ctx.calls.callMonths(p.data.id, network)]);
-    return { callers, days: 30, month: month ?? null, months, attribution: "Data by CoinGecko" };
+    return { callers, days: 30, month: month ?? null, months, attribution: credit() };
   });
 
   /** One chat's calls as the viewer sees them: prices now, and follows only where that person shares. */
@@ -687,9 +688,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const p = idParam.safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "Bad id" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
-    if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
+    if (!ctx.calls) return { calls: [], attribution: credit() };
     const out = await shapeCalls(uid, p.data.id, await ctx.calls.forConversation(p.data.id));
-    return { calls: out, attribution: "Data by CoinGecko" };
+    return { calls: out, attribution: credit() };
   });
 
   app.get<{ Params: { id: string }; Querystring: { before?: string } }>("/api/conversations/:id/messages", async (req, reply) => {

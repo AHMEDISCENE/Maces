@@ -1,3 +1,4 @@
+import { credit } from "../market/credit.js";
 import { observe } from "../market/observations.js";
 import { recentSales } from "../market/sales.js";
 import { pushTo } from "../lib/push.js";
@@ -166,7 +167,7 @@ export class AlertService {
       if ((perUser.get(t.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
       const sym = t.symbol || "token";
       const side = t.direction === "below" ? "below" : "above";
-      const body = `Maces alert: ${sym} is ${side} your level of $${fmtUsd(t.target_usd)}. Now $${fmtUsd(price)}.` + "\n" + "Data by CoinGecko. Not financial advice.";
+      const body = `Maces alert: ${sym} is ${side} your level of $${fmtUsd(t.target_usd)}. Now $${fmtUsd(price)}.` + "\n" + credit() + ". Not financial advice.";
       await this.deliver(t.user_id, t.token_address, "price_target", body);
       created++;
       perUser.set(t.user_id, (perUser.get(t.user_id) ?? 0) + 1);
@@ -184,7 +185,7 @@ export class AlertService {
       changed(c.conversation_id, "calls");
       if (c.user_id == null || (perUser.get(c.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
       const dir = DIRECTION_LABEL[(c.direction ?? "long") as CallDirection] ?? "Long";
-      const body = `Maces alert: your ${dir} ${c.symbol || "call"} in ${c.title || "a chat"} is down ${result.abs().toFixed(0)}% since the call ($${fmtUsd(c.price)} to $${fmtUsd(price)}).` + "\n" + "Data by CoinGecko. Not financial advice.";
+      const body = `Maces alert: your ${dir} ${c.symbol || "call"} in ${c.title || "a chat"} is down ${result.abs().toFixed(0)}% since the call ($${fmtUsd(c.price)} to $${fmtUsd(price)}).` + "\n" + credit() + ". Not financial advice.";
       await this.deliver(c.user_id, c.token_address, "call_drawdown", body);
       created++;
       perUser.set(c.user_id, (perUser.get(c.user_id) ?? 0) + 1);
@@ -210,7 +211,7 @@ export class AlertService {
       const from = c.call_id != null
         ? `since ${c.caller ? c.caller + "'s" : "the"} ${DIRECTION_LABEL[(c.direction ?? "long") as CallDirection] ?? ""} call in ${c.title || "a chat"}`.replace("  ", " ")
         : "since you added it";
-      const body = `Maces alert: ${sym} is ${way} ${pct.abs().toFixed(1)}% ${from} ($${fmtUsd(c.base)} to $${fmtUsd(price)}).` + "\n" + "Data by CoinGecko. Not financial advice.";
+      const body = `Maces alert: ${sym} is ${way} ${pct.abs().toFixed(1)}% ${from} ($${fmtUsd(c.base)} to $${fmtUsd(price)}).` + "\n" + credit() + ". Not financial advice.";
       await this.deliver(c.user_id, c.token_address, "coin_move", body);
       created++;
       perUser.set(c.user_id, (perUser.get(c.user_id) ?? 0) + 1);
@@ -307,7 +308,7 @@ export class AlertService {
         const body = "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
           new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample." +
           (sample.sellersInMinute > 1 ? " " + sample.sellersInMinute + " tracked wallets sold within one minute in the 24h sample." : "") +
-          " Data by CoinGecko and Jupiter.";
+          " " + credit() + ".";
         await this.deliver(w.userId, mint, "holder_sale", body);
         created++;
         counts.set(w.userId, (counts.get(w.userId) ?? 0) + 1);

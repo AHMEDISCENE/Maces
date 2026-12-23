@@ -162,7 +162,7 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
     // Native SOL has no mint, freeze or honeypot risk; it is the chain's own coin.
     checks.push({ id: "honeypot", level: "ok", reason: "Native SOL" });
   } else if (!input.info) {
-    checks.push({ id: "honeypot", level: "not_checked", reason: "No security data from CoinGecko yet" });
+    checks.push({ id: "honeypot", level: "not_checked", reason: "No security data yet" });
   } else {
     const flag = input.info.is_honeypot;
     const hp = flag === true ? "yes" : flag === false ? "no" : tri(flag);
@@ -170,8 +170,8 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
       hp === "yes"
         ? { id: "honeypot", level: "danger", reason: "Honeypot: you may not be able to sell" }
         : hp === "no"
-          ? { id: "honeypot", level: "ok", reason: "CoinGecko did not flag a honeypot" }
-          : { id: "honeypot", level: "not_checked", reason: "CoinGecko has no honeypot result" },
+          ? { id: "honeypot", level: "ok", reason: input.info.source === "free" ? "No sell block found" : "CoinGecko did not flag a honeypot" }
+          : { id: "honeypot", level: "not_checked", reason: input.info.source === "free" ? "Could not check for a sell block" : "CoinGecko has no honeypot result" },
     );
     const issuer = ISSUER_CONTROLLED[input.address];
     const fz = tri(input.info.freeze_authority);

@@ -45,12 +45,13 @@ export interface SearchResult {
   network?: Network;
 }
 
-/** Token logos come from CoinGecko's image hosts only; anything else is dropped. */
+const IMAGE_HOSTS = new Set(["coin-images.coingecko.com", "assets.coingecko.com", "static.datapi.jup.ag", "cdn.dexscreener.com"]);
+/** Token logos come from our data sources' own image hosts only; anything else is dropped. */
 export function safeImage(u: string | null | undefined): string | null {
   if (!u) return null;
   try {
     const url = new URL(u);
-    return url.protocol === "https:" && (url.hostname === "coin-images.coingecko.com" || url.hostname === "assets.coingecko.com") && !url.pathname.includes("missing") ? url.href : null;
+    return url.protocol === "https:" && IMAGE_HOSTS.has(url.hostname) && !url.pathname.includes("missing") ? url.href : null;
   } catch { return null; }
 }
 
@@ -441,11 +442,13 @@ export class MarketService {
     if (tab === "new" || tab === "volume") w = "24h";
     const key = `${tab}|${w}|${networks.join()}`;
     const hit = this.explores.get(key);
-    if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
+    // A list with a chain missing is only good for a moment: the rest is on its way.
+    if (hit && this.now() - hit.at < (this.gaps.get(key)?.length ? 5000 : EXPLORE_TTL_MS)) return hit.rows;
     const mw = w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24";
     const sort = tab === "trending" ? `${mw}_trending` : tab === "new" ? "pool_created_at_desc" : tab === "gainers" ? `${mw}_price_change_percentage_desc` : "h24_volume_usd_desc";
     const params: Record<string, string | number> = { sort, networks: networks.map((n) => CG_ID[n]).join(",") };
-    const raw = await this.cg.megafilter(params);
+    const missing: string[] = [];
+    const raw = await this.cg.megafilter(params, missing);
     const rows: ExploreRow[] = [];
     const seen = new Set<string>();
     for (const p of raw) {
@@ -471,8 +474,12 @@ export class MarketService {
       });
     }
     this.explores.set(key, { at: this.now(), rows });
+    this.gaps.set(key, networks.filter((n) => missing.includes(CG_ID[n])));
     return rows;
   }
+  private gaps = new Map<string, Network[]>();
+  /** Chains this Explore list had to leave out because their source didn't answer in time. */
+  exploreMissing(tab: ExploreTab, w: ExploreWindow, networks: readonly Network[]): Network[] { return this.gaps.get(`${tab}|${w}|${networks.join()}`) ?? []; }
 
   /**
    * Watchlist rows for up to 30 tokens in one CoinGecko call, shaped like Explore rows and drawn
@@ -484,7 +491,8 @@ export class MarketService {
     if (!list.length) return [];
     const key = (precise ? "explore-watch|" : "w|") + network + "|" + list.join(",");
     const hit = this.explores.get(key);
-    if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
+    // A list with a chain missing is only good for a moment: the rest is on its way.
+    if (hit && this.now() - hit.at < (this.gaps.get(key)?.length ? 5000 : EXPLORE_TTL_MS)) return hit.rows;
     const raw = await this.cg.tokensMulti(list, CG_ID[network]);
     const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
     const metric = (v: string | null | undefined) => precise ? v ?? null : usd(v);

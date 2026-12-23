@@ -4,7 +4,12 @@ import { z } from "zod";
 // All configuration comes from environment variables. Secrets are never hard-coded.
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  /** Optional. Paid CoinGecko key. Without it, or once it stops working, Maces uses free sources. */
   COINGECKO_API_KEY: z.string().default(""),
+  /** "free" ignores the paid key, to run Maces as it will be when the plan ends. */
+  MARKET_SOURCE: z.enum(["auto", "free"]).default("auto"),
+  /** Optional. A free CoinGecko Demo key: a bigger limit for Explore on Ethereum, Base and BNB Chain. */
+  COINGECKO_DEMO_KEY: z.string().default(""),
   HELIUS_WEBHOOK_SECRET: z.string().default(""),
   /** Optional. Lets Maces fill in swaps made before the wallet was linked (Helius history API). */
   HELIUS_API_KEY: z.string().default(""),
@@ -55,7 +60,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   const cfg = parsed.data;
   if (cfg.NODE_ENV === "production") {
-    if (!cfg.COINGECKO_API_KEY) throw new Error("COINGECKO_API_KEY is required in production");
     if (cfg.HELIUS_WEBHOOK_SECRET.length < 32) {
       throw new Error("HELIUS_WEBHOOK_SECRET must be at least 32 characters in production");
     }

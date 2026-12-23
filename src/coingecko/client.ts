@@ -76,6 +76,9 @@ export class CoinGecko {
     return bg;
   }
 
+  /** Whether this source can list a wallet's trades. When it can't, swaps are read from the transactions. */
+  get listsTrades(): boolean { return true; }
+
   /** endpoint is a short stable name used for usage counting, e.g. "wallet_balances". */
   async get<T>(endpoint: string, path: string, query: Record<string, string | number | boolean | undefined> = {}): Promise<T> {
     const url = new URL(CG_BASE + path);
@@ -88,6 +91,7 @@ export class CoinGecko {
       await this.opts.recordUsage?.(endpoint);
       const res = await this.fetchImpl(url, {
         headers: { accept: "application/json", "x-cg-pro-api-key": this.opts.apiKey },
+        signal: AbortSignal.timeout(15_000),
       });
       if (res.ok) return (await res.json()) as T;
 
@@ -148,7 +152,7 @@ export class CoinGecko {
    * USD close of the one-minute candle at or before `beforeUnix`, priced for `token`
    * ("base", "quote" or a token address in the pool). Null when the pool had no trade near then.
    */
-  async poolMinuteClose(pool: string, beforeUnix: number, token: string, network = "solana"): Promise<{ price: string; at: Date } | null> {
+  async poolMinuteClose(pool: string, beforeUnix: number, token: string, network = "solana"): Promise<{ price: string; at: Date; source?: string } | null> {
     const res = await this.get<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(
       "pool_ohlcv",
       `/onchain/networks/${network}/pools/${pool}/ohlcv/minute`,
@@ -249,7 +253,7 @@ export class CoinGecko {
    * Solana unless `networks` lists others (comma list of CoinGecko ids).
    * `params` go straight through (sort, checks, reserve_in_usd_min, ...).
    */
-  async megafilter(params: Record<string, string | number>) {
+  async megafilter(params: Record<string, string | number>, _missing: string[] = []) {
     type W = { m5?: string | null; h1?: string | null; h6?: string | null; h24?: string | null };
     const res = await this.get<{
       data?: { attributes: { address: string; pool_created_at?: string | null; reserve_in_usd: string | null; base_token_price_usd?: string | null; fdv_usd?: string | null;

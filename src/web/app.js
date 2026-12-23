@@ -16,10 +16,14 @@ function el(tag, props = {}, ...kids) {
   return e;
 }
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+// Who the market data comes from. The server says so with every answer, so the credit stays true.
+let credit = document.documentElement.dataset.credit || "Data by CoinGecko";
+const dataSrc = () => credit.replace("Data by ", "");
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.error === "Sign in first" && S.me) location.reload();
+  if (typeof data.attribution === "string" && data.attribution.startsWith("Data by ")) credit = data.attribution;
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
@@ -2030,9 +2034,9 @@ async function invite(m) {
 }
 function renderFetched() {
   const f = $("fetched"); f.textContent = "";
-  const t = S.lastFetch; if (!t) { f.textContent = "Data by CoinGecko"; return; }
+  const t = S.lastFetch; if (!t) { f.textContent = credit; return; }
   const stale = Date.now() - new Date(t).getTime() > 6 * 60_000;
-  f.append("Data by CoinGecko · Prices fetched ", el("span", { class: stale ? "stale" : null, text: ago(t) + (stale ? " (stale)" : "") }));
+  f.append(credit + " · Prices fetched ", el("span", { class: stale ? "stale" : null, text: ago(t) + (stale ? " (stale)" : "") }));
 }
 setInterval(renderFetched, 5000);
 
@@ -4728,7 +4732,7 @@ async function openHoldings(m) {
     row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { for (const w of ids) await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
       el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { let n = 0; for (const w of ids) n += (await api("POST", `/api/wallets/${w}/backfill`)).added; toast(n + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
   }
-  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by CoinGecko, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
+  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by ${dataSrc()}, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
 }
 
 // Only the linked WhatsApp nickname is eligible. Account labels can contain phone numbers.
@@ -4887,7 +4891,7 @@ let drawerToken = null;
 // ---- Market terminal: Explore in full screen, live ----
 // A sortable table that refreshes itself every 30 s while it's open and the tab is visible.
 // Changed prices flash for a moment. Star coins into a Watchlist, tick up to 3 to compare them
-// side by side, and Buy, Pin, Alert or Copy from any row. Data by CoinGecko.
+// side by side, and Buy, Pin, Alert or Copy from any row.
 const TERM = { open: false, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), timer: null, tick: null, at: 0, el: null };
 const watchList = () => { try { return JSON.parse(localStorage.getItem("maces.watch") || "[]").filter((a) => typeof a === "string").slice(0, 30); } catch { return []; } };
 function toggleWatch(a) {
@@ -4915,7 +4919,7 @@ function openTerminal() {
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
-      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from CoinGecko, refreshed every 30 seconds. Not financial advice."));
+      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."));
   TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
   TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
@@ -5026,12 +5030,12 @@ function drawTerm() {
   }));
   const table = el("table", { class: "tm-table" },
     el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);
-  const scroll = TERM.el.wrap.firstChild?.scrollLeft || 0;
+  const scroll = TERM.el.wrap.querySelector(".tm-scroll")?.scrollLeft || 0;
   const box = el("div", { class: "tm-scroll" + (scroll > 8 ? " scrolled" : "") }, table);
   // Phones: once you swipe sideways, the name column lets go and scrolls away, so the numbers get the room.
   box.addEventListener("scroll", () => box.classList.toggle("scrolled", box.scrollLeft > 8), { passive: true });
   const loading = TERM.el.wrap.firstElementChild?.classList.contains("explore-skeleton");
-  TERM.el.wrap.replaceChildren(box); box.scrollLeft = scroll;
+  TERM.el.wrap.replaceChildren(missingNote(exploreListUrl()), box); box.scrollLeft = scroll;
   if (loading) feedback(box, { opacity: [.5, 1] });
   TERM.prev = new Map(TERM.rows.map((x) => [coinKey(x), num(x.priceUsd)]));
   // Picked rows stay current with the newest numbers.
@@ -5108,7 +5112,7 @@ async function openCompare() {
       stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (evmNet(x) ? shareCoin(x) : openMarket(null, x.address, "swap")) }, icon(evmNet(x) ? "share" : "swap", 13), evmNet(x) ? "Share" : "Buy"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
     el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
-    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. Data by CoinGecko. Coin age by Jupiter." }));
+    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. " + credit + "." }));
   TERM.el.root.append(panel);
   async function load() {
     chart.replaceChildren(el("p", { class: "muted small", text: "Loading charts…" }));
@@ -5187,7 +5191,15 @@ function exploreListUrl() {
   return addresses.length ? "/api/market/watch?explore=1&a=" + addresses.join(",") : "";
 }
 async function fetchExploreRows(url) {
-  return url ? (await api("GET", url)).rows || [] : [];
+  if (!url) return [];
+  const r = await api("GET", url), rows = r.rows || [];
+  (EXP.gaps ||= {})[url] = r.missing || [];
+  return rows;
+}
+// A chain whose list is still loading is named, so its coins don't just seem to be gone.
+function missingNote(url) {
+  const gone = (EXP.gaps?.[url] || []).map((n) => networks[n] || n);
+  return gone.length ? el("p", { class: "muted small", role: "status", text: `${gone.join(", ")} still loading. It fills in by itself.` }) : "";
 }
 function exploreNumber(value) {
   if (value == null || String(value).trim() === "") return null;
@@ -5333,7 +5345,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Explore"), viewBtn("mine", "Shortcuts")), pane);
     if (EXP.view === "mine") pane.append(shortcuts); else drawExplore(pane);
   };
-  // Explore: trending, new, gainers or volume on Solana, from CoinGecko. Every row can be bought,
+  // Explore: trending, new, gainers or volume. Every row can be bought,
   // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
   const openFrom = (x, f) => {
     results.replaceChildren(el("button", { type: "button", class: "link small ex-back", onclick: () => { detail.textContent = ""; drawerToken = null; input.value = ""; body.querySelector(".mk-clear").hidden = true; results.textContent = ""; quick(); } }, "Back to Explore"));
@@ -5370,7 +5382,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15))]),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
-      }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
+      }), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
     pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, full), panel, list);
@@ -5593,7 +5605,7 @@ function riskRows(box, tk) {
     sell.body.append(el("div", { text: hp.reason }), sample);
     addSellPreview(sell.body, tk);
   }
-  const trades = row("Developer & top 10 sales", "Check", null, "CoinGecko sample from the past 24 hours. Includes holders ranked now or in the 24 hours before a sale.", true);
+  const trades = row("Developer & top 10 sales", "Check", null, "A sample of trades from the past 24 hours. Includes holders ranked now or in the 24 hours before a sale.", true);
   const prior = row("Developer history", "Explore", null, "Returns use the first observation or the earliest complete 30-day price pair in the past year. Three measured tokens are required for a summary. Holder overlap does not establish common ownership.", true);
   const history = el("div");
   publicProfiles(prior.body, tk);
@@ -5646,7 +5658,7 @@ function riskRows(box, tk) {
 // The same risk list for a coin on Ethereum, Base or BNB Chain: every check, worst first, with its reason.
 const NET_RISK = { sell_tax: "Sell tax", blacklist: "Blacklist", proxy: "Changeable contract", honeypot: "Can I sell?", mint_authority: "New tokens", top10_holders: "Top 10 wallets", pool_liquidity: "Liquidity", price_age: "Price", lookalike: "Copied name", hidden_characters: "Hidden characters" };
 const NET_HELP = {
-  honeypot: "Some contracts let you buy but block selling. CoinGecko and GoPlus are both asked; a flag from either one counts. No flag still can't promise your sale will work.",
+  honeypot: "Some contracts let you buy but block selling. Every security source Maces has is asked; a flag from any one counts. No flag still can't promise your sale will work.",
   sell_tax: "Some contracts keep a share of every sale. Checked by GoPlus.",
   mint_authority: "If the creator can make more tokens, each one you hold can lose value.",
   blacklist: "The contract has a way to stop chosen wallets from trading.",
@@ -5795,7 +5807,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
   if (evm) {
     const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
     const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn swap", onclick: () => shareCoin(tk) }, icon("share", 16), swapChat ? "Share in chat" : "Share");
-    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `Data by CoinGecko and GoPlus  ·  Fetched ${ago(tk.fetchedAt)}`,
+    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `${credit}${credit.includes("CoinGecko") ? " and GoPlus" : ""}  ·  Fetched ${ago(tk.fetchedAt)}`,
       infoDot("Trading on " + networks[evm], "Swapping on this chain isn't in Maces yet. Share the coin in a chat to start a call: it's scored from the first price after you send it.")),
       el("div", { class: "mk-btns two" }, share, copy)));
     return;
@@ -5862,7 +5874,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
 
   // Action bar, pinned to the bottom of the drawer
   box.append(el("footer", { class: "mk-actions" }, swap.form, perp.form, pinForm, alertForm,
-    el("p", { class: "mk-sub", text: `Data by CoinGecko  ·  Fetched ${ago(tk.fetchedAt)}` }),
+    el("p", { class: "mk-sub", text: `${credit}  ·  Fetched ${ago(tk.fetchedAt)}` }),
     el("div", { class: "mk-btns four" }, swapBtn, tradeBtn, pinBtn, alertBtn)));
   if (focus === "alert") show(alertForm); else if (focus === "pin") show(pinForm); else if (focus === "swap") show(swap.form); else if (focus === "trade") show(perp.form);
 }
@@ -6572,7 +6584,7 @@ function swapForm(tk, chat, opts = {}) {
     const my = ++seq;
     clearTimeout(timer); quote = null; selectedRoute = false;
     quoteHeading.textContent = "Best quote via Jupiter"; details.textContent = ""; outAmt.textContent = ""; getUsd.textContent = ""; done.hidden = true; status.textContent = ""; status.dataset.routeError = ""; draw(); drawVenues();
-    if (pay.decimals == null || get.decimals == null) { status.textContent = `Swaps need ${pay.decimals == null ? pay.symbol : get.symbol}'s decimals, and CoinGecko has none for it.`; return; }
+    if (pay.decimals == null || get.decimals == null) { status.textContent = `Swaps need ${pay.decimals == null ? pay.symbol : get.symbol}'s decimals, and there are none for it yet.`; return; }
     const total = toBase(amount.value, pay.decimals);
     if (!total) {
       planned = null;
@@ -6608,7 +6620,7 @@ function swapForm(tk, chat, opts = {}) {
     const row = (k, v, cls) => el("div", { class: "ps-d" + (cls ? " " + cls : "") }, el("span", { text: k }), el("b", { text: v }));
     const rows = [];
     if (!comparing && nIn > 0 && nOut > 0) rows.push(row("Rate", `1 ${pay.symbol} ≈ ${fmtNum(nOut / nIn)} ${get.symbol}`));
-    // What you get against CoinGecko's prices for both coins.
+    // What you get against the market price of both coins.
     if (!comparing && num(pay.priceUsd) && num(get.priceUsd) && nIn > 0 && nOut > 0) {
       const gap = ((nOut * num(get.priceUsd)) / (nIn * num(pay.priceUsd)) - 1) * 100;
       rows.push(row("Price vs market", Math.abs(gap) < 0.05 ? "At market" : `${Math.abs(gap).toFixed(gap > -10 ? 2 : 0)}% ${gap > 0 ? "better" : "worse"}`, gap < -5 ? "warn" : ""));
@@ -6634,8 +6646,8 @@ function swapForm(tk, chat, opts = {}) {
       return;
     }
     const options = exploreVenueOptions(pools || [], pay.address, get.address, quote?.route);
-    const empty = { loading: "Loading CoinGecko pool data…", error: "CoinGecko pool data is unavailable." }[poolState] || "No supported venue pools found for this pair.";
-    external.replaceChildren(lead, options.length ? note("CoinGecko pool liquidity is market context. Get a live quote for your amount on the venue.") : note(empty),
+    const empty = { loading: "Loading pool data…", error: "Pool data is unavailable." }[poolState] || "No supported venue pools found for this pair.";
+    external.replaceChildren(lead, options.length ? note("Pool liquidity is market context. Get a live quote for your amount on the venue.") : note(empty),
       ...options.map((venue, i) => el("div", { class: "ex-venue" },
         el("div", {}, el("b", { text: "Check live quote on " + venue.name }),
           venue.liquidity == null ? "" : note(money(venue.liquidity) + " reported pool liquidity"),
@@ -6692,7 +6704,7 @@ function swapForm(tk, chat, opts = {}) {
     } }, "Compare routes");
     const sizeBtn = el("button", { type: "button", class: "link small", onclick: async () => {
       const p = num(pay.priceUsd), g = num(get.priceUsd);
-      if (!p || !g) return box.replaceChildren(el("p", { class: "muted small", text: "Needs CoinGecko prices for both coins." }));
+      if (!p || !g) return box.replaceChildren(el("p", { class: "muted small", text: "Needs a price for both coins." }));
       sizeBtn.disabled = true; box.replaceChildren(el("p", { class: "muted small", text: "Quoting bigger orders…" }));
       const sizes = [100, 1000, 10000];
       const res = await Promise.all(sizes.map(async (u) => {
@@ -6706,7 +6718,7 @@ function swapForm(tk, chat, opts = {}) {
         el("div", { class: "ps-ladder" }, ...res.map((x) => el("div", { class: "ps-d" + (x.gap != null && x.gap < -5 ? " warn" : "") },
           el("span", { text: `$${x.u.toLocaleString()}` }), el("span", { class: "muted small", text: x.out != null ? `${fmtNum(x.out)} ${get.symbol || ""}` : "no route" }),
           el("b", { text: x.gap == null ? "—" : Math.abs(x.gap) < 0.05 ? "At market" : `${Math.abs(x.gap).toFixed(2)}% ${x.gap > 0 ? "better" : "worse"}` })))),
-        el("p", { class: "muted small", text: "What Jupiter would give at each size, against CoinGecko's price. The gap grows as pools get thin." }));
+        el("p", { class: "muted small", text: "What Jupiter would give at each size, against the market price. The gap grows as pools get thin." }));
     } }, "Cost by size");
     return el("div", { class: "ps-extra" }, el("div", { class: "ps-extra-btns" }, routesBtn, sizeBtn), box);
   }
@@ -7426,7 +7438,7 @@ function meSections(p, perW) {
 
   // 2. P&L over a quick range or picked dates
   const pnlBox = el("div", { class: "me-pnl" });
-  const pnl = meCard("Profit and loss", "Your wallets' value over time, rebuilt from your swaps and CoinGecko prices. Transfers in or out are not counted, so a deposit doesn't look like a gain. Pick a range or your own dates (up to a year back).", pnlBox);
+  const pnl = meCard("Profit and loss", "Your wallets' value over time, rebuilt from your swaps and past prices. Transfers in or out are not counted, so a deposit doesn't look like a gain. Pick a range or your own dates (up to a year back).", pnlBox);
   const drawPnl = async () => {
     const st = S.mePnl;
     const bar = rangeBar(st, (n) => { S.mePnl = n; drawPnl(); });
@@ -7535,7 +7547,7 @@ function meSections(p, perW) {
     results.replaceChildren(list.length ? rows : el("p", { class: "muted small me-none", text: "No coins match this filter." }));
   };
   drawCoins();
-  const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from CoinGecko. Spam tokens are hidden.", coinsBox)
+  const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from " + dataSrc() + ". Spam tokens are hidden.", coinsBox)
     : meCard("Your coins", "", el("p", { class: "muted", text: "Nothing with a price in your wallets yet." }));
 
   // 6. Each wallet
@@ -7851,7 +7863,7 @@ function openPosition(p) {
 async function drawChart(box, tk, frame) {
   const request = box.chartRequest = Symbol();
   box.textContent = "";
-  if (!tk.chartPool) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No chart: CoinGecko has no pool data for this token." })); return; }
+  if (!tk.chartPool) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No chart: there is no pool data for this token yet." })); return; }
   let candles;
   try { candles = (await api("GET", tokenUrl(tk, "/candles", `pool=${tk.chartPool}&frame=${frame}`))).candles; } catch (e) { if (request !== box.chartRequest) return; box.append(el("p", { class: "err", text: errText(e) })); return; }
   if (request !== box.chartRequest) return;
@@ -8013,7 +8025,7 @@ function askToShare(c) {
 // ---- Risk help: what each check means, in plain words ----
 const RISK_HELP = {
   transfer_fee: { name: "Transfer fees", short: "Fees may reduce the amount received.", long: "Shows the higher of the two configured Solana fee schedules. The active rate and fee cap determine the actual deduction." },
-  honeypot: { name: "Honeypot", short: "Whether you can sell after you buy.", long: "Some tokens let you buy but block selling. Maces checks CoinGecko for a honeypot flag. Market also checks the Solana mint for transfer restrictions. You can also check recent sales. Other wallets selling does not guarantee you can sell." },
+  honeypot: { name: "Honeypot", short: "Whether you can sell after you buy.", long: "Some tokens let you buy but block selling. Maces checks its security sources for a honeypot flag. Market also checks the Solana mint for transfer restrictions. You can also check recent sales. Other wallets selling does not guarantee you can sell." },
   freeze_authority: { name: "Freeze authority", short: "Whether the creator can lock your tokens.", long: "If the creator still has freeze authority, they can lock your tokens so you can't move or sell them. Regulated stablecoins keep it on purpose." },
   mint_authority: { name: "Mint authority", short: "Whether the creator can print more tokens.", long: "If the creator can still mint, they can create new tokens at will, which can push the price of yours down." },
   top10_holders: { name: "Top 10 holders", short: "How much the 10 biggest wallets own.", long: "Caution above 50%, Danger above 80%. A few big wallets can move or dump the price on everyone else." },
@@ -8027,14 +8039,14 @@ const RISK_HELP = {
 function openRiskHelp() {
   const body = openDrawer();
   body.append(el("h2", { text: "How risk checks work" }),
-    el("p", { text: "Every token gets the same checks, using data from CoinGecko. The token's level is its worst check." }),
+    el("p", { text: "Every token gets the same checks, using data from " + dataSrc() + ". The token's level is its worst check." }),
     el("div", { class: "rh-levels" },
       el("div", {}, badge("ok", "OK"), el("span", { text: "Every check passed." })),
       el("div", {}, badge("caution", "Caution"), el("span", { text: "Something to look at before buying." })),
       el("div", {}, badge("danger", "Danger"), el("span", { text: "A known way to lose money." })),
       el("div", {}, badge("not_checked", "Not checked"), el("span", { text: "No data yet. Unknown is never treated as safe." }))));
   for (const h of Object.values(RISK_HELP)) body.append(el("div", { class: "rh-item" }, el("h3", { text: h.name }), el("p", { text: h.long })));
-  body.append(el("p", { class: "drawer-foot", text: "These are Maces' own rules, not financial advice. Data by CoinGecko." }));
+  body.append(el("p", { class: "drawer-foot", text: "These are Maces' own rules, not financial advice. " + credit + "." }));
 }
 
 // ---- Coming next: planned features, kept out of the main screens ----
@@ -8042,11 +8054,11 @@ const ROADMAP = [
   ["EVM trading", "Trade Ethereum, Base and BNB Chain tokens from calls."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
   ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],
-  ["Trending vs your chats", "What's trending on CoinGecko next to what your groups are calling."],
+  ["Trending vs your chats", "What's trending on the market next to what your groups are calling."],
   ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
   ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
   ["Discord", "The same calls, checks and trades for Discord servers."],
-  ["NFTs", "NFT cards in chat with floor price and volume from CoinGecko, NFTs in your portfolio, and floor alerts."],
+  ["NFTs", "NFT cards in chat with floor price and volume, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Prediction odds", "Polymarket odds beside calls about the same event."],
   ["Chat summaries", "A short recap of what your group called while you were away."],
@@ -8057,7 +8069,7 @@ function openRoadmap() {
   const body = openDrawer();
   body.append(el("h2", { text: "Coming next" }), el("p", { class: "muted", text: "Planned, not live yet. The order may change." }),
     el("ul", { class: "rm-list" }, ...ROADMAP.map(([t, d]) => el("li", {}, el("b", { text: t }), el("span", { class: "muted small", text: d })))),
-    el("p", { class: "drawer-foot", text: "Data by CoinGecko" }));
+    el("p", { class: "drawer-foot", text: credit }));
 }
 
 // ---- Settings ----
@@ -8648,7 +8660,7 @@ async function openSettings(goTo = null) {
   body.append(sec("about", "About",
     row("Coming next", "What we're building after the hackathon.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
-    row("Data", null, el("span", { class: "set-val", text: "CoinGecko" })),
+    row("Data", null, el("span", { class: "set-val", text: credit.includes("CoinGecko") ? "CoinGecko" : "Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal" })),
     row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
     row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: "Phoenix · Jupiter Perps" })),
     row("Privacy", "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show.", ""),
@@ -8657,7 +8669,7 @@ async function openSettings(goTo = null) {
   // ---- Leaving: sign out, or delete everything ----
   body.append(el("section", { class: "set-sec set-leave", "aria-label": "Account deletion" },
     judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: async () => { if (await requireRecentWallet()) deleteAccount(); } })),
-    el("p", { class: "drawer-foot", text: "Data by CoinGecko" })));
+    el("p", { class: "drawer-foot", text: credit })));
 
   // Jump row: chips scroll to a section; the one in view is marked and remembered.
   const scroller = $("drawer");

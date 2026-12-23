@@ -1,3 +1,4 @@
+import { credit } from "../market/credit.js";
 import { chains, chainOn, feed, security } from "../calls/evm.js";
 import { EVM_KEY, parseNetworks, type EvmNetwork, type Network } from "../market/networks.js";
 import { createHash } from "node:crypto";
@@ -112,7 +113,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const portfolio = wallets.length ? await sharing.myPortfolio(uid) : null;
     if (!portfolio) return reply.code(404).send({ error: "No portfolio yet" });
     const stats = await sharing.pnlStats(wallets, new Set());
-    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, new Set())), attribution: "Data by CoinGecko" };
+    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, new Set())), attribution: credit() };
   });
   app.get<{ Params: { id: string; userId: string }; Querystring: { range?: string; from?: string; to?: string } }>("/api/conversations/:id/members/:userId/pnl", async (req, reply) => {
     const uid = requireUser(req, reply);
@@ -128,7 +129,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!portfolio || !wallets?.length) return reply.code(404).send({ error: "No portfolio yet" });
     const ex = exclude ?? new Set<string>();
     const stats = await sharing.pnlStats(wallets, ex);
-    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, ex)), attribution: "Data by CoinGecko" };
+    return { ...(await history.forWallet(wallets.map((w) => w.id), span, portfolio, stats, ex)), attribution: credit() };
   });
 
   function marketOr503(reply: FastifyReply): MarketService | null {
@@ -150,8 +151,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!m) return;
     try {
       // Swap, pay and pin pickers leave `chains` out and stay on Solana, where Maces can trade.
-      if (req.query.chains) return { ...(await m.searchAll(uid, String(req.query.q ?? ""), parseNetworks(req.query.chains, chainOn()))), attribution: "Data by CoinGecko" };
-      return { results: await m.search(uid, String(req.query.q ?? "")), attribution: "Data by CoinGecko" };
+      if (req.query.chains) return { ...(await m.searchAll(uid, String(req.query.q ?? ""), parseNetworks(req.query.chains, chainOn()))), attribution: credit() };
+      return { results: await m.search(uid, String(req.query.q ?? "")), attribution: credit() };
     } catch (e) {
       if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });
       throw e;
@@ -166,7 +167,9 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!m) return;
     const tab = (EXPLORE_TABS as readonly string[]).includes(req.query.tab ?? "") ? (req.query.tab as ExploreTab) : "trending";
     const w = tab === "new" || tab === "volume" ? "24h" : (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
-    return { rows: await m.exploreRisk(await m.explore(tab, w, parseNetworks(req.query.chains, chainOn()))), tab, w, attribution: "Data by CoinGecko" };
+    const nets = parseNetworks(req.query.chains, chainOn());
+    const rows = await m.exploreRisk(await m.explore(tab, w, nets));
+    return { rows, missing: m.exploreMissing(tab, w, nets), tab, w, attribution: credit() };
   });
 
   // Watchlist: live rows for the tokens you starred, up to 30 at a time.
@@ -187,7 +190,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       on.set(network, [...(on.get(network) ?? []), b ? b.toLowerCase() : a]);
     }
     const rows = (await Promise.all([...on].map(([n, a]) => m.watch(a, explore, n)))).flat();
-    return { rows: explore ? await m.exploreRisk(rows) : rows, attribution: "Data by CoinGecko" };
+    return { rows: explore ? await m.exploreRisk(rows) : rows, attribution: credit() };
   });
 
   // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).
@@ -196,7 +199,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
-    return { pools: await m.newPools(), attribution: "Data by CoinGecko" };
+    return { pools: await m.newPools(), attribution: credit() };
   });
 
   app.get<{ Params: { address: string }; Querystring: { net?: string } }>("/api/market/tokens/:address", async (req, reply) => {
@@ -208,9 +211,9 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const a = SOLANA_KEY.safeParse(req.params.address);
     if (!evm && !a.success) return reply.code(400).send({ error: "Not a token address" });
     try {
-      return { token: evm ? await m.tokenOn(evm.network, evm.address) : await m.token(a.data!), attribution: "Data by CoinGecko" };
+      return { token: evm ? await m.tokenOn(evm.network, evm.address) : await m.token(a.data!), attribution: credit() };
     } catch (e) {
-      if ((e as { status?: number }).status === 404) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
+      if ((e as { status?: number }).status === 404) return reply.code(404).send({ error: "No market data for this token" });
       throw e;
     }
   });
@@ -268,10 +271,10 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const mint = SOLANA_KEY.safeParse(req.params.address);
     if (!mint.success) return reply.code(400).send({ error: "Not a Solana token address" });
     try {
-      return { pools: await market.tradePools(mint.data), attribution: "Data by CoinGecko" };
+      return { pools: await market.tradePools(mint.data), attribution: credit() };
     } catch (e) {
-      if ((e as { status?: number }).status === 404) return { pools: [], attribution: "Data by CoinGecko" };
-      return reply.code(502).send({ error: "CoinGecko pool data is unavailable" });
+      if ((e as { status?: number }).status === 404) return { pools: [], attribution: credit() };
+      return reply.code(502).send({ error: "Pool data is unavailable" });
     }
   });
 
@@ -285,7 +288,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = z.object({ address: evm ? z.string() : SOLANA_KEY, pool: evm ? z.string().regex(/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i) : SOLANA_KEY, frame: z.enum(["1h", "4h", "1d", "1w", "1m", "1y"]).default("1d") })
       .safeParse({ address: req.params.address, pool: req.query.pool, frame: req.query.frame });
     if (!q.success) return reply.code(400).send({ error: "Bad request" });
-    return { candles: evm ? await m.candles(evm.address, q.data.pool, q.data.frame as Timeframe, evm.network) : await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: "Data by CoinGecko" };
+    return { candles: evm ? await m.candles(evm.address, q.data.pool, q.data.frame as Timeframe, evm.network) : await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: credit() };
   });
 
   // A small price line for a pinned call, from `since` (ISO time) to now.
@@ -298,7 +301,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const since = Date.parse(String(req.query.since ?? ""));
     if (!a.success || !Number.isFinite(since)) return reply.code(400).send({ error: "Bad request" });
     try {
-      return { closes: await m.spark(a.data, since), attribution: "Data by CoinGecko" };
+      return { closes: await m.spark(a.data, since), attribution: credit() };
     } catch (e) {
       if ((e as { status?: number }).status === 404) return { closes: [] };
       throw e;
@@ -425,7 +428,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
 
   /** Recent trades of the people in `visible`, newest first, each with the token's risk at the time. */
   async function shapeActivity(uid: number, visible: Map<number, { name: string | null; hidden: Set<string> }>, span: { from: Date; to: Date } | null = null) {
-    if (!visible.size) return { activity: [], attribution: "Data by CoinGecko" };
+    if (!visible.size) return { activity: [], attribution: credit() };
 
     const { rows } = await db.query(
       `SELECT t.id, w.user_id::int AS user_id, t.block_time, t.kind, t.from_token, t.to_token, t.from_amount::text AS from_amount,
@@ -476,7 +479,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
             passed: risk.checks.filter((c) => c.level === "ok").length, checked: risk.checks.filter((c) => c.level !== "not_checked").length },
         };
       }),
-      attribution: "Data by CoinGecko",
+      attribution: credit(),
     };
   }
 
@@ -527,7 +530,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const recent = await db.query("SELECT count(*)::int AS n FROM calls WHERE pinned_by = $1 AND called_at > now() - interval '1 hour'", [uid]);
     if (recent.rows[0].n >= 10) return reply.code(429).send({ error: "You pinned 10 calls in the last hour. Wait a bit." });
     const call = await ctx.calls.pin({ conversationId: p.data.id, userId: uid, tokenAddress: body.data.tokenAddress, direction: body.data.direction, note: body.data.note || null, expiresInHours: body.data.expiresInHours ?? null, plan: body.data.plan ?? null });
-    if (!call) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
+    if (!call) return reply.code(404).send({ error: "No market data for this token" });
     return { call: { id: call.id } };
   });
 
@@ -588,7 +591,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
         return { ...h, endPriceUsd: end, resultPct: move ? (h.direction === "short" || h.direction === "sell" ? move.neg() : move).toFixed(1) : null };
       }),
       defaultMovePct: await userMovePct(uid), ownLimit: MAX_ACTIVE_TARGETS,
-      attribution: "Data by CoinGecko",
+      attribution: credit(),
     };
   });
   app.put<{ Params: { callId: string } }>("/api/coin-alerts/pins/:callId", async (req, reply) => {
@@ -608,7 +611,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const b = z.object({ tokenAddress: SOLANA_KEY, movePct: pctBody.optional() }).strict().safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
     const t = ctx.market ? await ctx.market.token(b.data.tokenAddress).catch(() => null) : null;
-    if (!t?.priceUsd || !(Number(t.priceUsd) > 0)) return reply.code(404).send({ error: "CoinGecko has no price for this token yet" });
+    if (!t?.priceUsd || !(Number(t.priceUsd) > 0)) return reply.code(404).send({ error: "No price for this token yet" });
     try {
       return { id: await ctx.alerts.addCoin(uid, { tokenAddress: b.data.tokenAddress, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct ?? (await userMovePct(uid)) }) };
     } catch (e) {
@@ -662,7 +665,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
         const state = t.crossedAt ? "crossed" : away == null ? "watching" : Number(away) <= 0 ? "crossed" : Number(away) <= CLOSE_PCT ? "close" : "watching";
         return { ...t, priceNowUsd: now, awayPct: away, state };
       }),
-      attribution: "Data by CoinGecko",
+      attribution: credit(),
     };
   });
 

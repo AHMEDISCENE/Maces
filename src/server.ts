@@ -9,7 +9,10 @@ import { migrate } from "./db/migrate.js";
 import { createPool } from "./db/pool.js";
 import { Sealer } from "./lib/crypto.js";
 import { UsageMeter } from "./lib/usage.js";
+import { FREE_CREDIT, setCredit } from "./market/credit.js";
+import { FreeMarket } from "./market/free.js";
 import { MarketService } from "./market/service.js";
+import { MarketSource } from "./market/source.js";
 import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
@@ -22,11 +25,16 @@ await migrate(db);
 
 const warn = (m: string) => console.warn(m);
 const usage = new UsageMeter(db, config.COINGECKO_DAILY_BUDGET, config.COINGECKO_TOTAL_BUDGET, warn);
-const cg = new CoinGecko({
+const paid = new CoinGecko({
   apiKey: config.COINGECKO_API_KEY,
   recordUsage: (e) => usage.record(e),
   checkBudget: (p, e) => usage.check(p, e),
 });
+const free = new FreeMarket({ db, jupiterKey: config.JUPITER_API_KEY, demoKey: config.COINGECKO_DEMO_KEY,
+  rpc: config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com") });
+const source = config.COINGECKO_API_KEY && config.MARKET_SOURCE === "auto" ? new MarketSource(paid, free, warn) : null;
+const cg: CoinGecko = source ?? free;
+setCredit(source ? source.credit : () => FREE_CREDIT);
 const sync = new WalletSync(db, cg, logger);
 const push = await new Push(db, logger).init(config).catch((e) => { logger.warn({ err: String(e) }, "push notifications are off"); return null; });
 setPush(push);
@@ -71,6 +79,7 @@ sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
+sync.history = helius;
 if (!helius) console.warn("Wallet history backfill is off");
 const alerts = new AlertService(db, cg.background(), sync, wa, logger, undefined, tg);
 const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, market: new MarketService(db, cg, sync) });

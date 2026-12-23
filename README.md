@@ -225,6 +225,22 @@ Sale monitoring rotates through up to four tokens per check. It sends at most on
 
 At most 3 alerts per user per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
 
+## Running without CoinGecko
+
+CoinGecko is optional. With a working `COINGECKO_API_KEY`, Maces uses it first. Without one, or as soon as the key is refused or keeps failing, the same screens run on free sources, and the app credits whoever supplied the data. After a failure CoinGecko is tried again every ten minutes.
+
+| Data | Free source | Backup |
+|---|---|---|
+| Solana prices, search, Explore | Jupiter | DEX Screener |
+| Ethereum, Base and BNB prices and search | DEX Screener | none |
+| Explore on those chains | GeckoTerminal | the last saved list |
+| Price history | DefiLlama | GeckoTerminal |
+| Contract checks | GoPlus | Jupiter (Solana) |
+| Wallet balances | Solana RPC, priced by Jupiter | the last saved balances |
+| Trades and P&L | the wallet's own transactions (Helius) | trades already saved |
+
+Set `MARKET_SOURCE=free` to run this way on purpose. The code is in `src/market/free.ts` and `src/market/source.ts`.
+
 ## How CoinGecko API is used
 
 | Endpoint | Use |

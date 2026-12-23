@@ -1,3 +1,4 @@
+import { credit } from "./market/credit.js";
 import { registerWidgets } from "./routes/widgets.js";
 import { httpLogging } from "./lib/service-log.js";
 import { pushKey, pushNow } from "./lib/push.js";
@@ -156,12 +157,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         .header("x-content-type-options", "nosniff")
         .header("cache-control", (req.query as { v?: string } | undefined)?.v ? "public, max-age=31536000, immutable" : "no-cache")
         .header("content-security-policy", csp)
-        .send(body);
+        .send(file.endsWith(".html") ? body.replaceAll("Data by CoinGecko", credit()).replace("Prices and risk from CoinGecko", credit()) : body);
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
-  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
   app.get("/assets/mobile-signing.js", (req, reply) => reply
@@ -487,7 +488,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!w) return reply.code(404).send({ error: "Wallet not found" });
     const view = await sync.portfolio(w);
     if (!view) return reply.code(404).send({ error: "Not synced yet" });
-    return { ...view, attribution: "Data by CoinGecko" };
+    return { ...view, attribution: credit() };
   });
 
   app.get<{ Params: { id: string } }>("/api/wallets/:id/trades", async (req, reply) => {
@@ -500,7 +501,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
               price_from_usd, price_to_usd, volume_usd, source, price_note FROM trades WHERE wallet_id = $1 ORDER BY block_time DESC LIMIT 100`,
       [w.id],
     );
-    return { trades: rows, attribution: "Data by CoinGecko" };
+    return { trades: rows, attribution: credit() };
   });
 
   // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
@@ -557,7 +558,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (!alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
-    return { settings: await alerts.settings(uid), recent: await alerts.recent(uid), attribution: "Data by CoinGecko" };
+    return { settings: await alerts.settings(uid), recent: await alerts.recent(uid), attribution: credit() };
   });
 
   app.patch("/api/alerts/settings", async (req, reply) => {
