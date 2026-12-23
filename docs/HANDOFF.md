@@ -45,7 +45,7 @@ Use a dedicated throwaway database, separate from development and production.
    - the portfolio drawer name clears the close button.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
-5. **Notifications on Android with Chrome closed:** they show while Chrome is open, not after it's closed (Samsung S24 Ultra). Settings, Notifications now shows when the server last handed a notification to this device (`push_subs.last_ok_at`, migration 031) or the error code. If it shows a recent hand-off, the phone is holding it back (Samsung sleeping apps / background data); if an error, fix server side. Desktop works. The site address in the notification is added by Chrome and can't be removed; a custom domain would look cleaner.
+5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
 6. **Next feature: NFTs (phase 1)**, on the roadmap. Card in chat with floor price and volume from CoinGecko NFT endpoints, NFT search in Explore, floor alerts. Additive only; first confirm which CoinGecko NFT endpoints our plan allows. Not built: buying/selling, wallet NFTs, NFT calls.
 7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
 
@@ -55,7 +55,7 @@ Use a dedicated throwaway database, separate from development and production.
 - Phase 3, social intelligence (migration 049). Server: `src/social/service.ts`, routes in `src/routes/social.ts`, tests in `src/social.test.ts`. App: `openBoardBig` (bell and caller rules), `awayCard`, `openRecap`, and the "Your chats" tab in Explore.
   - `SocialService.onCall` and `onTrade` send every call and trade notification, one per person, with hourly limits. Trade alerts obey the trader's sharing rules and never show amounts.
   - Callers are named to the browser only by `ref` (a call id). Never send `who` from `scoreboard()`; it can hold a phone id.
-  - Posted recaps use public names only and never name the worst caller. Nothing posts by itself.
+  - Posted recaps use public names only and never name the worst caller. Nothing posts by itself: the owner decided against posting every Monday, so don't add a schedule.
   - "Trending" place is per chain. `trend_seen` is filled every 10 minutes; "early" tags appear only for coins first seen trending after recording began.
   - No AI service reads messages: the away card and recap are counted from stored calls and coin mentions.
 
