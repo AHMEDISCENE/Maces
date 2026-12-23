@@ -4721,7 +4721,7 @@ async function openHoldings(m) {
 
   const acts = S.activity.filter((a) => (m.isYou ? a.isYou : a.who === m.name && !a.isYou));
   if (acts.length) {
-    const list = el("ul", { class: "pnl-acts" });
+    const list = el("ul", { class: "pnl-log" });
     for (const a of acts.slice(0, 6)) list.append(el("li", {}, el("i", { class: "ldot lvl-" + a.risk.level, "aria-hidden": "true" }), el("span", { text: `${a.side === "bought" ? "Bought" : "Sold"} ${compact(a.amount)} ${a.token.symbol}` }), el("b", { text: usd(a.valueUsd) }), el("span", { class: "muted small", text: ago(a.at) })));
     body.append(el("h3", { class: "pnl-h3", text: "Recent activity" }), list);
   }

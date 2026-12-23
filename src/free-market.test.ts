@@ -66,6 +66,17 @@ describe("free market data", () => {
     await expect(m.megafilter({ sort: "h1_trending", networks: "eth,bsc" })).rejects.toBeInstanceOf(CoinGeckoError);
   });
 
+  it("makes its own list for a chain when GeckoTerminal is down, but never guesses what is new", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => "0x" + String(i + 10).padStart(40, "0")), pool = (a: string) => ({ attributes: { address: "p" + a }, relationships: { base_token: { data: { id: "bsc_" + a } }, quote_token: { data: { id: "bsc_" + CAKE } } } });
+    let up = true;
+    const { m } = market((u) => u.includes("geckoterminal") ? (up ? { data: many.map(pool), included: [] } : 500) : u.includes("dexscreener") ? many.map((a, i) => ({ ...pair(a, "C" + i, 9000), volume: { h1: i, h24: i } })) : 500);
+    await m.megafilter({ sort: "h24_volume_usd_desc", networks: "bsc" });
+    up = false;
+    const rows = await m.megafilter({ sort: "h1_trending", networks: "bsc" });
+    expect([rows.length, rows[0]!.base.symbol, rows[0]!.network]).toEqual([25, "C24", "bsc"]);
+    await expect(m.megafilter({ sort: "pool_created_at_desc", networks: "bsc" })).rejects.toBeInstanceOf(CoinGeckoError);
+  });
+
   it("leaves worthless pools out of the gainers", async () => {
     const day = (priceChange: number) => ({ stats24h: { priceChange } });
     const { m } = market(() => [jup(BONK, "Real", 1, day(50)), jup(NFT, "Empty", 1, { ...day(90000), liquidity: 12 }), jup(SOL, "Down", 1, day(-5))]);

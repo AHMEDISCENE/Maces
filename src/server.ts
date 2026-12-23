@@ -87,6 +87,7 @@ await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 await tg?.restoreAll();
 const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
+free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
 if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
@@ -103,6 +104,7 @@ if (helius) {
 
 const shutdown = async () => {
   clearInterval(evmTimer);
+  free.stopWarming();
   alerts.stop();
   await wa?.shutdown();
   await tg?.shutdown();

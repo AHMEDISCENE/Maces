@@ -26,6 +26,9 @@ export interface MemberRow {
   pic?: string | null;
 }
 
+/** Prices older than this are refreshed when a portfolio is opened: before the 5 minutes at which the risk check calls a price old. */
+const FRESH_MS = 4 * 60_000;
+
 export class SharingService {
   constructor(
     private readonly db: Db,
@@ -172,7 +175,7 @@ export class SharingService {
     const exclude = viewerId === ownerId ? new Set<string>() : hiddenFor(await this.hiddenTokens(ownerId), conversationId);
     let portfolio = await this.sync.portfolioMany(wallets, { exclude });
     // Old prices: refresh them, waiting up to 5 seconds; a slower refresh shows on the next open.
-    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
+    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > FRESH_MS) {
       let done = false;
       await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt, 60_000))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
       if (done) portfolio = (await this.sync.portfolioMany(wallets, { exclude })) ?? portfolio;
@@ -187,7 +190,7 @@ export class SharingService {
     const wallets = await this.activeWallets(userId);
     if (!wallets.length) return null;
     let portfolio = await this.sync.portfolioMany(wallets, { exclude: new Set<string>() });
-    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > 15 * 60_000) {
+    if (portfolio && Date.now() - new Date(portfolio.fetchedAt).getTime() > FRESH_MS) {
       let done = false;
       await Promise.race([Promise.all(wallets.map((w) => this.sync.refreshIfStale(w, portfolio!.fetchedAt, 60_000))).then(() => { done = true; }), new Promise((r) => setTimeout(r, 5000).unref?.())]);
       if (done) portfolio = (await this.sync.portfolioMany(wallets, { exclude: new Set<string>() })) ?? portfolio;

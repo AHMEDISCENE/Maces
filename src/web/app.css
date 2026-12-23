@@ -1543,9 +1543,9 @@ input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
 .hl-sw:hover { background: var(--panel); }
 .hl-notes { margin-top: 10px; font-size: 13px; }
 .hl-notes summary { cursor: pointer; color: var(--muted); font-weight: 600; }
-.pnl-acts { list-style: none; margin: 8px 0 0; padding: 0; }
-.pnl-acts li { display: grid; grid-template-columns: 12px minmax(0, 1fr) max-content 70px; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider); font-size: 14px; }
-.pnl-acts li > span:last-child { text-align: right; }
+.pnl-log { list-style: none; margin: 8px 0 0; padding: 0; }
+.pnl-log li { display: grid; grid-template-columns: 12px minmax(0, 1fr) max-content minmax(76px, max-content); align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--divider); font-size: 14px; }
+.pnl-log li > span:last-child { text-align: right; }
 .pnl-actions { margin-top: 20px; flex-wrap: wrap; gap: 10px; }
 @container (max-width: 560px) {
   .hl-row { grid-template-columns: minmax(0, 1fr) 120px 44px; grid-template-areas: "tok fig act" "spark risk q"; row-gap: 8px; }

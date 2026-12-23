@@ -365,7 +365,11 @@ export class FreeMarket extends CoinGecko {
 
   private evmList(n: EvmNetwork, sort: string, w: W) {
     const id = n === "ethereum" ? "eth" : n;
-    const load = (what: string, key: string) => this.keep(`gl|${n}|${key}`, 4 * MINUTE, async () => poolRows(await this.gecko(`/networks/${id}/${what}`, true)), { stale: 2 * HOUR, save: true });
+    const load = (what: string, key: string) => this.keep(`gl|${n}|${key}`, 7 * MINUTE, async () => {
+      const rows = poolRows(await this.gecko(`/networks/${id}/${what}`, true));
+      await this.notice(n, rows);
+      return rows;
+    }, { stale: 2 * HOUR, save: true });
     const trending = () => load(`trending_pools?include=base_token,quote_token&duration=${JUP_WINDOW[w]}`, "trending|" + w);
     const volume = () => load("pools?include=base_token,quote_token&sort=h24_volume_usd_desc", "volume");
     if (sort === "new") return load("new_pools?include=base_token,quote_token", "new");
@@ -378,11 +382,51 @@ export class FreeMarket extends CoinGecko {
     });
   }
 
+  /** Coins seen in any list on a chain, newest first, kept so Maces can make its own list from them. */
+  private async seen(n: EvmNetwork): Promise<string[]> { return this.keep(`seen|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
+  private async notice(n: EvmNetwork, rows: PoolRow[]) {
+    const all = [...new Set([...rows.map((r) => r.base.address.toLowerCase()).filter((a) => EVM_KEY.test(a)), ...(await this.seen(n))])].slice(0, 300);
+    this.kept.set(`seen|${n}`, { at: this.o.now(), value: all });
+    await this.o.db?.query("INSERT INTO market_cache (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = excluded.payload, fetched_at = now()", [`seen|${n}`, JSON.stringify(all)]).catch(() => {});
+  }
+  /** Maces' own list, without GeckoTerminal: the coins it knows on this chain, with live figures from DEX Screener. */
+  private async ownList(n: EvmNetwork, sort: string, w: W): Promise<PoolRow[]> {
+    const known = [...new Set([...(await this.seen(n)), ...EVM_MAJORS.filter((m) => m.network === n).map((m) => m.address)])];
+    if (sort === "new" || known.length < 20) throw unavailable("explore"); // nothing old can say what is new
+    const coins = (await this.pairsFor(n, known)).filter((c) => (c.liquidity ?? 0) >= 5000);
+    if (!coins.length) throw unavailable("explore");
+    const quote = EVM_MAJORS.find((m) => m.network === n && m.quote)!;
+    return coins.sort((a, b) => (b.volume[w] ?? 0) - (a.volume[w] ?? 0)).map((c) => ({ network: n, pool: c.pool ?? "", createdAt: c.createdAt, reserveUsd: text(c.liquidity), priceUsd: text(c.price), fdvUsd: text(c.fdv),
+      volume: strings(c.volume), change: strings(c.change), txns: c.txns as PoolRow["txns"],
+      base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: quote.address, name: quote.symbol, symbol: quote.symbol, image_url: null } }));
+  }
+  /** The saved list if there is one, else Maces' own at once, else a short wait for the real one. */
+  private async evmReady(n: EvmNetwork, sort: string, w: W): Promise<PoolRow[]> {
+    const list = this.evmList(n, sort, w);
+    return this.soon(list, 1500).catch(() => this.ownList(n, sort, w)).catch(() => this.soon(list, 4500));
+  }
+
+  private warming: ReturnType<typeof setInterval> | null = null;
+  /**
+   * Keeps the Explore lists for these chains ready, so nobody waits for GeckoTerminal. One list every
+   * 25 seconds, the most used first, which leaves most of its small limit for charts.
+   */
+  warm(everyMs = 25_000) {
+    const jobs = ([["trending", "h1"], ["volume", "h24"], ["new", "h24"], ["trending", "h24"], ["trending", "h6"], ["trending", "m5"]] as [string, W][])
+      .flatMap(([sort, w]) => (["ethereum", "base", "bsc"] as EvmNetwork[]).map((n) => ({ n, sort, w })));
+    let i = 0;
+    const step = () => { const j = jobs[i++ % jobs.length]!; this.evmList(j.n, j.sort, j.w).catch(() => {}); };
+    step();
+    this.warming = setInterval(step, everyMs);
+    this.warming.unref?.();
+  }
+  stopWarming() { if (this.warming) clearInterval(this.warming); }
+
   /** Waits a few seconds for a list. One still queued carries on loading and is there on the next look. */
-  private async soon<T>(list: Promise<T>): Promise<T> {
+  private async soon<T>(list: Promise<T>, ms = 6000): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     list.catch(() => {});
-    try { return await Promise.race([list, new Promise<never>((_, no) => { timer = setTimeout(() => no(unavailable("explore")), 6000); })]); }
+    try { return await Promise.race([list, new Promise<never>((_, no) => { timer = setTimeout(() => no(unavailable("explore")), ms); })]); }
     finally { clearTimeout(timer); }
   }
 
@@ -393,7 +437,7 @@ export class FreeMarket extends CoinGecko {
     const ids = String(params.networks ?? "solana").split(",");
     const got = await Promise.allSettled(ids.map(async (id) => {
       const n = chainOf(id);
-      if (n !== "solana") return this.soon(this.evmList(n, kind, w));
+      if (n !== "solana") return this.evmReady(n, kind, w);
       return (await this.soon(this.solanaList(kind, w))).map((c) => ({ network: n as Network | undefined, pool: c.pool ?? "", createdAt: c.createdAt, reserveUsd: text(c.liquidity), priceUsd: text(c.price), fdvUsd: text(c.fdv),
         volume: strings(c.volume), change: strings(c.change), txns: c.txns as Record<string, { buys?: number; sells?: number }>,
         base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: USDC, name: "USD Coin" as string | null, symbol: "USDC" as string | null, image_url: null as string | null } }));
