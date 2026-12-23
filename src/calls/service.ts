@@ -595,7 +595,7 @@ export class CallService extends EventEmitter {
     return rows.map((r) => {
       const end = r.ended ? r.end : r.price, move = changePct(r.entry, end);
       return { id: "perp-" + r.id, network: "hyperliquid", conversationId: r.cid, token: { address: r.coin, symbol: r.coin, name: null }, caller: { name: r.name, isYou: r.mine }, calledAt: r.at,
-        priceAtCallUsd: r.entry, priceNowUsd: end, changeSinceCallPct: move != null && r.direction === "short" ? String(-Number(move)) : move, riskAtCall: null, direction: r.direction, followers: [], endedAt: r.ended };
+        priceAtCallUsd: r.entry, priceNowUsd: end, changeSinceCallPct: move, riskAtCall: { level: "not_checked", reasons: [] as string[] }, direction: r.direction, followers: [], endedAt: r.ended };
     });
   }
 

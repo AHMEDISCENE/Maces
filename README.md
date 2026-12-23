@@ -49,6 +49,7 @@ The repository history starts on 5 December 2026. During the build window we con
 - **Calls.** Pin a Buy, Sell, Long or Short call. Maces records the entry price and risk, tracks performance and shows eligible followers under the chat’s sharing rules. Top callers ranks the last 30 days or a past month with calls, including losses. Bots are excluded.
 - **Social.** Follow a caller for new calls and shared trades, see which coins your own chats are talking about, catch up with While you were away, and post a weekly recap.
 - **Copy a caller.** See a caller's typical result, not only the average, then copy their real buys or their calls. Starts in Practice with no money. With Review & sign, Maces prepares each trade inside your limits and your own wallet signs it. It never signs for you.
+- **Hyperliquid.** Live perp prices, funding and open interest beside your chats. A message like “Long ETH 5x, target 3800” becomes a tracked call, scored by how far the price moved, never by leverage. See your own positions view only, with a warning near liquidation. Maces can't trade there.
 - **Overview.** Search for tokens or messages, inspect a call and switch between Portfolio, Calls, Trades, Alerts and Notes. The market panel puts entry prices, current prices and changes since each call side by side.
 
 Type `$` followed by at least two letters in the message box. Selecting a result inserts the ticker and contract together. Use the smiley to react or double-click a message on desktop to like it. Reactions go to the linked chat.

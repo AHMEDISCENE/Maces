@@ -52,6 +52,12 @@ Use a dedicated throwaway database, separate from development and production.
 ## Recent work
 
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
+- Phase 5, Hyperliquid (migration 051). Server: `src/perps/` (`read-call.ts` reads messages, `hyperliquid.ts` is the free public API client, `calls.ts` keeps the calls), routes in `src/routes/hyperliquid.ts`, tests in `src/perps.hyper.test.ts`. App: the "Hyperliquid" block in `src/web/app.js` (`drawPerpList`, `openPerp`, `perpCards`, `openPinPerp`, `openPerpCall`, `openHlPositions`). `/?coin=hyperliquid:ETH` opens a perp. `PERPS=off` turns it off.
+  - Read only. There is no order, key or signing code for Hyperliquid, and none may be added until signing, fees, margin and liquidation handling are checked and the owner approves. Phoenix stays for existing users.
+  - Calls rank by price move, never by the leveraged result. A message counts by itself when it names a side, a coin, and leverage or a target.
+  - The entry is the market price when the message is read. A named entry more than 0.3% away makes the call wait for that price, for up to a week.
+  - Network `hyperliquid` is perps (address = coin name). Network `hyperevm` is tokens on its chain: tracking only, no swaps, risk stays "Not checked" because no free checker covers it. One Settings switch, `hyperevm`, covers both.
+  - Shared positions never show dollars or the address. A wallet address goes to Hyperliquid only after its owner opens their positions.
 - Phase 4, copy a caller (migration 050). Server: `src/copy/service.ts`, routes in `src/routes/copy.ts`, tests in `src/copy.test.ts`. App: the "Copy a caller" block in `src/web/app.js` (`openCaller`, `openCopySettings`, `openCopyLimits`, `openOffer`, `openSale`, `openCopying`). Links `/?copy=<id>` and `/?sale=<id>` open an offer or a sale.
   - Only Practice and Review & sign exist. Automatic copying is a later phase the owner must approve first. Maces never signs and never holds a key.
   - Every limit is checked in `judge` when an offer is made, when it is opened and again when it is signed. Limits are claimed under a lock per person, so two signatures at once can't pass them.
@@ -264,7 +270,7 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
   - Tags: "Low liquidity" (red) under $10k, "Thin pool" (amber) under $50k, otherwise "Not checked". Nothing is shown as safe until it's opened, and opening one runs every risk check.
   - Code: `newPools` in `src/coingecko/client.ts` and `src/market/service.ts`; `showRadar` in `src/web/app.js`. Tested in `src/workspace.test.ts`.
   - Not yet checked on a phone or against live CoinGecko data.
-- Coming next (Settings, About, "See"): a planned-features list in `ROADMAP` in `src/web/app.js`. Items: multi-chain (Ethereum, Base, BNB), Hyperliquid, EVM wallets, Trending vs your chats, Caller alerts, Weekly recap, Discord, NFTs, Bitcoin and Ordinals, Prediction odds, Chat summaries, Copy a caller, Tax export.
+- Coming next (Settings, About, "See"): a planned-features list in `ROADMAP` in `src/web/app.js`. Shipped items are removed from the list.
 - Sign out can't hang: each step waits 8 s at most. Unlinking WhatsApp or Telegram gives up waiting after 5 s and unlinks anyway.
 - A hidden private key's note names the chat's own app (WhatsApp or Telegram).
 - Top callers by month: the big card has period chips (30 days, then each month with calls; UTC months). `GET /api/conversations/:id/scoreboard?month=YYYY-MM` returns `months` too. Chips show once a chat has calls in 2+ months.

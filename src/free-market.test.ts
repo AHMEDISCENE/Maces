@@ -49,6 +49,21 @@ describe("free market data", () => {
     await expect(c.m.tokenPrices([BONK])).rejects.toBeInstanceOf(CoinGeckoError); // an outage is not "no price"
   });
 
+  it("prices a chain's own coin from the side others trade against, but no unknown coin that way", async () => {
+    const HYPE = "0x5555555555555555555555555555555555555555", on = (quote: string) => ({ ...pair(CAKE, "PURR", 1000, "hyperevm"), priceUsd: "0.07", priceNative: "0.001", quoteToken: { address: quote, name: "Wrapped HYPE", symbol: "WHYPE" } });
+    const { m } = market((u) => (u.includes("dexscreener") ? [on(HYPE), on(FAKE)] : 500));
+    const { prices } = await m.tokenPrices([HYPE, FAKE], "hyperevm");
+    expect(Number(prices[HYPE])).toBeCloseTo(70);
+    expect(prices[FAKE]).toBeNull();
+  });
+
+  it("draws a rougher line when a chain has only hourly prices and GeckoTerminal is busy", async () => {
+    const id = "hyperliquid:" + CAKE, prices = Array.from({ length: 24 }, (_, i) => ({ timestamp: 1000 + i * 3600, price: 2 }));
+    const { m } = market((u) => (u.includes("period=1h") ? { coins: { [id]: { prices } } } : u.includes("llama") ? { coins: {} } : 429));
+    expect(await m.poolCandles("p", "minute", 15, 96, CAKE, "hyperevm")).toHaveLength(24);
+    await expect(m.poolCandles("p", "minute", 1, 60, CAKE, "hyperevm")).rejects.toBeInstanceOf(CoinGeckoError);
+  });
+
   it("searches a chain, marking only listed contracts", async () => {
     const { m } = market((u) => u.includes("tokens.coingecko.com") ? { tokens: [{ chainId: 56, address: CAKE, logoURI: "https://assets.coingecko.com/coins/images/1/thumb/cake.png" }] }
       : u.includes("/search?q=cake WBNB") ? { pairs: [pair(CAKE, "Cake", 600000), pair(FAKE, "Cake", 9e9)] } : { pairs: [pair(BONK, "Cake", 5, "solana")] });

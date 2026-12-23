@@ -856,7 +856,9 @@ navigator.serviceWorker?.addEventListener("message", (e) => {
 });
 // ================= Workspace =================
 // Read-only EVM calls never enter the Solana token, trade or portfolio stores.
-const networks={solana:"Solana",ethereum:"Ethereum",base:"Base",bsc:"BNB Chain"};
+const networks={solana:"Solana",ethereum:"Ethereum",base:"Base",bsc:"BNB Chain",hyperevm:"HyperEVM"};
+// Perps on Hyperliquid are not coins on a chain: they have their own screens, under the same switch in Settings.
+const PERP="hyperliquid",netName=n=>n===PERP?"Hyperliquid":networks[n]||n;
 const mc={on:false,enabled:["solana"],filter:"",chat:null,group:[],mine:[],version:0};
 const enabledChain=n=>mc.enabled.includes(n);
 const showChain=n=>enabledChain(n)&&(!mc.filter||mc.filter===n);
@@ -868,18 +870,20 @@ const tokenUrl=(x,rest="",qs="")=>"/api/market/tokens/"+x.address+rest+(evmNet(x
 const askChains=()=>mc.on?"&chains="+(EXP.chain||mc.enabled.join(",")):"";
 const manyChains=()=>mc.on&&mc.enabled.length>1;
 // Where Maces can swap: Solana always, the other chains when the server has them on.
-const canSwapOn=x=>!evmNet(x)||!!S.me?.evmSwaps;
+const canSwapOn=x=>!evmNet(x)||(EVM_CHAINS.includes(x.network)&&!!S.me?.evmSwaps);
 const buyCoin=x=>openMarket(null,x.address,"swap",{network:x.network});
 function chainLogo(n){
-  const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":networks[n],role:"img"});
+  const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":netName(n),role:"img"});
+  const hyper=[["#0f3b35","M5 0H15Q20 0 20 5V15Q20 20 15 20H5Q0 20 0 15V5Q0 0 5 0Z"],["#97fce4","M3 10c0-3 1.3-5 3.2-5 2.300 0 2.200 3 3.800 3s1.500-3 3.800-3C15.700 5 17 7 17 10s-1.300 5-3.200 5c-2.300 0-2.200-3-3.800-3s-1.500 3-3.800 3C4.300 15 3 13 3 10Z"]];
   const paths={
+    hyperevm:hyper,hyperliquid:hyper,
     ethereum:[["#91aaff","M10 0 3 11 10 15 17 11Z M3 12 10 20 17 12 10 16Z"],["#5574dd","M10 0v15l7-4Z"]],
     bsc:[["#e8ae14","M10 0 4 6 6 8 10 4 14 8 16 6ZM0 10l3-3 3 3-3 3ZM7 10l3-3 3 3-3 3ZM14 10l3-3 3 3-3 3ZM4 14l2-2 4 4 4-4 2 2-6 6Z"]],
     base:[["#2864ff","M1 1H19V19H1Z"]],
     solana:[["#26c399","M4 2H20L16 6H0Z"],["#7599ff","M0 8H16L20 12H4Z"],["#a371ed","M4 14H20L16 18H0Z"]]
   };
   for(const [fill,d] of paths[n])logo.append(svgEl("path",{fill,d}));
-  return el("span",{class:"mc-logo",title:networks[n]},logo);
+  return el("span",{class:"mc-logo",title:netName(n)},logo);
 }
 function chainButton(text,onclick,n){
   return el("button",{type:"button",class:"btn small",onclick},n?chainLogo(n):"",text);
@@ -920,6 +924,7 @@ async function loadChains(){
   chainPrompt();renderPinBar();renderBoard();renderMarketRow();if(S.convoId)loadNetworkCalls(S.convoId);loadNetworkCalls(null);
 }
 async function loadNetworkCalls(id){
+  loadPerpCalls(id);
   if(!mc.on||id===0||!mc.enabled.some(n=>n!=="solana"))return;
   const version=mc.version;
   const data=await api("GET","/api/chains/calls"+(id?"?chat="+id:"")).catch(()=>null);
@@ -955,12 +960,12 @@ function chainSettings(sec,row){
   }
   const rows=Object.entries(networks).map(([n,name])=>{
     inputs[n]=el("input",{type:"checkbox",role:"switch","aria-label":name,checked:enabledChain(n),onchange:()=>save(n)});
-    const r=row(name,null,inputs[n]);r.classList.add("mc-set");
+    const r=row(n==="hyperevm"?"Hyperliquid":name,null,inputs[n]);r.classList.add("mc-set");
     r.querySelector("b,h4,.set-t")?.prepend(chainLogo(n));
     return r;
   });
   const panel=sec("chains","Chains",...rows);
-  panel.querySelector("h3")?.append(" ",infoDot("Chains","Everything is shown together. Switch a chain off to hide its coins and calls from your chats, Overview, Explore and search. Nothing is deleted, and it doesn't change anyone's score."));
+  panel.querySelector("h3")?.append(" ",infoDot("Chains","Everything is shown together. Switch a chain off to hide its coins and calls from your chats, Overview, Explore and search. Nothing is deleted, and it doesn't change anyone's score. Hyperliquid covers its perps and the coins on HyperEVM, its own chain."));
   return panel;
 }
 function chainPrompt(){
@@ -974,7 +979,7 @@ function chainPrompt(){
     const prefix=field.value.slice(0,m.index);
     if(/https?:\/\/\S*$/i.test(prefix))continue;
     const line=prefix.split(/[;\n]/).pop()+field.value.slice(m.index).split(/[;\n]/)[0];
-    const hints=[...new Set((line.match(/\b(?:bnb(?: chain)?|bsc|ethereum|eth|base)\b/ig)||[]).map(v=>/^b(n|s)/i.test(v)?"bsc":/^eth/i.test(v)?"ethereum":"base"))];
+    const hints=[...new Set((line.match(/\b(?:hyper ?evm|bnb(?: chain)?|bsc|ethereum|eth|base)\b/ig)||[]).map(v=>/^hyper/i.test(v)?"hyperevm":/^b(n|s)/i.test(v)?"bsc":/^eth/i.test(v)?"ethereum":"base"))];
     const n=hints.length===1&&!/\b(?:not|except|versus|vs|or)\b|\?/i.test(line)&&line.match(/\b0x[a-f0-9]{40}\b/ig)?.length===1?hints[0]:null;
     const bar=el("div",{class:"mc-line"},el("b",{text:short(m[0])}));
     if(n)bar.append(chainLogo(n),networks[n]+(enabledChain(n)?"":" · Off in Settings"));
@@ -1079,12 +1084,13 @@ function drawCalls(box,calls,all,{label,title,max,empty}){
   const chat=all?null:S.convoId;
   const others=mc.on?(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&enabledChain(c.network)):[];
   const every=[...(enabledChain("solana")?calls:[]).map(c=>({n:"solana",at:Date.parse(c.calledAt),row:()=>callRow(c,all)})),
-    ...others.map(c=>({n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)}))].sort((a,b)=>b.at-a.at);
+    ...others.map(c=>({n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)})),
+    ...(all?HL.mine:HL.chat===chat?HL.group:[]).filter(c=>perpsOn()&&!c.endedAt).map(c=>({n:"hyperevm",at:Date.parse(c.at),row:()=>hlRow(c)}))].sort((a,b)=>b.at-a.at);
   const mixed=new Set(every.map(x=>x.n)).size>1||mc.filter;
   const shown=every.filter(x=>!mc.filter||x.n===mc.filter);
   const pick=mixed?chainMenu(mc.filter,n=>{mc.filter=n;renderMarketRow()}):"";
   if(pick)box.append(el("div",{class:"mc-bar"},el("span",{class:"muted small",text:title+" · "+shown.length}),pick));
-  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mc.filter?"No calls on "+networks[mc.filter]+" here.":empty}));
+  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mc.filter?"No calls on "+(mc.filter==="hyperevm"?"Hyperliquid":networks[mc.filter])+" here.":empty}));
   box.append(el("div",{class:"mpins"+(pick?" mc-mixed":""),role:"list","aria-label":label},
     el("div",{class:"mpins-h"},el("span",{class:"c-main",text:pick?"Call":title+" · "+shown.length}),el("span",{class:"c-fig",text:"Price now"}),el("span",{class:"c-risk",text:"Risk"}),el("span",{class:"c-key"},callsKey())),
     ...shown.slice(0,max).map(x=>x.row())));
@@ -1115,8 +1121,10 @@ function showWorkspace() {
     setMe(!resumeChat);
   }
   if (qs.has("copy") || qs.has("sale")) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openCopyLink(qs), 500); }
-  const coin = /^(ethereum|base|bsc):(0x[0-9a-f]{40})$/i.exec(qs.get("coin") || "");
-  if (coin) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openMarket(null, coin[2].toLowerCase(), "swap", { network: coin[1].toLowerCase() }), 400); }
+  const perp = /^hyperliquid:([A-Za-z0-9]{1,16})$/.exec(qs.get("coin") || "");
+  if (perp) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openPerp(perp[1]), 400); }
+  const coin = /^(ethereum|base|bsc|hyperevm):(0x[0-9a-f]{40})$/i.exec(qs.get("coin") || "");
+  if (coin) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openMarket(null, coin[2].toLowerCase(), canSwapOn({ network: coin[1].toLowerCase() }) ? "swap" : null, { network: coin[1].toLowerCase() }), 400); }
   const widget = qs.get("widget");
   if (widget) {
     if(asked&&hasSelectedChat)setApp(appOf(S.convos.find(c=>c.id===asked)));
@@ -2236,7 +2244,8 @@ function renderMessages(messages, latest = true) {
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, m.ringUser ? profileFace({name:who,pic:m.isYou?S.me?.pic:m.pic},"sm",S.convoId,m.ringUser) : avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
-    networkCards(row,m.id);
+    networkCards(row,m.id);perpCards(row,m.id);
+    row.dataset.perp = perpsOn() && !S.me?.judge && !m.media && PERP_TALK.test(m.body || "") ? "1" : "";
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     const cardTok = caTok;
@@ -2246,6 +2255,7 @@ function renderMessages(messages, latest = true) {
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
       msgText(m) ? el("button", { type: "button", "aria-label": `Forward ${who}'s message`, title: "Forward to another chat", onclick: (ev) => { ev.stopPropagation(); openForward(m); } }, icon("fwd", 16)) : "",
       copyAction(messageCopyText(m)),
+      row.dataset.perp ? el("button", { type: "button", class: "m-perp", "aria-label": `Pin ${who}'s message as a perp call`, title: "Pin a perp call", onclick: (ev) => { ev.stopPropagation(); openPinPerp({ text: m.body }); } }, icon("lever", 16)) : "",
       sticker ? el("button", { type: "button", "aria-label": "Save this sticker", title: "Save sticker", onclick: (ev) => { ev.stopPropagation(); saveSticker(m.id); } }, icon("star", 16)) : "",
       // A token card is pinned as a call, never as a chat message: one kind of pin per token.
       cardTok && !pinned ? "" : el("button", { type: "button", "aria-label": pinned ? `Unpin ${who}'s message` : `Pin ${who}'s message`, title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinMsg(m, 0) : pinMenu(m, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16)),
@@ -4172,7 +4182,7 @@ function openBoardBig() {
         el("div", { class: "xb-bw small" }, c.best ? el("span", {}, "Best ", el("b", { text: `${c.best.symbol || "?"} ${pc(c.best.pct)}` })) : null,
           c.worst && c.calls > 1 ? el("span", {}, "Worst ", el("b", { text: `${c.worst.symbol || "?"} ${pc(c.worst.pct)}` })) : null),
         c.recent?.length ? el("ul", { class: "xb-recent", "aria-label": "Latest calls" }, ...c.recent.map((r) => el("li", {},
-          el("span", {}, manyChains() ? chainLogo(r.network || "solana") : "", evmNet(r) ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
+          el("span", {}, manyChains() ? chainLogo(r.network || "solana") : "", evmNet(r) && r.network !== PERP ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
     const had = document.activeElement?.dataset?.ref;
@@ -4191,7 +4201,7 @@ const cpName = (c, convo) => { const t = c.isYou ? `${c.name || "You"} (you)` : 
 S.copy = null; let copyAt = 0, copySeen = null;
 const COPY_START = { mode: "practice", what: "buys", amountUsd: 5, dailyUsd: 25, maxOpen: 3, copySells: true, networks: ["solana", "base"], skipRisky: true, skipUnproven: true, skipHeld: true, minPoolUsd: 50000, maxMovePct: 5, slippageBps: 100, staleMin: 10 };
 const COPY_INFO = "Practice uses no money: Maces takes a real price quote each time and keeps score. Review & sign prepares the same trade for you, and nothing happens until you sign it in your own wallet.\nMaces never holds your keys and never signs for you. You usually pay a little more than the caller did, because you buy after them.";
-const cpUsd = (v) => (v == null ? "No price" : `${v > 0.004 ? "+" : v < -0.004 ? "−" : ""}${usd(Math.abs(v))}`), signedPct = (v, d = 1) => (v == null ? "No price" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%`);
+const cpUsd = (v) => (v == null ? "No price" : `${v > 0.004 ? "+" : v < -0.004 ? "−" : ""}${usd(Math.abs(v))}`), signedPct = (v, d = 1) => (v == null ? "No price" : `${!Number(Math.abs(v).toFixed(d)) ? "" : v > 0 ? "+" : "−"}${Math.abs(v).toFixed(d)}%`);
 const cpVal = (v, cls = "") => (v?.nodeType ? v : el("span", { class: "so-n" + cls, text: v }));
 const cpRow = (t, d, v, cls, lead) => el("div", { class: "so-row" }, lead || "", el("span", { class: "so-t" }, el("b", {}, ...[].concat(t)), d ? el("small", {}, ...[].concat(d)) : ""), v == null ? "" : cpVal(v, cls));
 const cpBox = (...k) => el("div", { class: "so-card so-list" }, ...k), cpNote = (t) => el("p", { class: "cp-note", text: t }), cpFoot = (...b) => el("div", { class: "so-foot" }, ...b);
@@ -4455,6 +4465,235 @@ function renderBoard() {
 }
 
 // ---- Price alerts ----
+// ---- Hyperliquid: live perps, calls on them, and your own positions, view only ----
+// Nothing here can open, change or close a trade. Calls count by how far the price moved, never by leverage.
+const HL = { chat: null, group: [], mine: [], markets: null, at: 0, tab: "volume", more: false, frame: "7d" };
+const PERP_TALK = /\b(?:long|short)(?:ing)?\b/i;
+const perpsOn = () => mc.on && enabledChain("hyperevm");
+const x5 = (n) => `${Number(Number(n).toFixed(1))}×`;
+const hlRate = (f) => `${f < 0 ? "−" : ""}${Math.abs(f * 100).toFixed(4)}% an hour`;
+const px5 = (v) => (v == null ? "—" : (v >= 10000 ? usd(v) : price(v)).replace(/\.00$/, ""));
+const hlSide = (side, lev) => el("span", { class: "pp-side " + side }, sideArrow(side), sideWord(side) + (lev ? " " + x5(lev) : ""));
+const hlEnd = { target: "Reached its target", stop: "Hit its stop loss", unpinned: "Unpinned" };
+const hlLevels = (c) => el("div", { class: "p5-g" }, ...[["Entry", c.entry ? px5(c.entry) : `Waiting, ${px5(c.wanted)}`], [c.endedAt ? "Ended at" : "Price now", c.price ? px5(c.price) : "No price"], ["Target", c.target ? px5(c.target) : "None"], ["Stop loss", c.stop ? px5(c.stop) : "None"]]
+  .map(([k, v]) => el("div", { class: "p5-ln" }, el("span", { text: k }), el("b", { text: v }))));
+const hlMove = (c, big) => c.entry == null ? el("b", { class: "p5-big", text: "Waiting" }) : el("b", { class: "p5-big" + (big ? " xl" : "") + (Math.abs(c.movePct) < .05 ? "" : pctCls(c.movePct)), text: signedPct(c.movePct) });
+const hlFail = (body, e, again) => body.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", again)));
+
+async function loadPerpCalls(id) {
+  if (id === 0) return;
+  if (!perpsOn()) { HL.group = []; HL.mine = []; HL.chat = null; return; }
+  const data = await api("GET", "/api/hl/calls" + (id ? "?chat=" + id : "")).catch(() => null);
+  if (!data || (id && id !== S.convoId)) return;
+  if (id) {
+    HL.chat = id; HL.group = data.calls;
+    const log = $("messages"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    for (const row of log.querySelectorAll(".msg[data-mid]")) { row.querySelectorAll(".p5-card").forEach((x) => x.remove()); perpCards(row, Number(row.dataset.mid)); }
+    if (stick) log.scrollTop = log.scrollHeight;
+  } else HL.mine = data.calls;
+  if (S.gen) renderMarketRow();
+}
+const reloadPerps = () => { if (S.convoId) loadPerpCalls(S.convoId); loadPerpCalls(null); };
+
+// 3. In the chat: the call, right under the message that made it.
+function perpCards(row, mid) {
+  if (!perpsOn() || HL.chat !== S.convoId) return;
+  const mine = HL.group.filter((c) => c.mid === mid);
+  row.querySelector(".m-perp")?.toggleAttribute("hidden", mine.length > 0);
+  const cards = mine.map((c) => el("div", { class: "p5-card" },
+    el("div", { class: "p5-hd" }, hlSide(c.side, c.leverage), el("b", { text: c.coin }), el("small", {}, chainLogo(PERP), "Hyperliquid")),
+    el("div", { class: "p5-px" }, hlMove(c), el("span", { class: "muted small", text: c.entry == null ? `for ${px5(c.wanted)}` : c.endedAt ? hlEnd[c.endedBy] : "since the call" })),
+    hlLevels(c), c.funding == null || c.endedAt ? "" : el("div", { class: "p5-ln p5-top" }, el("span", { text: "Funding" }), el("b", { text: hlRate(c.funding) })),
+    el("div", { class: "p5-act" }, el("button", { type: "button", class: "btn primary", onclick: () => openPerpCall(c.id) }, c.endedAt ? "See result" : "Track"), el("button", { type: "button", class: "btn", onclick: () => openPerp(c.coin, c.chat) }, "View chart"))));
+  (row.querySelector(".body") || row).after(...cards);
+}
+// The same call in the list of pinned calls.
+function hlRow(c) {
+  const title = `${sideWord(c.side)} ${c.coin}`, spark = el("span", { class: "mpin-spark", "aria-hidden": "true" }); drawSpark(spark, c.history);
+  const row = el("div", { class: "mpin x-able", role: "listitem" },
+    el("button", { type: "button", class: "mpin-main", "aria-label": `${title} on Hyperliquid: track the call`, onclick: () => openPerpCall(c.id) }, el("b", {}, chainLogo(PERP), title), el("span", { class: "mpin-sub", text: c.caller + " · " + ago(c.at) }),
+      el("span", { class: "mpin-meta" }, el("span", { text: c.entry ? "Entry " + px5(c.entry) : "Waiting for " + px5(c.wanted) }))),
+    spark, el("span", { class: "mpin-fig" }, el("span", { class: "mpin-now", text: px5(c.price) }), el("span", { class: "mpin-pct" + pctCls(c.movePct) }, c.movePct == null ? "" : signedPct(c.movePct))),
+    el("span", { class: "pc-risk small muted", text: c.leverage ? x5(c.leverage) : "" }),
+    el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": `Open the ${c.coin} chart`, title: "View chart", onclick: () => openPerp(c.coin, c.chat) }, icon("chart", 15), el("span", { text: "Chart" }))));
+  row.addEventListener("click", (ev) => { if (!ev.target.closest("button, a")) openPerpCall(c.id); });
+  return row;
+}
+
+// 1. Perps in Market.
+async function perpMarkets(fresh) {
+  if (fresh || !HL.markets || Date.now() - HL.at > 60_000) { HL.markets = (await api("GET", "/api/hl/markets")).markets; HL.at = Date.now(); }
+  return HL.markets;
+}
+const HL_TABS = { volume: ["Volume", (a, b) => b.volumeUsd - a.volumeUsd], chats: ["Your chats", (a, b) => b.calls - a.calls || b.volumeUsd - a.volumeUsd], up: ["Gainers", (a, b) => (b.change24hPct ?? -1e9) - (a.change24hPct ?? -1e9)],
+  down: ["Losers", (a, b) => (a.change24hPct ?? 1e9) - (b.change24hPct ?? 1e9)], funding: ["Funding", (a, b) => Math.abs(b.funding) - Math.abs(a.funding)] };
+const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, tokenIcon({ symbol: m.coin, address: m.coin }),
+  el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
+  el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })));
+const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => m.coin.toUpperCase() === k || m.coin.toUpperCase() === "K" + k).map(perpItem) : []; };
+async function drawPerpList(pane) {
+  const list = el("div", { class: "p5-list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
+  const tabs = el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; HL.more = false; pane.textContent = ""; drawPerpList(pane); } }, label)));
+  pane.append(tabs, el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces shows prices and tracks calls here. It can't trade on Hyperliquid.")), list);
+  const draw = () => {
+    const rows = [...HL.markets].filter((m) => HL.tab !== "chats" || m.calls).sort(HL_TABS[HL.tab][1]), shown = HL.more ? rows : rows.slice(0, 30);
+    list.replaceChildren(...(shown.length ? shown.map(perpItem) : [el("p", { class: "muted", text: "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself." })]),
+      rows.length > shown.length ? el("button", { type: "button", class: "link small", onclick: () => { HL.more = true; draw(); } }, `Show all ${rows.length}`) : "", el("p", { class: "drawer-foot", text: "Not financial advice. Prices from Hyperliquid." }));
+  };
+  const live = () => list.isConnected && !$("drawer").hidden;
+  try { await perpMarkets(); if (live()) draw(); }
+  catch (e) { if (live()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: () => { pane.textContent = ""; drawPerpList(pane); } })); return; }
+  clearTimeout(EXP.live);
+  const again = async () => { if (!live()) return; if (document.visibilityState === "visible") { try { await perpMarkets(true); } catch { /* keep the old rows */ } if (live()) draw(); } EXP.live = setTimeout(again, 30_000); };
+  EXP.live = setTimeout(again, 30_000);
+}
+
+// 2. One perp: price, chart with this chat's calls on it, funding.
+async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
+  const body = cpCard(`${coin} perp`, "Hyperliquid", "The dashed lines are where calls in your chat came in.\nFunding is paid every hour on the whole position, so leverage makes it cost more of the money you put in.\nMaces shows and tracks this market. It can't trade on it.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  const load = async () => {
+    let d; try { d = await api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}${chat ? "&chat=" + chat : ""}`); } catch (e) { if (body.isConnected) hlFail(body, e, () => openPerp(coin, chat)); return; }
+    if (!body.isConnected) return;
+    const m = d.market, lev = Math.min(5, m.maxLeverage), day = m.funding * lev * 24 * 100, plot = el("div", { class: "p5-chart" });
+    cpHead(body, `${coin} perp`, `Hyperliquid · up to ${m.maxLeverage}×`);
+    body.replaceChildren(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })),
+      cpSeg("Chart range", [["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]], HL.frame, (v) => { HL.frame = v; load(); }), plot,
+      cpBox(cpRow("Funding", m.funding > 0 ? "Longs pay shorts now" : m.funding < 0 ? "Shorts pay longs now" : "Nobody pays now", hlRate(m.funding)), cpRow(day >= 0 ? `Costs a ${lev}× long about` : `Pays a ${lev}× long about`, "For each $100 you put in", `${usd(Math.abs(day))} a day`),
+        cpRow("Open interest", "Money in open trades", money(m.openInterestUsd)), cpRow("24h volume", null, money(m.volumeUsd))),
+      d.calls.length ? cpBox(...d.calls.slice(0, 8).map((c) => el("button", { type: "button", class: "so-row", onclick: () => openPerpCall(c.id) }, avatar(c.caller, "sm"), el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `${sideWord(c.side)}${c.leverage ? " " + x5(c.leverage) : ""} · ${c.endedAt ? hlEnd[c.endedBy].toLowerCase() : ago(c.at)}` })),
+        el("span", { class: "so-n" + pctCls(c.movePct), text: c.entry == null ? "Waiting" : signedPct(c.movePct) })))) : "",
+      S.me?.judge ? "" : cpFoot(cpBtn("Pin a call", () => openPinPerp({ coin, chat }), true), cpBtn(d.alerts.length ? `Alerts (${d.alerts.length})` : "Set alert", () => openPerpAlerts(m, d.alerts, chat))));
+    hlChart(plot, d.chart, m, d.calls.filter((c) => !c.endedAt && c.entry));
+  };
+  await load();
+}
+function hlChart(box, points, m, calls) {
+  if (points.length < 2) return box.replaceChildren(el("p", { class: "muted small", text: "No chart for this range right now." }));
+  const pts = [...points.slice(0, -1), { t: Date.now() / 1000, price: m.price }], w = Math.max(240, box.clientWidth || 340), h = 168, prices = pts.map((p) => p.price);
+  let lo = Math.min(...prices), hi = Math.max(...prices); const room = (hi - lo) || hi * .01;
+  // A call far off the range would flatten the price into a line, so only nearby ones are drawn.
+  const near = calls.filter((c) => c.entry > lo - room * .6 && c.entry < hi + room * .6).slice(0, 2);
+  lo = Math.min(lo, ...near.map((c) => c.entry)); hi = Math.max(hi, ...near.map((c) => c.entry));
+  const y = (v) => 20 + (1 - (v - lo) / ((hi - lo) || 1)) * (h - 44), t0 = pts[0].t, x = (t) => 2 + ((t - t0) / (pts.at(-1).t - t0 || 1)) * (w - 10);
+  const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: "100%", role: "img", "aria-label": `${m.coin} price, last ${HL.frame}: from ${px5(pts[0].price)} to ${px5(m.price)}` }), taken = [];
+  for (const c of near) {
+    const at = y(c.entry), below = at + 16; let text = taken.some((v) => Math.abs(v - below) < 15) ? at - 6 : below;
+    if (taken.some((v) => Math.abs(v - text) < 15)) text = null; else taken.push(text);
+    svg.append(svgEl("line", { x1: 0, x2: w, y1: at, y2: at, class: "p5-call" }));
+    if (text != null) { const n = svgEl("text", { x: w - 2, y: text, "text-anchor": "end", class: "p5-tag" }); n.textContent = `${c.caller.length > 18 ? c.caller.slice(0, 17) + "…" : c.caller} ${c.side}, ${px5(c.entry)}`; svg.append(n); }
+  }
+  svg.append(svgEl("path", { d: "M" + pts.map((p) => `${x(p.t).toFixed(1)} ${y(p.price).toFixed(1)}`).join("L"), class: "p5-line" }), svgEl("circle", { cx: x(pts.at(-1).t), cy: y(m.price), r: 4, class: "p5-dot" }));
+  const cross = svgEl("line", { y1: 0, y2: h, class: "p5-cross", visibility: "hidden" }), tip = el("div", { class: "p5-tip", hidden: true }); svg.append(cross);
+  const move = (ev) => {
+    const r = svg.getBoundingClientRect(), at = t0 + (((ev.clientX - r.left) / r.width * w - 2) / (w - 10)) * (pts.at(-1).t - t0), p = pts.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
+    cross.setAttribute("x1", x(p.t)); cross.setAttribute("x2", x(p.t)); cross.setAttribute("visibility", "visible"); tip.hidden = false;
+    tip.replaceChildren(el("b", { text: px5(p.price) }), " ", new Date(p.t * 1000).toLocaleString([], HL.frame === "1h" || HL.frame === "24h" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+    tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, x(p.t) / w * r.width - tip.offsetWidth / 2)) + "px";
+  };
+  svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; });
+  box.replaceChildren(svg, tip);
+}
+// A number someone types: blank is fine, and commas are too.
+function hlInput(t, value, placeholder, fn) {
+  const i = el("input", { class: "field cp-in", inputmode: "decimal", value: value ?? "", placeholder, "aria-label": t, autocomplete: "off", maxlength: "16" });
+  i.addEventListener("input", () => { const raw = i.value.replace(/[$,×x\s]/gi, ""), v = Number(raw), ok = !raw || (Number.isFinite(v) && v > 0); i.toggleAttribute("aria-invalid", !ok); fn(raw && ok ? v : null, ok); });
+  return i;
+}
+function openPerpAlerts(m, alerts, chat) {
+  let at = null; const body = cpCard(`${m.coin} alerts`, `${px5(m.price)} now`, "One message when the price gets there, then the alert is gone. Prices are checked once a minute."), err = el("p", { class: "err small", role: "alert" });
+  const list = el("div"), draw = () => list.replaceChildren(alerts.length ? cpBox(...alerts.map((a) => cpRow(`${a.direction === "above" ? "Above" : "Below"} ${px5(a.target)}`, null, el("button", { type: "button", class: "x-close", "aria-label": `Remove the alert at ${px5(a.target)}`, onclick: async () => {
+    try { await api("DELETE", `/api/hl/alerts/${a.id}`); alerts = alerts.filter((x) => x !== a); draw(); } catch (e) { toast(errText(e)); } } }, icon("x", 16))))) : "");
+  const inp = hlInput("Alert price", null, px5(m.price).replace("$", ""), (v) => { at = v; });
+  draw();
+  body.append(cpBox(cpRow("Tell me when it reaches", null, inp)), err, cpFoot(cpBtn("Set alert", async (b) => {
+    err.textContent = ""; if (!at) { err.textContent = "Enter a price"; return inp.focus(); }
+    b.disabled = true; try { alerts = (await api("POST", "/api/hl/alerts", { coin: m.coin, price: at })).alerts; at = null; inp.value = ""; draw(); toast("Alert set"); } catch (e) { err.textContent = errText(e); } b.disabled = false; }, true), cpBtn("Back to chart", () => openPerp(m.coin, chat))), list);
+}
+
+// 4. Pin a perp call: checked by the person, shared as an idea.
+async function openPinPerp({ coin = null, text = null, chat = ovAll() ? null : S.convoId }) {
+  const chats = S.convos.filter((c) => c.kind !== "channel"); chat ??= chats[0]?.id;
+  if (!chat) return toast("Follow a chat first, then you can pin calls there");
+  const titleOf = (id) => S.convos.find((c) => c.id === id)?.title || "your chat";
+  const body = cpCard("Pin a perp call", `To ${titleOf(chat)}`, "It counts in Top callers by how far the price moves from your entry, never by the leverage. It ends at your target or stop loss, or when you unpin it.\nYou can't change it after you pin it.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let markets, idea = null;
+  try { [markets, idea] = await Promise.all([perpMarkets(true), text ? api("POST", "/api/hl/read", { text: text.slice(0, 4000) }).then((r) => r.idea) : null]); } catch (e) { return body.isConnected && hlFail(body, e, () => openPinPerp({ coin, text, chat })); }
+  if (!body.isConnected) return;
+  const d = { side: idea?.side || "long", coin: idea?.coin || coin || "ETH", leverage: idea?.leverage ?? null, entry: idea?.wanted ?? null, target: idea?.target ?? null, stop: idea?.stop ?? null }, bad = new Set();
+  const m = () => markets.find((x) => x.coin === d.coin), err = el("p", { class: "err small", role: "alert" });
+  const pick = el("select", { class: "field p5-pick", "aria-label": "Coin", onchange: () => { d.coin = pick.value; for (const [k, i] of Object.entries(inputs)) if (k !== "leverage") { i.value = ""; d[k] = null; bad.delete(k); i.removeAttribute("aria-invalid"); } inputs.entry.placeholder = plain(m().price); words(); } }, ...[...markets].sort((a, b) => b.volumeUsd - a.volumeUsd).map((x) => el("option", { value: x.coin, text: x.coin, selected: x.coin === d.coin })));
+  const plain = (v) => (v == null ? "" : px5(v).replace("$", "")), set = (k) => (v, ok) => { d[k] = v; ok ? bad.delete(k) : bad.add(k); words(); };
+  const inputs = { leverage: hlInput("Leverage", d.leverage ? x5(d.leverage) : null, "None", set("leverage")), entry: hlInput("Entry", plain(d.entry) || null, plain(m()?.price), set("entry")), target: hlInput("Target", plain(d.target) || null, "None", set("target")), stop: hlInput("Stop loss", plain(d.stop) || null, "None", set("stop")) };
+  const rows = { leverage: cpRow("Leverage", " ", inputs.leverage), entry: cpRow("Entry", " ", inputs.entry), target: cpRow("Target", " ", inputs.target), stop: cpRow("Stop loss", " ", inputs.stop), liq: cpRow("Liquidation, estimated", " ", "—") }, say = (k, t) => { rows[k].querySelector("small").textContent = t; };
+  const words = () => {
+    const k = m(), from = d.entry ?? k.price, off = (v) => (v ? `${signedPct((v / from - 1) * 100)} from entry` : "Optional");
+    say("leverage", `Up to ${k.maxLeverage}× on ${d.coin}`); say("entry", d.entry && Math.abs(d.entry / k.price - 1) > .003 ? "Starts when the price gets there" : "Price now is used if empty"); say("target", off(d.target)); say("stop", off(d.stop));
+    const l = d.leverage, s = d.side === "long" ? 1 : -1, keep = 1 / (2 * k.maxLeverage), liq = l >= 1 && l <= k.maxLeverage ? from - (s * (from / l - from * keep)) / (1 - keep * s) : null;
+    say("liq", l ? `At ${x5(l)}, before funding` : "Needs the leverage"); rows.liq.querySelector(".so-n").textContent = liq > 0 ? px5(liq) : "—"; err.textContent = "";
+  };
+  const go = cpBtn("Pin call", async (b) => {
+    if (bad.size) { err.textContent = "Check the numbers"; return; }
+    b.disabled = true;
+    try { await api("POST", "/api/hl/calls", { chat, ...d }); closeBig(); toast(`Call pinned to ${titleOf(chat)}`); HL.at = 0; reloadPerps(); boardAt = 0; } catch (e) { err.textContent = errText(e); b.disabled = false; }
+  }, true);
+  const quote = text ? text.replace(/\s+/g, " ").trim() : "";
+  body.replaceChildren(quote ? cpNote(idea ? `Filled in from “${quote.length > 80 ? quote.slice(0, 79) + "…" : quote}”. Check it, then pin.` : "Maces couldn’t read a coin and a side in that message. Fill it in yourself.") : "",
+    cpSeg("Side", [["long", "Long"], ["short", "Short"]], d.side, (v) => { d.side = v; words(); }),
+    cpBox(cpRow("Coin", null, pick), rows.leverage, rows.entry), cpBox(rows.target, rows.stop, rows.liq),
+    ovAll() && chats.length > 1 ? cpBox(cpRow("Chat", null, el("select", { class: "field p5-pick", "aria-label": "Chat", onchange: (ev) => { chat = Number(ev.target.value); cpHead(body, "Pin a perp call", `To ${titleOf(chat)}`); } }, ...chats.map((c) => el("option", { value: String(c.id), text: c.title || "Chat", selected: c.id === chat }))))) : "",
+    cpNote("This shares an idea. It doesn’t open a trade."), err, cpFoot(go, cpBtn("Cancel", closeBig)));
+  words();
+}
+
+// 5. Track a call: where the price is between stop and target, and what a real trade would have made.
+async function openPerpCall(id) {
+  const body = cpCard("Perp call", "Hyperliquid", "The big number is how far the price moved since the call, and it's what counts in Top callers.\nThe box shows what a real trade with that leverage would have made. Funding and liquidation are estimates: they leave out trading fees, and a real position's liquidation moves as funding is paid or money is added.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", `/api/hl/calls/${id}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPerpCall(id)); }
+  if (!body.isConnected) return;
+  const c = d.call, r = d.real, lev = c.leverage ? x5(c.leverage) : null, away = c.liquidation && c.price ? (c.liquidation / c.price - 1) * 100 : null;
+  cpHead(body, `${c.caller}, ${c.side} ${c.coin}${lev ? " " + lev : ""}`, `${d.chat} · called ${ago(c.at)}`);
+  const fits = c.stop && c.target && c.entry && c.price, place = (v) => Math.max(0, Math.min(1, (v - c.stop) / (c.target - c.stop))) * 100;
+  const w = c.watch || { levels: false, liquidation: false };
+  const flip = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", `/api/hl/calls/${id}/watch`, { ...w, [k]: on }); w[k] = on; } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
+  body.replaceChildren(el("div", { class: "p5-px" }, hlMove(c, true), el("span", { class: "muted small", text: c.entry == null ? `for ${px5(c.wanted)}. It counts from there.` : c.endedAt ? `${hlEnd[c.endedBy]} ${ago(c.endedAt)}` : "price move since the call" })),
+    fits ? el("div", { class: "p5-rng", role: "img", "aria-label": `Stop ${px5(c.stop)}, entry ${px5(c.entry)}, now ${px5(c.price)}, target ${px5(c.target)}` }, el("i", { class: "e", style: `left:${place(c.entry)}%` }), el("i", { style: `left:${place(c.price)}%` }),
+      el("span", { class: "now", style: `left:${place(c.price)}%`, text: `${c.endedAt ? "End" : "Now"} ${px5(c.price)}` }), el("span", { class: "s", text: `Stop ${px5(c.stop)}` }), el("span", { class: "en", style: `left:${place(c.entry)}%`, text: `Entry ${px5(c.entry)}` }), el("span", { class: "t", text: `Target ${px5(c.target)}` })) : hlLevels(c),
+    r && lev && r.leveragedPct != null ? cpBox(cpRow(`At ${lev}`, "On the money put in, before funding", signedPct(r.leveragedPct), pctCls(r.leveragedPct)),
+      cpRow(r.fundingPct < 0 ? "Funding received" : "Funding paid", r.fundingPct == null ? "Couldn’t be read right now" : `${nOf(r.fundingHours, "hour")}, estimated`, r.fundingPct == null ? "Unknown" : signedPct(-r.fundingPct, 2)),
+      cpRow("After funding", `What a real ${lev} ${c.side} would show`, r.afterPct == null ? "Unknown" : signedPct(r.afterPct), pctCls(r.afterPct)),
+      cpRow("Liquidation, estimated", c.liquidatedAt ? "The price has been there. A real trade would be closed" : c.liquidation ? c.endedAt ? null : `${Math.abs(away).toFixed(0)}% ${away < 0 ? "below" : "above"} the price now` : c.leverage > (c.maxLeverage || 1e9) ? `More than Hyperliquid allows on ${c.coin}` : "Can’t be reached at this leverage", c.liquidation ? px5(c.liquidation) : "None")) : "",
+    c.endedAt || S.me?.judge ? "" : cpBox(cpSwitch("Tell me at target or stop", c.target || c.stop ? null : "This call has neither", w.levels, flip("levels")), c.liquidation ? cpSwitch("Tell me near liquidation", `Within ${c.nearPct}% of it`, w.liquidation, flip("liquidation")) : ""),
+    cpFoot(cpBtn("View chart", () => openPerp(c.coin, c.chat), !(c.isYou && !c.endedAt)), c.isYou && !c.endedAt && !S.me?.judge ? cpBtn("Unpin", async (b) => { b.disabled = true; try { await api("DELETE", `/api/hl/calls/${id}`); closeBig(); toast(c.entry ? "Unpinned. The result stays on your record" : "Unpinned"); reloadPerps(); boardAt = 0; } catch (e) { toast(errText(e)); b.disabled = false; } }) : ""));
+  if (!c.target && !c.stop) body.querySelector('[role="switch"]')?.setAttribute("disabled", "");
+  // The entry's label goes when it would sit on a neighbour; the line below then says it instead.
+  const bar = body.querySelector(".p5-rng");
+  if (bar) { const [e, s, t] = [".en", ".s", ".t"].map((k) => bar.querySelector(k).getBoundingClientRect()); if (e.left < s.right + 8 || e.right > t.left - 8) { bar.querySelector(".en").remove(); bar.after(el("p", { class: "p5-ln p5-en" }, el("span", { text: "Entry" }), el("b", { text: px5(c.entry) }))); }
+    const now = bar.querySelector(".now"), a = now.getBoundingClientRect(), b = bar.getBoundingClientRect(); if (a.left < b.left) now.style.transform = "none", now.style.left = "0"; else if (a.right > b.right) now.style.transform = "none", now.style.left = "auto", now.style.right = "0"; }
+}
+
+// 6. Your own positions, read from your linked address. Maces can't trade or move any of it.
+async function openHlPositions() {
+  const body = cpCard("Hyperliquid", "View only", "Maces asks Hyperliquid what anyone can see about the wallet address you linked. It holds no key, so it can't trade, close or move anything.\nThe warning comes when the price is within 10% of your liquidation price, or halfway there if you started closer than that.\nPositions on Hyperliquid's partner markets, like stocks, aren't shown here.\nSharing shows your chats the coin, side, leverage and percent, never dollars or your address, and only where you already share your portfolio.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", "/api/hl/positions"); } catch (e) { return body.isConnected && hlFail(body, e, openHlPositions); }
+  if (!body.isConnected) return;
+  if (!d.accounts.length) return body.replaceChildren(cpNote("Link the wallet you use on Hyperliquid and your open positions show here. You sign once to prove it’s yours. Maces can’t trade with it."), S.me?.judge ? "" : cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
+  const pref = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", "/api/hl/prefs", { [k]: on }); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
+  const one = (p) => { const off = p.liquidation && p.price ? (p.liquidation / p.price - 1) * 100 : null; return cpBox(cpRow([hlSide(p.side, p.leverage), " " + p.coin], `${usd(p.sizeUsd, { whole: p.sizeUsd >= 100 })} position · in at ${px5(p.entry)}`, cpUsd(p.pnlUsd), pctCls(p.pnlUsd)),
+    cpRow("Liquidation", off == null ? "None right now" : `${Math.abs(off).toFixed(0)}% ${off < 0 ? "below" : "above"} the price now`, p.liquidation ? px5(p.liquidation) : "—"), cpRow("Funding so far", null, cpUsd(-p.fundingUsd))); };
+  if (d.accounts.length === 1) cpHead(body, "Hyperliquid", `${d.accounts[0].address.slice(0, 4)}…${d.accounts[0].address.slice(-4)} · view only`);
+  body.replaceChildren(...d.accounts.flatMap(({ address, account: a }) => [d.accounts.length > 1 ? el("h3", { class: "cp-l", text: short(address) }) : "",
+    !a ? el("p", { class: "muted small", text: "Hyperliquid didn’t answer for this wallet. Try again in a moment." }) : a.valueUsd != null ? el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: "$" + a.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }), el("span", { class: "muted small", text: "account value" }))
+      : el("p", { class: "muted small", text: a.shared ? "This account keeps one balance across all of Hyperliquid, so its total is only right there." : "The account value couldn’t be read right now." })]), el("div", { class: "p5-lock" }, cpTag("Maces can’t trade or move this", "lock")),
+    ...d.accounts.flatMap(({ account: a }) => a?.positions.map(one) || []), d.accounts.every(({ account: a }) => a && !a.positions.length) ? cpNote("No open positions.") : "",
+    S.me?.judge ? "" : cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Off until you turn it on", d.prefs.share, pref("share"))),
+    cpFoot(el("a", { class: "btn", href: "https://app.hyperliquid.xyz/portfolio", target: "_blank", rel: "noopener noreferrer" }, "Manage on Hyperliquid", icon("out", 13))));
+}
+
 // ---- Private notes for this chat: a dated list, only you can see it ----
 // Each note can carry a tag, tick-box lines ("[ ] " and "[x] "), a linked token with its
 // price when linked, and a quoted call or message. Unsent typing is kept per chat.
@@ -5340,6 +5579,7 @@ function drawCtrl() {
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); go(); } }, w))) : "",
     chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }),
+    perpsOn() ? el("button", { type: "button", class: "btn small", onclick: () => { closeTerminal(); EXP.view = "perps"; openMarket(); } }, chainLogo(PERP), "Perps") : "",
     compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
@@ -5674,6 +5914,7 @@ function exploreFilterControls(panel, onChange) {
   return el("div", { class: "ex-filter-actions" }, toggle, reset);
 }
 async function openMarket(query, address, focus, { explore = false, network = null } = {}) {
+  if (network === PERP && address) return openPerp(address);
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
@@ -5742,8 +5983,8 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     const pane = el("div", { class: "ex-pane" });
     const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
       onclick: () => { EXP.view = v; results.textContent = ""; quick(); } }, label);
-    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Explore"), viewBtn("mine", "Shortcuts")), pane);
-    if (EXP.view === "mine") pane.append(shortcuts); else drawExplore(pane);
+    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Tokens"), perpsOn() ? viewBtn("perps", "Perps") : "", viewBtn("mine", "Shortcuts")), pane);
+    if (EXP.view === "mine") pane.append(shortcuts); else if (EXP.view === "perps" && perpsOn()) drawPerpList(pane); else drawExplore(pane);
   };
   // Explore: trending, new, gainers or volume. Every row can be bought,
   // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
@@ -5824,9 +6065,10 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     results.append(el("p", { class: "muted small", text: "Searching…" }));
     const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide ? chainMenu(EXP.chain, (n) => { EXP.chain = n; run(q); }) : "");
     try {
-      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : ""));
+      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : "")), wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
       if (mine !== asked) return;
       results.replaceChildren(top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
+      if (wide) results.append(...perpMatches(q));
       if (r.missing?.length) results.append(el("p", { class: "muted small", text: `Couldn't reach ${r.missing.map((n) => networks[n]).join(" or ")}, so its coins aren't listed. Try again in a moment.` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (coinKey(x) === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); } },
@@ -5841,7 +6083,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (address) showToken(detail, address, focus, { explore, network });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
-  if (!address && !(EXP.view === "explore" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
+  if (!address && !(EXP.view !== "mine" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
 }
 // $294.68M, $1.17B: short money for the stat tiles.
 function money(s) {
@@ -6201,19 +6443,26 @@ async function showToken(box, address, focus, { explore = false, network = null 
 
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())));
+  if (evm === "hyperevm") risk.append(el("p", { class: "small muted", text: `Only ${tk.risk.checks.filter((c) => c.level !== "not_checked").length} of ${tk.risk.checks.length} could be checked. Our checkers don’t cover HyperEVM.` }));
   if (evm) netRiskRows(risk, tk); else riskRows(risk, tk);
   risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
+  if (evm) {
+    // The open chat's own calls on this coin, with their results and an alert on each.
+    const said = mc.chat === S.convoId && !ovAll() ? mc.group.filter((c) => c.network === evm && c.address === tk.address) : mc.mine.filter((c) => c.network === evm && c.address === tk.address);
+    if (evm === "hyperevm" && said.length) box.append(el("section", { class: "mk-card" }, el("h3", { text: "Calls" }), el("div", { class: "so-list" }, ...said.slice(0, 5).map((c) => { const r = evmReturn(c); return el("button", { type: "button", class: "so-row", onclick: () => networkDetail(c, ovAll() ? null : S.convoId) }, avatar(c.caller, "sm"),
+      el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `Called ${ago(c.posted_at)}${c.entry ? " at " + price(c.entry) : ""}` })), el("span", { class: "so-n" + pctCls(r), text: r == null ? "No price" : signedPct(r) })); }))));
+  }
   // Other chains: swap, share and copy. Plans, leverage and price alerts run on Solana.
   if (evm) {
     const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
-    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn" + (canSwapOn(tk) ? "" : " swap"), onclick: () => shareCoin(tk) }, icon("share", 16), "Share");
-    const sw = S.me?.evmSwaps && !S.me.judge ? evmSwapForm(tk, evm) : null;
+    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn" + (canSwapOn(tk) ? "" : " swap"), onclick: () => shareCoin(tk) }, icon(evm === "hyperevm" ? "pin" : "share", 16), evm === "hyperevm" ? "Pin a call" : "Share");
+    const sw = canSwapOn({ network: evm }) && !S.me.judge ? evmSwapForm(tk, evm) : null, watching = evm === "hyperevm";
     const swapBtn = sw ? el("button", { type: "button", class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(sw.form.hidden) }, icon("swap", 16), "Swap") : "";
     const show = (open) => { sw.form.hidden = !open; swapBtn.setAttribute("aria-expanded", String(open)); swapBtn.classList.toggle("on", open); if (open) sw.amount.focus({ preventScroll: true }); };
     if (sw) sw.form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(false) }, icon("x", 18)));
     box.append(el("footer", { class: "mk-actions" }, sw ? sw.form : "", el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
-      infoDot("Trading on " + networks[evm], "Swaps here go through KyberSwap and your own wallet signs them. Trade plans, leverage and price alerts work on Solana coins for now. Share the coin in a chat to start a call.")),
+      watching ? infoDot("HyperEVM in Maces", "Coins here can be tracked and called, not bought. None of the risk checkers Maces uses cover HyperEVM yet, so nothing here has been checked for you. Pin a call puts the coin in your message, and its result counts once you send it.") : infoDot("Trading on " + networks[evm], "Swaps here go through KyberSwap and your own wallet signs them. Trade plans, leverage and price alerts work on Solana coins for now. Share the coin in a chat to start a call.")),
       el("div", { class: "mk-btns " + (sw && share ? "three" : "two") }, swapBtn, share, copy)));
     if (sw && focus === "swap") show(true);
     return;
@@ -6395,7 +6644,7 @@ async function openTokenSheet(address, mode, opts = {}) {
   go(mode);
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
-const EXPLORERS = { ethereum: ["eth", "ethereum", "etherscan.io", "Etherscan"], base: ["base", "base", "basescan.org", "BaseScan"], bsc: ["bsc", "bsc", "bscscan.com", "BscScan"] };
+const EXPLORERS = { ethereum: ["eth", "ethereum", "etherscan.io", "Etherscan"], base: ["base", "base", "basescan.org", "BaseScan"], bsc: ["bsc", "bsc", "bscscan.com", "BscScan"], hyperevm: ["hyperevm", "hyperevm", "hyperevmscan.io", "HyperEVMScan"] };
 function tokenLinks(address, network) {
   const a = (href, text) => el("a", { class: "mk-link", href, target: "_blank", rel: "noopener noreferrer" }, text, icon("out", 12));
   return el("div", { class: "mk-links" }, el("span", { class: "mk-lbl", text: "View on" }), ...(EXPLORERS[network] ? (([gt, ds, host, name]) => [
@@ -8503,7 +8752,7 @@ async function loadPerps() {
 function perpRow(x, onclick) {
   const pnl = num(x.pnlAfterFeesPct ?? x.pnlPct);
   const kids = [el("span", { class: "pp-side " + x.side }, sideArrow(x.side), `${sideWord(x.side)} ${levText(x.leverage)}`), el("b", { class: "pp-asset", text: x.asset }),
-    el("span", { class: "pp-size muted small", text: x.sizeUsd != null ? usd(u6(x.sizeUsd), { whole: true }) : "" }),
+    el("span", { class: "pp-size muted small", text: x.sizeUsd != null ? usd(u6(x.sizeUsd), { whole: true }) : x.venue || "" }),
     el("span", { class: "pp-pnl" }, pctEl(pnl), x.pnlAfterFeesUsd != null ? el("small", { class: "muted", text: signedUsd(u6(x.pnlAfterFeesUsd)) }) : "")];
   return el("li", {}, onclick ? el("button", { type: "button", class: "pp-row", onclick }, ...kids) : el("div", { class: "pp-row" }, ...kids));
 }
@@ -8520,6 +8769,7 @@ function renderPerps() {
   box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: n ? `${n} open · Phoenix` : "Phoenix" })));
   if (!n) box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on crypto, stocks, gold and more with leverage, signed by your own wallet."));
   else box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to see it or close it."));
+  const hlLink = perpsOn() ? el("button", { type: "button", class: "p5-link", onclick: openHlPositions }, chainLogo(PERP), el("span", { class: "grow" }, el("b", { text: "Hyperliquid positions" }), el("small", { text: "View only" })), icon("chev", 16)) : "";
   if (n) box.append(el("ul", { class: "pp-list" }, ...xs.map(phxRow), ...js.map((p) => perpRow(p, () => openPosition(p)))));
   // Money left on Phoenix after a close: one tap sends it back to the wallet.
   if (spare >= 0.01) {
@@ -8528,6 +8778,7 @@ function renderPerps() {
     box.append(el("div", { class: "pp-spare" }, el("span", { class: "small" }, el("span", { class: "muted", text: "Phoenix balance " }), el("b", { text: usd(spare) })), mv), out);
   }
   if (!n) box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, null, "trade") }, icon("plus", 13), "Open a trade"));
+  if (hlLink) box.append(hlLink);
 }
 
 // After opening with a plan: find the new trade (the newest one on that market and side), then
@@ -8886,7 +9137,6 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
   ["Discord", "The same calls, checks and trades for Discord servers."],
   ["NFTs", "NFT cards in chat with floor price and volume, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],

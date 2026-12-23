@@ -75,12 +75,22 @@ function fromJupiter(x: any): Coin | null {
     dev: x.dev ?? null, twitter: x.twitter ?? null, website: x.website ?? null };
 }
 
+/** A chain's own coin is often only the side others are priced in. Its price is still in the pair, but only well-known coins are read that way. */
+function quoteSide(address: string, pairs: any[], same: (a: unknown) => boolean): Coin | null {
+  const known = EVM_MAJORS.find((m) => m.address === address);
+  if (!known) return null;
+  const top = pairs.filter((p) => same(p?.quoteToken?.address) && (num(p.priceUsd) ?? 0) > 0 && (num(p.priceNative) ?? 0) > 0).sort((a, b) => (num(b.liquidity?.usd) ?? 0) - (num(a.liquidity?.usd) ?? 0));
+  if (!top.length) return null;
+  const liq = top.map((p) => num(p.liquidity?.usd)).filter((v): v is number => v != null);
+  return { address, name: top[0].quoteToken.name ?? null, symbol: known.symbol, image: null, decimals: null, price: num(top[0].priceUsd)! / num(top[0].priceNative)!,
+    liquidity: liq.length ? liq.reduce((a, b) => a + b, 0) : null, fdv: null, mcap: null, volume: {}, change: {}, txns: {}, pool: top[0].pairAddress ?? null, createdAt: null };
+}
 /** A coin from its DEX Screener pairs. Only pairs where it is the base side: prices are for that side. */
 function fromPairs(address: string, pairs: any[]): Coin | null {
   const same = (a: unknown) => a === address || (address.startsWith("0x") && String(a).toLowerCase() === address);
   const mine = pairs.filter((p) => same(p?.baseToken?.address)).sort((a, b) => (num(b.liquidity?.usd) ?? 0) - (num(a.liquidity?.usd) ?? 0));
   const top = mine[0];
-  if (!top) return null;
+  if (!top) return quoteSide(address, pairs, same);
   const volume: Coin["volume"] = {}, change: Coin["change"] = {}, txns: Coin["txns"] = {};
   for (const w of WINDOWS) {
     const vols = mine.map((p) => num(p.volume?.[w])).filter((v): v is number => v != null);
@@ -505,16 +515,22 @@ export class FreeMarket extends CoinGecko {
       // The same start for everyone in the same step, so charts opened together can share a call.
       const end = Math.floor(this.o.now() / 1000 / step) * step, start = end - (limit - 1) * step;
       const points = await this.line(n, token, start, limit, `${aggregate}${timeframe[0] === "m" ? "m" : timeframe[0]}`).catch(() => []);
-      const seen = new Set<number>();
-      const line = points.filter((p) => !seen.has(p.timestamp) && !!seen.add(p.timestamp)).sort((a, b) => a.timestamp - b.timestamp)
+      const tidy = (ps: { timestamp: number; price: number }[]) => [...new Map(ps.map((p) => [p.timestamp, p])).values()].sort((a, b) => a.timestamp - b.timestamp)
         .map((p) => ({ t: p.timestamp, o: p.price, h: p.price, l: p.price, c: p.price, v: 0 }));
+      const line = tidy(points);
       if (line.length >= Math.min(8, limit / 4)) return line;
       // Too new or too small for DefiLlama: its pool's own candles.
       try {
         const r = await this.gecko(`/networks/${n === "ethereum" ? "eth" : n}/pools/${pool}/ohlcv/${timeframe}?aggregate=${aggregate}&limit=${limit}&currency=usd&token=${token}`);
         const candles = (r?.data?.attributes?.ohlcv_list ?? []).map((c: number[]) => ({ t: Number(c[0]), o: Number(c[1]), h: Number(c[2]), l: Number(c[3]), c: Number(c[4]), v: Number(c[5]) })).reverse();
         return candles.length > line.length ? candles : line;
-      } catch (e) { if (line.length >= 2) return line; throw e; }
+      } catch (e) {
+        if (line.length >= 2) return line;
+        // DefiLlama keeps only hourly prices for some chains: a rougher line beats none.
+        const hours = Math.floor((limit * step) / 3600), rough = step < 3600 && hours >= 6 ? tidy(await this.line(n, token, start, hours, "1h").catch(() => [])) : [];
+        if (rough.length >= 4) return rough;
+        throw e;
+      }
     }, { stale: timeframe === "day" ? 12 * HOUR : 0, save: timeframe === "day" });
   }
 
