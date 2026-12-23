@@ -161,6 +161,53 @@ run("workspace", () => {
     await store.follow(db, uids.Ada!, convoId);
     await store.follow(db, uids.Tobi!, convoId);
   });
+  it("restricts confirmation, separates prices and settings, never backdates or sends EVM calls to Solana",async()=>{
+    const {ingest,refreshEvm}=await import("./calls/evm.js");
+    const a="0x"+"a".repeat(40);
+    const m={conversationId:convoId,waId:"chain-test",sender:ADA,senderName:"Ada",sentAt:new Date(),body:a,kind:"text" as const};
+    const prior={...m,waId:"chain-old",sentAt:new Date(Date.now()-3600000)};
+    await ingest(db,{...prior,id:(await store.saveMessage(db,prior))!});
+    const id=(await store.saveMessage(db,m))!;
+    const url="/api/chains/calls?chat="+convoId;
+    const read=async(who:string)=>(await req(who,"GET",url)).json().calls;
+    const real=global.fetch;
+    let value=2;
+    global.fetch=async input=>Response.json(["base","bsc"].map(chainId=>({chainId,baseToken:{address:a,symbol:"TEST"},priceUsd:chainId==="base"?value:7,liquidity:{usd:100000}})));
+    try{
+      await ingest(db,{...m,id});
+      expect(await read("Tobi")).toHaveLength(1);
+      expect((await read("Tobi"))[0].reference).toBeNull();
+      const reference=(await read("Ada"))[0].reference;
+      expect(reference).toBeTruthy();
+      const r={...m,id,body:"Base · Maces "+reference};
+      await ingest(db,{...r,sender:TOBI});
+      expect((await read("Ada"))[0].network).toBeNull();
+      await ingest(db,{...r,body:"Base",replyKey:m.waId});
+      await ingest(db,{...r,body:"BNB · Maces "+reference});
+      const c=(await read("Ada"))[0];
+      expect(c).toMatchObject({entry:2,network:"base"});
+      expect(Date.parse(c.priced_at)).toBeGreaterThan(m.sentAt.getTime());
+      const b={...m,waId:"chain-2",body:"BNB "+a};
+      const mid=(await store.saveMessage(db,b))!;
+      await ingest(db,{...b,id:mid});await ingest(db,{...b,id:mid});
+      expect((await read("Ada")).map((v:any)=>v.entry).sort()).toEqual([2,7]);
+      expect((await db.query("SELECT * FROM calls WHERE token_address=$1",[a])).rowCount).toBe(0);
+      const action={id:c.id,chat:convoId,threshold:10};
+      expect((await req("Ada","POST","/api/chains/action",action)).statusCode).toBe(200);
+      await req("Ada","POST","/api/chains",{networks:["solana"]});
+      expect(await read("Ada")).toEqual([]);
+      expect(await read("Tobi")).toHaveLength(2);
+      value=4;
+      await db.query("UPDATE evm_quotes SET observed=now()-interval '2 minutes'");
+      const got:string[]=[];
+      await refreshEvm(db,async(_,token)=>{got.push(token)});
+      expect(got).toEqual(["base:"+a]);
+      expect((await read("Tobi")).find((x:any)=>x.id===c.id).entry).toBe(2);
+    }finally{
+      global.fetch=real;
+      await db.query("DELETE FROM chain_preferences;DELETE FROM evm_calls;DELETE FROM evm_quotes;DELETE FROM messages WHERE wa_id IN ('chain-test','chain-2','chain-old')");
+    }
+  });
   afterAll(async () => {
     await app?.close();
     await db?.end();

@@ -7,7 +7,7 @@ import type { Db } from "../db/pool.js";
 import type { Sealer } from "../lib/crypto.js";
 import { clearAuthState, usePostgresAuthState } from "./auth-state.js";
 import { directChatKey, isGroupJid, isIgnoredJid, memberKey, normalizeJid, personIds, type PersonIds } from "./identity.js";
-import { extractText, mediaOf, pinOf, reactionOf } from "./text.js";
+import { unwrap, extractText, mediaOf, pinOf, reactionOf } from "./text.js";
 
 /**
  * One WhatsApp "linked device" session per Maces user, like WhatsApp Web. The user scans a QR code
@@ -348,7 +348,10 @@ export class WhatsAppManager extends EventEmitter {
     const id = await store.saveMessage(this.db, stored);
     if (id != null) await this.keepMedia(s, m, id);
     // Emitted once per message, even when several Maces users follow the same chat.
-    if (id != null) this.emit("message", conversationId, { id, ...stored });
+    if (id != null) {
+      const context=unwrap(m.message)?.extendedTextMessage?.contextInfo;
+      this.emit("message", conversationId, { id, ...stored,replyKey:context?.stanzaId,forwarded:!!context?.isForwarded });
+    }
   }
 
   /**

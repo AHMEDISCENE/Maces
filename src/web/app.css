@@ -4236,3 +4236,18 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .risk-body summary { cursor: pointer; }
 .risk-body .rk-dot { margin-left: 6px; vertical-align: middle; }
 .risk-body .link { color: var(--mk-ink, var(--ink)); text-decoration: underline; }
+
+/* Multichain call and confirmation controls */
+.mc-logo { display:inline-flex; vertical-align:middle; margin-right:5px; flex:none; }
+.mc-stack { display:flex; flex-direction:column; gap:10px; min-width:0; overflow-wrap:anywhere; }
+.mc-line { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding-block:6px; }
+.mc-line .btn { display:inline-flex; align-items:center; }
+.mc-grow,.mc-line input { flex:1; min-width:0; text-align:left; }
+.mc-row { width:100%; color:var(--ink); background:none; border:0; border-top:1px solid var(--border); padding:12px 0; text-align:right; font:inherit; font-variant-numeric:tabular-nums; }
+.mc-row small { display:block; font-size:12px; }
+.mc-select { background:var(--card); color:var(--ink); border:1px solid var(--border); padding:8px 10px; border-radius:16px; font:inherit; font-size:13px; }
+.mc-inline,#mc-prompt { border-radius:14px; padding:10px 12px; margin-top:6px; background:var(--card); font-size:13px; }
+#mc-prompt { margin:0 14px; max-height:160px; overflow:auto; flex:none; }
+.mc-inline .link { text-align:left; }
+.modal .mc-stack.card { max-height:85dvh; overflow:auto; }
+#market-acts[hidden] { display:none; }

@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Migration 045 adds separate EVM calls, sampled quotes, preferences and one-time alerts. DEX Screener receives public contracts and searches, GoPlus receives contracts on risk lookup. Set MACES_MULTICHAIN=0 and restart to pause. No EVM execution. Validate native reply delivery on linked test accounts before relying on it.
+
 - Developer history loads public profiles on demand, cached ten minutes. SNS wallet records are separate from CoinGecko or DEX Screener project links. Shared links among 500 recent tokens are leads only. Tested locally, authenticated production data unverified.
 
 - Both sell checks use about $0.10 in the UI, rounded down. Wallet traces group sampled transfers and earlier Pump launches by sender. No ownership inference. Tested with sample data, live authenticated usage unverified.

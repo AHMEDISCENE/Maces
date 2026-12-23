@@ -1,3 +1,4 @@
+import { ingest, refreshEvm } from "./calls/evm.js";
 import { serviceLogger as logger } from "./lib/service-log.js";
 import { AlertService } from "./alerts/service.js";
 import { buildApp } from "./app.js";
@@ -38,6 +39,7 @@ if (!tg) console.warn("Telegram features are off");
 const calls = new CallService(db, cg.background(), logger); // calls are Maces' own work: they pause first
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
+  void ingest(db,msg).catch(() => logger.warn("EVM call lookup failed"));
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
   void notifyMessage(msg).catch(() => {});
 });
@@ -76,6 +78,7 @@ const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, ma
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 await tg?.restoreAll();
+const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
 if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
@@ -91,6 +94,7 @@ if (helius) {
 }
 
 const shutdown = async () => {
+  clearInterval(evmTimer);
   alerts.stop();
   await wa?.shutdown();
   await tg?.shutdown();

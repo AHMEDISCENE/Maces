@@ -317,7 +317,7 @@ export class AlertService {
   }
 
 
-  private async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move" | "holder_sale", body: string): Promise<void> {
+  async deliver(userId: number, token: string, kind: "price_move" | "risk_worse" | "price_target" | "call_drawdown" | "coin_move" | "holder_sale", body: string): Promise<void> {
     let delivery: "queued" | "dropped" | "not_linked" = "not_linked";
     // WhatsApp first; someone who only linked Telegram gets it in their Telegram Saved Messages.
     const wa = this.wa?.status(userId);

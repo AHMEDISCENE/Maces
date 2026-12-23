@@ -1,0 +1,178 @@
+import { randomBytes } from "node:crypto";
+import type { Db } from "../db/pool.js";
+import { changed } from "../lib/live.js";
+import type { StoredMessage } from "./service.js";
+
+export const chains = ["ethereum","base","bsc"] as const;
+export type Chain = typeof chains[number];
+export const chainOn = () => process.env.MACES_MULTICHAIN !== "0";
+const address = /\b0x[0-9a-f]{40}\b/gi;
+const name = /\b(?:bnb(?: chain)?|bsc|ethereum|eth|base)\b/gi;
+function network(s:string):Chain {
+  return /^base$/i.test(s) ? "base" : /^eth/i.test(s) ? "ethereum" : "bsc";
+}
+const reply = /^(?:on )?(bnb(?: chain)?|bsc|ethereum|eth|base)(?: · Maces ([0-9a-f]{16}))?[.!]?$/i;
+export function mentions(text:string) {
+  const result = new Map<string,{address:string,network:Chain|null,pair:boolean}>();
+  for(const line of text.split(/\n|;/)){
+    if(/^\s*>/.test(line)) continue;
+    const matches=[...line.matchAll(address)];
+    const hints=new Set((line.match(name)??[]).map(network));
+    for(const m of matches){
+      const a=m[0].toLowerCase();
+      const prefix=line.slice(0,m.index);
+      const link=prefix.match(/(?:^|\s)https:\/\/(?:www\.)?(dexscreener\.com|etherscan\.io|basescan\.org|bscscan\.com|geckoterminal\.com)\/(ethereum|eth|base|bsc|token)(?:\/(?:pools|tokens))?\/$/i);
+      if(/https?:\/\/\S*$/i.test(prefix)&&!link) continue;
+      let n:Chain|null=null;
+      if(link){
+        if(link[2]!.toLowerCase()==="token"&&/dexscreener|geckoterminal/i.test(link[1]!))continue;
+        const host=link[1]!.toLowerCase();
+        n=host==="etherscan.io"?"ethereum":host==="basescan.org"?"base":host==="bscscan.com"?"bsc":network(link[2]!);
+        if([...hints].some(h=>h!==n)) n=null;
+      }else if(hints.size===1&&matches.length===1&&!/\b(?:not|except|versus|vs|or)\b|\?/i.test(line)){
+        n=[...hints][0]!;
+      }
+      const pair=!!link&&/dexscreener\.com|\/pools\//i.test(link[0]);
+      result.set(a+":"+n,{address:a,network:n,pair});
+      if(result.size===3)return [...result.values()];
+    }
+  }
+  return [...result.values()];
+}
+
+// Only send public addresses to market providers. Bound traffic and collapse simultaneous requests.
+const flying=new Map<string,Promise<any>>();
+let windowStart=0, used=0;
+async function read(url:string) {
+  if(flying.has(url))return flying.get(url);
+  if(Date.now()-windowStart>60000){windowStart=Date.now(); used=0}
+  if(++used>120||flying.size>=10)return null;
+  const task=fetch(url,{signal:AbortSignal.timeout(4500),redirect:"error"}).then(r=>r.ok?r.json():null).catch(()=>null);
+  flying.set(url,task);
+  try{return await task}finally{flying.delete(url)}
+}
+const dex="https://api.dexscreener.com/";
+export async function quote(db:Db,n:Chain,a:string){
+  const old=(await db.query("SELECT * FROM evm_quotes WHERE network=$1 AND address=$2 AND observed>now()-interval '60 seconds'",[n,a])).rows[0];
+  if(old)return old;
+  const rows=await read(dex+"tokens/v1/"+n+"/"+a);
+  const best=Array.isArray(rows)&&rows.filter(p=>p?.chainId===n&&p.baseToken?.address?.toLowerCase()===a&&Number.isFinite(+p.priceUsd)&&+p.priceUsd>0&&+p.liquidity?.usd>0)
+    .sort((a,b)=>b.liquidity.usd-a.liquidity.usd)[0];
+  if(!best)return null;
+  const symbol=String(best.baseToken.symbol??"").replace(/[^a-z0-9.$_-]/ig,"").slice(0,16)||a.slice(0,8);
+  const q=(await db.query(`INSERT INTO evm_quotes AS q(network,address,price,liquidity,symbol,history) VALUES($1,$2,$3,$4,$5,jsonb_build_array($3::float8))
+    ON CONFLICT(network,address) DO UPDATE SET price=excluded.price,liquidity=excluded.liquidity,symbol=excluded.symbol,observed=date_trunc('milliseconds',clock_timestamp()),
+    history=(CASE WHEN jsonb_array_length(q.history)>=72 THEN q.history-0 ELSE q.history END)||excluded.history
+    WHERE q.observed<now()-interval '60 seconds' RETURNING *`,[n,a,+best.priceUsd,+best.liquidity.usd,symbol])).rows[0];
+  return q??(await db.query("SELECT * FROM evm_quotes WHERE network=$1 AND address=$2",[n,a])).rows[0];
+}
+export async function priceEntry(db:Db,c:any){
+  const q=await quote(db,c.network,c.address);
+  if(q)await db.query("UPDATE evm_calls SET entry=$2,symbol=$3,priced_at=$5 WHERE id=$1 AND entry IS NULL AND network=$4 AND confirmed_at<=$5",[c.id,q.price,q.symbol,c.network,q.observed]);
+}
+type Incoming=StoredMessage & { replyKey?:string; replyMid?:number; forwarded?:boolean };
+export async function ingest(db:Db,m:Incoming){
+  if(!chainOn()||m.fromBot||m.forwarded||!(m.sender.pn||m.sender.lid))return;
+  const r=m.body.trim().match(reply);
+  if(r&&(r[2]||m.replyKey||m.replyMid)){
+    const {rows}=await db.query(`UPDATE evm_calls e SET network=$1,confirmed_at=date_trunc('milliseconds',clock_timestamp()) FROM messages x
+      WHERE e.message_id=x.id AND e.conversation_id=$2 AND e.network IS NULL
+      AND (x.sender_pn=$3 OR x.sender_lid=$4)
+      AND (CASE WHEN $5::text IS NOT NULL THEN e.reference=$5 ELSE (x.wa_id=$6 OR x.id=$7) END)
+      AND NOT EXISTS (SELECT FROM evm_calls other WHERE other.message_id=e.message_id AND other.address=e.address AND other.network=$1)
+      AND ($5 IS NOT NULL OR (SELECT count(*) FROM evm_calls WHERE message_id=x.id)=1)
+      RETURNING e.*`,[network(r[1]!),m.conversationId,m.sender.pn,m.sender.lid,r[2]?.toLowerCase()??null,m.replyKey??null,m.replyMid??null]);
+    for(const c of rows)await priceEntry(db,c);
+    if(rows.length)changed(m.conversationId,"messages");
+    return;
+  }
+  for(const item of mentions(m.body)){
+    let a=item.address;
+    const n=item.network;
+    if(item.pair){
+      if(!n)continue;
+      const data=await read(dex+"latest/dex/pairs/"+n+"/"+a);
+      const token=data?.pairs?.find((p:any)=>p.chainId===n&&p.pairAddress?.toLowerCase()===a)?.baseToken?.address;
+      if(!/^0x[a-f0-9]{40}$/i.test(token))continue;
+      a=token.toLowerCase();
+    }
+    const {rows}=await db.query(`INSERT INTO evm_calls(message_id,conversation_id,address,network,posted_at,confirmed_at,reference)
+      SELECT id,conversation_id,$3,$4,sent_at,CASE WHEN $4::text IS NULL THEN NULL ELSE date_trunc('milliseconds',clock_timestamp()) END,$5 FROM messages
+      WHERE id=$1 AND conversation_id=$2 AND body=$6 AND NOT EXISTS(SELECT FROM evm_calls WHERE message_id=$1 AND address=$3 AND network IS NOT DISTINCT FROM $4)
+      ON CONFLICT DO NOTHING RETURNING *`,[m.id,m.conversationId,a,n,randomBytes(8).toString("hex"),m.body]);
+    if(n&&rows[0])await priceEntry(db,rows[0]);
+    if(rows.length)changed(m.conversationId,"messages");
+  }
+}
+
+export async function security(n:Chain,a:string){
+  const data=await read("https://api.gopluslabs.io/api/v1/token_security/"+({ethereum:1,base:8453,bsc:56})[n]+"?contract_addresses="+a);
+  const t=data?.result?.[a];
+  const flag=(x:unknown)=>x==="1"?"Yes":x==="0"?"No":"Unknown";
+  return {"Honeypot detected":flag(t?.is_honeypot),"Sell tax":typeof t?.sell_tax==="string"&&/^\d+(\.\d+)?$/.test(t.sell_tax)?+(Number(t.sell_tax)*100).toFixed(3)+"%":"Unknown",
+    "Blacklisted":flag(t?.is_blacklisted),"Mint function":flag(t?.is_mintable),"Proxy contract":flag(t?.is_proxy)};
+}
+
+export async function feed(db:Db,user:number,chat:number|null){
+  const {rows}=await db.query(`SELECT e.id,e.message_id::int AS mid,e.network,e.address,e.entry,e.priced_at,e.confirmed_at,e.posted_at,
+    COALESCE(e.symbol,q.symbol) symbol,q.history,q.observed,q.liquidity,
+    CASE WHEN q.observed>now()-interval '10 minutes' THEN q.price END price,
+    CASE WHEN i.user_id IS NOT NULL THEN 'You' ELSE COALESCE(contact_name($1,m.sender_pn,m.sender_lid),NULLIF(m.sender_name,''),'Member') END AS caller,
+    CASE WHEN i.user_id IS NOT NULL AND e.network IS NULL THEN e.reference END AS reference,
+    w.threshold,
+    dense_rank() OVER(ORDER BY COALESCE(m.sender_pn,m.sender_lid)) AS author
+    FROM evm_calls e JOIN follows f ON f.conversation_id=e.conversation_id AND f.user_id=$1
+    JOIN visible_messages($1) m ON m.id=e.message_id JOIN conversations c ON c.id=e.conversation_id
+    LEFT JOIN chat_identities i ON i.user_id=$1 AND i.platform=c.platform AND (i.pn_jid=m.sender_pn OR i.lid_jid=m.sender_lid)
+    LEFT JOIN evm_quotes q ON q.network=e.network AND q.address=e.address
+    LEFT JOIN evm_watches w ON w.user_id=$1 AND w.call_id=e.id
+    WHERE m.sent_at>=f.created_at AND (e.conversation_id=$2 OR ($2 IS NULL AND i.user_id IS NOT NULL))
+    AND (e.network IS NULL OR e.network=ANY(COALESCE((SELECT networks FROM chain_preferences WHERE user_id=$1),ARRAY['base','bsc','ethereum'])))
+    ORDER BY e.posted_at DESC,e.id DESC LIMIT 100`,[user,chat]);
+  return rows;
+}
+
+let busy=false;
+export async function refreshEvm(db:Db,notify:(u:number,token:string,body:string)=>Promise<void>){
+  if(busy||!chainOn())return;
+  busy=true;
+  try{
+    const {rows}=await db.query(`SELECT DISTINCT e.network,e.address FROM evm_calls e
+      WHERE network IS NOT NULL AND ((e.confirmed_at>now()-interval '30 days' AND (entry IS NOT NULL OR confirmed_at>now()-interval '30 minutes')) OR EXISTS(SELECT FROM evm_watches WHERE call_id=e.id))
+      AND EXISTS(SELECT FROM follows WHERE conversation_id=e.conversation_id)
+      ORDER BY 1,2`);
+    const offset=rows.length?Math.floor(Date.now()/60000)*30%rows.length:0;
+    const batch=rows.slice(offset).concat(rows.slice(0,offset)).slice(0,30);
+    while(batch.length)await Promise.all(batch.splice(0,4).map(async r=>{
+      const q=await quote(db,r.network,r.address);
+      if(!q)return;
+      await db.query("UPDATE evm_calls SET entry=$3,symbol=$4,priced_at=$5 WHERE network=$1 AND address=$2 AND entry IS NULL AND confirmed_at<=$5 AND confirmed_at>now()-interval '30 minutes'",[r.network,r.address,q.price,q.symbol,q.observed]);
+      const hits=await db.query(`DELETE FROM evm_watches w USING evm_calls e,follows f
+        WHERE e.id=w.call_id AND e.network=$1 AND e.address=$2 AND f.user_id=w.user_id AND f.conversation_id=e.conversation_id AND e.posted_at>=f.created_at
+        AND abs($3::float8/w.baseline-1)*100>=w.threshold RETURNING w.user_id::int,w.baseline`,[r.network,r.address,q.price]);
+      for(const h of hits.rows)await notify(h.user_id,r.network+":"+r.address,
+        "Maces alert · "+q.symbol+" on "+r.network+" moved "+((q.price/h.baseline-1)*100).toFixed(1)+"% to $"+q.price+". Data by DEX Screener.");
+    }));
+  }finally{busy=false}
+}
+
+const searches=new Map<string,{until:number,items:any[]}>();
+export async function discover(n:Chain,q:string){
+  const key=n+":"+q;
+  const saved=searches.get(key);
+  if(saved&&saved.until>Date.now())return saved.items;
+  const result=await read(dex+"latest/dex/search?q="+encodeURIComponent(q));
+  if(!Array.isArray(result?.pairs))return null;
+  const seen=new Set<string>();
+  const items=[];
+  for(const p of result.pairs){
+    const a=String(p?.baseToken?.address??"").toLowerCase();
+    if(p.chainId!==n||!/^0x[a-f0-9]{40}$/.test(a)||seen.has(a)||!(+p.priceUsd>0))continue;
+    if(/^0x/i.test(q)&&a!==q.toLowerCase())continue;
+    seen.add(a);
+    items.push({network:n,address:a,symbol:String(p.baseToken.symbol).replace(/[^a-z0-9._$-]/ig,"").slice(0,16),price:+p.priceUsd,liquidity:+p.liquidity?.usd||null});
+  }
+  if(searches.size>=150)searches.delete(searches.keys().next().value!);
+  searches.set(key,{until:Date.now()+60000,items});
+  return items;
+}

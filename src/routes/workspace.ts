@@ -1,3 +1,4 @@
+import { chains, chainOn, feed, security, discover } from "../calls/evm.js";
 import { createHash } from "node:crypto";
 import { toVoiceNote } from "../whatsapp/audio.js";
 import { Giphy } from "../gifs/giphy.js";
@@ -44,6 +45,47 @@ const CLOSE_PCT = 5;
 
 export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   const { db, sharing, requireUser } = ctx;
+
+  app.get("/api/chains",async(req,reply)=>{
+    const uid=requireUser(req,reply); if(uid==null)return;
+    if(!chainOn())return {enabled:false,networks:["solana"]};
+    const settings=await db.query("SELECT networks FROM chain_preferences WHERE user_id=$1",[uid]);
+    return {enabled:true,networks:settings.rows[0]?.networks??["solana",...chains]};
+  });
+  app.post("/api/chains",async(req,reply)=>{
+    const uid=requireUser(req,reply); if(uid==null)return;
+    const b=z.object({networks:z.array(z.enum(["solana",...chains])).min(1).max(4)}).safeParse(req.body);
+    if(!chainOn()||!b.success)return reply.code(400).send({error:"Select at least one chain"});
+    await db.query("INSERT INTO chain_preferences VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET networks=excluded.networks",[uid,[...new Set(b.data.networks)]]);
+    return {saved:true};
+  });
+  app.get("/api/chains/calls",async(req,reply)=>{
+    const uid=requireUser(req,reply); if(uid==null)return;
+    const q=z.object({chat:z.coerce.number().int().positive().optional()}).safeParse(req.query);
+    if(!q.success)return reply.code(400).send({error:"Invalid chat"});
+    return {calls:chainOn()?await feed(db,uid,q.data.chat??null):[]};
+  });
+  app.get("/api/chains/explore",async(req,reply)=>{
+    const uid=requireUser(req,reply); if(uid==null)return;
+    const b=z.object({network:z.enum(chains),q:z.string().regex(/^(?:0x[a-f0-9]{40}|[a-z0-9._-]{2,24})$/i)}).safeParse(req.query);
+    if(!chainOn()||!b.success)return reply.code(400).send({error:"Enter a token symbol or contract"});
+    const items=await discover(b.data.network,b.data.q);
+    if(!items)return reply.code(503).send({error:"Market data unavailable"});
+    return {items};
+  });
+  app.post("/api/chains/action",async(req,reply)=>{
+    const uid=requireUser(req,reply); if(uid==null)return;
+    const b=z.object({id:z.number().int().positive(),chat:z.number().int().positive().nullable(),threshold:z.number().int().min(0).max(500).optional()}).safeParse(req.body);
+    if(!b.success||!chainOn())return reply.code(400).send({error:"Invalid request"});
+    const c=(await feed(db,uid,b.data.chat)).find(c=>c.id===b.data.id);
+    if(!c?.network)return reply.code(404).send({error:"Call unavailable"});
+    const t=b.data.threshold;
+    if(t===undefined)return {checks:await security(c.network,c.address)};
+    if(!t)await db.query("DELETE FROM evm_watches WHERE user_id=$1 AND call_id=$2",[uid,c.id]);
+    else if(c.price)await db.query("INSERT INTO evm_watches VALUES($1,$2,$3,$4) ON CONFLICT(user_id,call_id) DO UPDATE SET threshold=excluded.threshold,baseline=excluded.baseline",[uid,c.id,t,c.price]);
+    else return reply.code(409).send({error:"Wait for a fresh price"});
+    return {saved:true};
+  });
 
   async function followedOr404(userId: number, conversationId: number, reply: FastifyReply): Promise<boolean> {
     const { rows } = await db.query("SELECT 1 FROM follows WHERE user_id = $1 AND conversation_id = $2", [userId, conversationId]);

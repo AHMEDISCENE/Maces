@@ -53,6 +53,15 @@ Type `$` followed by at least two letters in the message box. Selecting a result
 
 Use the arrow beside **Pin call** to pick additional chats. A Buy, Long or Short call can include a plan. Recipients can follow it, edit the steps or trade without it. **Settings → Trading** controls whether a swap opens after pinning. Opening a quote does not execute a trade.
 
+### Track calls across chains
+
+In **Settings → Chains**, choose Solana, Ethereum, Base and BNB Chain. All four start enabled. The filter in Overview narrows the current view. Hiding a network keeps its messages, saved history, wallets and existing alerts.
+
+- Paste a contract in Maces and choose its network above the composer, or include the network in the message, for example `BNB 0x…`. Put different contracts on separate lines. Maces checks up to three EVM mentions per message.
+- For an ambiguous address, the sender can use **Confirm chain**. This posts a confirmation to the chat. In WhatsApp or Telegram the original sender can also reply directly to a single pending contract with the network name. An unresolved mention earns no performance credit.
+- EVM calls use DEX Screener prices and sampled charts. Entry starts at the first available observation after confirmation. **EVM callers** averages price changes on priced calls over the last 30 days within the latest 100 visible records. These are separate from directional Solana scores. Quotes can be delayed or missing.
+- Open an EVM call for on-demand GoPlus checks or a one-time movement alert. Unknown checks cannot establish safety. Explore supports EVM ticker and contract search. Wallet linking, swaps and leveraged trading remain Solana features.
+
 ### Explore the market
 
 Browse Trending, New, Gainers and Volume. Star up to 30 tokens for a watchlist saved in this browser. Compare up to three on one percentage chart, with price, liquidity, volume, fully diluted valuation, buys and sells alongside it. **Pool age** refers to the trading pool. **Coin age** uses the token creation date from Jupiter and shows “Unavailable” when the date cannot be confirmed.
@@ -255,7 +264,7 @@ Data by CoinGecko.
 
 ## Roadmap
 
-**Settings → About → Coming next** lists planned work, including additional chains, EVM wallets, Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
+**Settings → About → Coming next** lists planned work, including EVM wallets, Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
 
 ## Media & Resources
 

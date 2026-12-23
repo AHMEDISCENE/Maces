@@ -829,7 +829,236 @@ navigator.serviceWorker?.addEventListener("message", (e) => {
   if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); setTimeout(() => notifAction(new URL(e.data.url, location.origin).searchParams), 400); }
 });
 // ================= Workspace =================
+// Read-only EVM calls never enter the Solana token, trade or portfolio stores.
+const networks={solana:"Solana",ethereum:"Ethereum",base:"Base",bsc:"BNB Chain"};
+const mc={on:false,enabled:["solana"],filter:"",chat:null,group:[],mine:[],version:0};
+const enabledChain=n=>mc.enabled.includes(n);
+const showChain=n=>enabledChain(n)&&(!mc.filter||mc.filter===n);
+function chainLogo(n){
+  const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":networks[n],role:"img"});
+  const paths={
+    ethereum:[["#91aaff","M10 0 3 11 10 15 17 11Z M3 12 10 20 17 12 10 16Z"],["#5574dd","M10 0v15l7-4Z"]],
+    bsc:[["#e8ae14","M10 0 4 6 6 8 10 4 14 8 16 6ZM0 10l3-3 3 3-3 3ZM7 10l3-3 3 3-3 3ZM14 10l3-3 3 3-3 3ZM4 14l2-2 4 4 4-4 2 2-6 6Z"]],
+    base:[["#2864ff","M1 1H19V19H1Z"]],
+    solana:[["#26c399","M4 2H20L16 6H0Z"],["#7599ff","M0 8H16L20 12H4Z"],["#a371ed","M4 14H20L16 18H0Z"]]
+  };
+  for(const [fill,d] of paths[n])logo.append(svgEl("path",{fill,d}));
+  return el("span",{class:"mc-logo",title:networks[n]},logo);
+}
+function chainButton(text,onclick,n){
+  return el("button",{type:"button",class:"btn small",onclick},n?chainLogo(n):"",text);
+}
+function chainPicker(value,change,all=true){
+  const sel=el("select",{class:"mc-select","aria-label":"Filter by chain",onchange:e=>change(e.target.value)});
+  if(all)sel.append(el("option",{value:"",text:mc.enabled.length===4?"All chains":"Enabled chains"}));
+  for(const n of mc.enabled)sel.append(el("option",{value:n,text:networks[n]}));
+  sel.value=value;return sel;
+}
+async function loadChains(){
+  const prefs=await api("GET","/api/chains").catch(()=>null);
+  if(!prefs?.enabled)return;
+  mc.on=true;mc.enabled=prefs.networks;
+  chainPrompt();renderPinBar();renderBoard();renderMarketRow();if(S.convoId)loadNetworkCalls(S.convoId);loadNetworkCalls(null);
+}
+async function loadNetworkCalls(id){
+  if(!mc.on||id===0||!mc.enabled.some(n=>n!=="solana"))return;
+  const version=mc.version;
+  const data=await api("GET","/api/chains/calls"+(id?"?chat="+id:"")).catch(()=>null);
+  if(!data||version!==mc.version||id&&id!==S.convoId)return;
+  if(id){
+    mc.chat=id;mc.group=data.calls;
+    const log=$("messages"), stick=log.scrollHeight-log.scrollTop-log.clientHeight<60;
+    for(const row of $("messages").querySelectorAll(".msg[data-mid]")){
+      row.querySelectorAll(".mc-inline").forEach(x=>x.remove());
+      networkCards(row,Number(row.dataset.mid));
+    }
+    if(stick)log.scrollTop=log.scrollHeight;
+  }else mc.mine=data.calls;
+  if(S.gen)renderMarketRow();
+}
+function chainSettings(sec,row){
+  const panel=sec("chains","Chains");
+  const pending=new Set(mc.enabled);
+  const save=chainButton("Save changes",async()=>{
+    const list=Object.keys(networks).filter(n=>pending.has(n));
+    if(!list.length)return toast("Keep one chain on");
+    save.disabled=true;
+    try{
+      await api("POST","/api/chains",{networks:list});
+      mc.enabled=list;mc.filter="";mc.version++;mc.group=[];mc.mine=[];
+      chainPrompt();renderMarketRow();renderBoard();renderPinBar();
+      if(S.convoId){loadMessages();loadNetworkCalls(S.convoId)}
+      loadNetworkCalls(null);toast("Chains saved");
+    }catch(e){toast(errText(e))}finally{save.disabled=false}
+  });
+  function draw(){
+    const preset=only=>{pending.clear();for(const n of only)pending.add(n);draw()};
+    panel.replaceChildren(el("h3",{},"Chains ",infoDot("Chains","Choose which networks appear in chat cards, Overview and Explore. Messages, history, wallets and existing alerts stay intact.")),
+      el("div",{class:"mc-line"},chainButton("All chains",()=>preset(Object.keys(networks))),chainButton("Solana only",()=>preset(["solana"]))));
+    for(const [n,name] of Object.entries(networks)){
+      const input=el("input",{type:"checkbox",role:"switch","aria-label":name,checked:pending.has(n),onchange:()=>{
+        if(input.checked)pending.add(n);
+        else if(pending.size>1)pending.delete(n);
+        else{input.checked=true;toast("Keep one chain on")}
+      }});
+      panel.append(row(name,null,el("label",{class:"ex-switch"},input)));
+    }
+    panel.append(save);
+  }
+  draw();return panel;
+}
+function chainPrompt(){
+  let box=$("mc-prompt");if(box)box.remove();
+  if(!mc.on||!mc.enabled.some(n=>n!=="solana"))return;
+  const field=$("msg-input");
+  const matches=[...field.value.matchAll(/\b0x[a-f0-9]{40}\b/ig)];
+  if(!matches.length)return;
+  box=el("div",{id:"mc-prompt",class:"mc-stack"});
+  for(const m of matches.slice(0,3)){
+    const prefix=field.value.slice(0,m.index);
+    if(/https?:\/\/\S*$/i.test(prefix))continue;
+    const line=prefix.split(/[;\n]/).pop()+field.value.slice(m.index).split(/[;\n]/)[0];
+    const hints=[...new Set((line.match(/\b(?:bnb(?: chain)?|bsc|ethereum|eth|base)\b/ig)||[]).map(v=>/^b(n|s)/i.test(v)?"bsc":/^eth/i.test(v)?"ethereum":"base"))];
+    const n=hints.length===1&&!/\b(?:not|except|versus|vs|or)\b|\?/i.test(line)&&line.match(/\b0x[a-f0-9]{40}\b/ig)?.length===1?hints[0]:null;
+    const bar=el("div",{class:"mc-line"},el("b",{text:short(m[0])}));
+    if(n)bar.append(chainLogo(n),networks[n]+(enabledChain(n)?"":" · Off in Settings"));
+    else if(hints.length)bar.append("Check chain names or confirm after sending");
+    else{
+      bar.append("Which chain?");
+      for(const key of mc.enabled.filter(n=>n!=="solana"))bar.append(chainButton(networks[key],()=>{
+        const value=field.value;
+        const start=m.index,end=start+m[0].length;
+        const insert=(matches.length>1?"\n":"")+networks[key]+" "+m[0]+(matches.length>1?"\n":"");
+        if(value.length+insert.length-m[0].length>field.maxLength)return toast("Message too long");
+        field.setRangeText(insert,start,end,"end");field.dispatchEvent(new Event("input"));field.focus();
+      },key));
+    }
+    box.append(bar);
+  }
+  if(box.childElementCount)$("composer").before(box);
+}
+function chainModal(title,...content){
+  const md=$("modal");
+  md.replaceChildren(el("div",{class:"card fw mc-stack"},el("div",{class:"mc-line"},el("h2",{class:"mc-grow",text:title}),chainButton("Close",closeModal)),...content));
+  showDialog(md);
+}
+function confirmNetwork(c){
+  const chat=S.convoId;
+  const options=mc.enabled.filter(n=>n!=="solana").map(n=>chainButton(networks[n],()=>{
+    const post=chainButton("Send confirmation",async()=>{
+      if(chat!==S.convoId)return closeModal();
+      post.disabled=true;
+      try{
+        const result=await api("POST","/api/conversations/"+chat+"/messages",{body:networks[n]+" · Maces "+c.reference,replyTo:c.mid});
+        if(!["sent","queued"].includes(result.sent))return toast("Could not queue confirmation");
+        closeModal();toast("Confirmation queued");setTimeout(()=>loadNetworkCalls(chat),2000);
+      }catch(e){toast(errText(e))}finally{post.disabled=false}
+    });
+    chainModal("Confirm "+networks[n]+"?",el("code",{text:c.address}),"This sends a reply to the chat. Scoring starts at the first available price after confirmation.",post);
+  },n));
+  chainModal("Which chain?",el("code",{text:c.address}),el("div",{class:"mc-line"},...options));
+}
+function networkCards(row,mid){
+  if(!mc.on||mc.chat!==S.convoId||!mc.enabled.some(n=>n!=="solana"))return;
+  for(const c of mc.group.filter(c=>c.mid===mid)){
+    if(c.network&&!enabledChain(c.network))continue;
+    const card=el("div",{class:"mc-inline mc-stack"});
+    if(!c.network){
+      card.append(el("span",{class:"small muted",text:short(c.address)+" · Awaiting sender confirmation"}));
+      if(c.reference&&!S.me?.judge)card.append(chainButton("Confirm chain",()=>confirmNetwork(c)));
+    }else{
+      card.append(el("div",{class:"mc-line"},chainLogo(c.network),el("b",{text:c.symbol||short(c.address)}),c.entry?price(c.entry)+" at entry":"Price unavailable"),
+        el("button",{type:"button",class:"link small",text:"View call and risk checks",onclick:()=>networkDetail(c,S.convoId)}));
+    }
+    row.append(card);
+  }
+}
+function evmReturn(c){return c.price&&c.entry?(c.price/c.entry-1)*100:null}
+function networkDetail(c,chat){
+  const checks=el("div",{class:"mc-stack"});
+  const action=extra=>api("POST","/api/chains/action",{id:c.id,chat,...extra});
+  const risk=chainButton("Risk checks",async()=>{
+    risk.disabled=true;
+    try{
+      const r=await action({});
+      checks.replaceChildren(...Object.entries(r.checks).map(([k,v])=>el("div",{class:"mc-line"},el("span",{class:"mc-grow",text:k}),el("b",{text:v}))),
+        el("small",{text:"GoPlus · A check cannot guarantee you can sell."}));
+    }catch(e){toast(errText(e))}finally{risk.disabled=false}
+  });
+  const spark=el("div",{class:"mpin-spark xc-spark"});drawSpark(spark,c.history);
+  const move=Math.max(1,Math.min(500,Math.round(Number(S.prefs?.alertMovePct)||10)));
+  const watch=chainButton(c.threshold?"Remove ±"+c.threshold+"% alert":"Alert me at ±"+move+"%",async()=>{
+    watch.disabled=true;
+    try{await action({threshold:c.threshold?0:move});closeModal();loadNetworkCalls(chat);toast(c.threshold?"Alert removed":"One-time alert set")}
+    catch(e){toast(errText(e))}finally{watch.disabled=false}
+  });
+  chainModal((c.symbol||"Token")+" · "+networks[c.network],
+    el("div",{class:"mc-line"},el("code",{class:"mc-grow",text:c.address}),chainButton("Copy",copyContract(c.address))),
+    el("h3",{},c.price?price(c.price):"Price unavailable"," ",pctEl(evmReturn(c))),
+    c.entry?"Entry "+price(c.entry)+" · "+new Date(c.priced_at).toLocaleString():"No entry price",
+    c.history?.length>1?spark:"",el("small",{text:"DEX Screener · Sampled prices"+(c.liquidity?" · $"+compact(c.liquidity)+" liquidity":"")}),
+    el("div",{class:"mc-line"},risk,!S.me?.judge&&(c.price||c.threshold)?watch:""),checks);
+}
+function networkRows(box,all){
+  if(!mc.on)return false;
+  const chat=all?null:S.convoId;
+  const data=(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&showChain(c.network));
+  const sol=showChain("solana");
+  $("market-acts").hidden=!sol;
+  const control=chainPicker(mc.filter,n=>{mc.filter=n;renderMarketRow();renderBoard()});
+  const top=el("div",{class:"mc-line"},control);
+
+  box.append(top);
+  if(data.length){
+    const list=el("div",{class:"mc-stack"});
+    for(const c of data.slice(0,8)){
+      const spark=el("span",{class:"mpin-spark"});drawSpark(spark,c.history);
+      list.append(el("button",{type:"button",class:"mc-line mc-row",onclick:()=>networkDetail(c,chat)},chainLogo(c.network),
+        el("span",{class:"mc-grow"},el("b",{text:c.symbol||short(c.address)}),el("small",{class:"muted",text:c.caller+" · "+short(c.address)})),
+        spark,el("span",{},c.price?price(c.price):"Unavailable",el("small",{},pctEl(evmReturn(c))))));
+    }
+    box.append(list);
+    if(!all&&sol)top.append(chainButton("EVM callers",()=>evmBoard(data)));
+  }else if(!sol)box.append(el("p",{class:"muted small",text:"No tracked calls on this network."}));
+  return !sol;
+}
+function evmBoard(data){
+  const groups=new Map();
+  for(const c of data){
+    const move=evmReturn(c);
+    if(move==null||Date.now()-Date.parse(c.priced_at)>30*86400000)continue;
+    const g=groups.get(c.author)||{who:c.caller,sum:0,count:0};
+    g.sum+=move;g.count++;groups.set(c.author,g);
+  }
+  chainModal("EVM callers","Average return since entry · Last 30 days · Up to 100 recent calls with prices",
+    ...[...groups.values()].sort((a,b)=>b.sum/b.count-a.sum/a.count).map(g=>el("div",{class:"mc-line"},el("b",{class:"mc-grow",text:g.who+" · "+g.count+" calls"}),pctEl(g.sum/g.count))));
+}
+function chainExplore(initial=""){
+  const input=el("input",{type:"search",class:"field",placeholder:"Ticker or contract",value:initial,"aria-label":"Search on chain"});
+  const list=el("div",{class:"mc-stack"});
+  let n=mc.filter||mc.enabled.find(k=>k!=="solana"),seq=0;
+  const search=async()=>{
+    if(n==="solana"){closeModal();mc.filter="solana";renderMarketRow();renderBoard();EXP.view="explore";if(input.value&&!/^0x/i.test(input.value)){mc.filter="solana";renderMarketRow();openMarket(input.value)}else if(exploreCompact())openMarket();else openTerminal();return}
+    const q=input.value.trim().replace(/^\$/,"")||({base:"AERO",ethereum:"UNI",bsc:"CAKE"})[n];
+    const key=++seq;
+    list.textContent="Searching "+networks[n]+"…";
+    try{
+      const r=await api("GET","/api/chains/explore?network="+n+"&q="+encodeURIComponent(q));
+      if(key!==seq)return;
+      list.replaceChildren(el("small",{text:"DEX Screener · "+q+" on "+networks[n]}));
+      if(!r.items.length)list.append("No matching pools");
+      for(const item of r.items)list.append(el("div",{class:"mc-line mc-row"},chainLogo(item.network),
+        el("span",{class:"mc-grow"},el("b",{text:item.symbol}),el("small",{text:short(item.address)})),price(item.price),
+        chainButton("Copy",copyContract(item.address))));
+    }catch(e){if(key===seq)list.textContent=errText(e)}
+  };
+  input.onkeydown=e=>{if(e.key==="Enter")search()};
+  chainModal("Explore market",chainPicker(n,v=>{n=v;search()},false),el("div",{class:"mc-line"},input,chainButton("Search",search)),list);
+  search();
+}
+
 function showWorkspace() {
+  loadChains();
   $("onboarding").hidden = true; $("workspace").hidden = false;
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
   const qs = new URLSearchParams(location.search), asked = Number(qs.get("chat"));
@@ -908,6 +1137,7 @@ function catchUp() {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("workspace").hidden) catchUp(); });
 async function slowPoll() {
   if (document.hidden) return;
+  if(mc.on&&ovAll())loadNetworkCalls(null);
   loadSol();
   if (S.convoId) { loadConvo(); loadActivity(); loadCalls(); loadPriceAlerts(); }
   loadPerps();
@@ -1426,7 +1656,7 @@ $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(nu
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
 queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
-$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
+$("mk-explore").addEventListener("click", () => { if(mc.on&&(!enabledChain("solana")||mc.filter&&mc.filter!=="solana"))return chainExplore(); EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
@@ -1824,6 +2054,7 @@ async function loadMessages() {
   try {
     const [{ messages, pins }, pay] = await Promise.all([api("GET", `/api/conversations/${id}/messages`), api("GET", `/api/pay?conversationId=${id}`).catch(() => null)]);
     if (id !== S.convoId) return;
+    if(mc.on)loadNetworkCalls(id);
     S.msgPins = pins || []; S.payments = pay?.payments || [];
     renderMessages(messages); renderMsgPin();
   } catch (e) { $("messages").replaceChildren(el("div", { class: "empty err", text: errText(e) })); }
@@ -1870,12 +2101,13 @@ function renderMessages(messages, latest = true) {
     }
     if (m.id === chatUnread.first) box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` })));
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const caTok = m.media ? null : tokenOfMsg(m);
+    const caTok = m.media || !enabledChain("solana") ? null : tokenOfMsg(m);
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, m.ringUser ? profileFace({name:who,pic:m.isYou?S.me?.pic:m.pic},"sm",S.convoId,m.ringUser) : avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
+    networkCards(row,m.id);
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     const cardTok = caTok;
@@ -2959,7 +3191,7 @@ function drawAttach(pop) {
     const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
     if (!q) {
       const calls = S.calls.slice(0, 3);
-      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { class: "at-pin", "aria-hidden": "true" }, icon("pin", 16)), el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
+      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { class: "at-pin", "aria-hidden": "true" }, icon("pin", 16)), el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
     }
     list.append(head(mine.length ? "In this chat" : q ? "Nothing in this chat matches" : "No tokens mentioned in this chat yet"));
     for (const x of mine.slice(0, q ? 4 : 6)) list.append(tokRow(x, x.said ? `${x.why} · said ${x.said}×` : x.why));
@@ -3008,7 +3240,8 @@ function replyTo(m) { setQuote(`💬 ${m.isYou ? "You" : m.senderName || "Member
 function openForward(m) {
   const who = m.isYou ? (S.me?.displayName || "Me") : m.senderName || "Member";
   const here = S.convos.find((c) => c.id === S.convoId);
-  const line = `↪ From ${here?.title || "a chat"} · ${who}: ${clip(msgText(m), 300)}`;
+  const extra=mc.chat===S.convoId?mc.group.filter(c=>c.mid===m.id&&c.network).map(c=>networks[c.network]+" "+c.address).join(" · "):"";
+  const line = `↪ From ${here?.title || "a chat"} · ${who}: ${clip(msgText(m), 300)}`+(extra?" · "+extra:"");
   const others = S.convos.filter((c) => c.id !== S.convoId);
   const md = $("modal"); md.textContent = "";
   let to = null;
@@ -3031,6 +3264,7 @@ function openForward(m) {
   showDialog(md);
 }
 function syncComposerAction() {
+  chainPrompt();
   const hasText = !!$("msg-input").value.trim();
   $("btn-mic").hidden = hasText;
   $("btn-send").hidden = !hasText;
@@ -3267,12 +3501,13 @@ function renderMarketRow() {
   const target = call?.token.address || act?.token.address || SOL_MINT;
   // Pin call sits in the card's header row, beside the search. ("Add coins" lives on the Alerts card.)
   $("market-acts").replaceChildren(el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"));
+  if(networkRows(box,false))return;
   if (pinned.length) {
     const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
       el("div", { class: "mpins-h" }, el("span", { class: "c-main" }, `Pinned in this chat · ${S.calls.length}`), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" }), el("span", { class: "c-key" }, callsKey())));
     for (const c of pinned) list.append(callRow(c, false));
     box.append(list);
-  } else {
+  } else if(!box.querySelector(".mc-row")) {
     // No calls yet: just say so. (The last token traded here is in Trades, not repeated on this card.)
     box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
   }
@@ -3283,7 +3518,7 @@ function callRow(c, all) {
   const r = num(callResult(c));
   const row = el("div", { class: "mpin x-able", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "See this call", "aria-label": `${callTitle(c)}: see the call and its risk checks`, onclick: () => openCallBig(c, all) },
-          el("b", { text: callTitle(c) }),
+          el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)),
           el("span", { class: "mpin-sub", text: `${all ? c.chat?.title || "A chat" : c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
           // Entry and expiry share one line, so every row has the same three lines.
           c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
@@ -3534,7 +3769,7 @@ function pinCard(c, slot, total) {
     el("div", { class: "pc-row" },
       // Tapping the call opens that token in Market: price, chart, risk.
       el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
-        el("span", { class: "pc-t" }, el("b", { text: callTitle(c) }), pinRisk(c)),
+        el("span", { class: "pc-t" }, el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), pinRisk(c)),
         el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "",
           el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}` })),
         c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "pb-sub pb-meta" },
@@ -3565,7 +3800,7 @@ function showFoldedToast() {
 }
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
 function renderPinBar() {
-  const bar = $("pin-bar"); const order = pinOrder();
+  const bar = $("pin-bar"); const order = enabledChain("solana")?pinOrder():[];
   if (!order.length) { bar.hidden = true; return; }
   bar.hidden = false; pinBusy = false;
   if (localStorage.getItem("maces.pinsHidden") === "1") {
@@ -3804,9 +4039,13 @@ async function loadBoard(force = false) {
 function renderBoard() {
   if (ovAll()) return renderRecord();
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
+  if(!showChain("solana")){
+    box.append(chainButton("EVM callers",()=>evmBoard(mc.group.filter(c=>mc.chat===S.convoId&&c.network&&showChain(c.network)))));
+    return;
+  }
   const b = S.board;
   const big = b && !b.failed && b.callers.length ? openBoardBig : null;
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, mc.on?"Solana callers":"Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
     el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
@@ -3987,7 +4226,7 @@ function pickNoteQuote(done) {
   pickerDialog("Link a call or message", (card, close) => {
     const list = el("div", { class: "at-list" }); card.append(list);
     if (S.calls.length) list.append(el("div", { class: "cpop-h", text: "Pinned calls" }), ...S.calls.slice(0, 6).map((c) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done(quoteLine(c)); } },
-      el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", { text: callTitle(c) }), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
+      el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
     const msgs = (S.messages || []).filter((m) => msgText(m)).slice(-8).reverse();
     if (msgs.length) list.append(el("div", { class: "cpop-h", text: "Recent messages" }), ...msgs.map((m) => el("button", { type: "button", class: "at-msg", onclick: () => { close(); done(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); } },
       el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) })))));
@@ -4664,7 +4903,7 @@ function openTerminal() {
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
   const filterPanel = el("div", { id: "terminal-explore-filters" });
   const head = el("header", { class: "tm-head" },
-    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
+    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), mc.on&&mc.enabled.length>1?chainButton("EVM search",()=>{closeTerminal();chainExplore()}):"", live, el("span", { class: "tm-sp" }), close),
     el("div", { class: "tm-ctrl-l" }), filterPanel);
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
@@ -5024,6 +5263,7 @@ function exploreFilterControls(panel, onChange) {
   return el("div", { class: "ex-filter-actions" }, toggle, reset);
 }
 async function openMarket(query, address, focus, { explore = false } = {}) {
+  if(mc.on&&mc.enabled.some(n=>n!=="solana")&&!address&&!focus&&(mc.filter&&mc.filter!=="solana"||!enabledChain("solana")||/^0x/i.test(query||"")))return chainExplore(query||"");
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
@@ -5123,6 +5363,7 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
       }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
+    if(mc.on&&mc.enabled.length>1)pane.append(chainButton("EVM search",()=>{closeDrawer();chainExplore()}));
     pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, filters, full), panel, list);
     const key = exploreListUrl();
     const current = () => list.isConnected && !$("drawer").hidden && exploreListUrl() === key;
@@ -6879,6 +7120,7 @@ function pickChat(id) {
   if (phone.matches) setMView("overview", "chat"); else applyScope();
 }
 async function loadGeneral() {
+  if(mc.on)loadNetworkCalls(null);
   loadMyPortfolio(); loadPerps(); loadPriceAlerts();
   renderMyCalls(); renderMyTrades(); renderRecord(); renderNotesAll();
   const get = (url, pick, keep) => api("GET", url).then(pick).catch(() => keep || []);
@@ -6947,7 +7189,9 @@ function renderMyCalls() {
   const box = $("market-row"); box.textContent = "";
   const calls = S.gen.calls;
   $("market-acts").replaceChildren(el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins"));
+  if(networkRows(box,true))return;
   if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
+  if (!calls.length && box.querySelector(".mc-row"))return;
   if (!calls.length) { box.append(el("p", { class: "muted small mk-none", text: "You have no live calls. Pin a long or short from Market inside any chat." })); return; }
   const list = el("div", { class: "mpins", role: "list", "aria-label": "Your live calls" },
     el("div", { class: "mpins-h" }, el("span", { class: "c-main" }, `Your live calls · ${calls.length}`), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" }), el("span", { class: "c-key" }, callsKey())));
@@ -7760,7 +8004,7 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["Ethereum, Base and BNB Chain", "Calls, prices and risk checks for tokens on more chains, from CoinGecko's onchain data."],
+  ["EVM trading", "Trade Ethereum, Base and BNB Chain tokens from calls."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
   ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],
   ["Trending vs your chats", "What's trending on CoinGecko next to what your groups are calling."],
@@ -7784,7 +8028,7 @@ function openRoadmap() {
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["chains", "Chains"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
 // A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
 function savedTick(row) {
   if (!row) return;
@@ -8308,6 +8552,7 @@ async function openSettings(goTo = null) {
   const drawFs = (v) => fsSeg.replaceChildren(...TEXT_SIZES.map(([z, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (z === v ? " on" : ""), "aria-checked": String(z === v),
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
+  if(mc.on&&!judge)body.append(chainSettings(sec,row));
   body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
     judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","Tap a photo to see the source and breakdown. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));
 

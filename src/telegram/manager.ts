@@ -345,7 +345,13 @@ export class TelegramManager extends EventEmitter {
     }
     // A bot's message is shown, but never counted as a call: bots repeat contracts people post and
     // post every buy, which would flood Top callers and use up the chat's token lookups.
-    if (id != null) this.emit("message", conversationId, { id, ...stored, fromBot });
+    if (id != null) {
+      const ref=m.replyTo instanceof Api.MessageReplyHeader ? m.replyTo.replyToMsgId : null;
+      const replyKey=ref && !stored.account ? String(ref) : undefined;
+      const replyMid=ref && stored.account && text.body.length<60 ?
+        (await this.db.query("SELECT message_id FROM telegram_message_refs WHERE owner_id=$1 AND account=$2 AND external_id=$3 LIMIT 1",[userId,stored.account,ref]).catch(()=>({rows:[]}))).rows[0]?.message_id : undefined;
+      this.emit("message", conversationId, { id, ...stored, fromBot,replyMid,replyKey,forwarded:!!m.fwdFrom });
+    }
   }
 
   /** Bots edit their messages all the time (a trading bot updates the same message after a button press). */

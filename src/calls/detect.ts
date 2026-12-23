@@ -25,6 +25,9 @@ export function isSolanaKey(text: string): boolean {
  * CoinGecko. SOL and stablecoins are not calls.
  */
 export function findTokenMentions(text: string): string[] {
+  // Do not reinterpret an EVM contract or its ticker as a Solana call.
+  text = text.split("\n").map(line => /\b0x[a-f0-9]{40}\b/i.test(line)
+    ? line.replace(/\b0x[a-f0-9]{40}\b/ig," ").replace(CASHTAG," ") : line).join("\n");
   const found: string[] = [];
   const add = (a: string) => {
     if (!CONCENTRATION_EXEMPT.has(a) && !found.includes(a)) found.push(a);

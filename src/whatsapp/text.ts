@@ -28,7 +28,7 @@ const PLACEHOLDERS: [string, string][] = [
 ];
 
 /** Wrappers WhatsApp puts around the real content. */
-function unwrap(m: Msg): Msg {
+export function unwrap(m: Msg): Msg {
   let cur = m;
   for (let i = 0; i < 5 && cur; i++) {
     const inner = cur.ephemeralMessage?.message ?? cur.viewOnceMessage?.message ?? cur.viewOnceMessageV2?.message ??
