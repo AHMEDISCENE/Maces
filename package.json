@@ -14,6 +14,7 @@
     "migrate": "tsx src/db/migrate.ts",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:site": "node scripts/site-check.mjs",
     "check:wallet": "tsx scripts/check-wallet.ts"
   },
   "license": "MIT",
@@ -57,6 +58,7 @@
     },
     "@solana/buffer-layout-utils": {
       "bigint-buffer": "npm:@layerzerolabs/bigint-buffer-shim@4.0.24"
-    }
+    },
+    "es-toolkit": "^1.53.1"
   }
 }

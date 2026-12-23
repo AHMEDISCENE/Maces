@@ -30,4 +30,5 @@ Test only what you changed, and read only summary lines.
 Don't re-run the whole suite after every small edit, don't print full test logs, and don't re-read big files you already know: search them with grep.
 
 ## Before you finish
+For a new phase or feature, go through the owner's checklist in `docs/CHECKS.md` (`npm run check:site` runs most of it).
 Add a short entry to "Recent work" in `docs/HANDOFF.md` and mention anything not yet tested live.
