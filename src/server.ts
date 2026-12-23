@@ -21,6 +21,7 @@ import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
 import { TelegramManager } from "./telegram/manager.js";
 import { SocialService } from "./social/service.js";
+import type { CopyService } from "./copy/service.js";
 import { SharingService } from "./sharing/service.js";
 import { chatAudience, Push, pushTo, setPush } from "./lib/push.js";
 
@@ -71,9 +72,12 @@ async function notifyMessage(msg: { conversationId: number; sender?: { pn?: stri
     actions: [{ action: "reply", title: "Reply", url: `/?chat=${msg.conversationId}&reply=1` }],
   }));
 }
+let copy: CopyService | null = null;
 sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
-  social.onTrade(e.walletId, e.trade).catch((err) => logger.warn({ err: String(err) }, "trade notification failed"));
+  // Offers to copy go first: whoever gets one doesn't also need the plain notification.
+  void (copy?.onTrade(e.walletId, e.trade) ?? Promise.resolve(undefined)).catch((err) => { logger.warn({ err: String(err) }, "copying a trade failed"); return undefined; })
+    .then((told) => social.onTrade(e.walletId, e.trade, told)).catch((err) => logger.warn({ err: String(err) }, "trade notification failed"));
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 sync.history = helius;
@@ -87,13 +91,16 @@ sync.evm = evmWallets;
 const market = new MarketService(db, cg, sync);
 const social = new SocialService(db, calls, new SharingService(db, sync), market);
 const callFailed = (err: unknown) => logger.warn({ err: String(err) }, "call notification failed");
-calls.on("call", (c: CallRow) => void social.onCall({ conversationId: c.conversationId, network: "solana", address: c.tokenAddress, symbol: c.symbol, direction: c.direction, callerName: c.callerName,
-  planned: !!c.plan, userId: c.callerUserId, pn: c.callerPn ?? null, lid: c.callerLid ?? null }).catch(callFailed));
-evmCalls.on("call", (c: { conversation_id: string; network: string; address: string; symbol: string | null; caller_name: string | null; caller_pn: string | null; caller_lid: string | null }) => void (async () => {
+const copyCall = (ref: string) => (copy?.onCall(ref) ?? Promise.resolve(undefined)).catch((err) => { logger.warn({ err: String(err) }, "copying a call failed"); return undefined; });
+calls.on("call", (c: CallRow) => void copyCall("s" + c.id).then((told) => social.onCall({ conversationId: c.conversationId, network: "solana", address: c.tokenAddress, symbol: c.symbol, direction: c.direction, callerName: c.callerName,
+  planned: !!c.plan, userId: c.callerUserId, pn: c.callerPn ?? null, lid: c.callerLid ?? null }, told)).catch(callFailed));
+evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; address: string; symbol: string | null; caller_name: string | null; caller_pn: string | null; caller_lid: string | null }) => void (async () => {
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
-  await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid });
+  await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
 const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market });
+copy = app.copies;
+const copyTimer = setInterval(() => void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
@@ -120,6 +127,7 @@ if (helius) {
 const shutdown = async () => {
   clearInterval(evmTimer);
   clearInterval(trendTimer);
+  clearInterval(copyTimer);
   free.stopWarming();
   alerts.stop();
   await wa?.shutdown();

@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { KNOWN_TOKENS } from "../risk/rules.js";
 import { JupiterError, type Jupiter } from "../swap/jupiter.js";
-import type { WalletRef, WalletSync } from "../trades/sync.js";
+import type { Orders } from "../swap/orders.js";
+import type { WalletRef } from "../trades/sync.js";
 
 /**
  * Swaps through Jupiter. Maces asks Jupiter for an order made out to the user's own linked
@@ -14,7 +15,7 @@ import type { WalletRef, WalletSync } from "../trades/sync.js";
 interface Ctx {
   rpc: string;
   db: Db;
-  sync: WalletSync;
+  orders: Orders;
   jupiter: Jupiter | null;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
   now?: () => number;
@@ -23,15 +24,11 @@ interface Ctx {
 const MINT = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
 /** Quotes per person per minute: the panel re-quotes as you type. */
 export const QUOTES_PER_MINUTE = 30;
-/** How long an order can wait for its signature before it must be fetched again. */
-const ORDER_TTL_MS = 2 * 60_000;
 
 export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
-  const { db, requireUser } = ctx;
+  const { db, orders, requireUser } = ctx;
   const now = ctx.now ?? Date.now;
   const perUser = new Map<number, number[]>();
-  // requestId -> who asked and what for. Executing needs a matching, fresh order from the same person.
-  const orders = new Map<string, { uid: number; wallet: WalletRef; inputMint: string; outputMint: string; inAmount: string; outAmount: string; at: number }>();
 
   function jupiterOr503(reply: FastifyReply): Jupiter | null {
     if (!ctx.jupiter) void reply.code(503).send({ error: "Swaps are not set up on this server" });
@@ -50,7 +47,6 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     recent.push(now()); perUser.set(uid, recent);
     return false;
   }
-  function sweep() { for (const [k, o] of orders) if (now() - o.at > ORDER_TTL_MS) orders.delete(k); }
 
   app.post("/api/swap/simulate-sale", async (req, reply) => {
     const uid = requireUser(req, reply);
@@ -99,10 +95,7 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
         ? await jup.orderForMinimum({ inputMint, outputMint, minimumOutput, taker: wallet.address })
         : await jup.order({ inputMint, outputMint, amount: amount!, taker: wallet?.address ?? null });
       if (q.data.preview) return { routeQuoted: !order.errorMessage && Number(order.outAmount) > 0 };
-      sweep();
-      if (order.transaction && order.requestId && wallet) {
-        orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });
-      }
+      orders.hold(uid, wallet, order);
       return { quote: { ...order, taker: wallet?.address ?? null }, via: "Jupiter" };
     } catch (e) {
       if (e instanceof JupiterError) return reply.code(e.status >= 500 ? 502 : 400).send({ error: e.message });
@@ -130,14 +123,11 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
       try { order = await jup.order({ inputMint: q.data.inputMint, outputMint: q.data.outputMint, amount: q.data.amount, taker: wallet?.address ?? null, excludeRouters: excluded }); }
       catch (e) { if (i === 0 && e instanceof JupiterError) return reply.code(e.status >= 500 ? 502 : 400).send({ error: e.message }); break; }
       if (!order.outAmount || order.outAmount === "0") break;
-      if (order.transaction && order.requestId && wallet) {
-        orders.set(order.requestId, { uid, wallet, inputMint: order.inputMint, outputMint: order.outputMint, inAmount: order.inAmount, outAmount: order.outAmount, at: now() });
-      }
+      orders.hold(uid, wallet, order);
       options.push({ ...order, taker: wallet?.address ?? null });
       if (!order.router || excluded.includes(order.router)) break;
       excluded.push(order.router);
     }
-    sweep();
     return { options, via: "Jupiter" };
   });
 
@@ -148,32 +138,12 @@ export async function registerSwapRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!jup) return;
     const b = z.object({ requestId: z.string().min(1).max(200), signedTransaction: z.string().min(40).max(8000).regex(/^[A-Za-z0-9+/=]+$/) }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Missing the signed swap" });
-    sweep();
-    const o = orders.get(b.data.requestId);
-    if (!o || o.uid !== uid) return reply.code(409).send({ error: "This quote expired. Get a fresh quote and try again." });
-    orders.delete(b.data.requestId); // one try per order
-    let result;
     try {
-      result = await jup.execute(b.data);
+      const result = await orders.send(jup, uid, b.data.requestId, b.data.signedTransaction);
+      return result ? { result } : reply.code(409).send({ error: "This quote expired. Get a fresh quote and try again." });
     } catch (e) {
-      if (e instanceof JupiterError) {
-        await record(uid, o, { status: "failed", signature: null, out: null, error: e.message });
-        return reply.code(502).send({ error: e.message });
-      }
+      if (e instanceof JupiterError) return reply.code(502).send({ error: e.message });
       throw e;
     }
-    const ok = result.status === "Success";
-    await record(uid, o, { status: ok ? "success" : "failed", signature: result.signature, out: result.outputAmount, error: result.error });
-    // The swap shows up in the portfolio once CoinGecko has it; nudge a refresh shortly after.
-    if (ok) setTimeout(() => { ctx.sync.syncNow(o.wallet).catch(() => {}); }, 15_000).unref?.();
-    return { result };
   });
-
-  async function record(uid: number, o: { wallet: WalletRef; inputMint: string; outputMint: string; inAmount: string; outAmount: string }, r: { status: "success" | "failed"; signature: string | null; out: string | null; error: string | null }) {
-    await db.query(
-      `INSERT INTO swaps (user_id, wallet_address, input_mint, output_mint, in_amount, quoted_out_amount, out_amount, status, signature, error)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-      [uid, o.wallet.address, o.inputMint, o.outputMint, o.inAmount, o.outAmount, r.out, r.status, r.signature, r.error],
-    );
-  }
 }

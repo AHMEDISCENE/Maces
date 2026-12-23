@@ -30,6 +30,9 @@ import { JupiterPerps } from "./perps/jupiter-perps.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
 import { registerSocialRoutes } from "./routes/social.js";
 import { SocialService } from "./social/service.js";
+import { CopyService } from "./copy/service.js";
+import { registerCopyRoutes } from "./routes/copy.js";
+import { Orders } from "./swap/orders.js";
 import { Jupiter } from "./swap/jupiter.js";
 import type { MarketService } from "./market/service.js";
 import { SharingService } from "./sharing/service.js";
@@ -530,7 +533,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   });
 
   // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
-  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), callers: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
+  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), callers: z.boolean(), copies: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
   app.get("/api/push", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -636,7 +639,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerWorkspaceRoutes(app, { db, sharing, wa, tg, calls, alerts, market, gifs, requireUser });
   const jup = jupiter !== undefined ? jupiter : config.SWAPS === "off" || config.NODE_ENV === "test" ? null : new Jupiter({ apiKey: config.JUPITER_API_KEY, baseUrl: config.JUPITER_BASE_URL });
   const rpc = config.SOLANA_RPC_URL || (config.HELIUS_API_KEY ? `https://mainnet.helius-rpc.com/?api-key=${config.HELIUS_API_KEY}` : "https://api.mainnet-beta.solana.com");
-  await registerSwapRoutes(app, { db, sync, jupiter: jup, requireUser, rpc });
+  const orders = new Orders(db, sync);
+  await registerSwapRoutes(app, { db, orders, jupiter: jup, requireUser, rpc });
+  const copy = social && calls ? new CopyService({ db, social, calls, market: market ?? null, sync, orders, jupiter: jup, evm: evm ?? null }) : null;
+  app.decorate("copies", copy);
+  if (copy && social) await registerCopyRoutes(app, { db, copy, social, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
   await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });

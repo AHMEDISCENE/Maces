@@ -30,6 +30,9 @@ export interface SwapOrder {
   feeBps: number | null;
   router: string | null;
   gasless: boolean;
+  /** Network fees in lamports, and the refundable deposit a new coin account needs. Null when Jupiter does not say. */
+  networkLamports?: number | null;
+  depositLamports?: number | null;
   /** Jupiter's reason when it could not build a transaction (e.g. not enough balance). */
   errorMessage: string | null;
   /** Where the order goes, e.g. ["Raydium CLMM 71%", "Whirlpool 29%"], when Jupiter says. */
@@ -118,9 +121,10 @@ export class Jupiter {
   }
 
   /** A quote and, with a taker, the transaction for that wallet to sign. Amount is in base units. */
-  async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null; excludeRouters?: string[] }): Promise<SwapOrder> {
+  async order(p: { inputMint: string; outputMint: string; amount: string; taker?: string | null; excludeRouters?: string[]; slippageBps?: number }): Promise<SwapOrder> {
     const q: Record<string, string> = { inputMint: p.inputMint, outputMint: p.outputMint, amount: p.amount };
     if (p.taker) q.taker = p.taker;
+    if (p.slippageBps != null) q.slippageBps = String(p.slippageBps);
     if (p.excludeRouters?.length) q.excludeRouters = p.excludeRouters.join(",");
     const d = await this.call<any>("GET", "/ultra/v1/order", q);
     if (!d || (d.outAmount == null && !d.errorMessage && !d.error)) throw new JupiterError("Jupiter returned no route for this pair", 502);
@@ -138,6 +142,8 @@ export class Jupiter {
       feeBps: d.feeBps != null && Number.isFinite(Number(d.feeBps)) ? Number(d.feeBps) : null,
       router: d.router ?? d.swapType ?? null,
       gasless: d.gasless === true,
+      networkLamports: d.signatureFeeLamports != null ? (Number(d.signatureFeeLamports) || 0) + (Number(d.prioritizationFeeLamports) || 0) : null,
+      depositLamports: d.rentFeeLamports != null ? Number(d.rentFeeLamports) || 0 : null,
       errorMessage: d.errorMessage ?? d.error ?? null,
       route: routeOf(d.routePlan),
     };

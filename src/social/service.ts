@@ -157,7 +157,7 @@ export class SocialService {
        WHERE u.id = ANY($1::bigint[]) AND COALESCE((u.push_prefs->>$2)::boolean, true) AND (p.networks IS NULL OR $3 = ANY(p.networks))`, [users, kind, network]);
     return new Set(rows.map((r) => r.id));
   }
-  private async nameFor(viewer: number, who: Caller, fallback: string | null): Promise<string> {
+  async nameFor(viewer: number, who: Caller, fallback: string | null): Promise<string> {
     const { rows } = await this.db.query("SELECT contact_name($1, $2, $3) AS n", [viewer, who.pn, who.lid]);
     return rows[0]?.n || fallback || "Someone";
   }
@@ -166,13 +166,14 @@ export class SocialService {
    * A new call: everyone in the chat with call notifications on hears about it, and people who follow
    * this caller (or the chat's top 3) hear it as such. Each person gets one notification, never two.
    */
-  async onCall(c: CallNews): Promise<void> {
+  async onCall(c: CallNews, told: Set<number> = new Set()): Promise<void> {
     if (!this.allow("chat" + c.conversationId, 40)) return;
     if (c.userId == null) {
       const { rows } = await this.db.query<{ u: number }>("SELECT user_id::int AS u FROM chat_identities WHERE pn_jid = $1 OR lid_jid = $2 LIMIT 1", [c.pn, c.lid]);
       c = { ...c, userId: rows[0]?.u ?? null };
     }
-    const audience = await chatAudience(this.db, c.conversationId, { userId: c.userId, pn: c.pn, lid: c.lid });
+    // `told` already got an offer to copy this, which says the same and more.
+    const audience = (await chatAudience(this.db, c.conversationId, { userId: c.userId, pn: c.pn, lid: c.lid })).filter((u) => !told.has(u));
     if (!audience.length) return;
     const title = (await this.db.query<{ title: string | null }>("SELECT title FROM conversations WHERE id = $1", [c.conversationId])).rows[0]?.title || "a chat";
     const followed = (await this.db.query<{ id: number }>(
@@ -218,7 +219,7 @@ export class SocialService {
   }
 
   /** A new trade by someone: told only to people who follow their trades and may already see them. */
-  async onTrade(walletId: number, trade: CgTrade): Promise<void> {
+  async onTrade(walletId: number, trade: CgTrade, already: Set<number> = new Set()): Promise<void> {
     const a = trade.attributes, at = Date.parse(a.block_timestamp);
     if (!(this.now() - at < FRESH_TRADE_MS)) return;
     const owner = (await this.db.query<{ u: number }>("SELECT user_id::int AS u FROM wallets WHERE id = $1 AND enabled", [walletId])).rows[0]?.u;
@@ -237,7 +238,7 @@ export class SocialService {
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = cf.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = cf.caller_lid))))
        ORDER BY home DESC, chat`, [owner]);
     const wants = await this.wanting([...new Set(rows.map((r) => r.viewer))], "callers", network);
-    const told = new Set<number>();
+    const told = new Set<number>(already);
     if (!wants.size) return;
     const facts = (await riskInfo(this.db, [token])).get(token);
     const symbol = cleanTokenText(facts?.symbol ?? null, 16)
