@@ -22,6 +22,16 @@ describe("one market across chains", () => {
     expect(parseNetworks("bsc,base", false)).toEqual(["solana"]);
   });
 
+  it("finds a coin's picture once, on its own chain, and only from a safe address", async () => {
+    const other = "0x" + "d".repeat(40), row = (address: string, image_url: string) => ({ id: "bsc_" + address, type: "token", attributes: { address, symbol: "X", name: "X", image_url } });
+    const { svc, urls } = market(() => ({ data: [row(cake, "https://assets.coingecko.com/coins/images/1/small/cake.png"), row(other, "javascript:alert(1)")] }));
+    const want = { [cake]: "https://assets.coingecko.com/coins/images/1/small/cake.png", [other]: null };
+    expect(await svc.pictures([cake, other, "nonsense"], "bsc")).toEqual(want);
+    expect(await svc.pictures([cake, other], "bsc")).toEqual(want);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]!.pathname).toContain("/networks/bsc/");
+  });
+
   it("explores every chain in one CoinGecko call and never mixes the same address on two chains", async () => {
     const { svc, urls } = market(() => ({ data: [pool("bsc_" + cake, "bsc_" + wbnb), pool("eth_" + cake, "eth_0xusd"), pool("solana_" + bonk, "solana_x"), pool("bsc_" + wbnb, "bsc_0x55d398326f99059ff775485246999027b3197955")],
       included: [token("bsc_" + cake, "CAKE"), token("eth_" + cake, "OTHER"), token("solana_" + bonk, "BONK")] }));

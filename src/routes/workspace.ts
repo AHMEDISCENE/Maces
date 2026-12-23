@@ -196,6 +196,29 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // New pools radar: the newest Solana pools, not yet risk checked (opening one runs the checks).
+  // Coin pictures for rows that only know the contract: calls, trades, alerts. A chain that can't answer is left out, so the app may ask again.
+  app.get<{ Querystring: { a?: string } }>("/api/market/pictures", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const m = marketOr503(reply);
+    if (!m) return;
+    const list = String(req.query.a ?? "").split(",").filter(Boolean);
+    if (list.length > 30) return reply.code(400).send({ error: "Up to 30 coins at a time" });
+    const on = new Map<Network, string[]>();
+    for (const x of list) {
+      const [a, b] = x.split(":") as [string, string?];
+      const network = b ? parseNetworks(a, chainOn())[0]! : "solana";
+      if (b && network !== a) continue;
+      on.set(network, [...(on.get(network) ?? []), b ? b.toLowerCase() : a]);
+    }
+    const pictures: Record<string, string | null> = {};
+    await Promise.all([...on].map(async ([n, a]) => {
+      const got = await m.pictures(a, n).catch(() => ({}));
+      for (const [k, url] of Object.entries(got)) pictures[n === "solana" ? k : n + ":" + k] = url as string | null;
+    }));
+    return { pictures };
+  });
+
   app.get("/api/market/new-pools", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

@@ -261,3 +261,9 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - **Don't** use emoji or text symbols as UI icons.
 - **Don't** change layout between themes; only colours change.
 - **Telegram colours.** While the chat list shows Telegram, each theme swaps to a Telegram sky: Blue Hour to a clear afternoon blue, Pistachio to dusk plum, After Hours to astronomical dawn. Colour only, same layout; red and amber still mean risk. The switch reuses the theme's growing circle from the pressed button, and its icons have their own entrance (the plane flies in; the WhatsApp bubble pops and its handset rings).
+
+## Coins and their chain
+
+- A coin always shows its own picture, with its chain as a small round badge on the bottom right corner, like an "online" dot. Use `tokenIcon()` (perps: `perpIcon()`); never put a loose chain logo beside a coin's name.
+- A loose chain logo is only for the chain itself: chain menus, settings, wallets.
+- A coin nobody publishes a picture for keeps the coloured letter, with the badge.

@@ -3,39 +3,39 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 
 const source = readFileSync(new URL("./web/app.js", import.meta.url), "utf8");
-const sol = "So11111111111111111111111111111111111111112";
-function logoLoader(api: ReturnType<typeof vi.fn>) {
-  const icons: { token: any; replaceWith: ReturnType<typeof vi.fn> }[] = [];
-  const context: any = { SOL_MINT: sol, api, tokenIcon: (token: any) => {
-    const icon = { token, replaceWith: vi.fn() }; icons.push(icon); return icon;
-  } };
-  runInNewContext(source.slice(source.indexOf("const PAY_LOGOS ="), source.indexOf("async function payNow")) + "\nthis.make = payIcon;", context);
-  return { make: context.make, icons };
+const sol = "So11111111111111111111111111111111111111112", wif = "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", cake = "0x" + "c".repeat(40);
+function icons(api: unknown) {
+  const el = (tag: string, attrs: any, ...kids: any[]) => ({ tag, ...attrs, kids, append(x: any) { this.kids.push(x); }, replaceWith: vi.fn() });
+  const context: any = { api, el, setTimeout, Promise, SOL_MINT: sol, EVM_NATIVE: "0x" + "e".repeat(40), PERP: "hyperliquid", perpPic: (c: string) => "perp/" + c,
+    networks: { solana: "Solana", bsc: "BNB Chain", base: "Base" }, chainLogo: (n: string) => "logo:" + n };
+  runInNewContext(source.slice(source.indexOf("const COIN_PICS ="), source.indexOf("const headCoin =")) + "\nthis.make = tokenIcon;", context);
+  return context.make as (x: any) => { kids: any[] };
 }
-describe("portfolio coin logos", () => {
-  it("normalizes native SOL and updates every concurrent placeholder with one lookup", async () => {
-    let resolve!: (x: unknown) => void;
-    const api = vi.fn(() => new Promise((r) => { resolve = r; }));
-    const { make } = logoLoader(api);
-    const a = make({ address: "11111111111111111111111111111111", symbol: "SOL", isNative: true });
-    const b = make({ address: sol, symbol: "SOL" });
-    expect(api).toHaveBeenCalledTimes(1);
-    expect(api).toHaveBeenCalledWith("GET", "/api/market/tokens/" + sol);
-    resolve({ token: { imageUrl: "https://coin-images.coingecko.com/sol.png" } });
-    await vi.waitFor(() => expect(a.replaceWith).toHaveBeenCalledOnce());
-    expect(b.replaceWith).toHaveBeenCalledOnce();
-    expect(make({ address: sol, symbol: "SOL" }).token.imageUrl).toContain("sol.png");
+describe("coin pictures with their chain", () => {
+  it("asks once for every coin on the screen, then remembers", async () => {
+    const api = vi.fn().mockResolvedValue({ pictures: { [sol]: "sol.png", ["bsc:" + cake]: "cake.png", [wif]: null } });
+    const make = icons(api);
+    const a = make({ address: "11111111111111111111111111111111", symbol: "SOL", isNative: true }), b = make({ address: sol, symbol: "SOL" });
+    const c = make({ network: "bsc", address: cake.toUpperCase().replace("0X", "0x"), symbol: "CAKE" }), d = make({ address: wif, symbol: "WIF" });
+    await vi.waitFor(() => expect(c.kids[0].replaceWith).toHaveBeenCalledOnce());
+    expect(api).toHaveBeenCalledExactlyOnceWith("GET", `/api/market/pictures?a=${sol},bsc:${cake},${wif}`);
+    expect(a.kids[0].replaceWith).toHaveBeenCalledOnce(); expect(b.kids[0].replaceWith).toHaveBeenCalledOnce(); expect(d.kids[0].replaceWith).not.toHaveBeenCalled();
+    expect(make({ address: sol, symbol: "SOL" }).kids[0].src).toBe("sol.png");
+    make({ address: wif, symbol: "WIF" }); await new Promise((r) => setTimeout(r, 80));
     expect(api).toHaveBeenCalledTimes(1);
   });
-  it("preserves a supplied logo and allows retry after a failed lookup", async () => {
-    const api = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ token: { imageUrl: "coin.png" } });
-    const { make } = logoLoader(api);
-    expect(make({ address: "token", imageUrl: "given.png" }).token.imageUrl).toBe("given.png");
+  it("keeps a supplied picture, wears the right chain, and asks again after a failed lookup", async () => {
+    const api = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ pictures: { [wif]: "wif.png" } });
+    const make = icons(api);
+    const given = make({ network: "bsc", address: cake, imageUrl: "given.png" });
+    expect(given.kids[0].src).toBe("given.png"); expect(given.kids[1].kids).toEqual(["logo:bsc"]);
+    expect(make({ network: "base", address: "0x" + "e".repeat(40) }).kids[0].src).toBe("perp/ETH");
+    const perp = make({ network: "hyperliquid", address: "BTC", symbol: "BTC" });
+    expect(perp.kids[0].src).toBe("perp/BTC"); expect(perp.kids[1].kids).toEqual(["logo:hyperliquid"]);
     expect(api).not.toHaveBeenCalled();
-    make({ address: "token" });
-    await new Promise((r) => setTimeout(r, 0));
-    const retry = make({ address: "token" });
-    await vi.waitFor(() => expect(retry.replaceWith).toHaveBeenCalledOnce());
+    make({ address: wif }); await new Promise((r) => setTimeout(r, 80));
+    const retry = make({ address: wif });
+    await vi.waitFor(() => expect(retry.kids[0].replaceWith).toHaveBeenCalledOnce());
     expect(api).toHaveBeenCalledTimes(2);
   });
 });

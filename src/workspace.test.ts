@@ -296,6 +296,10 @@ run("workspace", () => {
     expect(watch.find((r: { address: string }) => r.address === BONK)).toMatchObject({ pool: "WP1", ch5m: "0.1", ch1h: "1.5", ch6h: "-2", ch24h: "4.2", liquidityUsd: "1225640", vol24hUsd: "5000000", buys24h: 900, sells24h: 700 });
     expect(watch.find((r: { address: string }) => r.address === SOL)).toMatchObject({ ch24h: null, buys24h: null });
     expect((await req("Ada", "GET", "/api/market/watch?a=" + Array(31).fill(BONK).join(","))).statusCode).toBe(400);
+    const pics = (await req("Ada", "GET", `/api/market/pictures?a=${BONK},not-an-address,evil:0x1`)).json().pictures;
+    expect(Object.keys(pics)).toEqual([BONK]);
+    expect((await req("Ada", "GET", "/api/market/pictures?a=" + Array(31).fill(BONK).join(","))).statusCode).toBe(400);
+    expect((await app.inject({ method: "GET", url: "/api/market/pictures?a=" + BONK })).statusCode).toBe(401);
     const radar = (await req("Ada", "GET", "/api/market/new-pools")).json().pools;
     expect(radar).toHaveLength(1);
     expect(radar[0]).toMatchObject({ address: FAKE_BONK, symbol: "NEWT", liquidityUsd: "4201", buys1h: 7, sells1h: 2 });

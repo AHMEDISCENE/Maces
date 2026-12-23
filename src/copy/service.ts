@@ -584,7 +584,7 @@ export class CopyService {
     const v = done.map((r) => r.pct!), sorted = [...v].sort((a, b) => a - b), mid = sorted.length >> 1, owner = who.userId, shares = await this.d.social.canSeeTrades(uid, owner, chat);
     let run = 0, losing = 0;
     for (const r of [...done].sort((a, b) => a.at.getTime() - b.at.getTime())) { run = r.pct! < 0 ? run + 1 : 0; losing = Math.max(losing, run); }
-    const by = [...done].sort((a, b) => b.pct! - a.pct!), coin = (r: (typeof done)[number] | undefined) => (r ? { symbol: r.symbol, network: r.network, pct: r.pct! } : null);
+    const by = [...done].sort((a, b) => b.pct! - a.pct!), coin = (r: (typeof done)[number] | undefined) => (r ? { symbol: r.symbol, network: r.network, address: r.address, pct: r.pct! } : null);
     // Calls to buy, against their own confirmed trades. A coin they hide from this chat just reads as not bought.
     const buys = all.filter((r) => !bearish(r.direction) && canTrade(r.network));
     let bought = 0, quick = 0;

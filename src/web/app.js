@@ -1028,7 +1028,7 @@ function networkCards(row,mid){
       card.append(el("span",{class:"small muted",text:short(c.address)+" · Awaiting sender confirmation"}));
       if(c.reference&&!S.me?.judge)card.append(chainButton("Confirm chain",()=>confirmNetwork(c)));
     }else{
-      card.append(el("div",{class:"mc-line"},chainLogo(c.network),el("b",{text:c.symbol||short(c.address)}),c.entry?price(c.entry)+" at entry":"Price unavailable"),
+      card.append(el("div",{class:"mc-line"},tokenIcon(c,30),el("b",{text:c.symbol||short(c.address)}),c.entry?price(c.entry)+" at entry":"Price unavailable"),
         el("button",{type:"button",class:"link small",text:"See the call and its risk",onclick:()=>networkDetail(c,S.convoId)}));
     }
     row.append(card);
@@ -1055,6 +1055,7 @@ function networkDetail(c,chat){
       el("div",{class:"xc-checks"},el("p",{class:"muted small",text:"Checking…"})),
       el("div",{class:"xc-acts"},el("button",{type:"button",class:"btn primary small",onclick:()=>{closeBig();openMarket(null,c.address,null,{network:c.network})}},"Open in Market",icon("out",13)),watch));
   });
+  headCoin(body,tokenIcon(c,32));
   api("GET",tokenUrl(evmCoin(c))).then(({token:tk})=>{
     if(!body.isConnected)return;
     body.querySelector(".xc-lvl").replaceChildren(badge(tk.risk.level),el("b",{class:"lvl-"+tk.risk.level,text:" "+(LEVEL[tk.risk.level]||tk.risk.level)}));
@@ -1069,7 +1070,7 @@ function netRow(c,chat){
   const risk=badge(S.riskNow[key]?.level||"not_checked");risk.classList.add("pc-risk");
   const row=el("div",{class:"mpin x-able",role:"listitem"},
     el("button",{type:"button",class:"mpin-main","aria-label":title+" on "+networks[c.network]+": see the call and its risk checks",onclick:()=>networkDetail(c,chat)},
-      el("b",{},chainLogo(c.network),title),el("span",{class:"mpin-sub",text:c.caller+" · "+ago(c.posted_at)}),
+      tokenIcon(c,34),el("b",{},title),el("span",{class:"mpin-sub",text:c.caller+" · "+ago(c.posted_at)}),
       el("span",{class:"mpin-meta"},el("span",{text:c.entry?"Entry "+price(c.entry):"Waiting for a price"}))),
     spark,
     el("span",{class:"mpin-fig"},el("span",{class:"mpin-now",text:c.price?price(c.price):"—"}),el("span",{class:"mpin-pct"+(!r?"":r>0?" win":" loss")},r==null?"":pctEl(r))),
@@ -2133,7 +2134,7 @@ const nOf = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const pctCls = (v) => (num(v) > 0 ? " win" : num(v) < 0 ? " loss" : "");
 // One coin or call in a short list: chain, name, one line under it, result on the right. Tap to open the coin.
 function socialRow(x, sub, value, extra) {
-  return el("button", { type: "button", class: "so-row", onclick: () => { closeBig(); openMarket(null, x.address, null, { network: x.network }); } }, chainLogo(x.network),
+  return el("button", { type: "button", class: "so-row", onclick: () => { closeBig(); openMarket(null, x.address, null, { network: x.network }); } }, tokenIcon(x, 32),
     el("span", { class: "so-t" }, el("b", { text: x.symbol || short(x.address) }), el("small", { text: sub })), extra || "",
     value === undefined ? el("span", { class: "so-n" + pctCls(x.pct), text: pct(x.pct, "No price") }) : el("span", { class: "so-n", text: value }));
 }
@@ -2422,7 +2423,7 @@ function payCard(p) {
   const sig = p.signature ? el("a", { class: "pay-link", href: `https://solscan.io/tx/${p.signature}`, target: "_blank", rel: "noopener noreferrer", "aria-label": "View this payment on Solscan", title: "View on Solscan" }, scanIcon()) : "";
   return el("div", { class: `pay-card ${p.status}` + (p.iPay || (p.kind === "request" && p.iReceive) ? " me" : "") },
     el("div", { class: "pay-row" }, el("span", { class: "pay-kind", text: p.kind === "request" ? "Request" : "Payment" }), paymentPill(p), el("time", { text: hhmm(p.createdAt) }), sig),
-    el("div", { class: "pay-amt" }, payIcon(tk), el("b", { text: p.paidAmount || p.amount }), el("span", { text: p.symbol || short(p.mint) })),
+    el("div", { class: "pay-amt" }, tokenIcon(tk), el("b", { text: p.paidAmount || p.amount }), el("span", { text: p.symbol || short(p.mint) })),
     el("div", { class: "pay-who", text: p.status === "paid" ? `${from} sent ${to}` : head }),
     p.paidAmount && p.paidAmount !== p.amount ? el("div", { class: "pay-meta", text: `Requested ${p.amount} ${p.symbol || "tokens"}` }) : "",
     p.note ? el("p", { class: "pay-note", text: `“${p.note}”` }) : "",
@@ -2430,23 +2431,6 @@ function payCard(p) {
     p.error && p.status !== "paid" ? el("p", { class: "pay-err", text: p.error }) : "",
     hint ? el("p", { class: "pay-hint", text: hint }) : "",
     acts.childNodes.length ? acts : "");
-}
-// Token logos: holdings don't carry one, so ask Market once per token and remember it.
-const PAY_LOGOS = new Map(), PAY_LOGO_REQUESTS = new Map();
-function payIcon(x) {
-  if (x.network && x.network !== "solana") return tokenIcon(x);
-  const address = x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address;
-  const tk = { ...x, address: address || "", imageUrl: x.imageUrl || PAY_LOGOS.get(address) };
-  const ic = tokenIcon(tk);
-  if (tk.imageUrl || !address) return ic;
-  if (!PAY_LOGO_REQUESTS.has(address)) {
-    const request = api("GET", "/api/market/tokens/" + encodeURIComponent(address)).then((r) => {
-      const u = r?.token?.imageUrl; if (u) PAY_LOGOS.set(address, u); return u;
-    }).catch(() => null).finally(() => PAY_LOGO_REQUESTS.delete(address));
-    PAY_LOGO_REQUESTS.set(address, request);
-  }
-  PAY_LOGO_REQUESTS.get(address).then((u) => { if (u) ic.replaceWith(tokenIcon({ ...tk, imageUrl: u })); });
-  return ic;
 }
 
 async function payNow(p, walletId) {
@@ -2490,7 +2474,7 @@ function openRequestFunding(p, funding) {
       source = b;
       sourceButtons.forEach((button, i) => button.setAttribute("aria-pressed", String(sources[i] === source)));
       scheduleQuote();
-    } }, payIcon({ address: b.mint, symbol: b.symbol }), b.symbol));
+    } }, tokenIcon({ address: b.mint, symbol: b.symbol }), b.symbol));
   const amount = el("input", { class: "field", inputmode: "decimal", value: p.amount, maxlength: "28", autocomplete: "off", "aria-label": "Amount to send" });
   const refresh = el("button", { class: "icon-btn", type: "button", "aria-label": "Refresh Jupiter quote", title: "Refresh Jupiter quote" }, icon("refresh", 17));
   const swapBtn = el("button", { class: "btn primary", type: "button", text: "Review swap in wallet", hidden: true });
@@ -2696,7 +2680,7 @@ function openPay(mode = "send") {
     const qIn = el("input", { type: "search", class: "field", placeholder: mode === "send" ? "Search your tokens" : "Search any token, ticker or address", value: q, autocomplete: "off", "aria-label": "Search tokens" });
     const tl = el("div", { class: "pay-toks", role: "listbox", "aria-label": "Token" });
     const row = (x) => el("button", { type: "button", role: "option", "aria-selected": String(tok?.address === x.address), class: "pay-tok", onclick: () => { picks[mode] = x; draw(); } },
-      payIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
+      tokenIcon(x), el("span", { class: "pt-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("small", { text: x.amount != null ? `You have ${compact(x.amount)}` : (x.name || "") + (x.possibleCopy ? " · possible copy" : "") })),
       // SOL, USDC and USDT are the coins everyone pays with: no risk tag next to your balance.
       !KNOWN_MINTS[x.address] && (x.risk === "danger" || x.risk === "caution") ? el("span", { class: "pay-risk " + x.risk, text: x.risk === "danger" ? "Danger" : "Caution" }) : "");
     const fill = (extra = []) => {
@@ -3019,7 +3003,7 @@ function parseQuote(q) {
 }
 const QUOTE_ICON = { token: "coin", call: "pin", portfolio: "chart", reply: "quote", forward: "out", plain: "quote" };
 function quoteCard(q, extra = null) {
-  return [el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
+  return [q.coin || q.address ? tokenIcon(q.coin || { symbol: q.title, address: q.address }, 28) : el("span", { class: "qc-ic" }, icon(QUOTE_ICON[q.kind], 14)),
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
 }
 // A contract address posted as plain text becomes a token card, like a shared token, with the
@@ -3153,7 +3137,7 @@ function msgBody(text, tok) {
   // A quoted call that is still pinned shows how it is doing now, and opens its token.
   const live = call && callResult(call) != null ? el("span", { class: "qc-r" }, pctEl(callResult(call))) : null;
   const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
-    : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard(parsed, live))
+    : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard({ ...parsed, coin: call.token }, live))
     : el("div", { class: "quote qc " + parsed.kind }, ...quoteCard(parsed));
   return el("div", { class: "body" }, tok ? el("div", { class: "ca-card" }, block, tokActions(tok)) : block, ...linkify(lines.join("\n")));
 }
@@ -3365,7 +3349,7 @@ function drawAttach(pop) {
   let t = null, seq = 0;
   const tokRow = (x, why) => el("div", { class: "at-row" },
     el("button", { type: "button", class: "at-main", title: `Mention $${x.symbol || short(x.address)} in your message`, onclick: () => { insertText(x.symbol ? `$${x.symbol} ` : x.address + " "); pop.hidden = true; } },
-      payIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
+      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
     el("button", { type: "button", class: "at-b", onclick: () => { pop.hidden = true; tokenOut(x, false); } }, "Quote"),
     el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; tokenOut(x, true); } }, "Send"));
   const head = (h) => el("div", { class: "cpop-h", text: h });
@@ -3375,7 +3359,7 @@ function drawAttach(pop) {
     const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
     if (!q) {
       const calls = S.calls.slice(0, 3);
-      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, el("span", { class: "at-pin", "aria-hidden": "true" }, icon("pin", 16)), el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
+      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, tokenIcon(c.token, 28), el("b", {}, callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
     }
     list.append(head(mine.length ? "In this chat" : q ? "Nothing in this chat matches" : "No tokens mentioned in this chat yet"));
     for (const x of mine.slice(0, q ? 4 : 6)) list.append(tokRow(x, x.said ? `${x.why} · said ${x.said}×` : x.why));
@@ -3632,7 +3616,7 @@ function stripCard(a) {
     : lvl === "ok" ? (a.risk.checked ? `${a.risk.passed} of ${a.risk.checked} checks passed` : "Checks clear") : riskWhy(lvl, a.risk.reasons);
   return el("div", { class: "strip " + (a.major ? "major" : lvl) },
     el("div", { class: "card-top tr-top" }, el("span", { class: "card-k", text: "Latest trade" }), a.major ? null : el("span", { class: "rk-wrap" }, badge(lvl), riskKey())),
-    el("div", { class: "tr-main" }, payIcon({ symbol: sym, address: a.token.address }),
+    el("div", { class: "tr-main" }, tokenIcon({ ...a.token, symbol: sym }),
       el("div", { class: "tr-t" }, el("h4", { text: `${who} ${a.side} ${sym}` }),
         el("div", { class: "muted small", text: [ago(a.at), amt].filter(Boolean).join(" · ") })),
       el("div", { class: "val", text: usd(a.valueUsd, { whole: val >= 100 }) })),
@@ -3653,7 +3637,7 @@ function openTradesBig(list) {
       const sym = a.token.symbol || short(a.token.address); const val = num(a.valueUsd);
       const amt = val && Math.abs(num(a.amount) / val - 1) < 0.02 ? null : `${compact(a.amount)} ${sym}`;
       return el("li", {}, el("button", { type: "button", class: "xt-row", onclick: () => { closeBig(); openMarket(null, a.token.address, null, { network: a.token.network }); } },
-        payIcon({ symbol: sym, address: a.token.address }),
+        tokenIcon({ ...a.token, symbol: sym }),
         el("span", { class: "xt-t" }, el("b", { text: `${a.isYou ? "You" : a.who || "A member"} ${a.side} ${sym}` }),
           el("span", { class: "muted small", text: [ago(a.at), amt].filter(Boolean).join(" · ") })),
         a.major ? el("span", { class: "muted small", text: "Major coin" }) : badge(a.risk.level),
@@ -3695,7 +3679,7 @@ function callRow(c, all) {
   const r = num(callResult(c));
   const row = el("div", { class: "mpin x-able", role: "listitem" },
         el("button", { type: "button", class: "mpin-main", title: "See this call", "aria-label": `${callTitle(c)}: see the call and its risk checks`, onclick: () => openCallBig(c, all) },
-          el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)),
+          tokenIcon(c.token, 34), el("b", {}, callTitle(c)),
           el("span", { class: "mpin-sub", text: `${all ? c.chat?.title || "A chat" : c.caller.isYou ? "You" : c.caller.name || "A member"} · ${ago(c.calledAt)}` }),
           // Entry and expiry share one line, so every row has the same three lines.
           c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "mpin-meta" },
@@ -3741,6 +3725,7 @@ function openCallBig(c, all) {
         el("button", { type: "button", class: "btn small", onclick: () => { closeBig(); openMarket(null, c.token.address, "swap"); } }, icon("swap", 14), "Swap"),
         all ? "" : el("button", { type: "button", class: "btn small", onclick: () => { closeBig(); quoteCall(c); } }, icon("quote", 14), "Quote")));
   });
+  headCoin(body, tokenIcon(c.token, 32));
   // Fresh checks for this token; the call's own risk "at call" stays as the fallback.
   api("GET", `/api/market/tokens/${c.token.address}`).then(({ token: tk }) => {
     if (!body.isConnected) return;
@@ -3946,7 +3931,7 @@ function pinCard(c, slot, total) {
     el("div", { class: "pc-row" },
       // Tapping the call opens that token in Market: price, chart, risk.
       el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
-        el("span", { class: "pc-t" }, el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), pinRisk(c)),
+        tokenIcon(c.token, 34), el("span", { class: "pc-t" }, el("b", {}, callTitle(c)), pinRisk(c)),
         el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "",
           el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}` })),
         c.priceAtCallUsd != null || c.expiresAt ? el("span", { class: "pb-sub pb-meta" },
@@ -4226,7 +4211,7 @@ function openBoardBig() {
         el("div", { class: "xb-bw small" }, c.best ? el("span", {}, "Best ", el("b", { text: `${c.best.symbol || "?"} ${pc(c.best.pct)}` })) : null,
           c.worst && c.calls > 1 ? el("span", {}, "Worst ", el("b", { text: `${c.worst.symbol || "?"} ${pc(c.worst.pct)}` })) : null),
         c.recent?.length ? el("ul", { class: "xb-recent", "aria-label": "Latest calls" }, ...c.recent.map((r) => el("li", {},
-          el("span", {}, manyChains() ? chainLogo(r.network || "solana") : "", evmNet(r) && r.network !== PERP ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
+          el("span", { class: "cpic-l" }, tokenIcon(r, 20), evmNet(r) && r.network !== PERP ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
     const had = document.activeElement?.dataset?.ref;
@@ -4279,7 +4264,7 @@ async function openCaller(c, convo = S.convoId) {
   const body = cpCard(c.name || "A member", sub, "Results count from each call to its price now, or to when it was unpinned. Typical call is the middle result, so one lucky call can't move it.\nBought it too counts their own confirmed trades within a day of a call. It only shows if they share trades with this chat. On Ethereum, Base and BNB Chain, Maces only sees trades made inside Maces.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   let p; try { p = await api("GET", `/api/conversations/${convo}/caller/profile?ref=${c.ref}`); } catch (e) { return body.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => openCaller(c, convo)))); }
-  const st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t })), coin = (x) => (x ? [manyChains() ? chainLogo(x.network) : "", x.symbol || "A coin"] : null);
+  const st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t })), coin = (x) => (x ? [el("span", { class: "cpic-l" }, tokenIcon(x, 22), x.symbol || "A coin")] : null);
   if (!p.calls) { body.replaceChildren(cpNote("No priced calls in the last 30 days, so there's nothing to judge them by yet.")); }
   else {
     // Says so when one call makes the average: without it the average would fall by more than half.
@@ -4351,14 +4336,14 @@ async function openOffer(id, walletId, sign = false, held = null) {
   const stop = q.blocked ? el("p", { class: "cp-stop", role: "alert" }, icon("warn", 16), el("span", { text: q.blocked + ". Nothing will be sent." })) : "";
   const get = q.quote && q.decimals != null ? fromBase(q.quote.out, q.decimals) : null;
   if (sign && q.quote && !q.blocked) {
-    return body.replaceChildren(tags, cpBox(cpRow("You pay", `${coinAmt(q.pay.amount, q.pay.symbol)} from ${cpWallet(w)}`, usd(q.amountUsd)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.decimals), q.symbol), "", chainLogo(q.network)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))),
+    return body.replaceChildren(tags, cpBox(cpRow("You pay", `${coinAmt(q.pay.amount, q.pay.symbol)} from ${cpWallet(w)}`, usd(q.amountUsd)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.decimals), q.symbol), "", tokenIcon(q, 32)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))),
       q.quote.deposit >= .01 ? cpRow("Coin account deposit", "Solana keeps it while you hold the coin", usd(q.quote.deposit)) : ""), ...cpSign({ body, kind: "offers", id, q, w, coin: q, again: () => openOffer(id, walletId, true, body), no, done: (r) => `You got ${coinAmt(r, q.symbol)}` }));
   }
   const checks = q.risk?.checks || [], good = checks.filter((k) => k.level === "ok").length, unknown = checks.filter((k) => k.level === "not_checked").length;
   const from = q.wallets.length > 1 ? el("select", { class: "field small cp-w", "aria-label": "Wallet that pays", onchange: (ev) => openOffer(id, Number(ev.target.value), false, body) }, ...q.wallets.map((x) => { const o = el("option", { value: String(x.id), text: cpWallet(x) }); o.selected = x.id === q.walletId; return o; })) : null;
   body.replaceChildren(tags, stop,
     cpBox(cpRow(real ? "Their price" : "Price at the call", null, price(q.theirPrice)), cpRow("Price now", null, q.priceNow ? price(q.priceNow) : "No price"), cpRow("Moved since", `Your limit is ${q.limitPct}%`, q.movedPct == null ? "Unknown" : signedPct(q.movedPct, 2))),
-    cpBox(cpRow("You pay", from ? null : w ? `From ${cpWallet(w)}` : null, usd(q.amountUsd)), from ? cpRow("From", null, from) : "", cpRow("You get about", null, get ? coinAmt(get, q.symbol) : "Not quoted", "", chainLogo(q.network)), q.quote ? cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))) : ""),
+    cpBox(cpRow("You pay", from ? null : w ? `From ${cpWallet(w)}` : null, usd(q.amountUsd)), from ? cpRow("From", null, from) : "", cpRow("You get about", null, get ? coinAmt(get, q.symbol) : "Not quoted", "", tokenIcon(q, 32)), q.quote ? cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))) : ""),
     cpBox(cpRow("Risk checks", checks.length ? `${good} of ${checks.length} passed just now${unknown ? `, ${unknown} unknown` : ""}` : "Couldn't be checked", badge(q.risk?.level || "not_checked", { ok: "Low risk", caution: "Caution", danger: "High risk" }[q.risk?.level] || "Not checked")), cpRow("Last 24 hours", `${usd(q.today.spent)} of ${usd(q.today.daily)} used · ${q.today.open} of ${q.today.maxOpen} open`)),
     q.blocked ? cpFoot(cpBtn("Check again", () => openOffer(id, walletId, false, body), true), no) : cpFoot(cpBtn("Review swap", () => openOffer(id, walletId || q.walletId, true, body), true), no));
 }
@@ -4372,10 +4357,10 @@ async function openSale(id, sign = false, held = null) {
   const no = cpBtn("Keep it", async (b) => { b.disabled = true; await api("POST", `/api/copy/sales/${id}/no`).catch(() => {}); copyAt = 0; closeBig(); loadCopy(); });
   const own = q.own != null && Number(q.own) > Number(q.copied) * .001 ? cpBox(cpRow(`The ${coinAmt(q.own, q.symbol)} you hold besides`, "Not part of this, never touched", icon("lock", 18))) : "";
   const stop = q.blocked ? el("p", { class: "cp-stop", role: "alert" }, icon("warn", 16), el("span", { text: q.blocked + ". Nothing will be sent." })) : "";
-  if (sign && q.quote && !q.blocked) return body.replaceChildren(cpBox(cpRow("You sell", `From ${cpWallet(q.wallet)}`, coinAmt(q.sell, q.symbol), "", chainLogo(q.network)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.payDecimals), q.paySymbol)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.backUsd || 0)))), own,
+  if (sign && q.quote && !q.blocked) return body.replaceChildren(cpBox(cpRow("You sell", `From ${cpWallet(q.wallet)}`, coinAmt(q.sell, q.symbol), "", tokenIcon(q, 32)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.payDecimals), q.paySymbol)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.backUsd || 0)))), own,
     ...cpSign({ body, kind: "sales", id, q, w: q.wallet, coin: q, again: () => openSale(id, true, body), no, done: () => `Sold ${coinAmt(q.sell, q.symbol)}` }));
   body.replaceChildren(cpNote(`You copied this buy ${ago(q.copiedAt)}. ${q.why === "sold" && !q.exact ? "Maces can't tell how much they sold, so this is all of your copy." : "Sell the same share?"}`), stop,
-    cpBox(cpRow("You copied", `Bought at ${price(q.entry)}`, coinAmt(q.copied, q.symbol), "", chainLogo(q.network)), cpRow("Sell now", q.exact && q.why === "sold" ? `${share}, like ${q.name}` : share, coinAmt(q.sell, q.symbol)), cpRow("You get about", q.priceNow ? `At ${price(q.priceNow)}` : null, q.backUsd != null ? usd(q.backUsd) : "Not quoted"), cpRow("Result on this copy", "Before network fees", signedPct(q.resultPct), pctCls(q.resultPct))),
+    cpBox(cpRow("You copied", `Bought at ${price(q.entry)}`, coinAmt(q.copied, q.symbol), "", tokenIcon(q, 32)), cpRow("Sell now", q.exact && q.why === "sold" ? `${share}, like ${q.name}` : share, coinAmt(q.sell, q.symbol)), cpRow("You get about", q.priceNow ? `At ${price(q.priceNow)}` : null, q.backUsd != null ? usd(q.backUsd) : "Not quoted"), cpRow("Result on this copy", "Before network fees", signedPct(q.resultPct), pctCls(q.resultPct))),
     own, q.blocked ? cpFoot(cpBtn("Check again", () => openSale(id, false, body), true), no) : cpFoot(cpBtn("Review sale", () => openSale(id, true, body), true), no));
 }
 /** The last step, the same for a buy and a sale: your wallet signs, Maces checks again and sends. */
@@ -4446,7 +4431,7 @@ async function openCopying() {
   if (!d) { cpHead(body, "Copying", " "); return body.append(el("p", { class: "err small", text: "Couldn't load this." }), cpFoot(cpBtn("Try again", () => openCopying()))); }
   cpHead(body, "Copying", d.paused ? "Paused" : nOf(d.rules.length, "caller"));
   if (!d.rules.length) return body.append(cpNote("You aren't copying anyone. Open Top callers in a chat and tap someone's name to see their record first."));
-  const ask = (o, title, open) => el("button", { type: "button", class: "so-row", onclick: open }, chainLogo(o.network), el("span", { class: "so-t" }, el("b", { text: title }), el("small", { text: o.expiresAt ? `${Math.max(1, Math.round((new Date(o.expiresAt) - Date.now()) / 60000))} min left` : ago(o.at) })), el("span", { class: "so-n", text: "Review" }));
+  const ask = (o, title, open) => el("button", { type: "button", class: "so-row", onclick: open }, tokenIcon(o, 32), el("span", { class: "so-t" }, el("b", { text: title }), el("small", { text: o.expiresAt ? `${Math.max(1, Math.round((new Date(o.expiresAt) - Date.now()) / 60000))} min left` : ago(o.at) })), el("span", { class: "so-n", text: "Review" }));
   if (d.offers.length || d.sales.length) body.append(el("h3", { class: "cp-l", text: "Waiting for you" }), cpBox(...d.sales.map((o) => ask(o, `${o.name} ${soldWord(o)}${coinWord(o)}`, () => openSale(o.id))), ...d.offers.map((o) => ask(o, `${o.name} ${o.source === "buy" ? "bought" : "called"} ${coinWord(o)}`, () => openOffer(o.id)))));
   for (const r of d.rules) {
     const real = r.mode === "review", used = Math.min(100, (r.spent / r.dailyUsd) * 100);
@@ -4462,7 +4447,7 @@ async function openCopying() {
           openCopying();
         } }, "Stop copying"))));
   }
-  if (d.skipped.length) body.append(el("h3", { class: "cp-l", text: "Skipped in the last 24 hours" }), cpBox(...d.skipped.map((k) => cpRow(k.symbol || "A coin", k.reason, null, "", chainLogo(k.network)))));
+  if (d.skipped.length) body.append(el("h3", { class: "cp-l", text: "Skipped in the last 24 hours" }), cpBox(...d.skipped.map((k) => cpRow(k.symbol || "A coin", k.reason, null, "", tokenIcon(k, 32)))));
   body.append(cpFoot(cpBtn(d.paused ? "Resume copying" : "Pause all copying", async (b) => { b.disabled = true; try { await api("PUT", "/api/copy/pause", { paused: !d.paused }); toast(d.paused ? "Copying again" : "Paused. Nothing new will be copied."); openCopying(); } catch (e) { toast(errText(e)); b.disabled = false; } }, d.paused)));
 }
 let alertsBig = null;
@@ -4545,7 +4530,7 @@ function perpCards(row, mid) {
   const mine = HL.group.filter((c) => c.mid === mid);
   row.querySelector(".m-perp")?.toggleAttribute("hidden", mine.length > 0);
   const cards = mine.map((c) => el("div", { class: "p5-card" },
-    el("div", { class: "p5-hd" }, hlSide(c.side, c.leverage), el("b", { text: c.coin }), el("small", {}, chainLogo(PERP), "Hyperliquid")),
+    el("div", { class: "p5-hd" }, perpIcon(c.coin, 28), el("b", { text: c.coin }), hlSide(c.side, c.leverage), el("small", { text: "Hyperliquid" })),
     el("div", { class: "p5-px" }, hlMove(c), el("span", { class: "muted small", text: c.entry == null ? `for ${px5(c.wanted)}` : c.endedAt ? hlEnd[c.endedBy] : "since the call" })),
     hlLevels(c), c.funding == null || c.endedAt ? "" : el("div", { class: "p5-ln p5-top" }, el("span", { text: "Funding" }), el("b", { text: hlRate(c.funding) })),
     el("div", { class: "p5-act" }, el("button", { type: "button", class: "btn primary", onclick: () => openPerpCall(c.id) }, c.endedAt ? "See result" : "Track"), el("button", { type: "button", class: "btn", onclick: () => openPerp(c.coin, c.chat) }, "View chart"))));
@@ -4555,7 +4540,7 @@ function perpCards(row, mid) {
 function hlRow(c) {
   const title = `${sideWord(c.side)} ${c.coin}`, spark = el("span", { class: "mpin-spark", "aria-hidden": "true" }); drawSpark(spark, c.history);
   const row = el("div", { class: "mpin x-able", role: "listitem" },
-    el("button", { type: "button", class: "mpin-main", "aria-label": `${title} on Hyperliquid: track the call`, onclick: () => openPerpCall(c.id) }, el("b", {}, chainLogo(PERP), title), el("span", { class: "mpin-sub", text: c.caller + " · " + ago(c.at) }),
+    el("button", { type: "button", class: "mpin-main", "aria-label": `${title} on Hyperliquid: track the call`, onclick: () => openPerpCall(c.id) }, perpIcon(c.coin, 34), el("b", {}, title), el("span", { class: "mpin-sub", text: c.caller + " · " + ago(c.at) }),
       el("span", { class: "mpin-meta" }, el("span", { text: c.entry ? "Entry " + px5(c.entry) : "Waiting for " + px5(c.wanted) }))),
     spark, el("span", { class: "mpin-fig" }, el("span", { class: "mpin-now", text: px5(c.price) }), el("span", { class: "mpin-pct" + pctCls(c.movePct) }, c.movePct == null ? "" : signedPct(c.movePct))),
     el("span", { class: "pc-risk small muted", text: c.leverage ? x5(c.leverage) : "" }),
@@ -4573,7 +4558,7 @@ const HL_TABS = { volume: ["Volume", (a, b) => b.volumeUsd - a.volumeUsd], chats
   down: ["Losers", (a, b) => (a.change24hPct ?? 1e9) - (b.change24hPct ?? 1e9)], funding: ["Funding", (a, b) => Math.abs(b.funding) - Math.abs(a.funding)] };
 // Hyperliquid's own pictures. kPEPE is a thousand PEPE, so it wears the same one.
 const perpPic = (coin) => `https://app.hyperliquid.xyz/coins/${encodeURIComponent(coin.replace(/^k(?=[A-Z])/, ""))}.svg`;
-const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, tokenIcon({ symbol: m.coin, address: m.coin, imageUrl: perpPic(m.coin) }),
+const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, perpIcon(m.coin),
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
   el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })));
 const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => m.coin.toUpperCase() === k || m.coin.toUpperCase() === "K" + k).map(perpItem) : []; };
@@ -4603,7 +4588,7 @@ async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
     let d; try { d = await api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}${chat ? "&chat=" + chat : ""}`); } catch (e) { if (body.isConnected) hlFail(body, e, () => openPerp(coin, chat)); return; }
     if (!body.isConnected) return;
     const m = d.market, lev = Math.min(5, m.maxLeverage), day = m.funding * lev * 24 * 100, plot = el("div", { class: "p5-chart" });
-    cpHead(body, `${coin} perp`, `Hyperliquid · up to ${m.maxLeverage}×`);
+    cpHead(body, `${coin} perp`, `Hyperliquid · up to ${m.maxLeverage}×`); headCoin(body, perpIcon(coin, 32));
     body.replaceChildren(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })),
       cpSeg("Chart range", [["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]], HL.frame, (v) => { HL.frame = v; load(); }), plot,
       cpBox(cpRow("Funding", m.funding > 0 ? "Longs pay shorts now" : m.funding < 0 ? "Shorts pay longs now" : "Nobody pays now", hlRate(m.funding)), cpRow(day >= 0 ? `Costs a ${lev}× long about` : `Pays a ${lev}× long about`, "For each $100 you put in", `${usd(Math.abs(day))} a day`),
@@ -4702,7 +4687,7 @@ async function openPerpCall(id) {
   let d; try { d = await api("GET", `/api/hl/calls/${id}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPerpCall(id)); }
   if (!body.isConnected) return;
   const c = d.call, r = d.real, lev = c.leverage ? x5(c.leverage) : null, away = c.liquidation && c.price ? (c.liquidation / c.price - 1) * 100 : null;
-  cpHead(body, `${c.caller}, ${c.side} ${c.coin}${lev ? " " + lev : ""}`, `${d.chat} · called ${ago(c.at)}`);
+  cpHead(body, `${c.caller}, ${c.side} ${c.coin}${lev ? " " + lev : ""}`, `${d.chat} · called ${ago(c.at)}`); headCoin(body, perpIcon(c.coin, 32));
   const fits = c.stop && c.target && c.entry && c.price, place = (v) => Math.max(0, Math.min(1, (v - c.stop) / (c.target - c.stop))) * 100;
   const w = c.watch || { levels: false, liquidation: false };
   const flip = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", `/api/hl/calls/${id}/watch`, { ...w, [k]: on }); w[k] = on; } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
@@ -4730,7 +4715,7 @@ async function openHlPositions() {
   if (!body.isConnected) return;
   if (!d.accounts.length) return body.replaceChildren(cpNote("Link the wallet you use on Hyperliquid and your open positions show here. You sign once to prove it’s yours. Maces can’t trade with it."), S.me?.judge ? "" : cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
   const pref = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", "/api/hl/prefs", { [k]: on }); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
-  const one = (p) => { const off = p.liquidation && p.price ? (p.liquidation / p.price - 1) * 100 : null; return cpBox(cpRow([hlSide(p.side, p.leverage), " " + p.coin], `${usd(p.sizeUsd, { whole: p.sizeUsd >= 100 })} position · in at ${px5(p.entry)}`, cpUsd(p.pnlUsd), pctCls(p.pnlUsd)),
+  const one = (p) => { const off = p.liquidation && p.price ? (p.liquidation / p.price - 1) * 100 : null; return cpBox(cpRow([perpIcon(p.coin, 24), " ", hlSide(p.side, p.leverage), " " + p.coin], `${usd(p.sizeUsd, { whole: p.sizeUsd >= 100 })} position · in at ${px5(p.entry)}`, cpUsd(p.pnlUsd), pctCls(p.pnlUsd)),
     cpRow("Liquidation", off == null ? "None right now" : `${Math.abs(off).toFixed(0)}% ${off < 0 ? "below" : "above"} the price now`, p.liquidation ? px5(p.liquidation) : "—"), cpRow("Funding so far", null, cpUsd(-p.fundingUsd))); };
   if (d.accounts.length === 1) cpHead(body, "Hyperliquid", `${d.accounts[0].address.slice(0, 4)}…${d.accounts[0].address.slice(-4)} · view only`);
   body.replaceChildren(...d.accounts.flatMap(({ address, account: a }) => [d.accounts.length > 1 ? el("h3", { class: "cp-l", text: short(address) }) : "",
@@ -4883,7 +4868,7 @@ function pickNoteToken(done) {
     const list = el("div", { class: "at-list" });
     card.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
     const row = (x, why) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done({ address: x.address, symbol: x.symbol || null }); } },
-      payIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why })));
+      tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why })));
     let t = null, seq = 0;
     const draw = async (q) => {
       const my = ++seq; list.textContent = "";
@@ -4903,7 +4888,7 @@ function pickNoteQuote(done) {
   pickerDialog("Link a call or message", (card, close) => {
     const list = el("div", { class: "at-list" }); card.append(list);
     if (S.calls.length) list.append(el("div", { class: "cpop-h", text: "Pinned calls" }), ...S.calls.slice(0, 6).map((c) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done(quoteLine(c)); } },
-      el("span", { class: "qc-ic" }, icon("pin", 14)), el("b", {},mc.on?chainLogo("solana"):"",callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
+      tokenIcon(c.token, 28), el("b", {}, callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
     const msgs = (S.messages || []).filter((m) => msgText(m)).slice(-8).reverse();
     if (msgs.length) list.append(el("div", { class: "cpop-h", text: "Recent messages" }), ...msgs.map((m) => el("button", { type: "button", class: "at-msg", onclick: () => { close(); done(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); } },
       el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) })))));
@@ -5029,7 +5014,7 @@ function renderPriceAlerts(big) {
     } }, icon("x", 16));
     list.append(el("li", { class: "al-row" + (x.firedAt ? " fired" : "") + (x.muted ? " muted" : "") },
       el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openMarket(null, x.tokenAddress) },
-        el("b", { text: x.symbol || short(x.tokenAddress) }), el("span", { class: "muted small", text: who })),
+        tokenIcon({ symbol: x.symbol, address: x.tokenAddress }, 32), el("b", { text: x.symbol || short(x.tokenAddress) }), el("span", { class: "muted small", text: who })),
       el("div", { class: "al-move" },
         el("span", { class: "al-ch" }, ch != null ? pctEl(x.changePct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: x.kind === "pin" ? " since pin" : " since added" })),
         el("span", { class: "al-track", role: "img", "aria-label": ch != null ? `${Math.round(prog)}% of the way to the alert` : "No price yet" }, el("i", { style: `width:${prog}%` })),
@@ -5048,7 +5033,7 @@ function renderPriceAlerts(big) {
     const h = ovAll() ? [] : S.coins?.history || [];
     if (h.length) box.append(el("h3", { class: "xa-h", text: "History" }), el("ul", { class: "al-rows" }, ...h.map((x) => el("li", { class: "al-row hist" },
       el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => { closeBig(); openMarket(null, x.tokenAddress); } },
-        el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
+        tokenIcon({ symbol: x.symbol, address: x.tokenAddress }, 32), el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
       el("div", { class: "al-move" }, el("span", { class: "al-ch" }, x.resultPct != null ? pctEl(x.resultPct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: " result" })))))));
     return;
   }
@@ -5068,7 +5053,7 @@ function renderHistory() {
   const list = el("ul", { class: "al-rows" });
   for (const x of h) list.append(el("li", { class: "al-row hist" },
     el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openMarket(null, x.tokenAddress) },
-      el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
+      tokenIcon({ symbol: x.symbol, address: x.tokenAddress }, 32), el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
     el("div", { class: "al-move" }, el("span", { class: "al-ch" }, x.resultPct != null ? pctEl(x.resultPct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: " result" })),
       el("span", { class: "muted small", text: `Entry ${price(x.baseUsd)} · ${x.unpinned ? "unpinned at" : "now"} ${x.endPriceUsd ? price(x.endPriceUsd) : "no price"}` })),
     el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": "Remove from History", title: "Remove from History", onclick: () => hide(x.callId) }, icon("x", 16)))));
@@ -5360,7 +5345,7 @@ async function openHoldings(m) {
       const xm = x.avgBuyUsd && x.priceUsd ? Number(x.priceUsd) / Number(x.avgBuyUsd) : null;
       list.append(el("li", { class: "hl-row" },
         el("button", { type: "button", class: "hl-tok", "aria-label": `Open ${x.symbol} in Market`, onclick: () => openMarket(null, addr, null, net) },
-          el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol),
+          tokenIcon(x, 34), el("b", {}, x.symbol),
           el("span", { class: "muted small", text: `${compact(x.amount)} · ${share.toFixed(0)}% of portfolio` }),
           el("i", { class: "hl-bar", "aria-hidden": "true" }, el("i", { style: `width:${share.toFixed(1)}%` }))),
         evmNet(x) ? el("span", { class: "mpin-spark" }) : sparkSlot({ token: { address: addr }, calledAt: since() }),
@@ -5389,7 +5374,7 @@ async function openHoldings(m) {
   const acts = S.activity.filter((a) => (m.isYou ? a.isYou : a.who === m.name && !a.isYou));
   if (acts.length) {
     const list = el("ul", { class: "pnl-log" });
-    for (const a of acts.slice(0, 6)) list.append(el("li", {}, el("i", { class: "ldot lvl-" + a.risk.level, "aria-hidden": "true" }), el("span", { text: `${a.side === "bought" ? "Bought" : "Sold"} ${compact(a.amount)} ${a.token.symbol}` }), el("b", { text: usd(a.valueUsd) }), el("span", { class: "muted small", text: ago(a.at) })));
+    for (const a of acts.slice(0, 6)) list.append(el("li", {}, el("i", { class: "ldot lvl-" + a.risk.level, "aria-hidden": "true" }), tokenIcon(a.token, 26), el("span", { text: `${a.side === "bought" ? "Bought" : "Sold"} ${compact(a.amount)} ${a.token.symbol}` }), el("b", { text: usd(a.valueUsd) }), el("span", { class: "muted small", text: ago(a.at) })));
     body.append(el("h3", { class: "pnl-h3", text: "Recent activity" }), list);
   }
   const row = el("div", { class: "row pnl-actions" },
@@ -5682,7 +5667,7 @@ function drawTerm() {
           onclick: () => { toggleWatch(coinKey(x)); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
         el("span", { class: "tm-n", text: String(i + 1) }),
         el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address, null, { explore: true, network: x.network })) }, tokenIcon(x),
-          el("span", { class: "tm-tok-t" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small", text: x.chats ? chatTalk(x) + " · " + chatRank(x) : x.name || "" }), x.chats ? chatEarly(x, true) : "")))),
+          el("span", { class: "tm-tok-t" }, el("b", {}, x.symbol || "?"), el("span", { class: "muted small", text: x.chats ? chatTalk(x) + " · " + chatRank(x) : x.name || "" }), x.chats ? chatEarly(x, true) : "")))),
       el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
       el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
       el("td", { class: "tm-num" }, money(x.liquidityUsd)), el("td", { class: "tm-num" }, money(x.vol24hUsd)), el("td", { class: "tm-num" }, money(x.fdvUsd)),
@@ -6033,7 +6018,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
       sw ? "" : el("h3", { text: "Popular" }),
-      sw ? "" : el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, payIcon(x), x.symbol)))));
+      sw ? "" : el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, tokenIcon(x), x.symbol)))));
     // Swap, Trade and Add coins keep their own shortcuts. Plain Market opens on Explore: browse without searching.
     if (focus) return results.append(shortcuts);
     const pane = el("div", { class: "ex-pane" });
@@ -6069,7 +6054,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         return el("div", { class: "ex-row", role: "listitem" },
           el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
             tokenIcon(x),
-            el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small ex-name", text: x.name || "" }),
+            el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, x.symbol || "?"), el("span", { class: "muted small ex-name", text: x.name || "" }),
               x.chats ? el("span", { class: "small muted ex-figs" }, el("span", { text: chatTalk(x) }), el("span", { text: chatRank(x), title: x.rank ? `On ${networks[x.network || "solana"]}'s trending list` : null }), chatEarly(x)) : el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
@@ -6128,7 +6113,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       if (r.missing?.length) results.append(el("p", { class: "muted small", text: `Couldn't reach ${r.missing.map((n) => networks[n]).join(" or ")}, so its coins aren't listed. Try again in a moment.` }));
       for (const x of r.results) {
         results.append(el("button", { class: "res" + (coinKey(x) === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, wide && manyChains() ? chainLogo(x.network || "solana") : "", `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", evmNet(x) ? "" : levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", evmNet(x) ? "" : levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : EXP.chain ? networks[EXP.chain] : "your chains"}. Try the contract address.` }));
@@ -6151,13 +6136,48 @@ function money(s) {
   return usd(n, { whole: true });
 }
 function count(n) { if (n == null) return "—"; return n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : n.toLocaleString(); }
-function tokenIcon(tk) {
-  const sym = (tk.symbol || "?").replace(/^\$/, "");
-  if (tk.imageUrl) return el("img", { class: "mk-icon img", loading: "lazy", decoding: "async", src: tk.imageUrl, alt: "", referrerpolicy: "no-referrer", onerror: (ev) => ev.target.replaceWith(tokenIcon({ ...tk, imageUrl: null })) });
-  let h = 0; for (const c of tk.address) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
-  return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
+// A coin everywhere in Maces: its own picture, with the chain it lives on as a small badge on the corner.
+// `size` is for places without their own size. A coin that came without a picture asks for one.
+const COIN_PICS = new Map(); // "chain:address" (Solana: the address) to a picture, or null when nobody has one
+let picAsk = null;
+function findPic(key) {
+  if (!picAsk) {
+    const keys = new Set();
+    picAsk = { keys, done: new Promise((go) => setTimeout(go, 60)).then(async () => {
+      picAsk = null; const all = [...keys], groups = [];
+      for (let i = 0; i < all.length; i += 30) groups.push(all.slice(i, i + 30));
+      await Promise.all(groups.map(async (g) => {
+        const r = await api("GET", "/api/market/pictures?a=" + g.join(",")).catch(() => null);
+        if (r) for (const k of g) if (k in r.pictures) COIN_PICS.set(k, r.pictures[k]);
+      }));
+    }) };
+  }
+  picAsk.keys.add(key);
+  return picAsk.done.then(() => COIN_PICS.get(key));
 }
+const NATIVE_COIN = { ethereum: "ETH", base: "ETH", bsc: "BNB", hyperevm: "HYPE" };
+function tokenIcon(tk, size) {
+  const n = tk.network || "solana", evm = !!NATIVE_COIN[n], raw = String(tk.address || "");
+  const own = tk.isNative || raw === EVM_NATIVE || raw === "11111111111111111111111111111111";
+  const address = own && n === "solana" ? SOL_MINT : evm ? raw.toLowerCase() : raw, key = evm ? n + ":" + address : address;
+  const known = tk.imageUrl || (n === PERP ? perpPic(tk.symbol || "") : own && evm ? perpPic(NATIVE_COIN[n]) : COIN_PICS.get(key));
+  let face = coinFace({ ...tk, address, imageUrl: known });
+  const box = el("span", { class: "cpic", style: size ? `--s:${size}px` : null }, face);
+  if (networks[n] || n === PERP) box.append(el("span", { class: "cpic-n" }, chainLogo(n)));
+  if (!known && !COIN_PICS.has(key) && (evm ? /^0x[0-9a-f]{40}$/ : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/).test(address))
+    findPic(key).then((u) => { if (u) { const f = coinFace({ ...tk, address, imageUrl: u }); face.replaceWith(f); face = f; } });
+  return box;
+}
+function coinFace(tk) {
+  const sym = (tk.symbol || "?").replace(/^\$/, "");
+  if (tk.imageUrl) return el("img", { class: "mk-icon img", loading: "lazy", decoding: "async", src: tk.imageUrl, alt: "", referrerpolicy: "no-referrer", onerror: (ev) => ev.target.replaceWith(coinFace({ ...tk, imageUrl: null })) });
+  let h = 0; for (const c of tk.address || "") h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
+  return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : ([...sym][0] || "?").toUpperCase() });
+}
+// Puts the coin in front of an opened card's title.
+const headCoin = (body, pic) => { const h = body?.parentElement?.querySelector(".xc-top h2"); if (h) { h.classList.add("cpic-l"); h.prepend(pic); } };
+const perpIcon = (coin, size) => tokenIcon({ symbol: coin, address: coin, network: PERP }, size);
 // The answer first: one line saying if this token looks safe, before any chart or stats.
 function riskVerdict(tk, onGo) {
   const lvl = tk.risk?.level || "not_checked";
@@ -6464,7 +6484,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
   for (const f of ["1h", "4h", "1d", "1w", "1m", "1y"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
   // One card like a trading app: who it is, the price and its move, then the chart.
   box.append(el("section", { class: "mk-card mk-over" },
-    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark(tk.verifiedBy) : "", el("span", { class: "mk-net" }, evm ? chainLogo(evm) : "", evm ? networks[evm] : "Solana")),
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark(tk.verifiedBy) : "", el("span", { class: "mk-net" }, evm ? networks[evm] : "Solana")),
     el("div", { class: "mk-price" },
       el("span", { class: "mk-big", text: price(tk.priceUsd) }),
       ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : "") }, icon(ch < 0 ? "tri-down" : "tri-up", 9), pct(Math.abs(ch)).replace("+", "") + " 24h") : "",
@@ -7083,7 +7103,7 @@ function evmSwapForm(tk, n) {
     if (pay.isNative && part === 1n) { const keep = n === "ethereum" ? 3000000000000000n : n === "bsc" ? 1000000000000000n : 200000000000000n; v = v > keep ? v - keep : 0n; }
     amount.value = v ? fromBase(String(v), pay.decimals) : ""; amount.classList.toggle("ps-long", amount.value.length > 9); requote();
   }
-  function tokBtn(b, t) { b.replaceChildren(...(t ? [payIcon({ ...t, network: n }), chainLogo(n), el("b", { text: t.symbol || short(t.address) })] : [el("b", { text: "Pick a coin" })]), icon("chev", 16)); b.setAttribute("aria-label", `${b === payTok ? "Pay with" : "Receive"} ${t?.symbol || "a coin"}, change`); }
+  function tokBtn(b, t) { b.replaceChildren(...(t ? [tokenIcon({ ...t, network: n }), el("b", { text: t.symbol || short(t.address) })] : [el("b", { text: "Pick a coin" })]), icon("chev", 16)); b.setAttribute("aria-label", `${b === payTok ? "Pay with" : "Receive"} ${t?.symbol || "a coin"}, change`); }
   function draw() {
     tokBtn(payTok, pay); tokBtn(getTok, get);
     const hp = heldOf(pay), hg = heldOf(get), v = num(amount.value);
@@ -7312,8 +7332,8 @@ const riskList = (t) => t?.risk?.reasons || (t?.risk?.checks || []).filter((c) =
 function coinRow(x, onPick, on) {
   const held = x.amount != null;
   return el("button", { type: "button", class: "ps-coin" + (on ? " on" : ""), role: "option", "aria-selected": String(!!on), onclick: () => onPick(x) },
-    payIcon(x),
-    el("span", { class: "ps-coin-t" }, el("b", {}, evmNet(x) ? chainLogo(x.network) : "", x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("small", { text: x.name || short(x.address) })),
+    tokenIcon(x),
+    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("small", { text: x.name || short(x.address) })),
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }
@@ -7674,7 +7694,7 @@ function swapForm(tk, chat, opts = {}) {
     if (pay.address === SOL_MINT && part === 1) v = Math.max(0, v - 0.01); // keep a little SOL for fees
     amount.value = String(Number(v.toFixed(Math.min(pay.decimals ?? 6, 9)))); requote();
   }
-  function tokBtn(b, t) { b.replaceChildren(payIcon(t), el("b", { text: t.symbol || short(t.address) }), icon("chev", 16)); b.setAttribute("aria-label", `${b === payTok ? "Pay with" : "Receive"} ${t.symbol || "token"}, change`); }
+  function tokBtn(b, t) { b.replaceChildren(tokenIcon(t), el("b", { text: t.symbol || short(t.address) }), icon("chev", 16)); b.setAttribute("aria-label", `${b === payTok ? "Pay with" : "Receive"} ${t.symbol || "token"}, change`); }
   function draw() {
     tokBtn(payTok, pay); tokBtn(getTok, get);
     const hp = heldOf(pay), hg = heldOf(get);
@@ -8380,7 +8400,7 @@ function renderMyTrades() {
   box.append(withTradesBig(stripCard(a[0]), a));
   if (a.length > 1) box.append(el("ul", { class: "card tr-list", "aria-label": "Your earlier trades" }, ...a.slice(1, 6).map((t) => el("li", {},
     el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address, null, { network: t.token.network }) },
-      el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
+      el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }), tokenIcon(t.token, 28),
       el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
       el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
       el("span", { class: "muted small tr-at", text: ago(t.at) }))))));
@@ -8442,8 +8462,8 @@ async function loadMyPortfolio() {
       p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""),
     top.length ? el("ul", { class: "pf-list" }, ...top.map((x) => el("li", {},
       el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, addrOf(x), null, { network: x.network }) },
-        payIcon(x),
-        el("span", { class: "pf-sym" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
+        tokenIcon(x),
+        el("span", { class: "pf-sym" }, el("b", {}, x.symbol), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
         el("span", { class: "pf-val" }, el("b", { text: money(x.valueUsd) }), x.change24hPct != null ? el("small", {}, pctEl(x.change24hPct), " 24h") : ""))))) :
       el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
 }
@@ -8674,8 +8694,8 @@ function meSections(all, perW) {
       ? el("span", { class: "me-num me-24" }, el("span", { text: mkt ? (mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd") != null ? "$" + compact(mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd")) : "—") : "…" }), el("small", { class: "muted", text: st.sort === "vol" ? "24h vol" : "liquidity" }))
       : el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" }));
     const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-holding-row", onclick: () => openMarket(null, addrOf(x), null, { network: x.network }) },
-      payIcon(x),
-      el("span", { class: "me-sym" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
+      tokenIcon(x),
+      el("span", { class: "me-sym" }, el("b", {}, x.symbol), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
       el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),
       third(x),
       el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
@@ -8738,8 +8758,8 @@ function meSections(all, perW) {
         const sign = c.direction === "short" ? -1 : 1, ch = c.changeSinceCallPct == null ? null : sign * num(c.changeSinceCallPct);
         const took = c.followers?.some((f) => f.isYou);
         return el("li", {}, el("button", { type: "button", class: "me-call", onclick: () => openMarket(null, c.token.address, null, { network: c.network }) },
-          el("i", { class: "ldot lvl-" + c.riskAtCall.level, "aria-hidden": "true" }),
-          el("span", { class: "me-sym" }, el("b", {}, manyChains() ? chainLogo(c.network || "solana") : "", `${c.token.symbol || "Token"}${c.direction === "short" ? " · short" : ""}`),
+          el("i", { class: "ldot lvl-" + c.riskAtCall.level, "aria-hidden": "true" }), tokenIcon({ ...c.token, network: c.network }, 32),
+          el("span", { class: "me-sym" }, el("b", {}, `${c.token.symbol || "Token"}${c.direction === "short" ? " · short" : ""}`),
             el("small", { class: "muted", text: `${c.caller.isYou ? "You" : c.caller.name || "Someone"} in ${c.chat.title} · ${ago(c.calledAt)}${took ? " · you took it" : ""}` })),
           el("span", { class: "me-num" }, ch == null ? el("span", { class: "muted", text: "—" }) : pctEl(String(ch)), el("small", { class: "muted", text: c.endedAt ? "ended" : "live" }))));
       }));
@@ -8774,7 +8794,7 @@ function meSections(all, perW) {
     const fill = () => {
       ul.replaceChildren(...list.slice(0, shown).map((t) => el("li", {},
         el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address, null, { network: t.token.network }) },
-          el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
+          el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }), tokenIcon(t.token, 28),
           el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
           el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
           el("span", { class: "muted small tr-at", text: ago(t.at) })))));
@@ -9606,8 +9626,8 @@ async function openSettings(goTo = null) {
   const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Portfolio coins others can see" });
   const sumText = () => held.length ? `${held.filter((x) => !hidden.has(kOf(x))).length} of ${held.length} coins show in chats you share with` : "Coins in your wallets show here";
   for (const x of held) {
-    const r = el("div", { class: "setting set-chat", role: "listitem" }, payIcon(x),
-      el("div", {}, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || short(x.address)), el("div", { class: "d", text: hidden.has(kOf(x)) ? "Hidden from everyone" : "Shown in chats you share with" })));
+    const r = el("div", { class: "setting set-chat", role: "listitem" }, tokenIcon(x),
+      el("div", {}, el("b", {}, x.symbol || short(x.address)), el("div", { class: "d", text: hidden.has(kOf(x)) ? "Hidden from everyone" : "Shown in chats you share with" })));
     const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(kOf(x)), disabled: judge, onchange: async () => {
       box.disabled = true;
       try { await api(box.checked ? "DELETE" : "POST", "/api/sharing/hidden", { tokenAddress: kOf(x) }); if (box.checked) hidden.delete(kOf(x)); else hidden.add(kOf(x));

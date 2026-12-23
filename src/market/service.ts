@@ -478,6 +478,23 @@ export class MarketService {
    * Watchlist rows for up to 30 tokens in one CoinGecko call, shaped like Explore rows and drawn
    * from each token's deepest pool. Cached 30 s per list.
    */
+  private pics = new Map<string, { until: number; url: string | null }>();
+  /** Just the pictures of these coins, by address. One is kept a day; "nobody has one" is asked again after ten minutes. */
+  async pictures(addresses: string[], network: Network = "solana"): Promise<Record<string, string | null>> {
+    const shape = network === "solana" ? SOLANA_KEY : EVM_KEY, now = this.now(), key = (a: string) => network + "|" + a;
+    const list = [...new Set(addresses.filter((a) => shape.test(a)))].slice(0, 30);
+    const ask = list.filter((a) => !(this.pics.get(key(a))?.until! > now)).sort();
+    if (ask.length) {
+      const got = new Map((await this.cg.tokensMulti(ask, CG_ID[network])).map((t) => [network === "solana" ? t.address : t.address.toLowerCase(), safeImage(t.image_url)]));
+      for (const a of ask) {
+        const url = got.get(a) ?? null;
+        if (this.pics.size >= 5000) this.pics.delete(this.pics.keys().next().value!);
+        this.pics.set(key(a), { until: now + (url ? 24 * 60 : 10) * 60_000, url });
+      }
+    }
+    return Object.fromEntries(list.map((a) => [a, this.pics.get(key(a))?.url ?? null]));
+  }
+
   async watch(addresses: string[], precise = false, network: Network = "solana"): Promise<ExploreRow[]> {
     const shape = network === "solana" ? SOLANA_KEY : EVM_KEY;
     const list = [...new Set(addresses.filter((a) => shape.test(a)))].slice(0, 30).sort();

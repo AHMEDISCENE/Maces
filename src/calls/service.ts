@@ -407,7 +407,7 @@ export class CallService extends EventEmitter {
     let from = new Date(this.now() - days * 86400_000), to = new Date(this.now() + 86400_000);
     if (month) { const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)); from = new Date(Date.UTC(y, mo - 1, 1)); to = new Date(Date.UTC(y, mo, 1)); }
     const by = new Map<string, { ref: string; who: { userId: number | null; pn: string | null; lid: string | null }; name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null;
-      worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; network: string; direction: string | null; pct: string; at: string; live: boolean }[] }>();
+      worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; address: string; network: string; direction: string | null; pct: string; at: string; live: boolean }[] }>();
     for (const r of await this.results(conversationId, viewerId, from, to, network)) {
       if (r.pct == null) continue;
       const pct = r.pct;
@@ -416,7 +416,7 @@ export class CallService extends EventEmitter {
       if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
       if (!g.worst || pct < g.worst.pct) g.worst = { symbol: r.symbol, pct };
       // Rows come newest first: the first five are this caller's latest calls.
-      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, network: r.network, direction: r.direction, pct: pct.toFixed(1), at: r.at.toISOString(), live: !r.unpinned });
+      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, address: r.address, network: r.network, direction: r.direction, pct: pct.toFixed(1), at: r.at.toISOString(), live: !r.unpinned });
       by.set(r.key, g);
     }
     return [...by.values()].map((g) => {
