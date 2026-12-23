@@ -10069,7 +10069,7 @@ const ROADMAP = [
   ["Discord", "The same calls, checks and trades for Discord servers."],
   ["NFTs", "NFT cards in chat with floor price and volume, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
-  ["Prediction odds", "Polymarket odds beside calls about the same event."],
+  ["Money and cards", "Send money to people in your chats, and buy with your card."],
   ["Tax export", "Your swaps and trades as a file for your accountant."],
 ];
 function openRoadmap() {

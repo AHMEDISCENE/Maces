@@ -46,7 +46,8 @@ Use a dedicated throwaway database, separate from development and production.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
-6. **Next feature: NFTs (phase 1)**, on the roadmap. Card in chat with floor price and volume from CoinGecko NFT endpoints, NFT search in Explore, floor alerts. Additive only; first confirm which CoinGecko NFT endpoints our plan allows. Not built: buying/selling, wallet NFTs, NFT calls.
+6. **Next: NFTs.** Follow `docs/NFT_PLAN.md`: designs first, then the owner's OK, then code.
+   **Payments are on hold** (owner, 23 Dec 2026): no work on cards, naira or sending money. Stripe card code exists but stays off without `STRIPE_SECRET_KEY`. Notes: Stripe sells only in the US and EU; MoonPay may serve Nigeria again (unconfirmed); Partna and Daya take naira by bank transfer.
 7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
 
 ## Recent work
