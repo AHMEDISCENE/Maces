@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Developer history loads public profiles on demand, cached ten minutes. SNS wallet records are separate from CoinGecko or DEX Screener project links. Shared links among 500 recent tokens are leads only. Tested locally, authenticated production data unverified.
+
 - Both sell checks use about $0.10 in the UI, rounded down. Wallet traces group sampled transfers and earlier Pump launches by sender. No ownership inference. Tested with sample data, live authenticated usage unverified.
 
 - Market and call details now offer an optional unsigned sale simulation under Can I sell? Uses the selected wallet, its associated token balance, Jupiter and standard Solana RPC. No executable order is saved. Tested with mocked providers and PostgreSQL. Live funded-wallet simulation still needs verification.

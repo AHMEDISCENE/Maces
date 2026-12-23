@@ -5221,6 +5221,38 @@ function evidenceDot(title, text) {
   return popDot(title, () => [el("b", { class: "rk-h", text: title }), el("div", { text })]);
 }
 
+function publicProfiles(box, tk) {
+  const content = el("div", { role: "status" });
+  const panel = el("details", {}, el("summary", { text: "Public profiles & project links" }), content);
+  box.append(panel);
+  let loaded = false;
+  panel.addEventListener("toggle", async () => {
+    if (!panel.open || loaded) return;
+    loaded = true;
+    content.textContent = "Checking public links…";
+    const external = (url, text) => el("a", { href: url, class: "link", text, target: "_blank", rel: "noopener noreferrer nofollow", style: "overflow-wrap:anywhere" });
+    try {
+      const data = await api("GET", "/api/market/tokens/" + tk.address + "/socials");
+      content.replaceChildren(el("h4", {}, "Developer wallet ", evidenceDot("Wallet links", "Solana Name Service records can change. A linked handle does not verify anyone’s real-world identity.")));
+      if (data.developer) {
+        content.append(external("https://solscan.io/account/" + data.developer, short(data.developer)));
+        if (data.profile?.domain) content.append(" · " + data.profile.domain);
+        if (data.profile?.x) content.append(el("div", {}, "X via SNS · ", external(data.profile.x.url, data.profile.x.label)));
+        else content.append(el("div", { text: !data.profile || data.profile.partial ? "SNS lookup incomplete" : "No matching X record" }));
+      } else content.append("Developer unavailable");
+      content.append(el("h4", {}, "Project links ", evidenceDot("Project links", "Listed by " + data.source + ". These may belong to the project or be copied. Check the destination before connecting a wallet.")));
+      for (const item of data.project) content.append(el("div", {}, item.kind + " · ", external(item.url, item.label)));
+      if (!data.project.length) content.append(data.unavailable ? "Links unavailable" : "No public links found");
+      if (data.matches.length) {
+        content.append(el("h4", {}, "Other tokens sharing links ", evidenceDot("Shared links", "Up to five matches among 500 recently checked tokens. Shared links do not prove shared ownership.")));
+        for (const match of data.matches) content.append(el("div", { style:"overflow-wrap:anywhere" },
+          external("https://solscan.io/token/" + match.mint, short(match.mint)), " · " + match.labels.join(", "),
+          match.differentWallet ? " · Different developer wallet listed" : ""));
+      }
+    } catch { loaded = false; content.textContent = "Links unavailable. Reopen to retry."; }
+  });
+}
+
 function walletTrail(box, tk) {
   const records = el("div", { role: "status" });
   const link = (type, value, label) => el("a", { class: "link", href: "https://solscan.io/" + type + "/" + encodeURIComponent(value),
@@ -5310,6 +5342,7 @@ function riskRows(box, tk) {
   const trades = row("Developer & top 10 sales", "Check", null, "CoinGecko sample from the past 24 hours. Includes holders ranked now or in the 24 hours before a sale.", true);
   const prior = row("Developer history", "Explore", null, "Returns use the first observation or the earliest complete 30-day price pair in the past year. Three measured tokens are required for a summary. Holder overlap does not establish common ownership.", true);
   const history = el("div");
+  publicProfiles(prior.body, tk);
   prior.body.append(history);
   walletTrail(prior.body, tk);
   let pending;

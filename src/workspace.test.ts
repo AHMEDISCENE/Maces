@@ -112,7 +112,7 @@ run("workspace", () => {
       });
     }
     if (p.endsWith(`/tokens/${BONK}/info`)) {
-      return json({ data: { attributes: { address: BONK, name: "Bonk", symbol: "Bonk", gt_score: 88, holders: { count: 900000, distribution_percentage: { top_10: "30" } }, mint_authority: "no", freeze_authority: "no", is_honeypot: "no" } } });
+      return json({ data: { attributes: { address: BONK, name: "Bonk", symbol: "Bonk", twitter_handle:"samplecoin", gt_score: 88, holders: { count: 900000, distribution_percentage: { top_10: "30" } }, mint_authority: "no", freeze_authority: "no", is_honeypot: "no" } } });
     }
     if (p.endsWith(`/tokens/${BONK}`)) {
       return json({
@@ -268,6 +268,15 @@ run("workspace", () => {
       expect((await req("Ada", "GET", url)).json().candles[0].c).toBe(limit);
     }
     expect((await req("Ada", "GET", "/api/market/tokens/not-an-address")).statusCode).toBe(400);
+  });
+
+  it("keeps project links separate from wallet data and preserves the trace endpoint", async () => {
+    const root = "/api/market/tokens/" + BONK;
+    expect((await app.inject({method:"GET",url:root+"/socials"})).statusCode).toBe(401);
+    await req("Ada","GET",root);
+    const result = await req("Ada","GET",root+"/socials");
+    expect(result.json()).toMatchObject({profile:null,source:"CoinGecko",project:[{url:"https://x.com/samplecoin"}]});
+    expect((await req("Ada","GET","/api/market/tokens/bad/trace")).statusCode).toBe(400);
   });
 
   it("a price level shows as getting close, then fires once when crossed", async () => {

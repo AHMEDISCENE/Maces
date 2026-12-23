@@ -1,3 +1,4 @@
+import { socials } from "./socials.js";
 import { backfill } from "./backfill.js";
 import { TraceCache, fundingPath } from "./trace.js";
 import { inspectMint } from "./transfer-check.js";
@@ -173,6 +174,25 @@ export class MarketService {
 
   mintRpc?: string;
   private traces = new TraceCache();
+
+  private profiles = new Map<string, { until: number; task: ReturnType<typeof socials> }>();
+
+  async publicProfiles(userId: number, mint: string) {
+    this.limit(userId);
+    const hit = this.profiles.get(mint);
+    if (hit && hit.until > this.now()) return hit.task;
+    const task = (async () => {
+      const info = await this.latestInfo(mint);
+      const sales = this.salesCache.get(mint);
+      const sample = sales && sales.until > this.now() ? await sales.data.catch(() => null) : null;
+      const dev = sample?.developer ?? await this.jupiter?.developer?.(mint).catch(() => null) ?? info?.developer_address;
+      return socials(this.db, this.mintRpc, mint, dev && SOLANA_KEY.test(dev) ? dev : null, info);
+    })();
+    if (this.profiles.size >= 256) this.profiles.delete(this.profiles.keys().next().value!);
+    this.profiles.set(mint, { until:this.now()+600_000, task });
+    try { return await task; }
+    catch (error) { this.profiles.delete(mint); throw error; }
+  }
 
   async investigate(userId: number, mint: string) {
     this.limit(userId);
