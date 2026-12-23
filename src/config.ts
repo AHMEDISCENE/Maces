@@ -45,7 +45,13 @@ const schema = z.object({
   BASE_RPC_URL: z.string().default(""),
   BSC_RPC_URL: z.string().default(""),
   /** Optional. A free WalletConnect project id (dashboard.walletconnect.com): turns on Zerion and other phone wallets. Public by design, not a secret. */
-  WALLETCONNECT_PROJECT_ID: z.string().regex(/^([0-9a-f]{32})?$/).default(""),
+  // Optional, so a mistyped one switches WalletConnect off instead of stopping Maces. Spaces, quotes and capitals are forgiven.
+  WALLETCONNECT_PROJECT_ID: z.string().default("").transform((v) => {
+    const id = v.replace(/["'\s]/g, "").toLowerCase();
+    if (!id || /^[0-9a-f]{32}$/.test(id)) return id;
+    console.warn(`WALLETCONNECT_PROJECT_ID is ignored: it should be 32 letters and numbers, and this has ${id.length}.`);
+    return "";
+  }),
   /** PAYMENTS=off turns sending and requesting tokens off. */
   PAYMENTS: z.enum(["on", "off"]).default("on"),
   /** From my.telegram.org (API development tools). Both set turns Telegram linking on. */
