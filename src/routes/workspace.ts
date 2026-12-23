@@ -1,4 +1,5 @@
-import { chains, chainOn, feed, security, discover } from "../calls/evm.js";
+import { chains, chainOn, feed, security } from "../calls/evm.js";
+import { EVM_KEY, parseNetworks, type EvmNetwork, type Network } from "../market/networks.js";
 import { createHash } from "node:crypto";
 import { toVoiceNote } from "../whatsapp/audio.js";
 import { Giphy } from "../gifs/giphy.js";
@@ -64,14 +65,6 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const q=z.object({chat:z.coerce.number().int().positive().optional()}).safeParse(req.query);
     if(!q.success)return reply.code(400).send({error:"Invalid chat"});
     return {calls:chainOn()?await feed(db,uid,q.data.chat??null):[]};
-  });
-  app.get("/api/chains/explore",async(req,reply)=>{
-    const uid=requireUser(req,reply); if(uid==null)return;
-    const b=z.object({network:z.enum(chains),q:z.string().regex(/^(?:0x[a-f0-9]{40}|[a-z0-9._-]{2,24})$/i)}).safeParse(req.query);
-    if(!chainOn()||!b.success)return reply.code(400).send({error:"Enter a token symbol or contract"});
-    const items=await discover(b.data.network,b.data.q);
-    if(!items)return reply.code(503).send({error:"Market data unavailable"});
-    return {items};
   });
   app.post("/api/chains/action",async(req,reply)=>{
     const uid=requireUser(req,reply); if(uid==null)return;
@@ -143,13 +136,21 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return ctx.market;
   }
 
+  /** A contract on Ethereum, Base or BNB Chain, when the request names one of them. */
+  function evmOf(address: string, net?: string): { network: EvmNetwork; address: string } | null {
+    const network = chains.find((n) => n === net), a = address.toLowerCase();
+    return chainOn() && network && EVM_KEY.test(a) ? { network, address: a } : null;
+  }
+
   // ---- Market drawer ----
-  app.get<{ Querystring: { q?: string } }>("/api/market/search", async (req, reply) => {
+  app.get<{ Querystring: { q?: string; chains?: string } }>("/api/market/search", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
     try {
+      // Swap, pay and pin pickers leave `chains` out and stay on Solana, where Maces can trade.
+      if (req.query.chains) return { ...(await m.searchAll(uid, String(req.query.q ?? ""), parseNetworks(req.query.chains, chainOn()))), attribution: "Data by CoinGecko" };
       return { results: await m.search(uid, String(req.query.q ?? "")), attribution: "Data by CoinGecko" };
     } catch (e) {
       if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });
@@ -157,15 +158,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
-  // Explore: browse Solana without searching. tab and window (w) are the only knobs.
-  app.get<{ Querystring: { tab?: string; w?: string } }>("/api/market/explore", async (req, reply) => {
+  // Explore: browse without searching. tab, window (w) and chains are the only knobs.
+  app.get<{ Querystring: { tab?: string; w?: string; chains?: string } }>("/api/market/explore", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
     const tab = (EXPLORE_TABS as readonly string[]).includes(req.query.tab ?? "") ? (req.query.tab as ExploreTab) : "trending";
     const w = tab === "new" || tab === "volume" ? "24h" : (EXPLORE_WINDOWS as readonly string[]).includes(req.query.w ?? "") ? (req.query.w as ExploreWindow) : "1h";
-    return { rows: await m.exploreRisk(await m.explore(tab, w)), tab, w, attribution: "Data by CoinGecko" };
+    return { rows: await m.exploreRisk(await m.explore(tab, w, parseNetworks(req.query.chains, chainOn()))), tab, w, attribution: "Data by CoinGecko" };
   });
 
   // Watchlist: live rows for the tokens you starred, up to 30 at a time.
@@ -177,7 +178,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const list = String(req.query.a ?? "").split(",").filter(Boolean);
     if (list.length > 30) return reply.code(400).send({ error: "Up to 30 coins at a time" });
     const explore = req.query.explore === "1";
-    const rows = await m.watch(list, explore);
+    // Solana coins are saved by address alone, others as "chain:address".
+    const on = new Map<Network, string[]>();
+    for (const x of list) {
+      const [a, b] = x.split(":") as [string, string?];
+      const network = b ? parseNetworks(a, chainOn())[0]! : "solana";
+      if (b && network === "solana") continue;
+      on.set(network, [...(on.get(network) ?? []), b ? b.toLowerCase() : a]);
+    }
+    const rows = (await Promise.all([...on].map(([n, a]) => m.watch(a, explore, n)))).flat();
     return { rows: explore ? await m.exploreRisk(rows) : rows, attribution: "Data by CoinGecko" };
   });
 
@@ -190,15 +199,16 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return { pools: await m.newPools(), attribution: "Data by CoinGecko" };
   });
 
-  app.get<{ Params: { address: string } }>("/api/market/tokens/:address", async (req, reply) => {
+  app.get<{ Params: { address: string }; Querystring: { net?: string } }>("/api/market/tokens/:address", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
+    const evm = evmOf(req.params.address, req.query.net);
     const a = SOLANA_KEY.safeParse(req.params.address);
-    if (!a.success) return reply.code(400).send({ error: "Not a Solana token address" });
+    if (!evm && !a.success) return reply.code(400).send({ error: "Not a token address" });
     try {
-      return { token: await m.token(a.data), attribution: "Data by CoinGecko" };
+      return { token: evm ? await m.tokenOn(evm.network, evm.address) : await m.token(a.data!), attribution: "Data by CoinGecko" };
     } catch (e) {
       if ((e as { status?: number }).status === 404) return reply.code(404).send({ error: "CoinGecko has no data for this token" });
       throw e;
@@ -265,15 +275,17 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
-  app.get<{ Params: { address: string }; Querystring: { pool?: string; frame?: string } }>("/api/market/tokens/:address/candles", async (req, reply) => {
+  app.get<{ Params: { address: string }; Querystring: { pool?: string; frame?: string; net?: string } }>("/api/market/tokens/:address/candles", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
     if (!m) return;
-    const q = z.object({ address: SOLANA_KEY, pool: SOLANA_KEY, frame: z.enum(["1h", "4h", "1d", "1w", "1m", "1y"]).default("1d") })
+    const evm = evmOf(req.params.address, req.query.net);
+    // Uniswap v4 pools are 32-byte ids, not addresses.
+    const q = z.object({ address: evm ? z.string() : SOLANA_KEY, pool: evm ? z.string().regex(/^0x([0-9a-f]{40}|[0-9a-f]{64})$/i) : SOLANA_KEY, frame: z.enum(["1h", "4h", "1d", "1w", "1m", "1y"]).default("1d") })
       .safeParse({ address: req.params.address, pool: req.query.pool, frame: req.query.frame });
     if (!q.success) return reply.code(400).send({ error: "Bad request" });
-    return { candles: await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: "Data by CoinGecko" };
+    return { candles: evm ? await m.candles(evm.address, q.data.pool, q.data.frame as Timeframe, evm.network) : await m.candles(q.data.address, q.data.pool, q.data.frame as Timeframe), attribution: "Data by CoinGecko" };
   });
 
   // A small price line for a pinned call, from `since` (ISO time) to now.

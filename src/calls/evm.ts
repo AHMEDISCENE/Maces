@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Db } from "../db/pool.js";
 import { changed } from "../lib/live.js";
+import type { Check, Level } from "../risk/rules.js";
 import type { StoredMessage } from "./service.js";
 
 export const chains = ["ethereum","base","bsc"] as const;
@@ -96,8 +97,8 @@ export async function ingest(db:Db,m:Incoming){
       if(!/^0x[a-f0-9]{40}$/i.test(token))continue;
       a=token.toLowerCase();
     }
-    const {rows}=await db.query(`INSERT INTO evm_calls(message_id,conversation_id,address,network,posted_at,confirmed_at,reference)
-      SELECT id,conversation_id,$3,$4,sent_at,CASE WHEN $4::text IS NULL THEN NULL ELSE date_trunc('milliseconds',clock_timestamp()) END,$5 FROM messages
+    const {rows}=await db.query(`INSERT INTO evm_calls(message_id,conversation_id,caller_pn,caller_lid,caller_name,address,network,posted_at,confirmed_at,reference)
+      SELECT id,conversation_id,sender_pn,sender_lid,sender_name,$3,$4,sent_at,CASE WHEN $4::text IS NULL THEN NULL ELSE date_trunc('milliseconds',clock_timestamp()) END,$5 FROM messages
       WHERE id=$1 AND conversation_id=$2 AND body=$6 AND NOT EXISTS(SELECT FROM evm_calls WHERE message_id=$1 AND address=$3 AND network IS NOT DISTINCT FROM $4)
       ON CONFLICT DO NOTHING RETURNING *`,[m.id,m.conversationId,a,n,randomBytes(8).toString("hex"),m.body]);
     if(n&&rows[0])await priceEntry(db,rows[0]);
@@ -111,6 +112,29 @@ export async function security(n:Chain,a:string){
   const flag=(x:unknown)=>x==="1"?"Yes":x==="0"?"No":"Unknown";
   return {"Honeypot detected":flag(t?.is_honeypot),"Sell tax":typeof t?.sell_tax==="string"&&/^\d+(\.\d+)?$/.test(t.sell_tax)?+(Number(t.sell_tax)*100).toFixed(3)+"%":"Unknown",
     "Blacklisted":flag(t?.is_blacklisted),"Mint function":flag(t?.is_mintable),"Proxy contract":flag(t?.is_proxy)};
+}
+
+const scans=new Map<string,{until:number,checks:Check[]}>();
+/** The same GoPlus facts as graded checks, for the token page. Missing answers stay "not checked". */
+export async function contractChecks(n:Chain,a:string):Promise<Check[]>{
+  const key=n+":"+a, hit=scans.get(key);
+  if(hit&&hit.until>Date.now())return hit.checks;
+  const f=await security(n,a);
+  const flag=(id:Check["id"],v:string|undefined,level:Level,yes:string,no:string,what:string):Check=>
+    v==="Yes"?{id,level,reason:yes}:v==="No"?{id,level:"ok",reason:no}:{id,level:"not_checked",reason:what+" not checked"};
+  const tax=f["Sell tax"]==="Unknown"?null:Number.parseFloat(f["Sell tax"]!);
+  const checks:Check[]=[
+    flag("honeypot",f["Honeypot detected"],"danger","Honeypot: you may not be able to sell","GoPlus did not flag a honeypot","Honeypot"),
+    tax==null?{id:"sell_tax",level:"not_checked",reason:"Sell tax not checked"}:{id:"sell_tax",level:tax>=30?"danger":tax>5?"caution":"ok",reason:tax?`Selling costs ${tax}% in tax`:"No sell tax"},
+    flag("mint_authority",f["Mint function"],"caution","Creator can create more tokens","No mint function","Mint function"),
+    flag("blacklist",f["Blacklisted"],"caution","Contract can block wallets from trading","No blacklist","Blacklist"),
+    flag("proxy",f["Proxy contract"],"caution","The contract's rules can be changed later","Contract can't be swapped out","Proxy contract")];
+  // Only a real answer is worth keeping; a failed lookup is asked again next time.
+  if(checks.some(c=>c.level!=="not_checked")){
+    if(scans.size>=300)scans.delete(scans.keys().next().value!);
+    scans.set(key,{until:Date.now()+600_000,checks});
+  }
+  return checks;
 }
 
 export async function feed(db:Db,user:number,chat:number|null){
@@ -154,25 +178,4 @@ export async function refreshEvm(db:Db,notify:(u:number,token:string,body:string
         "Maces alert · "+q.symbol+" on "+r.network+" moved "+((q.price/h.baseline-1)*100).toFixed(1)+"% to $"+q.price+". Data by DEX Screener.");
     }));
   }finally{busy=false}
-}
-
-const searches=new Map<string,{until:number,items:any[]}>();
-export async function discover(n:Chain,q:string){
-  const key=n+":"+q;
-  const saved=searches.get(key);
-  if(saved&&saved.until>Date.now())return saved.items;
-  const result=await read(dex+"latest/dex/search?q="+encodeURIComponent(q));
-  if(!Array.isArray(result?.pairs))return null;
-  const seen=new Set<string>();
-  const items=[];
-  for(const p of result.pairs){
-    const a=String(p?.baseToken?.address??"").toLowerCase();
-    if(p.chainId!==n||!/^0x[a-f0-9]{40}$/.test(a)||seen.has(a)||!(+p.priceUsd>0))continue;
-    if(/^0x/i.test(q)&&a!==q.toLowerCase())continue;
-    seen.add(a);
-    items.push({network:n,address:a,symbol:String(p.baseToken.symbol).replace(/[^a-z0-9._$-]/ig,"").slice(0,16),price:+p.priceUsd,liquidity:+p.liquidity?.usd||null});
-  }
-  if(searches.size>=150)searches.delete(searches.keys().next().value!);
-  searches.set(key,{until:Date.now()+60000,items});
-  return items;
 }

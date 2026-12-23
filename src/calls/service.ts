@@ -88,6 +88,22 @@ export function changePct(from: string | null, to: string | null): string | null
   return new Decimal(to).minus(a).div(a).mul(100).toDecimalPlaces(2).toString();
 }
 
+/**
+ * Every scored call, whichever chain it is on, in one shape. A call on Ethereum, Base or BNB Chain
+ * counts from the first price after the sender confirmed the chain, and is priced from the saved
+ * quotes; a quote older than an hour is unknown, and an unknown result is left out, never guessed.
+ */
+const SCORED = `(
+  SELECT 'solana' AS network, conversation_id, pinned_by, caller_pn, caller_lid, caller_name, symbol, token_address, direction,
+         price_at_call_usd::text AS price, price_at_unpin_usd::text AS end_price, unpinned_at IS NOT NULL AS unpinned, called_at
+  FROM calls WHERE price_at_call_usd > 0
+  UNION ALL
+  SELECT e.network, e.conversation_id, NULL::bigint, e.caller_pn, e.caller_lid, e.caller_name, e.symbol, e.address, NULL,
+         e.entry::text, CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END, false, e.priced_at
+  FROM evm_calls e LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
+  WHERE e.entry IS NOT NULL AND e.network IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL)
+)`;
+
 export class CallService extends EventEmitter {
   private lookups = new Map<number, number[]>();
   private priceCache = new Map<string, { at: number; price: string | null; reserve: string | null }>();
@@ -244,21 +260,20 @@ export class CallService extends EventEmitter {
    */
   async myRecord(userId: number, days = 30) {
     const { rows } = await this.db.query<{ conversation_id: number; symbol: string | null; token_address: string; direction: string | null;
-      price: string; end_price: string | null; unpinned: boolean }>(
-      `SELECT c.conversation_id::int AS conversation_id, c.symbol, c.token_address, c.direction, c.price_at_call_usd::text AS price,
-              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned
-       FROM calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
-       WHERE c.called_at > $2 AND c.price_at_call_usd > 0
+      network: string; price: string; end_price: string | null; unpinned: boolean }>(
+      `SELECT c.conversation_id::int AS conversation_id, c.network, c.symbol, c.token_address, c.direction, c.price, c.end_price, c.unpinned
+       FROM ${SCORED} c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1
+       WHERE c.called_at > $2
          AND (c.pinned_by = $1 OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
            AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))
        ORDER BY c.called_at DESC LIMIT 1000`,
       [userId, new Date(this.now() - days * 86400_000)],
     );
-    const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
+    const needNow = [...new Set(rows.filter((r) => r.network === "solana" && (!r.unpinned || r.end_price == null)).map((r) => r.token_address))];
     const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
     const by = new Map<number, { results: number[]; best: { symbol: string | null; pct: number } | null }>();
     for (const r of rows) {
-      const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
+      const end = r.network !== "solana" || (r.unpinned && r.end_price != null) ? r.end_price : now.get(r.token_address) ?? null;
       const move = changePct(r.price, end);
       if (move == null) continue;
       const pct = bearish(r.direction) ? -Number(move) : Number(move);
@@ -300,39 +315,42 @@ export class CallService extends EventEmitter {
    * live and expired ones use the price now. Callers are grouped by Maces account, else WhatsApp id.
    */
   /** Calendar months (UTC, "YYYY-MM") that have priced calls in this chat, newest first, up to 12. */
-  async callMonths(conversationId: number): Promise<string[]> {
+  async callMonths(conversationId: number, network: string | null = null): Promise<string[]> {
     const { rows } = await this.db.query<{ m: string }>(
-      `SELECT DISTINCT to_char(called_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m FROM calls
-       WHERE conversation_id = $1 AND price_at_call_usd > 0 ORDER BY m DESC LIMIT 12`, [conversationId]);
+      `SELECT DISTINCT to_char(called_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m FROM ${SCORED} c
+       WHERE conversation_id = $1 AND ($2::text IS NULL OR network = $2) ORDER BY m DESC LIMIT 12`, [conversationId, network]);
     return rows.map((r) => r.m);
   }
 
-  /** Results by caller, for the last `days` days or, with `month` ("YYYY-MM", UTC), that calendar month. */
-  async scoreboard(conversationId: number, viewerId: number, days = 30, month?: string) {
+  /**
+   * Results by caller, for the last `days` days or, with `month` ("YYYY-MM", UTC), that calendar month.
+   * All chains count together unless the viewer picks one. Chains someone switched off in Settings
+   * never change a score, so everyone in the chat sees the same ranking.
+   */
+  async scoreboard(conversationId: number, viewerId: number, days = 30, month?: string, network: string | null = null) {
     let from = new Date(this.now() - days * 86400_000), to = new Date(this.now() + 86400_000);
     if (month) { const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)); from = new Date(Date.UTC(y, mo - 1, 1)); to = new Date(Date.UTC(y, mo, 1)); }
-    const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; symbol: string | null; token_address: string;
+    const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; network: string; symbol: string | null; token_address: string;
       direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date; pic_jid: string | null; avatar: string | null }>(
       `SELECT COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
               COALESCE(contact_name($3, c.caller_pn, c.caller_lid), cm.display_name, c.caller_name) AS name, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
-              c.symbol, c.token_address, c.direction, c.price_at_call_usd::text AS price,
-              c.price_at_unpin_usd::text AS end_price, c.unpinned_at IS NOT NULL AS unpinned, c.called_at,
+              c.network, c.symbol, c.token_address, c.direction, c.price, c.end_price, c.unpinned, c.called_at,
               COALESCE(c.caller_pn, c.caller_lid) AS pic_jid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS avatar
-       FROM calls c
+       FROM ${SCORED} c
        LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
          AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
        LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
          AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
-       WHERE c.conversation_id = $1 AND c.called_at >= $2 AND c.called_at < $4 AND c.price_at_call_usd > 0
+       WHERE c.conversation_id = $1 AND c.called_at >= $2 AND c.called_at < $4 AND ($5::text IS NULL OR c.network = $5)
        ORDER BY c.called_at DESC LIMIT 500`,
-      [conversationId, from, viewerId, to],
+      [conversationId, from, viewerId, to, network],
     );
-    const needNow = [...new Set(rows.filter((r) => !r.unpinned || r.end_price == null).map((r) => r.token_address))];
+    const needNow = [...new Set(rows.filter((r) => r.network === "solana" && (!r.unpinned || r.end_price == null)).map((r) => r.token_address))];
     const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
     const by = new Map<string, { name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null;
-      worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; direction: string | null; pct: string; at: string; live: boolean }[] }>();
+      worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; network: string; direction: string | null; pct: string; at: string; live: boolean }[] }>();
     for (const r of rows) {
-      const end = r.unpinned && r.end_price != null ? r.end_price : now.get(r.token_address) ?? null;
+      const end = r.network !== "solana" || (r.unpinned && r.end_price != null) ? r.end_price : now.get(r.token_address) ?? null;
       const move = changePct(r.price, end);
       if (move == null) continue;
       const pct = bearish(r.direction) ? -Number(move) : Number(move);
@@ -342,7 +360,7 @@ export class CallService extends EventEmitter {
       if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
       if (!g.worst || pct < g.worst.pct) g.worst = { symbol: r.symbol, pct };
       // Rows come newest first: the first five are this caller's latest calls.
-      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, direction: r.direction, pct: pct.toFixed(1), at: new Date(r.called_at).toISOString(), live: !r.unpinned });
+      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, network: r.network, direction: r.direction, pct: pct.toFixed(1), at: new Date(r.called_at).toISOString(), live: !r.unpinned });
       by.set(r.key, g);
     }
     return [...by.values()].map((g) => {
@@ -505,6 +523,26 @@ export class CallService extends EventEmitter {
       [userId, o.from ?? null, o.to ?? null],
     );
     return this.byIds(rows.map((r) => r.id));
+  }
+
+  /** The same history for calls on Ethereum, Base and BNB Chain. Nobody can "take" one yet, so that filter has none. */
+  async evmHistory(userId: number, o: { who: "all" | "mine" | "taken" | "friends"; from?: Date | null; to?: Date | null }) {
+    if (o.who === "taken") return [];
+    const { rows } = await this.db.query<{ id: number; cid: number; network: string; address: string; symbol: string | null; entry: string | null; at: Date; price: string | null;
+      name: string | null; mine: boolean }>(
+      `SELECT e.id, e.conversation_id::int AS cid, e.network, e.address, e.symbol, e.entry::text AS entry, COALESCE(e.priced_at, e.confirmed_at) AS at,
+              CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END AS price,
+              COALESCE(contact_name($1, e.caller_pn, e.caller_lid), e.caller_name) AS name, i.user_id IS NOT NULL AS mine
+       FROM evm_calls e JOIN follows f ON f.conversation_id = e.conversation_id AND f.user_id = $1
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities x WHERE x.user_id = $1
+         AND ((x.pn_jid IS NOT NULL AND x.pn_jid = e.caller_pn) OR (x.lid_jid IS NOT NULL AND x.lid_jid = e.caller_lid)) LIMIT 1) i ON true
+       LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
+       WHERE e.network IS NOT NULL AND ($2::text = 'all' OR (i.user_id IS NOT NULL) = ($2::text = 'mine'))
+         AND ($3::timestamptz IS NULL OR e.confirmed_at >= $3) AND ($4::timestamptz IS NULL OR e.confirmed_at <= $4)
+       ORDER BY e.confirmed_at DESC LIMIT 150`, [userId, o.who, o.from ?? null, o.to ?? null]);
+    return rows.map((r) => ({ id: "evm-" + r.id, network: r.network, conversationId: r.cid, token: { address: r.address, symbol: r.symbol, name: null },
+      caller: { name: r.name, isYou: r.mine }, calledAt: r.at, priceAtCallUsd: r.entry, priceNowUsd: r.price, changeSinceCallPct: changePct(r.entry, r.price),
+      riskAtCall: { level: "not_checked", reasons: [] as string[] }, direction: null, followers: [], endedAt: null }));
   }
 
   private allowLookup(conversationId: number): boolean {

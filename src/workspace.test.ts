@@ -192,6 +192,22 @@ run("workspace", () => {
       await ingest(db,{...b,id:mid});await ingest(db,{...b,id:mid});
       expect((await read("Ada")).map((v:any)=>v.entry).sort()).toEqual([2,7]);
       expect((await db.query("SELECT * FROM calls WHERE token_address=$1",[a])).rowCount).toBe(0);
+      // One ranking: a Solana call and calls on two other chains by the same person make one score.
+      await db.query(`INSERT INTO calls (conversation_id,caller_pn,caller_name,token_address,symbol,called_at,price_at_call_usd,price_at_unpin_usd,unpinned_at,risk_level_at_call,risk_reasons_at_call)
+        VALUES ($1,$2,'Ada','mixed-test','MIX',now(),1,1.3,now(),'ok','[]')`,[convoId,ADA.pn]);
+      await db.query("UPDATE evm_quotes SET price=price*1.6");
+      const board=async(who:string,qs="")=>(await req(who,"GET","/api/conversations/"+convoId+"/scoreboard"+qs)).json().callers;
+      const mixed=await board("Tobi");
+      expect(mixed).toHaveLength(1);
+      expect(mixed[0]).toMatchObject({calls:3,avgPct:"50.0"});
+      expect((await board("Tobi","?network=bsc"))[0]).toMatchObject({calls:1,avgPct:"60.0"});
+      // What a viewer switches off for themselves never changes the score.
+      await req("Tobi","POST","/api/chains",{networks:["solana"]});
+      expect((await board("Tobi"))[0].avgPct).toBe("50.0");
+      await db.query("DELETE FROM chain_preferences");
+      const past=(await req("Ada","GET","/api/me/call-history?who=mine")).json().calls;
+      expect(past.map((x:any)=>x.network??"solana").sort()).toEqual(["base","bsc","solana"]);
+      await db.query("DELETE FROM calls WHERE token_address='mixed-test';UPDATE evm_quotes SET price=price/1.6");
       const action={id:c.id,chat:convoId,threshold:10};
       expect((await req("Ada","POST","/api/chains/action",action)).statusCode).toBe(200);
       await req("Ada","POST","/api/chains",{networks:["solana"]});

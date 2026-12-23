@@ -834,6 +834,13 @@ const networks={solana:"Solana",ethereum:"Ethereum",base:"Base",bsc:"BNB Chain"}
 const mc={on:false,enabled:["solana"],filter:"",chat:null,group:[],mine:[],version:0};
 const enabledChain=n=>mc.enabled.includes(n);
 const showChain=n=>enabledChain(n)&&(!mc.filter||mc.filter===n);
+// A coin on another chain is always named with its chain: the same address can exist on several.
+const evmNet=x=>x?.network&&x.network!=="solana"?x.network:null;
+const coinKey=x=>evmNet(x)?x.network+":"+x.address:x.address;
+const tokenUrl=(x,rest="",qs="")=>"/api/market/tokens/"+x.address+rest+(evmNet(x)?"?net="+x.network+(qs?"&"+qs:""):qs?"?"+qs:"");
+// What Explore and search ask for: the picked chain, else every chain switched on in Settings.
+const askChains=()=>mc.on?"&chains="+(EXP.chain||mc.enabled.join(",")):"";
+const manyChains=()=>mc.on&&mc.enabled.length>1;
 function chainLogo(n){
   const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":networks[n],role:"img"});
   const paths={
@@ -848,11 +855,34 @@ function chainLogo(n){
 function chainButton(text,onclick,n){
   return el("button",{type:"button",class:"btn small",onclick},n?chainLogo(n):"",text);
 }
-function chainPicker(value,change,all=true){
-  const sel=el("select",{class:"mc-select","aria-label":"Filter by chain",onchange:e=>change(e.target.value)});
-  if(all)sel.append(el("option",{value:"",text:mc.enabled.length===4?"All chains":"Enabled chains"}));
-  for(const n of mc.enabled)sel.append(el("option",{value:n,text:networks[n]}));
-  sel.value=value;return sel;
+// The chain filter: one small button like the others beside it. "All chains" unless you pick one.
+function chainMenu(value,change){
+  if(!manyChains())return "";
+  const b=el("button",{type:"button",class:"btn small mc-pick"+(value?" on":""),"aria-haspopup":"menu","aria-expanded":"false","aria-label":"Chain: "+(value?networks[value]:"All chains")},
+    value?chainLogo(value):el("span",{class:"mc-dots","aria-hidden":"true"},...mc.enabled.map(chainLogo)),el("span",{text:value?networks[value]:"All chains"}),icon("chev",13));
+  b.addEventListener("click",ev=>{
+    ev.preventDefault();
+    if(document.querySelector(".mc-menu"))return document.querySelector(".mc-menu").shut();
+    const opts={capture:true,passive:true};
+    const shut=()=>{menu.remove();b.setAttribute("aria-expanded","false");document.removeEventListener("pointerdown",away,true);document.removeEventListener("keydown",key,true);document.removeEventListener("scroll",scroll,true);document.removeEventListener("touchstart",away,opts)};
+    const away=e=>{if(!menu.contains(e.target)&&!b.contains(e.target))shut()};
+    const scroll=e=>{if(!menu.contains(e.target))shut()};
+    const key=e=>{
+      const items=[...menu.children],i=items.indexOf(document.activeElement);
+      if(e.key==="Escape"){e.preventDefault();e.stopPropagation();shut();b.focus()}
+      else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}
+    };
+    const item=n=>el("button",{type:"button",role:"menuitemradio","aria-checked":String(value===n),class:"ci-mi"+(value===n?" on":""),onclick:()=>{shut();if(n!==value)change(n)}},
+      n?chainLogo(n):icon("layout",16),el("span",{class:"grow",text:n?networks[n]:"All chains"}),value===n?icon("check",16):"");
+    const menu=el("div",{class:"ci-menu mc-menu",role:"menu","aria-label":"Show coins on"},item(""),...mc.enabled.map(item));
+    menu.shut=shut;document.body.append(menu);b.setAttribute("aria-expanded","true");
+    const r=b.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
+    menu.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";
+    menu.style.top=(r.bottom+h+8>innerHeight?Math.max(8,r.top-h-6):r.bottom+6)+"px";
+    menu.querySelector(".on")?.focus({preventScroll:true});
+    document.addEventListener("pointerdown",away,true);document.addEventListener("keydown",key,true);document.addEventListener("scroll",scroll,true);document.addEventListener("touchstart",away,opts);
+  });
+  return b;
 }
 async function loadChains(){
   const prefs=await api("GET","/api/chains").catch(()=>null);
@@ -877,35 +907,32 @@ async function loadNetworkCalls(id){
   if(S.gen)renderMarketRow();
 }
 function chainSettings(sec,row){
-  const panel=sec("chains","Chains");
-  const pending=new Set(mc.enabled);
-  const save=chainButton("Save changes",async()=>{
-    const list=Object.keys(networks).filter(n=>pending.has(n));
-    if(!list.length)return toast("Keep one chain on");
-    save.disabled=true;
+  const inputs={};
+  async function save(n){
+    const input=inputs[n],list=Object.keys(networks).filter(k=>inputs[k].checked);
+    if(!list.length){input.checked=true;return toast("Keep one chain on")}
+    for(const x of Object.values(inputs))x.disabled=true;
     try{
       await api("POST","/api/chains",{networks:list});
-      mc.enabled=list;mc.filter="";mc.version++;mc.group=[];mc.mine=[];
+      mc.enabled=list;mc.version++;mc.group=[];mc.mine=[];
+      if(!enabledChain(mc.filter))mc.filter="";
+      if(!enabledChain(EXP.chain))EXP.chain="";
+      EXP.cache={};
       chainPrompt();renderMarketRow();renderBoard();renderPinBar();
       if(S.convoId){loadMessages();loadNetworkCalls(S.convoId)}
-      loadNetworkCalls(null);toast("Chains saved");
-    }catch(e){toast(errText(e))}finally{save.disabled=false}
-  });
-  function draw(){
-    const preset=only=>{pending.clear();for(const n of only)pending.add(n);draw()};
-    panel.replaceChildren(el("h3",{},"Chains ",infoDot("Chains","Choose which networks appear in chat cards, Overview and Explore. Messages, history, wallets and existing alerts stay intact.")),
-      el("div",{class:"mc-line"},chainButton("All chains",()=>preset(Object.keys(networks))),chainButton("Solana only",()=>preset(["solana"]))));
-    for(const [n,name] of Object.entries(networks)){
-      const input=el("input",{type:"checkbox",role:"switch","aria-label":name,checked:pending.has(n),onchange:()=>{
-        if(input.checked)pending.add(n);
-        else if(pending.size>1)pending.delete(n);
-        else{input.checked=true;toast("Keep one chain on")}
-      }});
-      panel.append(row(name,null,el("label",{class:"ex-switch"},input)));
-    }
-    panel.append(save);
+      loadNetworkCalls(null);savedTick(input.closest(".mc-set"));
+    }catch(e){input.checked=!input.checked;toast(errText(e))}
+    finally{for(const x of Object.values(inputs))x.disabled=false}
   }
-  draw();return panel;
+  const rows=Object.entries(networks).map(([n,name])=>{
+    inputs[n]=el("input",{type:"checkbox",role:"switch","aria-label":name,checked:enabledChain(n),onchange:()=>save(n)});
+    const r=row(name,null,inputs[n]);r.classList.add("mc-set");
+    r.querySelector("b,h4,.set-t")?.prepend(chainLogo(n));
+    return r;
+  });
+  const panel=sec("chains","Chains",...rows);
+  panel.querySelector("h3")?.append(" ",infoDot("Chains","Everything is shown together. Switch a chain off to hide its coins and calls from your chats, Overview, Explore and search. Nothing is deleted, and it doesn't change anyone's score."));
+  return panel;
 }
 function chainPrompt(){
   let box=$("mc-prompt");if(box)box.remove();
@@ -968,93 +995,81 @@ function networkCards(row,mid){
       if(c.reference&&!S.me?.judge)card.append(chainButton("Confirm chain",()=>confirmNetwork(c)));
     }else{
       card.append(el("div",{class:"mc-line"},chainLogo(c.network),el("b",{text:c.symbol||short(c.address)}),c.entry?price(c.entry)+" at entry":"Price unavailable"),
-        el("button",{type:"button",class:"link small",text:"View call and risk checks",onclick:()=>networkDetail(c,S.convoId)}));
+        el("button",{type:"button",class:"link small",text:"See the call and its risk",onclick:()=>networkDetail(c,S.convoId)}));
     }
     row.append(card);
   }
 }
 function evmReturn(c){return c.price&&c.entry?(c.price/c.entry-1)*100:null}
+const evmCoin=c=>({network:c.network,address:c.address,symbol:c.symbol});
+// A call on another chain, opened the same way as any pinned call: figures, price line, risk, actions.
 function networkDetail(c,chat){
-  const checks=el("div",{class:"mc-stack"});
-  const action=extra=>api("POST","/api/chains/action",{id:c.id,chat,...extra});
-  const risk=chainButton("Risk checks",async()=>{
-    risk.disabled=true;
-    try{
-      const r=await action({});
-      checks.replaceChildren(...Object.entries(r.checks).map(([k,v])=>el("div",{class:"mc-line"},el("span",{class:"mc-grow",text:k}),el("b",{text:v}))),
-        el("small",{text:"GoPlus · A check cannot guarantee you can sell."}));
-    }catch(e){toast(errText(e))}finally{risk.disabled=false}
-  });
-  const spark=el("div",{class:"mpin-spark xc-spark"});drawSpark(spark,c.history);
   const move=Math.max(1,Math.min(500,Math.round(Number(S.prefs?.alertMovePct)||10)));
-  const watch=chainButton(c.threshold?"Remove ±"+c.threshold+"% alert":"Alert me at ±"+move+"%",async()=>{
+  const watch=!S.me?.judge&&(c.price||c.threshold)?el("button",{type:"button",class:"btn small",onclick:async()=>{
     watch.disabled=true;
-    try{await action({threshold:c.threshold?0:move});closeModal();loadNetworkCalls(chat);toast(c.threshold?"Alert removed":"One-time alert set")}
+    try{await api("POST","/api/chains/action",{id:c.id,chat,threshold:c.threshold?0:move});closeBig();loadNetworkCalls(chat);toast(c.threshold?"Alert removed":"Alert set: one message when it moves "+move+"%")}
     catch(e){toast(errText(e))}finally{watch.disabled=false}
+  }},icon("bell",14),c.threshold?"Remove ±"+c.threshold+"% alert":"Alert at ±"+move+"%"):"";
+  const r=evmReturn(c);
+  const body=bigCard("xc-call",c.symbol||short(c.address),c.caller+" · "+ago(c.posted_at)+" · "+networks[c.network],b=>{
+    const spark=el("span",{class:"mpin-spark xc-spark","aria-hidden":"true"});drawSpark(spark,c.history);
+    const fig=(k,v)=>el("div",{},el("small",{text:k}),v);
+    b.append(el("div",{class:"xc-figs"},fig("Entry",el("b",{text:c.entry?price(c.entry):"—"})),fig("Now",el("b",{text:c.price?price(c.price):"—"})),
+        fig("Result",el("b",{class:"mpin-pct"+(!r?"":r>0?" win":" loss")},r==null?"—":pctEl(r)))),
+      spark,
+      el("div",{class:"xc-risk-h"},el("h3",{text:"Risk checks"}),el("span",{class:"rk-wrap"},el("span",{class:"xc-lvl"}),riskKey())),
+      el("div",{class:"xc-checks"},el("p",{class:"muted small",text:"Checking…"})),
+      el("div",{class:"xc-acts"},el("button",{type:"button",class:"btn primary small",onclick:()=>{closeBig();openMarket(null,c.address,null,{network:c.network})}},"Open in Market",icon("out",13)),watch));
   });
-  chainModal((c.symbol||"Token")+" · "+networks[c.network],
-    el("div",{class:"mc-line"},el("code",{class:"mc-grow",text:c.address}),chainButton("Copy",copyContract(c.address))),
-    el("h3",{},c.price?price(c.price):"Price unavailable"," ",pctEl(evmReturn(c))),
-    c.entry?"Entry "+price(c.entry)+" · "+new Date(c.priced_at).toLocaleString():"No entry price",
-    c.history?.length>1?spark:"",el("small",{text:"DEX Screener · Sampled prices"+(c.liquidity?" · $"+compact(c.liquidity)+" liquidity":"")}),
-    el("div",{class:"mc-line"},risk,!S.me?.judge&&(c.price||c.threshold)?watch:""),checks);
+  api("GET",tokenUrl(evmCoin(c))).then(({token:tk})=>{
+    if(!body.isConnected)return;
+    body.querySelector(".xc-lvl").replaceChildren(badge(tk.risk.level),el("b",{class:"lvl-"+tk.risk.level,text:" "+(LEVEL[tk.risk.level]||tk.risk.level)}));
+    const list=body.querySelector(".xc-checks");list.textContent="";netRiskRows(list,tk);
+  }).catch(()=>{if(body.isConnected)body.querySelector(".xc-checks").replaceChildren(el("p",{class:"muted small",text:"Risk checks are unavailable right now. That is not a pass."}))});
 }
-function networkRows(box,all){
-  if(!mc.on)return false;
+// Same row as a pinned call. No swap button: Maces can't trade on this chain yet.
+function netRow(c,chat){
+  const coin=evmCoin(c),key=coinKey(coin),title=c.symbol||short(c.address),r=evmReturn(c);
+  if(!S.riskNow[key])loadRiskNow(coin);
+  const spark=el("span",{class:"mpin-spark","aria-hidden":"true"});drawSpark(spark,c.history);
+  const risk=badge(S.riskNow[key]?.level||"not_checked");risk.classList.add("pc-risk");
+  const row=el("div",{class:"mpin x-able",role:"listitem"},
+    el("button",{type:"button",class:"mpin-main","aria-label":title+" on "+networks[c.network]+": see the call and its risk checks",onclick:()=>networkDetail(c,chat)},
+      el("b",{},chainLogo(c.network),title),el("span",{class:"mpin-sub",text:c.caller+" · "+ago(c.posted_at)}),
+      el("span",{class:"mpin-meta"},el("span",{text:c.entry?"Entry "+price(c.entry):"Waiting for a price"}))),
+    spark,
+    el("span",{class:"mpin-fig"},el("span",{class:"mpin-now",text:c.price?price(c.price):"—"}),el("span",{class:"mpin-pct"+(!r?"":r>0?" win":" loss")},r==null?"":pctEl(r))),
+    risk,
+    el("span",{class:"mpin-end"},el("button",{type:"button",class:"mpin-q","aria-label":"Open "+title+" in Market",title:"Open in Market",onclick:()=>openMarket(null,c.address,null,{network:c.network})},icon("chart",15),el("span",{text:"Market"}))));
+  row.addEventListener("click",ev=>{if(!ev.target.closest("button, a"))networkDetail(c,chat)});
+  return row;
+}
+// Every call in one list, newest first, whichever chain it is on. The chain filter only shows up
+// once there is more than one chain in the list.
+function drawCalls(box,calls,all,{label,title,max,empty}){
   const chat=all?null:S.convoId;
-  const data=(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&showChain(c.network));
-  const sol=showChain("solana");
-  $("market-acts").hidden=!sol;
-  const control=chainPicker(mc.filter,n=>{mc.filter=n;renderMarketRow();renderBoard()});
-  const top=el("div",{class:"mc-line"},control);
-
-  box.append(top);
-  if(data.length){
-    const list=el("div",{class:"mc-stack"});
-    for(const c of data.slice(0,8)){
-      const spark=el("span",{class:"mpin-spark"});drawSpark(spark,c.history);
-      list.append(el("button",{type:"button",class:"mc-line mc-row",onclick:()=>networkDetail(c,chat)},chainLogo(c.network),
-        el("span",{class:"mc-grow"},el("b",{text:c.symbol||short(c.address)}),el("small",{class:"muted",text:c.caller+" · "+short(c.address)})),
-        spark,el("span",{},c.price?price(c.price):"Unavailable",el("small",{},pctEl(evmReturn(c))))));
-    }
-    box.append(list);
-    if(!all&&sol)top.append(chainButton("EVM callers",()=>evmBoard(data)));
-  }else if(!sol)box.append(el("p",{class:"muted small",text:"No tracked calls on this network."}));
-  return !sol;
+  const others=mc.on?(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&enabledChain(c.network)):[];
+  const every=[...(enabledChain("solana")?calls:[]).map(c=>({n:"solana",at:Date.parse(c.calledAt),row:()=>callRow(c,all)})),
+    ...others.map(c=>({n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)}))].sort((a,b)=>b.at-a.at);
+  const mixed=new Set(every.map(x=>x.n)).size>1||mc.filter;
+  const shown=every.filter(x=>!mc.filter||x.n===mc.filter);
+  const pick=mixed?chainMenu(mc.filter,n=>{mc.filter=n;renderMarketRow()}):"";
+  if(pick)box.append(el("div",{class:"mc-bar"},el("span",{class:"muted small",text:title+" · "+shown.length}),pick));
+  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mc.filter?"No calls on "+networks[mc.filter]+" here.":empty}));
+  box.append(el("div",{class:"mpins"+(pick?" mc-mixed":""),role:"list","aria-label":label},
+    el("div",{class:"mpins-h"},el("span",{class:"c-main",text:pick?"Call":title+" · "+shown.length}),el("span",{class:"c-fig",text:"Price now"}),el("span",{class:"c-risk",text:"Risk"}),el("span",{class:"c-key"},callsKey())),
+    ...shown.slice(0,max).map(x=>x.row())));
 }
-function evmBoard(data){
-  const groups=new Map();
-  for(const c of data){
-    const move=evmReturn(c);
-    if(move==null||Date.now()-Date.parse(c.priced_at)>30*86400000)continue;
-    const g=groups.get(c.author)||{who:c.caller,sum:0,count:0};
-    g.sum+=move;g.count++;groups.set(c.author,g);
-  }
-  chainModal("EVM callers","Average return since entry · Last 30 days · Up to 100 recent calls with prices",
-    ...[...groups.values()].sort((a,b)=>b.sum/b.count-a.sum/a.count).map(g=>el("div",{class:"mc-line"},el("b",{class:"mc-grow",text:g.who+" · "+g.count+" calls"}),pctEl(g.sum/g.count))));
-}
-function chainExplore(initial=""){
-  const input=el("input",{type:"search",class:"field",placeholder:"Ticker or contract",value:initial,"aria-label":"Search on chain"});
-  const list=el("div",{class:"mc-stack"});
-  let n=mc.filter||mc.enabled.find(k=>k!=="solana"),seq=0;
-  const search=async()=>{
-    if(n==="solana"){closeModal();mc.filter="solana";renderMarketRow();renderBoard();EXP.view="explore";if(input.value&&!/^0x/i.test(input.value)){mc.filter="solana";renderMarketRow();openMarket(input.value)}else if(exploreCompact())openMarket();else openTerminal();return}
-    const q=input.value.trim().replace(/^\$/,"")||({base:"AERO",ethereum:"UNI",bsc:"CAKE"})[n];
-    const key=++seq;
-    list.textContent="Searching "+networks[n]+"…";
-    try{
-      const r=await api("GET","/api/chains/explore?network="+n+"&q="+encodeURIComponent(q));
-      if(key!==seq)return;
-      list.replaceChildren(el("small",{text:"DEX Screener · "+q+" on "+networks[n]}));
-      if(!r.items.length)list.append("No matching pools");
-      for(const item of r.items)list.append(el("div",{class:"mc-line mc-row"},chainLogo(item.network),
-        el("span",{class:"mc-grow"},el("b",{text:item.symbol}),el("small",{text:short(item.address)})),price(item.price),
-        chainButton("Copy",copyContract(item.address))));
-    }catch(e){if(key===seq)list.textContent=errText(e)}
-  };
-  input.onkeydown=e=>{if(e.key==="Enter")search()};
-  chainModal("Explore market",chainPicker(n,v=>{n=v;search()},false),el("div",{class:"mc-line"},input,chainButton("Search",search)),list);
-  search();
+// Put a coin in the open chat's message box, chain first, so sending it starts a call on that chain.
+function shareCoin(x){
+  const text=(evmNet(x)?networks[x.network]+" ":"")+x.address;
+  if(!S.convoId||ovAll())return toast("Open a chat first, then share the coin there");
+  const i=$("msg-input"),v=i.value.trimEnd(),next=(v?v+"\n":"")+text;
+  if(next.length>i.maxLength)return toast("Message too long");
+  closeTerminal();closeDrawer();
+  i.value=next;i.dispatchEvent(new Event("input"));
+  if(phone.matches)setMView("chat");
+  i.focus();
 }
 
 function showWorkspace() {
@@ -1656,7 +1671,7 @@ $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(nu
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
 queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
-$("mk-explore").addEventListener("click", () => { if(mc.on&&(!enabledChain("solana")||mc.filter&&mc.filter!=="solana"))return chainExplore(); EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
+$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
@@ -3483,10 +3498,11 @@ async function loadSol() {
   try { const r = await api("GET", `/api/market/tokens/${SOL_MINT}`); S.sol = r.token; S.lastFetch = S.lastFetch || r.token.fetchedAt; renderMarketRow(); renderFetched(); } catch { /* shown as — */ }
 }
 S.riskNow = {}; const riskLoading = new Set();
-async function loadRiskNow(address) {
+async function loadRiskNow(x) {
+  const coin = typeof x === "string" ? { address: x } : x, address = coinKey(coin);
   if (riskLoading.has(address)) return; riskLoading.add(address);
   try {
-    const r = await api("GET", `/api/market/tokens/${address}`);
+    const r = await api("GET", tokenUrl(coin));
     if (r.token?.risk?.level) { S.riskNow[address] = { level: r.token.risk.level, at: r.token.fetchedAt || new Date().toISOString() }; renderMarketRow(); }
   } catch { /* keep the labelled at-call badge */ }
   setTimeout(() => { riskLoading.delete(address); delete S.riskNow[address]; }, 5 * 60_000);
@@ -3501,16 +3517,8 @@ function renderMarketRow() {
   const target = call?.token.address || act?.token.address || SOL_MINT;
   // Pin call sits in the card's header row, beside the search. ("Add coins" lives on the Alerts card.)
   $("market-acts").replaceChildren(el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"));
-  if(networkRows(box,false))return;
-  if (pinned.length) {
-    const list = el("div", { class: "mpins", role: "list", "aria-label": "Pinned calls in this chat" },
-      el("div", { class: "mpins-h" }, el("span", { class: "c-main" }, `Pinned in this chat · ${S.calls.length}`), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" }), el("span", { class: "c-key" }, callsKey())));
-    for (const c of pinned) list.append(callRow(c, false));
-    box.append(list);
-  } else if(!box.querySelector(".mc-row")) {
-    // No calls yet: just say so. (The last token traded here is in Trades, not repeated on this card.)
-    box.append(el("p", { class: "muted small mk-none", text: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." }));
-  }
+  drawCalls(box, S.calls, false, { label: "Pinned calls in this chat", title: "Pinned in this chat", max: 5,
+    empty: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." });
 }
 // One pinned call row: in a chat it can be quoted or unpinned; in General it says which chat.
 function callRow(c, all) {
@@ -3927,7 +3935,7 @@ function renderCalls() {
   renderPinBar();
   loadBoard();
 }
-const SCORE_NOTE = "Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls.";
+const SCORE_NOTE = "Calls on every chain count together, scored the same way. Live calls count at today's price, ended ones at the price when they were unpinned. Short and Sell calls win when the price falls.";
 // ---- Cards that open larger: tap a card's empty space (or its expand button) for more detail ----
 function expandable(box, label, open) {
   box.classList.toggle("x-able", !!open);
@@ -3973,24 +3981,27 @@ const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "short", year: "nu
 const monthName = (m) => MONTH_FMT.format(new Date(m + "-01T00:00:00Z"));
 function openBoardBig() {
   const b = S.board; if (!b || b.failed || !b.callers.length) return;
-  const convo = S.convoId; let view = b, pick = null;
-  const subOf = () => pick ? `Every call in this chat in ${monthName(pick)}` : `Every call in this chat from the last ${b.days || 30} days`;
+  const convo = S.convoId; let view = b, pick = null, chain = "";
+  const subOf = () => `Every call in this chat${chain ? " on " + networks[chain] : ""} ${pick ? "in " + monthName(pick) : `from the last ${b.days || 30} days`}`;
   const body = bigCard("xc-board", "Top callers", subOf(), () => {}, infoDot("How calls are scored", SCORE_NOTE));
   const sub = body.parentElement?.querySelector(".xc-top p");
   const tabs = el("div", { class: "cf-tabs set-app-tabs xb-periods", role: "radiogroup", "aria-label": "Period" });
   const out = el("div", { "aria-live": "polite" });
-  const choose = async (m) => {
-    if (m === pick) return; pick = m; drawTabs(); if (sub) sub.textContent = subOf();
-    if (m == null) { view = b; return drawList(); }
+  const choose = async (m, n = chain) => {
+    if (m === pick && n === chain) return; pick = m; chain = n; drawTabs(); if (sub) sub.textContent = subOf();
+    if (m == null && !n) { view = b; return drawList(); }
     out.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
     try {
-      const r = await api("GET", `/api/conversations/${convo}/scoreboard?month=${m}`);
-      if (pick !== m) return; view = Array.isArray(r?.callers) ? r : { callers: [], failed: true };
-    } catch { if (pick !== m) return; view = { callers: [], failed: true }; }
+      const r = await api("GET", `/api/conversations/${convo}/scoreboard?` + new URLSearchParams({ ...(m ? { month: m } : {}), ...(n ? { network: n } : {}) }));
+      if (pick !== m || chain !== n) return; view = Array.isArray(r?.callers) ? r : { callers: [], failed: true };
+    } catch { if (pick !== m || chain !== n) return; view = { callers: [], failed: true }; }
     drawList();
   };
+  // One month only covers 30 days already: show the periods once there is more than that to see.
+  const many = (b.months || []).length > 1;
   const tab = (m, label) => el("button", { type: "button", role: "radio", class: "cf-tab" + (pick === m ? " on" : ""), "aria-checked": String(pick === m), onclick: () => choose(m) }, label);
-  const drawTabs = () => tabs.replaceChildren(tab(null, "30 days"), ...(b.months || []).map((m) => tab(m, monthName(m))));
+  const bar = el("div", { class: "xb-pickers" });
+  const drawTabs = () => { tabs.replaceChildren(tab(null, "30 days"), ...(b.months || []).map((m) => tab(m, monthName(m)))); bar.replaceChildren(many ? tabs : "", chainMenu(chain, (n) => choose(pick, n))); };
   function drawList() {
     if (view.failed) return out.replaceChildren(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => { const m = pick; pick = undefined; choose(m); } }));
     if (!view.callers.length) return out.replaceChildren(el("p", { class: "muted", text: "No priced calls in this period." }));
@@ -4007,14 +4018,13 @@ function openBoardBig() {
         el("div", { class: "xb-bw small" }, c.best ? el("span", {}, "Best ", el("b", { text: `${c.best.symbol || "?"} ${pc(c.best.pct)}` })) : null,
           c.worst && c.calls > 1 ? el("span", {}, "Worst ", el("b", { text: `${c.worst.symbol || "?"} ${pc(c.worst.pct)}` })) : null),
         c.recent?.length ? el("ul", { class: "xb-recent", "aria-label": "Latest calls" }, ...c.recent.map((r) => el("li", {},
-          el("span", { text: `${dirLabel(r.direction || "long")} ${r.symbol || "?"}` }), pctEl(r.pct),
+          el("span", {}, manyChains() ? chainLogo(r.network || "solana") : "", evmNet(r) ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
     out.replaceChildren(list);
   }
   drawTabs(); drawList();
-  // One month only covers 30 days already: show the picker once there is more than that to see.
-  if ((b.months || []).length > 1) body.append(tabs);
+  body.append(bar);
   body.append(out);
 }
 let alertsBig = null;
@@ -4039,13 +4049,9 @@ async function loadBoard(force = false) {
 function renderBoard() {
   if (ovAll()) return renderRecord();
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
-  if(!showChain("solana")){
-    box.append(chainButton("EVM callers",()=>evmBoard(mc.group.filter(c=>mc.chat===S.convoId&&c.network&&showChain(c.network)))));
-    return;
-  }
   const b = S.board;
   const big = b && !b.failed && b.callers.length ? openBoardBig : null;
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, mc.on?"Solana callers":"Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
     el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
@@ -4903,7 +4909,7 @@ function openTerminal() {
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
   const filterPanel = el("div", { id: "terminal-explore-filters" });
   const head = el("header", { class: "tm-head" },
-    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), mc.on&&mc.enabled.length>1?chainButton("EVM search",()=>{closeTerminal();chainExplore()}):"", live, el("span", { class: "tm-sp" }), close),
+    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
     el("div", { class: "tm-ctrl-l" }), filterPanel);
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
@@ -4948,6 +4954,7 @@ function drawCtrl() {
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; go(); } }, w))) : "",
+    chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }),
     compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
@@ -4990,20 +4997,20 @@ function drawTerm() {
   };
   const pc = (v) => (v == null ? el("span", { class: "muted", text: "—" }) : pctEl(v));
   const body = el("tbody", {}, ...rows.map((x, i) => {
-    const was = TERM.prev.get(x.address); const now = num(x.priceUsd);
+    const was = TERM.prev.get(coinKey(x)); const now = num(x.priceUsd);
     const flash = was != null && now != null && now !== was ? (now > was ? " up" : " down") : "";
     const tag = exploreRiskBadge(x);
-    const star = watched.has(x.address);
-    const picked = TERM.picks.has(x.address);
+    const star = watched.has(coinKey(x));
+    const picked = TERM.picks.has(coinKey(x));
     return el("tr", { class: picked ? "picked" : null },
       el("td", { class: "tm-lead" }, el("div", { class: "tm-lead-in" },
         el("input", { type: "checkbox", class: "tm-pick", checked: picked, title: "Compare", "aria-label": `Compare ${x.symbol || "token"}`,
-          onchange: (ev) => { if (ev.target.checked) { if (TERM.picks.size >= 3) { ev.target.checked = false; return toast("Compare up to 3 coins"); } TERM.picks.set(x.address, x); } else TERM.picks.delete(x.address); drawTerm(); } }),
+          onchange: (ev) => { if (ev.target.checked) { if (TERM.picks.size >= 3) { ev.target.checked = false; return toast("Compare up to 3 coins"); } TERM.picks.set(coinKey(x), x); } else TERM.picks.delete(coinKey(x)); drawTerm(); } }),
         el("button", { type: "button", class: "tm-star" + (star ? " on" : ""), "aria-pressed": String(star), "aria-label": `${star ? "Remove" : "Add"} ${x.symbol || "token"} ${star ? "from" : "to"} your watchlist`,
-          onclick: () => { toggleWatch(x.address); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
+          onclick: () => { toggleWatch(coinKey(x)); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
         el("span", { class: "tm-n", text: String(i + 1) }),
-        el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address, null, { explore: true })) }, tokenIcon(x),
-          el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" }))))),
+        el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address, null, { explore: true, network: x.network })) }, tokenIcon(x),
+          el("span", { class: "tm-tok-t" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small", text: x.name || "" }))))),
       el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
       el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
       el("td", { class: "tm-num" }, money(x.liquidityUsd)), el("td", { class: "tm-num" }, money(x.vol24hUsd)), el("td", { class: "tm-num" }, money(x.fdvUsd)),
@@ -5011,9 +5018,10 @@ function drawTerm() {
       el("td", { class: "tm-num muted" }, x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—"),
       el("td", {}, tag),
       el("td", { class: "tm-acts" }, el("div", { class: "tm-acts-in" },
+        ...(evmNet(x) ? [el("button", { type: "button", class: "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", 13), el("span", { class: "tm-buy-t", text: "Share" }))] : [
         el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
         el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
-        el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15)),
+        el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15))]),
         el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: copyContract(x.address) }, icon("copy", 15)))));
   }));
   const table = el("table", { class: "tm-table" },
@@ -5025,9 +5033,9 @@ function drawTerm() {
   const loading = TERM.el.wrap.firstElementChild?.classList.contains("explore-skeleton");
   TERM.el.wrap.replaceChildren(box); box.scrollLeft = scroll;
   if (loading) feedback(box, { opacity: [.5, 1] });
-  TERM.prev = new Map(TERM.rows.map((x) => [x.address, num(x.priceUsd)]));
+  TERM.prev = new Map(TERM.rows.map((x) => [coinKey(x), num(x.priceUsd)]));
   // Picked rows stay current with the newest numbers.
-  for (const x of TERM.rows) if (TERM.picks.has(x.address)) TERM.picks.set(x.address, x);
+  for (const x of TERM.rows) if (TERM.picks.has(coinKey(x))) TERM.picks.set(coinKey(x), x);
   drawCmpBar();
 }
 // Phones: the row keeps one pinned Buy button; everything else lives in this sheet, so the numbers keep the screen.
@@ -5037,19 +5045,19 @@ function termSheet(x) {
   const sym = x.symbol || "this token";
   const close = () => { wrap.remove(); };
   const act = (ic, label, fn) => el("button", { type: "button", class: "tm-sheet-act", onclick: () => { close(); fn(); } }, icon(ic, 18), el("span", { text: label }));
-  const starred = watchList().includes(x.address), picked = TERM.picks.has(x.address);
+  const starred = watchList().includes(coinKey(x)), picked = TERM.picks.has(coinKey(x));
   const sheet = el("div", { class: "tm-sheet", role: "dialog", "aria-modal": "true", "aria-label": `${sym} actions` },
     el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" })),
       el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
-    el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
+    evmNet(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); shareCoin(x); } }, icon("share", 16), `Share ${sym} in chat`)
+      : el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
     el("div", { class: "tm-sheet-grid" },
-      act("chart", "Open", () => openMarket(null, x.address, null, { explore: true })),
-      act("pin", "Pin call", () => openMarket(null, x.address, "pin")),
-      act("bell", "Alert", () => openMarket(null, x.address, "alert")),
+      act("chart", "Open", () => openMarket(null, x.address, null, { explore: true, network: x.network })),
+      ...(evmNet(x) ? [] : [act("pin", "Pin call", () => openMarket(null, x.address, "pin")), act("bell", "Alert", () => openMarket(null, x.address, "alert"))]),
       act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
-      act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(x.address); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
+      act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(coinKey(x)); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
       act(picked ? "x" : "plus", picked ? "Uncompare" : "Compare", () => {
-        if (picked) TERM.picks.delete(x.address); else if (TERM.picks.size >= 3) return toast("Compare up to 3 coins"); else TERM.picks.set(x.address, x);
+        if (picked) TERM.picks.delete(coinKey(x)); else if (TERM.picks.size >= 3) return toast("Compare up to 3 coins"); else TERM.picks.set(coinKey(x), x);
         drawTerm(); })));
   const wrap = el("div", { class: "tm-sheet-wrap", onclick: (ev) => { if (ev.target === wrap) close(); } }, sheet);
   wrap.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); close(); } });
@@ -5067,8 +5075,8 @@ function drawCmpBar() {
 async function openCompare() {
   TERM.el.root.querySelector(".tc")?.remove();
   const picks = [...TERM.picks.values()];
-  const details = new Map(picks.map(x => [x.address,
-    api("GET", "/api/market/tokens/" + x.address).then(r => r.token).catch(() => null)]));
+  const details = new Map(picks.map(x => [coinKey(x),
+    api("GET", tokenUrl(x)).then(r => r.token).catch(() => null)]));
   let frame = "1d";
   const chart = el("div", { class: "tc-chart", role: "img" });
   const frames = el("div", { class: "mk-tf", role: "group", "aria-label": "Range" });
@@ -5076,8 +5084,8 @@ async function openCompare() {
   drawFrames();
   const stat = (label, f) => el("tr", {}, el("th", { scope: "row", text: label }), ...picks.map((x) => el("td", {}, f(x))));
   const riskStat = (label, id, format) => stat(label, x => {
-    const value = el("button", { type: "button", class: "link", text: "…", onclick: () => openMarket(null, x.address) });
-    details.get(x.address).then(t => {
+    const value = el("button", { type: "button", class: "link", text: "…", onclick: () => openMarket(null, x.address, null, { network: x.network }) });
+    details.get(coinKey(x)).then(t => {
       const check = t?.risk?.checks?.find(c => c.id === id);
       value.textContent = check ? format(check) : "Unknown";
       value.title = check?.reason || "Check unavailable";
@@ -5094,10 +5102,10 @@ async function openCompare() {
       riskStat("Top 10", "top10_holders", c => c.reason.match(/[\d.]+%/)?.[0] || "Unknown"),
       stat("Coin age", (x) => {
         const value = el("span", { text: "…" });
-        details.get(x.address).then(t => { value.textContent = coinAge(t); });
+        details.get(coinKey(x)).then(t => { value.textContent = coinAge(t); });
         return value;
       }),
-      stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), "Buy"))));
+      stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (evmNet(x) ? shareCoin(x) : openMarket(null, x.address, "swap")) }, icon(evmNet(x) ? "share" : "swap", 13), evmNet(x) ? "Share" : "Buy"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
     el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
     chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. Data by CoinGecko. Coin age by Jupiter." }));
@@ -5107,9 +5115,9 @@ async function openCompare() {
     const series = await Promise.all(picks.map(async (x) => {
       try {
         let pool = x.pool;
-        if (!pool) pool = (await details.get(x.address))?.chartPool;
+        if (!pool) pool = (await details.get(coinKey(x)))?.chartPool;
         if (!pool) return null;
-        const cs = (await api("GET", `/api/market/tokens/${x.address}/candles?pool=${pool}&frame=${frame}`)).candles || [];
+        const cs = (await api("GET", tokenUrl(x, "/candles", `pool=${pool}&frame=${frame}`))).candles || [];
         const base = cs.find((c) => c.c > 0)?.c;
         return base ? cs.filter((c) => c.c > 0).map((c) => ({ t: c.t, v: (c.c / base - 1) * 100 })) : null;
       } catch { return null; }
@@ -5168,13 +5176,14 @@ function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerNa
 // Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
 const EXPLORE_LIST_TABS = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
 const defaultExploreFilters = () => ({ search: "", liquidity: "", age: "", volume: "", hideFlagged: false });
-const EXP = { view: "explore", tab: "trending", w: "1h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
+const EXP = { chain: "", view: "explore", tab: "trending", w: "1h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
 const exploreTimed = () => EXP.tab === "trending" || EXP.tab === "gainers";
 const exploreWindow = () => exploreTimed() ? EXP.w : "24h";
 const exploreFilterCount = () => Object.values(EXP.filters).filter(Boolean).length;
+const showIn = (n) => (EXP.chain ? EXP.chain === n : !mc.on ? n === "solana" : enabledChain(n));
 function exploreListUrl() {
-  if (EXP.tab !== "watch") return "/api/market/explore?tab=" + EXP.tab + "&w=" + exploreWindow();
-  const addresses = watchList();
+  if (EXP.tab !== "watch") return "/api/market/explore?tab=" + EXP.tab + "&w=" + exploreWindow() + askChains();
+  const addresses = watchList().filter((a) => showIn(a.includes(":") ? a.split(":")[0] : "solana"));
   return addresses.length ? "/api/market/watch?explore=1&a=" + addresses.join(",") : "";
 }
 async function fetchExploreRows(url) {
@@ -5195,7 +5204,7 @@ function filterExploreRows(rows, now = Date.now()) {
   };
   return rows.filter((row) => {
     const hours = (now - Date.parse(row.createdAt)) / 3_600_000;
-    const matchesSearch = !q || row.symbol?.toLowerCase().includes(q) || row.name?.toLowerCase().includes(q) || row.address === search;
+    const matchesSearch = !q || row.symbol?.toLowerCase().includes(q) || row.name?.toLowerCase().includes(q) || row.address === (/^0x/i.test(search) ? q : search);
     const windowVolume = exploreWindow() === "24h" ? row.vol24hUsd : row.volumeUsd;
     return matchesSearch && minimum(row.liquidityUsd, liquidity) && minimum(hours, age) && minimum(windowVolume, volume)
       && !(hideFlagged && row.riskLevel === "danger");
@@ -5215,7 +5224,7 @@ function exploreFilterControls(panel, onChange) {
   const label = (key, text, type) => {
     const field = el("input", { class: "field small", type, value: EXP.filters[key],
       inputmode: type === "number" ? "decimal" : "search", min: type === "number" ? 0 : null, step: type === "number" ? "any" : null,
-      placeholder: key === "search" ? "Name, ticker or mint" : "Any",
+      placeholder: key === "search" ? "Name, ticker or contract" : "Any",
       oninput: () => {
         EXP.filters[key] = type === "search" ? field.value.trim() : exploreNumber(field.value) == null ? "" : field.value;
         update();
@@ -5262,8 +5271,7 @@ function exploreFilterControls(panel, onChange) {
   update(false);
   return el("div", { class: "ex-filter-actions" }, toggle, reset);
 }
-async function openMarket(query, address, focus, { explore = false } = {}) {
-  if(mc.on&&mc.enabled.some(n=>n!=="solana")&&!address&&!focus&&(mc.filter&&mc.filter!=="solana"||!enabledChain("solana")||/^0x/i.test(query||"")))return chainExplore(query||"");
+async function openMarket(query, address, focus, { explore = false, network = null } = {}) {
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
   const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
@@ -5276,8 +5284,9 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
         input.dispatchEvent(new Event("input"));
         input.focus();
       } }, icon("x", 16)))), results, detail);
-  let t = null;
+  let t = null, asked = 0;
   const quick = () => {
+    asked++;
     if (address || detail.childElementCount) return;
     const pick = (label, a) => el("button", { type: "button", class: "mk-chip", onclick: () => { input.value = label; body.querySelector(".mk-clear").hidden = false; showToken(detail, a, focus); } }, label);
     const called = [...new Map(S.calls.map((c) => [c.token.address, c.token.symbol])).entries()].slice(0, 6);
@@ -5328,7 +5337,7 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
   // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
   const openFrom = (x, f) => {
     results.replaceChildren(el("button", { type: "button", class: "link small ex-back", onclick: () => { detail.textContent = ""; drawerToken = null; input.value = ""; body.querySelector(".mk-clear").hidden = true; results.textContent = ""; quick(); } }, "Back to Explore"));
-    input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f, { explore: !f });
+    input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f, { explore: !f, network: x.network });
   };
   const drawExplore = async (pane) => {
     const redraw = () => { pane.textContent = ""; drawExplore(pane); };
@@ -5351,20 +5360,20 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
         return el("div", { class: "ex-row", role: "listitem" },
           el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
             tokenIcon(x),
-            el("span", { class: "grow" }, el("b", { class: "mk-res-t", text: x.symbol || "?" }), el("span", { class: "muted small ex-name", text: x.name || "" }),
+            el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small ex-name", text: x.name || "" }),
               el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
           el("span", { class: "ex-acts" },
+            ...(evmNet(x) ? [el("button", { type: "button", class: "btn small ex-buy", onclick: () => shareCoin(x) }, icon("share", 14), "Share")] : [
             el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
-            el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15))]),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
       }), el("p", { class: "drawer-foot", text: "Not financial advice. Data by CoinGecko." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
-    if(mc.on&&mc.enabled.length>1)pane.append(chainButton("EVM search",()=>{closeDrawer();chainExplore()}));
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, filters, full), panel, list);
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, full), panel, list);
     const key = exploreListUrl();
     const current = () => list.isConnected && !$("drawer").hidden && exploreListUrl() === key;
     const fetchRows = async () => {
@@ -5394,25 +5403,29 @@ async function openMarket(query, address, focus, { explore = false } = {}) {
     };
     EXP.live = setTimeout(refresh, 30_000);
   };
+  // Market looks on every chain that is on. Swap, Trade and Add coins stay on Solana, where Maces can act.
   const run = async (q) => {
+    const mine = ++asked, wide = mc.on && !focus;
     results.textContent = "";
     if (q.length < 2) return quick();
     results.append(el("p", { class: "muted small", text: "Searching…" }));
+    const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide ? chainMenu(EXP.chain, (n) => { EXP.chain = n; run(q); }) : "");
     try {
-      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
-      results.textContent = "";
-      results.append(el("p", { class: "caps muted", style: "margin:4px 0 8px", text: `${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first` }));
+      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : ""));
+      if (mine !== asked) return;
+      results.replaceChildren(top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
+      if (r.missing?.length) results.append(el("p", { class: "muted small", text: `Couldn't reach ${r.missing.map((n) => networks[n]).join(" or ")}, so its coins aren't listed. Try again in a moment.` }));
       for (const x of r.results) {
-        results.append(el("button", { class: "res" + (x.address === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+        results.append(el("button", { class: "res" + (coinKey(x) === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); } },
+          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, wide && manyChains() ? chainLogo(x.network || "solana") : "", `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", evmNet(x) ? "" : levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
-      if (!r.results.length) results.append(el("p", { class: "muted", text: "Nothing found on Solana. Try the contract address." }));
-    } catch (e) { results.replaceChildren(el("p", { class: "err", text: errText(e) })); }
+      if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : EXP.chain ? networks[EXP.chain] : "your chains"}. Try the contract address.` }));
+    } catch (e) { if (mine === asked) results.replaceChildren(top("Search"), el("p", { class: "err", text: errText(e) })); }
   };
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
   if (query) run(query); else quick();
-  if (address) showToken(detail, address, focus, { explore });
+  if (address) showToken(detail, address, focus, { explore, network });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
   if (!address && !(EXP.view === "explore" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
@@ -5630,6 +5643,22 @@ function riskRows(box, tk) {
   box.append(el("div", { class: "risk-list" }, ...rows.sort((a,b) => a.priority - b.priority).map(r => r.node)));
 }
 
+// The same risk list for a coin on Ethereum, Base or BNB Chain: every check, worst first, with its reason.
+const NET_RISK = { sell_tax: "Sell tax", blacklist: "Blacklist", proxy: "Changeable contract", honeypot: "Can I sell?", mint_authority: "New tokens", top10_holders: "Top 10 wallets", pool_liquidity: "Liquidity", price_age: "Price", lookalike: "Copied name", hidden_characters: "Hidden characters" };
+const NET_HELP = {
+  honeypot: "Some contracts let you buy but block selling. CoinGecko and GoPlus are both asked; a flag from either one counts. No flag still can't promise your sale will work.",
+  sell_tax: "Some contracts keep a share of every sale. Checked by GoPlus.",
+  mint_authority: "If the creator can make more tokens, each one you hold can lose value.",
+  blacklist: "The contract has a way to stop chosen wallets from trading.",
+  proxy: "The code behind this contract can be replaced, so today's checks may not hold later.",
+};
+function netRiskRows(box, tk) {
+  const rank = { danger: 0, caution: 1, not_checked: 2, ok: 3 };
+  box.append(el("div", { class: "risk-list" }, ...[...tk.risk.checks].sort((a, b) => rank[a.level] - rank[b.level]).map((c) => {
+    const name = NET_RISK[c.id] || c.id, help = NET_HELP[c.id] || RISK_HELP[c.id]?.long;
+    return el("div", {}, el("div", { class: "risk-line" }, el("span", { text: name }), el("b", { class: "mk-pill " + c.level, text: c.level === "not_checked" ? "Not checked" : c.reason }), help ? evidenceDot(name, help) : ""));
+  })));
+}
 function renderPriorTokens(sales, data) {
   const account = address => el("a", { href: "https://solscan.io/account/" + address,
     target: "_blank", class: "link", rel: "noopener noreferrer", text: short(address) + " on Solscan", title: address });
@@ -5702,12 +5731,13 @@ function addSellPreview(risk, tk) {
   risk.append(el("div", {}, simulate, evidenceDot("Simulate sale", "Uses the displayed wallet’s public address with Jupiter and Solana. Tests up to about $0.10 of available tokens. No signature, trade or fee.")), report);
 }
 
-async function showToken(box, address, focus, { explore = false } = {}) {
-  drawerToken = address;
+async function showToken(box, address, focus, { explore = false, network = null } = {}) {
+  const evm = evmNet({ network }), key = coinKey({ network, address });
+  drawerToken = key;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
   let tk;
-  try { [tk] = await Promise.all([api("GET", `/api/market/tokens/${address}`).then((r) => r.token), phxMarkets()]); } catch (e) { box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
-  if (drawerToken !== address) return;
+  try { [tk] = await Promise.all([api("GET", tokenUrl({ network, address })).then((r) => r.token), evm ? null : phxMarkets()]); } catch (e) { if (drawerToken === key) box.replaceChildren(el("p", { class: "err", text: errText(e) })); return; }
+  if (drawerToken !== key) return;
   box.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
   // Swaps offer to become a call only when you're looking at one chat, never from the General overview.
@@ -5723,7 +5753,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
   for (const f of ["1h", "4h", "1d", "1w", "1m", "1y"]) tf.append(el("button", { class: f === start ? "on" : null, text: f.toUpperCase(), "aria-pressed": String(f === start), onclick: (ev) => { tf.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-pressed", "false"); }); ev.target.classList.add("on"); ev.target.setAttribute("aria-pressed", "true"); drawChart(chart, tk, f); } }));
   // One card like a trading app: who it is, the price and its move, then the chart.
   box.append(el("section", { class: "mk-card mk-over" },
-    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark(tk.verifiedBy) : "", el("span", { class: "mk-net", text: "Solana" })),
+    el("div", { class: "mk-id" }, tokenIcon(tk), el("b", { text: tk.name || "Token" }), el("span", { class: "mk-sym", text: `(${tk.symbol || "?"})` }), tk.verified ? verifiedMark(tk.verifiedBy) : "", el("span", { class: "mk-net" }, evm ? chainLogo(evm) : "", evm ? networks[evm] : "Solana")),
     el("div", { class: "mk-price" },
       el("span", { class: "mk-big", text: price(tk.priceUsd) }),
       ch != null ? el("span", { class: "mk-chg" + (ch < 0 ? " down" : "") }, icon(ch < 0 ? "tri-down" : "tri-up", 9), pct(Math.abs(ch)).replace("+", "") + " 24h") : "",
@@ -5731,7 +5761,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
-  if (!S.me?.judge) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
+  if (!S.me?.judge && !evm) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
   box.append(planSlot);
@@ -5739,7 +5769,7 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     if (planSlot.isConnected) planSlot.replaceChildren(...r.plans.filter((x) => x.token === address).map((x) => el("div", { class: "mk-card" }, planCard(x, fillPlans))),
       ...d.orders.map((o) => el("div", { class: "mk-card" }, dcaCard(o, tk, fillPlans))));
   });
-  fillPlans();
+  if (!evm) fillPlans();
 
   // Stats
   const liqLvl = (tk.risk.checks.find((c) => c.id === "pool_liquidity") || {}).level;
@@ -5751,16 +5781,25 @@ async function showToken(box, address, focus, { explore = false } = {}) {
     stat("24h volume", money(tk.volume24hUsd)),
     stat("Holders", count(tk.holders)),
     stat("GeckoTerminal score", score != null ? Math.round(score) + " / 100" : "—", score != null && score < 30 ? "lvl-danger" : ""),
-    stat("Coin age", coinAge(tk)),
+    evm ? "" : stat("Coin age", coinAge(tk)),
     el("div", { class: "mk-ca" }, el("span", { class: "mk-lbl", text: "Contract" }), el("span", { class: "mk-ca-v", text: tk.address }),
       el("button", { type: "button", class: "mk-copy", "aria-label": "Copy contract address", onclick: async (ev) => { const b = ev.currentTarget; try { await navigator.clipboard.writeText(tk.address); copiedIcon(b); b.lastChild.textContent = "Copied"; setTimeout(() => { b.lastChild.textContent = "Copy"; }, 1600); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14), el("span", { text: "Copy" }))),
-    tokenLinks(tk.address)));
+    tokenLinks(tk.address, evm)));
 
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())));
-  riskRows(risk, tk);
+  if (evm) netRiskRows(risk, tk); else riskRows(risk, tk);
   risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
+  // Reading only on this chain for now, so the bar offers what works today and nothing that doesn't.
+  if (evm) {
+    const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
+    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn swap", onclick: () => shareCoin(tk) }, icon("share", 16), swapChat ? "Share in chat" : "Share");
+    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `Data by CoinGecko and GoPlus  ·  Fetched ${ago(tk.fetchedAt)}`,
+      infoDot("Trading on " + networks[evm], "Swapping on this chain isn't in Maces yet. Share the coin in a chat to start a call: it's scored from the first price after you send it.")),
+      el("div", { class: "mk-btns two" }, share, copy)));
+    return;
+  }
 
   // Forms that the action bar opens
   const pin = callPinForm(tk, chat, (dir, plan) => {
@@ -5938,12 +5977,14 @@ async function openTokenSheet(address, mode, opts = {}) {
   go(mode);
 }
 // ---- Outside token pages: open in a new tab, nothing is embedded ----
-function tokenLinks(address) {
+const EXPLORERS = { ethereum: ["eth", "ethereum", "etherscan.io", "Etherscan"], base: ["base", "base", "basescan.org", "BaseScan"], bsc: ["bsc", "bsc", "bscscan.com", "BscScan"] };
+function tokenLinks(address, network) {
   const a = (href, text) => el("a", { class: "mk-link", href, target: "_blank", rel: "noopener noreferrer" }, text, icon("out", 12));
-  return el("div", { class: "mk-links" }, el("span", { class: "mk-lbl", text: "View on" }),
+  return el("div", { class: "mk-links" }, el("span", { class: "mk-lbl", text: "View on" }), ...(EXPLORERS[network] ? (([gt, ds, host, name]) => [
+    a(`https://www.geckoterminal.com/${gt}/tokens/${address}`, "GeckoTerminal"), a(`https://dexscreener.com/${ds}/${address}`, "DexScreener"), a(`https://${host}/token/${address}`, name)])(EXPLORERS[network]) : [
     a(`https://www.geckoterminal.com/solana/tokens/${address}`, "GeckoTerminal"),
     a(`https://dexscreener.com/solana/${address}`, "DexScreener"),
-    a(`https://solscan.io/token/${address}`, "Solscan"));
+    a(`https://solscan.io/token/${address}`, "Solscan")]));
 }
 
 // ---- Swapping through Jupiter ----
@@ -7189,14 +7230,8 @@ function renderMyCalls() {
   const box = $("market-row"); box.textContent = "";
   const calls = S.gen.calls;
   $("market-acts").replaceChildren(el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins"));
-  if(networkRows(box,true))return;
   if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
-  if (!calls.length && box.querySelector(".mc-row"))return;
-  if (!calls.length) { box.append(el("p", { class: "muted small mk-none", text: "You have no live calls. Pin a long or short from Market inside any chat." })); return; }
-  const list = el("div", { class: "mpins", role: "list", "aria-label": "Your live calls" },
-    el("div", { class: "mpins-h" }, el("span", { class: "c-main" }, `Your live calls · ${calls.length}`), el("span", { class: "c-fig", text: "Price now" }), el("span", { class: "c-risk", text: "Risk" }), el("span", { class: "c-key" }, callsKey())));
-  for (const c of calls.slice(0, 8)) list.append(callRow(c, true));
-  box.append(list);
+  drawCalls(box, calls, true, { label: "Your live calls", title: "Your live calls", max: 8, empty: "You have no live calls. Pin a long or short from Market inside any chat." });
 }
 // Trades card in General: your newest trade with its risk check, then the next few.
 function renderMyTrades() {
@@ -7550,9 +7585,9 @@ function meSections(p, perW) {
       ul.replaceChildren(...list.slice(0, shown).map((c) => {
         const sign = c.direction === "short" ? -1 : 1, ch = c.changeSinceCallPct == null ? null : sign * num(c.changeSinceCallPct);
         const took = c.followers?.some((f) => f.isYou);
-        return el("li", {}, el("button", { type: "button", class: "me-call", onclick: () => openMarket(null, c.token.address) },
+        return el("li", {}, el("button", { type: "button", class: "me-call", onclick: () => openMarket(null, c.token.address, null, { network: c.network }) },
           el("i", { class: "ldot lvl-" + c.riskAtCall.level, "aria-hidden": "true" }),
-          el("span", { class: "me-sym" }, el("b", { text: `${c.token.symbol || "Token"}${c.direction === "short" ? " · short" : ""}` }),
+          el("span", { class: "me-sym" }, el("b", {}, manyChains() ? chainLogo(c.network || "solana") : "", `${c.token.symbol || "Token"}${c.direction === "short" ? " · short" : ""}`),
             el("small", { class: "muted", text: `${c.caller.isYou ? "You" : c.caller.name || "Someone"} in ${c.chat.title} · ${ago(c.calledAt)}${took ? " · you took it" : ""}` })),
           el("span", { class: "me-num" }, ch == null ? el("span", { class: "muted", text: "—" }) : pctEl(String(ch)), el("small", { class: "muted", text: c.endedAt ? "ended" : "live" }))));
       }));
@@ -7818,7 +7853,7 @@ async function drawChart(box, tk, frame) {
   box.textContent = "";
   if (!tk.chartPool) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No chart: CoinGecko has no pool data for this token." })); return; }
   let candles;
-  try { candles = (await api("GET", `/api/market/tokens/${tk.address}/candles?pool=${tk.chartPool}&frame=${frame}`)).candles; } catch (e) { if (request !== box.chartRequest) return; box.append(el("p", { class: "err", text: errText(e) })); return; }
+  try { candles = (await api("GET", tokenUrl(tk, "/candles", `pool=${tk.chartPool}&frame=${frame}`))).candles; } catch (e) { if (request !== box.chartRequest) return; box.append(el("p", { class: "err", text: errText(e) })); return; }
   if (request !== box.chartRequest) return;
   if (!candles.length) { box.append(el("p", { class: "muted small", style: "padding:14px 0", text: "No trades in this period." })); return; }
   candles = [...candles].sort((p, q) => p.t - q.t);
@@ -8258,7 +8293,7 @@ function widgetSettings(row) {
         }):"",button("Remove","x",()=>{state.watch.splice(i,1);drawPins();suggest();save();})));
       });
     }
-    const stars=watchList();
+    const stars=watchList().filter(a=>!a.includes(":"));
     function suggest(list=stars,search=false){
       results.replaceChildren();
       for(const a of list.filter(a=>!state.watch.includes(a)).slice(0,search?6:3)){

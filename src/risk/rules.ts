@@ -37,7 +37,10 @@ export interface Check {
     | "lookalike"
     | "hidden_characters"
     | "exit_risk"
-    | "concentration";
+    | "concentration"
+    | "sell_tax"
+    | "blacklist"
+    | "proxy";
   level: Level;
   /** Plain words, shown on the badge. */
   reason: string;
@@ -131,12 +134,15 @@ export interface TokenRiskInput {
   priceUsd: string | null;
   priceFetchedAt: Date | null;
   now?: Date;
+  /** On other chains: that chain's own well-known contracts. Solana's list applies when left out. */
+  known?: Record<string, string>;
 }
 
 /** Risk of the token itself, the same for everyone who holds it. */
 export function tokenChecks(input: TokenRiskInput): Check[] {
   const checks: Check[] = [];
   const now = input.now ?? new Date();
+  const known = input.known ?? KNOWN_TOKENS;
   const isNative = input.address === NATIVE_SOL || input.address === KNOWN_TOKENS.SOL;
 
   // Hidden characters in the name or symbol are a deliberate disguise.
@@ -147,8 +153,8 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
   // Copies of well-known names, also after removing hidden characters and reversing a reversed name
   const sym = (cleanTokenText(input.symbol) ?? "").toUpperCase();
   const reversed = [...sym].reverse().join("");
-  const copied = KNOWN_TOKENS[sym] ? sym : hasHiddenCharacters(input.symbol) && KNOWN_TOKENS[reversed] ? reversed : null;
-  if (copied && !isNative && input.address !== KNOWN_TOKENS[copied]) {
+  const copied = known[sym] ? sym : hasHiddenCharacters(input.symbol) && known[reversed] ? reversed : null;
+  if (copied && !isNative && input.address !== known[copied]) {
     checks.push({ id: "lookalike", level: "danger", reason: `Copies the name ${copied}, but it is not the real ${copied} contract` });
   }
 

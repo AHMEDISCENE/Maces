@@ -51,6 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Multichain, one market: Explore and Market search cover every chain switched on in Settings, "All chains" by default, with one chain filter (`chainMenu`). CoinGecko's megafilter takes all networks in one call (`src/market/networks.ts` maps names and well-known contracts). `/api/market/search` stays Solana-only unless `chains` is sent: swap, pay, pin and alert pickers must never send it. Coins elsewhere open the same Market page (`?net=`), read-only, with GoPlus and CoinGecko checks. One caller ranking (`SCORED` in `src/calls/service.ts`), and a viewer's chain settings never change a score. Migration 046 keeps the caller on `evm_calls`. The separate EVM search, EVM callers and "Solana only" are gone. Tested with sample data; live CoinGecko answers for Ethereum, Base and BNB Chain not yet seen.
+
 - Migration 045 adds separate EVM calls, sampled quotes, preferences and one-time alerts. DEX Screener receives public contracts and searches, GoPlus receives contracts on risk lookup. Set MACES_MULTICHAIN=0 and restart to pause. No EVM execution. Validate native reply delivery on linked test accounts before relying on it.
 
 - Developer history loads public profiles on demand, cached ten minutes. SNS wallet records are separate from CoinGecko or DEX Screener project links. Shared links among 500 recent tokens are leads only. Tested locally, authenticated production data unverified.

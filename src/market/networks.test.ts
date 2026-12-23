@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from "vitest";
+import { CoinGecko } from "../coingecko/client.js";
+import type { Db } from "../db/pool.js";
+import type { WalletSync } from "../trades/sync.js";
+import { parseNetworks } from "./networks.js";
+import { MarketService } from "./service.js";
+
+const cake = "0x" + "c".repeat(40), wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", bonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+const token = (id: string, symbol: string, coin: string | null = null) => ({ id, type: "token", attributes: { address: id.split("_")[1], symbol, name: symbol, coingecko_coin_id: coin } });
+const pool = (base: string, quote: string, reserve = "90000") => ({ attributes: { address: "p", name: "x", reserve_in_usd: reserve, base_token_price_usd: "2", volume_usd: { h24: "5" } },
+  relationships: { base_token: { data: { id: base } }, quote_token: { data: { id: quote } } } });
+function market(answer: (u: URL) => unknown) {
+  const urls: URL[] = [];
+  const cg = new CoinGecko({ apiKey: "t", sleep: async () => {}, fetchImpl: (async (u: URL) => { urls.push(u); const a = answer(u); return a ? Response.json(a) : new Response("", { status: 404 }); }) as unknown as typeof fetch });
+  return { svc: new MarketService({ query: vi.fn().mockResolvedValue({ rows: [] }) } as unknown as Db, cg, {} as WalletSync), urls };
+}
+
+describe("one market across chains", () => {
+  it("keeps callers that don't ask for chains on Solana, and drops the rest when multichain is off", () => {
+    expect(parseNetworks(undefined, true)).toEqual(["solana"]);
+    expect(parseNetworks("bsc,solana,evil", true)).toEqual(["solana", "bsc"]);
+    expect(parseNetworks("bsc,base", false)).toEqual(["solana"]);
+  });
+
+  it("explores every chain in one CoinGecko call and never mixes the same address on two chains", async () => {
+    const { svc, urls } = market(() => ({ data: [pool("bsc_" + cake, "bsc_" + wbnb), pool("eth_" + cake, "eth_0xusd"), pool("solana_" + bonk, "solana_x"), pool("bsc_" + wbnb, "bsc_0x55d398326f99059ff775485246999027b3197955")],
+      included: [token("bsc_" + cake, "CAKE"), token("eth_" + cake, "OTHER"), token("solana_" + bonk, "BONK")] }));
+    const rows = await svc.explore("trending", "1h", ["solana", "ethereum", "base", "bsc"]);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]!.searchParams.get("networks")).toBe("solana,eth,base,bsc");
+    expect(rows.map((r) => [r.network, r.symbol])).toEqual([["bsc", "CAKE"], ["ethereum", "OTHER"], ["solana", "BONK"]]);
+  });
+
+  it("searches BNB with BNB Chain's own coin first, and names a chain it couldn't reach", async () => {
+    const { svc } = market((u) => {
+      if (u.pathname.includes("/tokens/multi/")) return { data: [{ attributes: { address: wbnb, symbol: "WBNB", name: "Wrapped BNB", price_usd: "600", total_reserve_in_usd: "1000" } }] };
+      if (u.searchParams.get("network") === "eth") return null;
+      if (u.searchParams.get("network") === "bsc") return { data: [pool("bsc_" + cake, "bsc_" + wbnb, "99999999")], included: [token("bsc_" + cake, "BNB")] };
+      return { data: [] };
+    });
+    const r = await svc.searchAll(1, "BNB", ["solana", "ethereum", "bsc"]);
+    expect(r.missing).toEqual(["ethereum"]);
+    expect(r.results.map((x) => [x.network, x.symbol])).toEqual([["bsc", "WBNB"], ["bsc", "BNB"]]);
+    expect(r.results[0]!.verified).toBe(true);
+  });
+
+  it("sends a contract only to chains it can be on", async () => {
+    const { svc, urls } = market((u) => ({ data: u.searchParams.get("network") === "bsc" ? [pool("bsc_" + cake, "bsc_" + wbnb)] : [], included: [token("bsc_" + cake, "CAKE")] }));
+    const r = await svc.searchAll(1, cake, ["solana", "base", "bsc"]);
+    expect(urls.map((u) => u.searchParams.get("network"))).toEqual(["base", "bsc"]);
+    expect(r.results).toMatchObject([{ network: "bsc", address: cake }]);
+  });
+});

@@ -10,6 +10,8 @@ import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { cleanTokenText, combine, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
+import { contractChecks } from "../calls/evm.js";
+import { CG_ID, EVM_KEY, EVM_MAJORS, evmMajorsFor, isEvmQuote, knownOn, type EvmNetwork, type Network } from "./networks.js";
 
 /**
  * The market drawer: search any Solana token and see its price, chart, liquidity and full risk
@@ -39,6 +41,8 @@ export interface SearchResult {
   /** Which sources say so: "coingecko", "jupiter". */
   verifiedBy?: string[];
   imageUrl?: string | null;
+  /** Which chain it is on. Left out for Solana-only searches. */
+  network?: Network;
 }
 
 /** Token logos come from CoinGecko's image hosts only; anything else is dropped. */
@@ -68,6 +72,7 @@ const FRAMES: Record<Timeframe, { tf: "minute" | "hour" | "day"; agg: number; li
 };
 
 export interface TokenDetail {
+  network?: Network;
   tokenCreatedAt?: string | null;
   address: string;
   symbol: string | null;
@@ -134,6 +139,7 @@ export const EXPLORE_WINDOWS = ["5m", "1h", "6h", "24h"] as const;
 export type ExploreTab = (typeof EXPLORE_TABS)[number];
 export type ExploreWindow = (typeof EXPLORE_WINDOWS)[number];
 export interface ExploreRow {
+  network?: Network;
   address: string; symbol: string | null; name: string | null; imageUrl: string | null;
   pool: string; createdAt: string | null; priceUsd: string | null;
   changePct: string | null; liquidityUsd: string | null; volumeUsd: string | null; fdvUsd: string | null;
@@ -268,13 +274,80 @@ export class MarketService {
     return out;
   }
 
-  async search(userId: number, raw: string): Promise<SearchResult[]> {
+  /**
+   * One search across several chains, in one list. A chain that can't be reached is named in
+   * `missing` instead of looking like "nothing found". Contracts only go to chains they can be on.
+   */
+  async searchAll(userId: number, raw: string, networks: readonly Network[]): Promise<{ results: SearchResult[]; missing: Network[] }> {
+    const q = raw.trim().slice(0, 64);
+    if (q.length < 2) return { results: [], missing: [] };
+    const evm = EVM_KEY.test(q.toLowerCase()), mint = !evm && SOLANA_KEY.test(q);
+    const on = networks.filter((n) => (n === "solana" ? !evm : !mint));
+    if (!on.length) return { results: [], missing: [] };
+    this.limit(userId);
+    const got = await Promise.allSettled(on.map((n) => (n === "solana" ? this.search(userId, q, false) : this.searchEvm(q, n))));
+    const missing = on.filter((_, i) => got[i]!.status === "rejected");
+    if (missing.length === on.length) throw (got[0] as PromiseRejectedResult).reason;
+    const home = new Set(EVM_MAJORS.filter((m) => m.home).map((m) => m.network + ":" + m.address));
+    const solMajors = majorsFor(q), evmMajors = new Set(on.flatMap((n) => evmMajorsFor(q, n).map((m) => n + ":" + m.address)));
+    // The coin on its own chain, then other well-known contracts, then verified, closest name, deepest.
+    const rank = (r: SearchResult) => {
+      const id = r.network + ":" + r.address;
+      if (r.network === "solana") return r.address === KNOWN_TOKENS.SOL && solMajors.includes(r.address) ? 0 : solMajors.includes(r.address) ? 1 : 2;
+      return evmMajors.has(id) ? (home.has(id) ? 0 : 1) : 2;
+    };
+    const all = got.flatMap((g, i) => (g.status === "fulfilled" ? g.value.map((r) => ({ ...r, network: on[i]! })) : []));
+    all.sort((a, b) => rank(a) - rank(b) || Number(b.verified) - Number(a.verified)
+      || matchScore(q, b.symbol, b.name) - matchScore(q, a.symbol, a.name) || Number(b.liquidityUsd ?? 0) - Number(a.liquidityUsd ?? 0));
+    return { results: all.slice(0, on.length > 1 ? 20 : 10), missing };
+  }
+
+  private async searchEvm(q: string, network: EvmNetwork): Promise<SearchResult[]> {
+    const key = network + "|" + q.toLowerCase();
+    const hit = this.searches.get(key);
+    if (hit && this.now() - hit.at < SEARCH_TTL_MS) return hit.results;
+    const exact = EVM_KEY.test(q.toLowerCase()) ? q.toLowerCase() : null;
+    const majors = exact ? [] : evmMajorsFor(q, network);
+    const [pools, sure] = await Promise.all([this.cg.searchPools(exact ?? q, CG_ID[network]),
+      majors.length ? this.cg.tokensMulti(majors.map((m) => m.address), CG_ID[network]).catch(() => []) : []]);
+    const by = new Map<string, SearchResult & { liq: Decimal; vol: Decimal }>();
+    for (const t of sure) {
+      const address = t.address.toLowerCase();
+      by.set(address, { address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), liquidityUsd: null, volume24hUsd: null, possibleCopy: false,
+        imageUrl: safeImage(t.image_url), verified: true, verifiedBy: ["coingecko"], liq: new Decimal(t.total_reserve_in_usd ?? 0), vol: new Decimal(t.volume_usd?.h24 ?? 0) });
+    }
+    const listed = new Set(by.keys());
+    for (const p of pools) {
+      const side = exact ? [p.base, p.quote].find((t) => t.address.toLowerCase() === exact)
+        : isEvmQuote(network, p.base.address.toLowerCase()) && !isEvmQuote(network, p.quote.address.toLowerCase()) ? p.quote : p.base;
+      if (!side) continue;
+      const address = side.address.toLowerCase();
+      if (!EVM_KEY.test(address) || listed.has(address) || /^0x0{40}$/.test(address)) continue;
+      const verified = !!(side as { coingecko_coin_id?: string | null }).coingecko_coin_id;
+      const cur = by.get(address) ?? { address, symbol: cleanTokenText(side.symbol, 16), name: cleanTokenText(side.name, 48), liquidityUsd: null, volume24hUsd: null,
+        possibleCopy: false, imageUrl: safeImage((side as { image_url?: string | null }).image_url), verified, verifiedBy: verified ? ["coingecko"] : [], liq: new Decimal(0), vol: new Decimal(0) };
+      cur.liq = cur.liq.plus(p.reserveUsd ?? 0); cur.vol = cur.vol.plus(p.volume24hUsd ?? 0);
+      by.set(address, cur);
+    }
+    const known = knownOn(network), seen = new Set<string>();
+    const results = [...by.values()].sort((a, b) => Number(listed.has(b.address)) - Number(listed.has(a.address)) || Number(b.verified) - Number(a.verified)
+      || matchScore(q, b.symbol, b.name) - matchScore(q, a.symbol, a.name) || b.liq.cmp(a.liq)).slice(0, 10).map(({ liq, vol, ...r }) => {
+      const ticker = (r.symbol ?? "").toUpperCase();
+      const possibleCopy = !r.verified && ((known[ticker] != null && known[ticker] !== r.address) || (ticker !== "" && seen.has(ticker)));
+      seen.add(ticker);
+      return { ...r, liquidityUsd: liq.toFixed(0), volume24hUsd: vol.toFixed(0), possibleCopy };
+    });
+    this.searches.set(key, { at: this.now(), results });
+    return results;
+  }
+
+  async search(userId: number, raw: string, count = true): Promise<SearchResult[]> {
     const q = raw.trim().slice(0, 64);
     if (q.length < 2) return [];
     const key = q.toLowerCase();
     const hit = this.searches.get(key);
     if (hit && this.now() - hit.at < SEARCH_TTL_MS) return hit.results;
-    this.limit(userId);
+    if (count) this.limit(userId);
 
     if (SOLANA_KEY.test(q)) {
       const d = await this.token(q).catch(() => null);
@@ -364,27 +437,30 @@ export class MarketService {
    * Explore: what's moving on Solana without searching. One tab (trending, new, gainers, volume),
    * one time window. Shared by everyone and cached per combination.
    */
-  async explore(tab: ExploreTab, w: ExploreWindow): Promise<ExploreRow[]> {
+  async explore(tab: ExploreTab, w: ExploreWindow, networks: readonly Network[] = ["solana"]): Promise<ExploreRow[]> {
     if (tab === "new" || tab === "volume") w = "24h";
-    const key = `${tab}|${w}`;
+    const key = `${tab}|${w}|${networks.join()}`;
     const hit = this.explores.get(key);
     if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
     const mw = w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24";
     const sort = tab === "trending" ? `${mw}_trending` : tab === "new" ? "pool_created_at_desc" : tab === "gainers" ? `${mw}_price_change_percentage_desc` : "h24_volume_usd_desc";
-    const params: Record<string, string | number> = { sort };
+    const params: Record<string, string | number> = { sort, networks: networks.map((n) => CG_ID[n]).join(",") };
     const raw = await this.cg.megafilter(params);
     const rows: ExploreRow[] = [];
     const seen = new Set<string>();
     for (const p of raw) {
-      const t = QUOTES.has(p.base.address) && !QUOTES.has(p.quote.address) ? p.quote : p.base;
-      if (QUOTES.has(t.address) || seen.has(t.address)) continue;
-      seen.add(t.address);
+      const network = p.network ?? "solana";
+      const quote = (a: string) => (network === "solana" ? QUOTES.has(a) : isEvmQuote(network, a));
+      const t = quote(p.base.address) && !quote(p.quote.address) ? p.quote : p.base;
+      const id = network + ":" + t.address;
+      if (quote(t.address) || seen.has(id)) continue;
+      seen.add(id);
       // The pool's price and change are for its base token; when the token is the quote side they don't apply.
       const isBase = t.address === p.base.address;
       const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
       const tx = p.txns[w === "5m" ? "m5" : w === "1h" ? "h1" : w === "6h" ? "h6" : "h24"];
       rows.push({
-        address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
+        network, address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
         pool: p.pool, createdAt: p.createdAt, priceUsd: isBase ? p.priceUsd : null,
         changePct: isBase ? (p.change[mw] ?? null) : null,
         liquidityUsd: p.reserveUsd ?? null, volumeUsd: p.volume[mw] ?? null, fdvUsd: usd(p.fdvUsd),
@@ -402,19 +478,20 @@ export class MarketService {
    * Watchlist rows for up to 30 tokens in one CoinGecko call, shaped like Explore rows and drawn
    * from each token's deepest pool. Cached 30 s per list.
    */
-  async watch(addresses: string[], precise = false): Promise<ExploreRow[]> {
-    const list = [...new Set(addresses.filter((a) => SOLANA_KEY.test(a)))].slice(0, 30).sort();
+  async watch(addresses: string[], precise = false, network: Network = "solana"): Promise<ExploreRow[]> {
+    const shape = network === "solana" ? SOLANA_KEY : EVM_KEY;
+    const list = [...new Set(addresses.filter((a) => shape.test(a)))].slice(0, 30).sort();
     if (!list.length) return [];
-    const key = (precise ? "explore-watch|" : "w|") + list.join(",");
+    const key = (precise ? "explore-watch|" : "w|") + network + "|" + list.join(",");
     const hit = this.explores.get(key);
     if (hit && this.now() - hit.at < EXPLORE_TTL_MS) return hit.rows;
-    const raw = await this.cg.tokensMulti(list);
+    const raw = await this.cg.tokensMulti(list, CG_ID[network]);
     const usd = (v: string | null | undefined) => (v != null && v !== "" ? new Decimal(v).toFixed(0) : null);
     const metric = (v: string | null | undefined) => precise ? v ?? null : usd(v);
     const rows: ExploreRow[] = raw.map((t) => {
       const p = t.pool; const base = !!p?.tokenIsBase;
       return {
-        address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
+        network, address: network === "solana" ? t.address : t.address.toLowerCase(), symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), imageUrl: safeImage(t.image_url),
         pool: p?.address ?? "", createdAt: p?.createdAt ?? null, priceUsd: t.price_usd,
         changePct: base ? (p?.change.h24 ?? null) : null, liquidityUsd: metric(t.total_reserve_in_usd), volumeUsd: metric(t.volume_usd?.h24), fdvUsd: usd(t.fdv_usd),
         buys: base ? (p?.txns.h24?.buys ?? null) : null, sells: base ? (p?.txns.h24?.sells ?? null) : null,
@@ -430,17 +507,18 @@ export class MarketService {
   async exploreRisk(rows: ExploreRow[]) {
     if (!rows.length) return [];
     const now = new Date(this.now());
-    const { rows: saved } = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
-      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
-       WHERE network = 'solana' AND token_address = ANY($1) AND fetched_at >= $2
-       ORDER BY token_address, fetched_at DESC`,
+    const { rows: saved } = await this.db.query<{ network?: Network; token_address: string; payload: CgTokenInfo }>(
+      `SELECT DISTINCT ON (network, token_address) network, token_address, payload FROM risk_snapshots
+       WHERE token_address = ANY($1) AND fetched_at >= $2
+       ORDER BY network, token_address, fetched_at DESC`,
       [rows.map((row) => row.address), new Date(now.getTime() - 30 * 60_000)],
     );
-    const snapshots = new Map(saved.map((row) => [row.token_address, row.payload]));
+    const snapshots = new Map(saved.map((row) => [(row.network ?? "solana") + ":" + row.token_address, row.payload]));
     return rows.map((row) => {
       const checks = tokenChecks({
-        address: row.address, symbol: row.symbol, name: row.name, info: snapshots.get(row.address) ?? null,
+        address: row.address, symbol: row.symbol, name: row.name, info: snapshots.get((row.network ?? "solana") + ":" + row.address) ?? null,
         totalReserveUsd: row.liquidityUsd, priceUsd: null, priceFetchedAt: null, now,
+        ...(row.network && row.network !== "solana" ? { known: knownOn(row.network) } : {}),
       }).filter((check) => check.id !== "price_age"); // Pool rows do not always include a token price.
       const risk = combine(checks);
       return { ...row, riskLevel: risk.level, riskReason: risk.reasons[0] ?? null,
@@ -511,12 +589,60 @@ export class MarketService {
     return detail;
   }
 
-  async candles(address: string, pool: string, frame: Timeframe) {
+  /** The same page for a token on Ethereum, Base or BNB Chain. Read-only: nothing here can be swapped yet. */
+  async tokenOn(network: EvmNetwork, address: string): Promise<TokenDetail> {
+    if (!EVM_KEY.test(address)) throw new Error("Not a contract address");
+    const key = network + ":" + address;
+    const hit = this.tokens.get(key);
+    if (hit && this.now() - hit.at < TOKEN_TTL_MS) return hit.detail;
+    const [t, info, extra] = await Promise.all([this.cg.token(address, CG_ID[network]), this.infoOn(network, address), contractChecks(network, address)]);
+    const fetchedAt = new Date(this.now()), top = t.pools[0] ?? null;
+    const whole = (v: string | null | undefined) => (v != null ? new Decimal(v).toFixed(0) : null);
+    const base = tokenChecks({ address, symbol: t.symbol, name: t.name, info, totalReserveUsd: t.total_reserve_in_usd,
+      priceUsd: t.price_usd, priceFetchedAt: fetchedAt, now: fetchedAt, known: knownOn(network) });
+    // Freeze authority is a Solana idea: here the contract scan covers it. A flag from either source counts.
+    const scan = new Map(extra.map((c) => [c.id, c]));
+    const checks = base.filter((c) => c.id !== "freeze_authority" || c.level === "danger").map((c) => {
+      const other = scan.get(c.id);
+      if (!other) return c;
+      scan.delete(c.id);
+      return c.level === "danger" || other.level === "not_checked" || (c.level === "caution" && other.level === "ok") ? c : other;
+    });
+    // The issuers of USDC, USDT and the like keep these powers by design: a fact, not a warning.
+    const wellKnown = Object.values(knownOn(network)).includes(address);
+    const all = [...checks, ...scan.values()].map((c) => (wellKnown && c.level === "caution" && ["mint_authority", "blacklist", "proxy"].includes(c.id)
+      ? { ...c, level: "ok" as const, reason: c.reason + ", normal for this token" } : c));
+    const detail: TokenDetail = {
+      network, address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48), priceUsd: t.price_usd,
+      change24hPct: top?.tokenIsBase ? top.change24hPct : null, liquidityUsd: whole(t.total_reserve_in_usd), volume24hUsd: whole(t.volume_usd?.h24),
+      marketCapUsd: whole(t.market_cap_usd ?? t.fdv_usd), marketCapIsFdv: t.market_cap_usd == null && t.fdv_usd != null,
+      verified: !!t.coingecko_coin_id, verifiedBy: t.coingecko_coin_id ? ["coingecko"] : [], decimals: Number.isInteger(t.decimals) ? (t.decimals as number) : null,
+      holders: info?.holders?.count ?? null, gtScore: info?.gt_score ?? null, risk: combine(all), imageUrl: safeImage(t.image_url),
+      chartPool: top?.address ?? null, fetchedAt: fetchedAt.toISOString(),
+    };
+    this.tokens.set(key, { at: this.now(), detail });
+    return detail;
+  }
+
+  /** CoinGecko's security facts for an EVM token, saved like Solana's so Explore can reuse them. */
+  private async infoOn(network: EvmNetwork, address: string): Promise<CgTokenInfo | null> {
+    const { rows } = await this.db.query<{ payload: CgTokenInfo }>(
+      "SELECT payload FROM risk_snapshots WHERE network = $1 AND token_address = $2 AND fetched_at >= $3 ORDER BY fetched_at DESC LIMIT 1",
+      [network, address, new Date(this.now() - 30 * 60_000)]);
+    if (rows[0]) return rows[0].payload;
+    try {
+      const info = (await this.cg.tokenInfo(address, CG_ID[network])).data.attributes;
+      await this.db.query("INSERT INTO risk_snapshots (network, token_address, gt_score, payload) VALUES ($1,$2,$3,$4)", [network, address, info.gt_score, JSON.stringify(info)]);
+      return info;
+    } catch { return null; }
+  }
+
+  async candles(address: string, pool: string, frame: Timeframe, network: Network = "solana") {
     const f = FRAMES[frame];
-    const key = `${pool}:${address}:${frame}`;
+    const key = `${network === "solana" ? "" : network + ":"}${pool}:${address}:${frame}`;
     const hit = this.candleCache.get(key);
     if (hit && this.now() - hit.at < CANDLES_TTL_MS) return hit.candles;
-    const candles = (await this.cg.poolCandles(pool, f.tf, f.agg, f.limit, address)).map(({ t, o, h, l, c }) => ({ t, o, h, l, c }));
+    const candles = (await this.cg.poolCandles(pool, f.tf, f.agg, f.limit, address, CG_ID[network])).map(({ t, o, h, l, c }) => ({ t, o, h, l, c }));
     this.candleCache.set(key, { at: this.now(), candles });
     return candles;
   }

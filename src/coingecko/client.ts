@@ -5,6 +5,7 @@ import type {
   CgTokenPriceResponse,
   CgTradesResponse,
 } from "./types.js";
+import { splitId } from "../market/networks.js";
 
 export const CG_BASE = "https://pro-api.coingecko.com/api/v3";
 
@@ -206,7 +207,7 @@ export class CoinGecko {
       included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null; coingecko_coin_id?: string | null } }[];
     }>("search_pools", "/onchain/search/pools", { query, network, include: "base_token,quote_token", page: 1 });
     const strip = (id: string) => (id.startsWith(network + "_") ? id.slice(network.length + 1) : id);
-    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.attributes.address, t.attributes]));
+    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [strip(t.id), t.attributes]));
     return (res.data ?? []).map((p) => ({
       pool: p.attributes.address,
       reserveUsd: p.attributes.reserve_in_usd,
@@ -244,7 +245,8 @@ export class CoinGecko {
   }
 
   /**
-   * Pools Megafilter (Analyst plan): Solana pools sorted and filtered by CoinGecko, 20 per page.
+   * Pools Megafilter (Analyst plan): pools sorted and filtered by CoinGecko, 20 per page.
+   * Solana unless `networks` lists others (comma list of CoinGecko ids).
    * `params` go straight through (sort, checks, reserve_in_usd_min, ...).
    */
   async megafilter(params: Record<string, string | number>) {
@@ -255,10 +257,10 @@ export class CoinGecko {
         relationships: { base_token: { data: { id: string } }; quote_token: { data: { id: string } } } }[];
       included?: { id: string; type: string; attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null } }[];
     }>("pools_megafilter", "/onchain/pools/megafilter", { networks: "solana", include: "base_token,quote_token", page: 1, ...params });
-    const strip = (id: string) => (id.startsWith("solana_") ? id.slice(7) : id);
-    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.attributes.address, t.attributes]));
-    const tok = (id: string) => tokens.get(strip(id)) ?? { address: strip(id), name: null, symbol: null, image_url: null };
+    const tokens = new Map((res.included ?? []).filter((t) => t.type === "token").map((t) => [t.id, t.attributes]));
+    const tok = (id: string) => ({ name: null, symbol: null, image_url: null, ...tokens.get(id), address: splitId(id).address });
     return (res.data ?? []).map((p) => ({
+      network: splitId(p.relationships.base_token.data.id).network ?? undefined,
       pool: p.attributes.address,
       createdAt: p.attributes.pool_created_at ?? null,
       reserveUsd: p.attributes.reserve_in_usd,
@@ -277,7 +279,7 @@ export class CoinGecko {
     type W = { m5?: string | null; h1?: string | null; h6?: string | null; h24?: string | null };
     const res = await this.get<{
       data?: { attributes: { address: string; name: string | null; symbol: string | null; image_url?: string | null; price_usd: string | null; total_reserve_in_usd: string | null;
-        volume_usd?: { h24?: string | null }; fdv_usd?: string | null }; relationships?: { top_pools?: { data?: { id: string }[] } } }[];
+        volume_usd?: { h24?: string | null }; fdv_usd?: string | null; coingecko_coin_id?: string | null }; relationships?: { top_pools?: { data?: { id: string }[] } } }[];
       included?: { id: string; type: string; attributes: { address: string; pool_created_at?: string | null; price_change_percentage?: W; transactions?: Record<string, { buys?: number; sells?: number }> };
         relationships?: { base_token?: { data?: { id?: string } } } }[];
     }>("tokens_multi", `/onchain/networks/${network}/tokens/multi/${addresses.join(",")}`, { include: "top_pools" });
@@ -302,7 +304,7 @@ export class CoinGecko {
       address: p.attributes.address,
       reserveUsd: p.attributes.reserve_in_usd ?? null,
       change24hPct: p.attributes.price_change_percentage?.h24 ?? null,
-      tokenIsBase: p.relationships?.base_token?.data?.id === `${network}_${address}`,
+      tokenIsBase: p.relationships?.base_token?.data?.id?.toLowerCase() === `${network}_${address}`.toLowerCase(),
     }));
     return { ...res.data.attributes, pools };
   }

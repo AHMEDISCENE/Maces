@@ -14,13 +14,14 @@ it("reads explicit networks and keeps contracts independent",()=>{
  expect(findTokenMentions("$BONK BNB "+b)).toEqual([]);
 });
 
-it("leaves unavailable security data unknown and drops cross-chain results",async()=>{
- const {security,discover}=await import("./evm.js");
+it("leaves unavailable security data unknown, never safe",async()=>{
+ const {security,contractChecks}=await import("./evm.js");
  const real=global.fetch;
  try{
-  global.fetch=async()=>Response.json({pairs:[{chainId:"base",baseToken:{address:a},priceUsd:12}]});
-  expect(await discover("ethereum","TEST")).toEqual([]);
   global.fetch=async()=>new Response("",{status:429});
   expect(Object.values(await security("bsc",a)).every(v=>v==="Unknown")).toBe(true);
+  expect((await contractChecks("bsc",a)).every(c=>c.level==="not_checked")).toBe(true);
+  global.fetch=async()=>Response.json({result:{[b]:{is_honeypot:"1",sell_tax:"0.4",is_mintable:"0"}}});
+  expect((await contractChecks("bsc",b)).map(c=>c.level)).toEqual(["danger","danger","ok","not_checked","not_checked"]);
  }finally{global.fetch=real}
 });

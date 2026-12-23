@@ -1,3 +1,4 @@
+import { NETWORKS } from "../market/networks.js";
 import { pushTo } from "../lib/push.js";
 import { picFor } from "../lib/pics.js";
 import { hasMacesOpen, onChange, tabClosed, tabOpened } from "../lib/live.js";
@@ -562,11 +563,12 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const q = z.object({ who: z.enum(["all", "mine", "taken", "friends"]).default("all"), from: day.optional(), to: day.optional() }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "Bad filter" });
     if (!ctx.calls) return { calls: [], attribution: "Data by CoinGecko" };
-    const rows = await ctx.calls.history(uid, { who: q.data.who, from: q.data.from ? new Date(q.data.from + "T00:00:00Z") : null, to: q.data.to ? new Date(q.data.to + "T23:59:59Z") : null });
+    const span = { who: q.data.who, from: q.data.from ? new Date(q.data.from + "T00:00:00Z") : null, to: q.data.to ? new Date(q.data.to + "T23:59:59Z") : null };
+    const [rows, evm] = await Promise.all([ctx.calls.history(uid, span), ctx.calls.evmHistory(uid, span)]);
     const byConvo = new Map<number, CallRow[]>();
     for (const c of rows) byConvo.set(c.conversationId, [...(byConvo.get(c.conversationId) ?? []), c]);
-    const titles = await chatTitles(uid, [...byConvo.keys()]);
-    const out = [];
+    const titles = await chatTitles(uid, [...new Set([...byConvo.keys(), ...evm.map((c) => c.conversationId)])]);
+    const out: ({ calledAt: Date } & Record<string, unknown>)[] = evm.map(({ conversationId, ...c }) => ({ ...c, chat: { id: conversationId, title: titles.get(conversationId) ?? "Chat" } }));
     for (const [cid, calls] of byConvo) for (const c of await shapeCalls(uid, cid, calls)) out.push({ ...c, chat: { id: cid, title: titles.get(cid) ?? "Chat" } });
     out.sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
     return { calls: out, attribution: "Data by CoinGecko" };
@@ -597,7 +599,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
   // ---- Messages: text only, since the viewer followed the chat ----
   // Calls: tokens posted in this chat, how they did since, and who followed them.
   // Who calls well here: results of every call in the last 30 days, by caller.
-  app.get<{ Params: { id: string }; Querystring: { month?: string } }>("/api/conversations/:id/scoreboard", async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { month?: string; network?: string } }>("/api/conversations/:id/scoreboard", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
@@ -606,7 +608,9 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     const month = req.query.month;
     if (month != null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return reply.code(400).send({ error: "Pick a month like 2026-11" });
     if (!ctx.calls) return { callers: [], days: 30, months: [] };
-    const [callers, months] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month), ctx.calls.callMonths(p.data.id)]);
+    // One ranking for every chain; `network` narrows it only when the viewer asks.
+    const network = (NETWORKS as readonly string[]).includes(req.query.network ?? "") ? req.query.network! : null;
+    const [callers, months] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month, network), ctx.calls.callMonths(p.data.id, network)]);
     return { callers, days: 30, month: month ?? null, months, attribution: "Data by CoinGecko" };
   });
 
