@@ -4,12 +4,12 @@ export type Network = (typeof NETWORKS)[number];
 /** Any chain Maces reads that isn't Solana. */
 export type EvmChain = Exclude<Network, "solana">;
 /**
- * The chains Maces can hold wallets, swap, pay and copy on. HyperEVM is for tracking only until
- * there is a risk checker that covers it, so it is never in this list.
+ * The chains copying a caller works on. HyperEVM coins can be held and swapped by hand, but no risk
+ * checker covers them yet, so nothing there is ever copied.
  */
 export const TRADE_NETWORKS = ["solana", "ethereum", "base", "bsc"] as const satisfies readonly Network[];
 export type TradeNetwork = (typeof TRADE_NETWORKS)[number];
-export type EvmNetwork = Exclude<TradeNetwork, "solana">;
+export type EvmNetwork = EvmChain;
 export const canTrade = (n: string): n is TradeNetwork => (TRADE_NETWORKS as readonly string[]).includes(n);
 /** Hyperliquid's perps are not on a chain of their own in Settings: the Hyperliquid switch covers both. */
 export const PERPS = "hyperliquid";

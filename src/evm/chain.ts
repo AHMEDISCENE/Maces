@@ -3,16 +3,17 @@ import { bytesToHex } from "@noble/hashes/utils";
 import { EVM_KEY, EVM_MAJORS, type EvmNetwork } from "../market/networks.js";
 
 /**
- * Talking to Ethereum, Base and BNB Chain directly, through free public endpoints (or your own,
+ * Talking to Ethereum, Base, BNB Chain and HyperEVM directly, through free public endpoints (or your own,
  * from the environment). Only reads: Maces never holds a key, so it can never send anything.
  */
-export const EVM_NETWORKS = ["ethereum", "base", "bsc"] as const satisfies readonly EvmNetwork[];
+export const EVM_NETWORKS = ["ethereum", "base", "bsc", "hyperevm"] as const satisfies readonly EvmNetwork[];
 /** How swaps and wallets name a chain's own coin, which has no contract. */
 export const NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 export const CHAINS: Record<EvmNetwork, { id: number; name: string; coin: string; coinName: string; wrapped: string; rpc: string[] }> = {
   ethereum: { id: 1, name: "Ethereum", coin: "ETH", coinName: "Ether", wrapped: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", rpc: ["https://ethereum-rpc.publicnode.com"] },
   base: { id: 8453, name: "Base", coin: "ETH", coinName: "Ether", wrapped: "0x4200000000000000000000000000000000000006", rpc: ["https://base-rpc.publicnode.com", "https://mainnet.base.org"] },
   bsc: { id: 56, name: "BNB Chain", coin: "BNB", coinName: "BNB", wrapped: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", rpc: ["https://bsc-rpc.publicnode.com", "https://bsc-dataseed.bnbchain.org"] },
+  hyperevm: { id: 999, name: "HyperEVM", coin: "HYPE", coinName: "Hyperliquid", wrapped: "0x5555555555555555555555555555555555555555", rpc: ["https://rpc.hyperliquid.xyz/evm", "https://hyperliquid.drpc.org"] },
 };
 
 /**

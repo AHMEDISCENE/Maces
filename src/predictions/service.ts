@@ -13,7 +13,7 @@ import { PolyError, type Choice, type PolyEvent, type Polymarket, type Status, t
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** Decided predictions needed before someone is ranked. */
 export const MIN_DECIDED = 5;
-const BIG_MOVE = 0.1, PER_HOUR = 30, CARDS_PER_HOUR = 10;
+const BIG_MOVE = 0.1, MAX_WATCHES = 30, PER_HOUR = 30, CARDS_PER_HOUR = 10;
 export type Side = "a" | "b";
 export interface Prefs { shown: boolean; suggest: boolean; hidden: Topic[] }
 export interface Prediction {
@@ -229,6 +229,20 @@ export class Predictions {
     await this.db.query("INSERT INTO prediction_watches (user_id, market_id, decided, moves) VALUES ($1,$2,$3,$4) ON CONFLICT (user_id, market_id) DO UPDATE SET decided = excluded.decided, moves = excluded.moves", [userId, market, w.decided, w.moves]);
   }
 
+  /** Alerts on a market nobody here has to have predicted on, the same as an alert on a coin. */
+  async watchMarket(userId: number, event: string, market: string, patch: { decided?: boolean; moves?: boolean }): Promise<{ decided: boolean; moves: boolean } | null> {
+    const e = await this.poly.event(event), c = e?.choices.find((x) => x.id === market);
+    if (!e || !c) return null;
+    if (c.status !== "open") throw new PolyError("That one is no longer open", 409);
+    if (patch.decided || patch.moves) {
+      const now = await this.watching(userId, market), { rows } = await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM prediction_watches w JOIN prediction_markets k ON k.id = w.market_id WHERE w.user_id = $1 AND (w.decided OR w.moves) AND k.result IS NULL", [userId]);
+      if (!now.decided && !now.moves && rows[0]!.n >= MAX_WATCHES) throw new PolyError(`You can watch ${MAX_WATCHES} predictions at a time. Turn one off first.`, 409);
+    }
+    await this.save(e, c);
+    await this.watch(userId, market, patch);
+    return this.watching(userId, market);
+  }
+
   // ---- Once a minute ----
   async tick(notify: Notify): Promise<void> {
     if (this.busy) return;
@@ -236,7 +250,7 @@ export class Predictions {
     try {
       // Every open prediction, and the cards of the last two days. A long list takes turns.
       const { rows } = await this.db.query<{ id: string; token: string; status: Status }>(
-        `SELECT id, token, status FROM prediction_markets k WHERE result IS NULL AND (EXISTS (SELECT 1 FROM predictions p WHERE p.market_id = k.id) OR EXISTS (SELECT 1 FROM prediction_links l WHERE l.market_id = k.id AND l.made_at > $1)) ORDER BY id`, [new Date(this.now() - 2 * DAY)]);
+        `SELECT id, token, status FROM prediction_markets k WHERE result IS NULL AND (EXISTS (SELECT 1 FROM predictions p WHERE p.market_id = k.id) OR EXISTS (SELECT 1 FROM prediction_watches w WHERE w.market_id = k.id AND (w.decided OR w.moves)) OR EXISTS (SELECT 1 FROM prediction_links l WHERE l.market_id = k.id AND l.made_at > $1)) ORDER BY id`, [new Date(this.now() - 2 * DAY)]);
       if (!rows.length) return;
       const size = 400, from = (this.round++ * size) % rows.length, turn = [...rows.slice(from), ...rows.slice(0, from)].slice(0, size);
       const live = await this.poly.live(turn.filter((r) => r.status === "open").map((r) => r.token)).catch(() => new Map<string, number>());

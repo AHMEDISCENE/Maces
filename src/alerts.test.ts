@@ -116,6 +116,18 @@ run("personal alerts", () => {
     expect(recent.map((r) => r.kind)).toEqual(["risk_worse", "price_move"]);
     expect(recent[0]!.delivery).toBe("queued");
   });
+  it("price alerts work on coins from other chains, once, and a chain that doesn't answer is left alone", async () => {
+    const at = "0x" + "9".repeat(40), asked: string[] = []; let hype: string | null = "0.04";
+    const cg: any = { background: () => cg, tokenPrices: async (a: string[], n = "solana") => { asked.push(n); if (n === "hyperevm" && hype == null) throw new Error("down"); return { prices: Object.fromEntries(a.map((x) => [x, n === "hyperevm" ? hype : null])), reserves: {} }; } } as any;
+    const s = new AlertService(db, cg, new WalletSync(db, cg, quiet, async () => {}), fakeWa, quiet, () => now), u = (await db.query("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0].id;
+    await s.addCoin(u, { tokenAddress: "hyperevm:" + at, symbol: "SMPL", priceNowUsd: "0.04", movePct: 10 });
+    const got = async () => (await db.query("SELECT body FROM alerts WHERE user_id = $1", [u])).rows.map((r) => r.body as string);
+    await s.runOnce(); hype = null; await s.runOnce(); expect(await got()).toEqual([]);
+    hype = "0.05"; await s.runOnce(); await s.runOnce();
+    expect(await got()).toEqual([expect.stringContaining("SMPL is up 25.0% since you added it")]); expect(asked).toContain("hyperevm");
+    await db.query("DELETE FROM users WHERE id = $1", [u]);
+  });
+
   it("price alert coins: every follower gets pinned coins with a % trigger, once; muted and removed stay quiet; History lists ended calls", async () => {
     const coinMsgs = async (u: number) => (await db.query("SELECT body FROM alerts WHERE user_id = $1 AND kind = 'coin_move' ORDER BY id", [u])).rows.map((r) => r.body as string);
     const u2 = (await db.query("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0].id;

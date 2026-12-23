@@ -148,7 +148,9 @@ export class AlertService {
     const coins = await this.coinsToWatch();
     if (!watched.length && !targets.length && !calls.length && !coins.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
-    const { prices, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address), ...coins.map((c) => c.token_address)])]);
+    const far = coins.filter((c) => splitKey(c.token_address)).map((c) => c.token_address);
+    const { prices: near, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address), ...coins.map((c) => c.token_address)])].filter((k) => !splitKey(k)));
+    const prices = { ...near, ...(await this.chainPrices(far)) };
     if (keys.length) await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
     const info = await this.latestInfo(keys);
     const now = this.now();
@@ -383,6 +385,17 @@ export class AlertService {
   }
 
   /** Coins waiting for their move: pinned coins for every follower who has not muted or removed them, and own coins. */
+  /** Prices for coins on other chains, kept as "base:0x…". A chain that doesn't answer is skipped until the next check. */
+  async chainPrices(keys: string[]): Promise<Record<string, string | null>> {
+    const by = new Map<string, string[]>(), out: Record<string, string | null> = {};
+    for (const k of new Set(keys)) { const s = splitKey(k); if (s) by.set(s.network, [...(by.get(s.network) ?? []), s.address]); }
+    await Promise.all([...by].map(async ([n, list]) => {
+      const r = await this.cg.tokenPrices(list, n).catch(() => null);
+      for (const a of list) out[`${n}:${a}`] = r?.prices[a] ?? null;
+    }));
+    return out;
+  }
+
   private async coinsToWatch() {
     const { rows } = await this.db.query<{ user_id: number; call_id: number | null; coin_id: number | null; token_address: string; symbol: string | null;
       base: string; move_pct: string; direction: string | null; caller: string | null; title: string | null }>(

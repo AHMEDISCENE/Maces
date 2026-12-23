@@ -13,13 +13,13 @@ const HASH = z.string().transform((a) => a.toLowerCase()).pipe(z.string().regex(
 const NET = z.enum(EVM_NETWORKS);
 const PER_MINUTE = 40;
 
-/** Coins, quotes and swaps on Ethereum, Base and BNB Chain. */
+/** Coins, quotes and swaps on Ethereum-style chains. */
 export async function registerEvmRoutes(app: FastifyInstance, ctx: { db: Db; sync: WalletSync; wallets: EvmWallets | null; swaps: EvmSwaps | null; requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null }) {
   const { db, sync, wallets, swaps } = ctx, asked = new Map<number, number[]>();
   function user(req: FastifyRequest, reply: FastifyReply, limited = true): number | null {
     const uid = ctx.requireUser(req, reply);
     if (uid == null) return null;
-    if (!wallets) { void reply.code(503).send({ error: "Ethereum, Base and BNB Chain are not set up on this server" }); return null; }
+    if (!wallets) { void reply.code(503).send({ error: "Ethereum-style chains are not set up on this server" }); return null; }
     if (!limited) return uid;
     const recent = (asked.get(uid) ?? []).filter((t) => t > Date.now() - 60_000);
     if (recent.length >= PER_MINUTE) { void reply.code(429).send({ error: "Too many requests, wait a few seconds" }); return null; }

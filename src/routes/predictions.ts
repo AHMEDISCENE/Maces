@@ -27,7 +27,7 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
   /** A row in a list: the question, and the one choice worth showing. */
   const row = (e: PolyEvent, counts: Record<string, number>, splits: Record<string, Split>) => {
     const c = lead(e), one = e.choices.length === 1;
-    return { event: e.id, market: c.id, a: c.a, b: c.b, title: one ? c.question : e.title, topic: e.topic, volume: e.volumeUsd, volume24h: e.volume24hUsd, ends: (e.exclusive ? e.ends : null) ?? c.ends ?? e.ends, starts: e.kickoff ?? null, league: e.league ?? null, choices: e.choices.length, label: c.a !== "Yes" ? c.a : one ? c.a : c.name ?? c.a, odds: c.odds, change24h: c.change24h, predicted: counts[e.id] ?? 0, split: splits[c.id] ?? null };
+    return { event: e.id, slug: e.slug, market: c.id, a: c.a, b: c.b, title: one ? c.question : e.title, topic: e.topic, volume: e.volumeUsd, volume24h: e.volume24hUsd, ends: (e.exclusive ? e.ends : null) ?? c.ends ?? e.ends, starts: e.kickoff ?? null, league: e.league ?? null, choices: e.choices.length, label: c.a !== "Yes" ? c.a : one ? c.a : c.name ?? c.a, odds: c.odds, change24h: c.change24h, predicted: counts[e.id] ?? 0, split: splits[c.id] ?? null };
   };
   const rows = async (uid: number, p: Predictions, list: PolyEvent[]) => { const [counts, splits] = await Promise.all([p.counts(uid), p.splits(uid, null, list.map((e) => lead(e).id))]); return fold(list, list.map((e) => row(e, counts, splits))); };
   /** The same question for another day goes under the first one, so a list isn't five Bitcoin prices in a row. */
@@ -70,6 +70,18 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
     if (!q.success) return bad(reply);
     const c = (await p.poly.event(q.data.id))?.choices.find((x) => x.id === q.data.market);
     return c ? { points: await p.poly.history(c, q.data.span) } : reply.code(404).send({ error: "Polymarket doesn't have that market any more" });
+  }));
+  app.get("/api/predictions/events/:id/watch", route(async (uid, p, req, reply) => {
+    const q = z.object({ id: MARKET, market: MARKET }).safeParse({ ...(req.params as object), ...(req.query as object) });
+    if (!q.success) return bad(reply);
+    const c = (await p.poly.event(q.data.id))?.choices.find((x) => x.id === q.data.market);
+    return c ? { question: c.question, watch: await p.watching(uid, c.id) } : reply.code(404).send({ error: "Polymarket doesn't have that market any more" });
+  }));
+  app.put("/api/predictions/events/:id/watch", route(async (uid, p, req, reply) => {
+    const q = z.object({ id: MARKET, market: MARKET, decided: z.boolean().optional(), moves: z.boolean().optional() }).strict().safeParse({ ...(req.body as object), ...(req.params as object) });
+    if (!q.success) return bad(reply);
+    const { id, market, ...patch } = q.data, watch = await p.watchMarket(uid, id, market, patch);
+    return watch ? { watch } : reply.code(404).send({ error: "Polymarket doesn't have that market any more" });
   }));
   app.get("/api/predictions/chat/:id", route(async (uid, p, req, reply) => {
     const id = ID.safeParse((req.params as { id?: string }).id);

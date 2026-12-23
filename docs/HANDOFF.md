@@ -51,6 +51,13 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Everything behaves like a coin (23 Dec, migration 054):
+  - Sign-in message for Ethereum wallets (`src/evm/siwe.ts`): the sentence may only hold plain URL characters. Phantom refuses anything else, so `plain()` cleans it and a test checks the whole message against the standard.
+  - `rowActs` and `actBar` in `app.js` give coins, perps and predictions the same actions in the same order: buy or trade, pin a call, alert, share or copy. Use them for anything new that is listed (NFTs too).
+  - Coins outside Solana: `chainPinForm` posts the message that is the call (shown in full first). Price alerts work there too: `coin_alerts.token_address` holds "base:0x…" (`splitKey`), priced by `AlertService.chainPrices`.
+  - Predictions: `GET/PUT /api/predictions/events/:id/watch` sets alerts without predicting. Pin call opens the Predict sheet, still the only way a prediction is made.
+  - Perps: Trade opens the same coin on Phoenix (`phxPerp`: same ticker, price within 3%). Maces places no orders on Hyperliquid itself.
+
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
 - Phase 6, prediction markets (migration 052). Server: `src/predictions/` (`polymarket.ts` is the free public API client, `match.ts` finds the market a message is about, `service.ts` keeps predictions, scores and alerts), routes in `src/routes/predictions.ts`, tests in `src/predictions.test.ts`. App: the "Prediction markets" block in `src/web/app.js` (`predCard`, `drawPredList`, `loadPredTable`, `openPred`, `openPredict`, `openPrediction`, `drawPredBoard`, `openPredSettings`). `PREDICTIONS=off` turns it off.
   - The owner's three rules: a prediction counts only when someone taps Predict; predictions have their own tab in Top callers, ranked against the odds; a prediction can't be deleted (there is no delete route), and a changed mind adds a second one.
@@ -69,7 +76,7 @@ Use a dedicated throwaway database, separate from development and production.
   - Read only. There is no order, key or signing code for Hyperliquid, and none may be added until signing, fees, margin and liquidation handling are checked and the owner approves. Phoenix stays for existing users.
   - Calls rank by price move, never by the leveraged result. A message counts by itself when it names a side, a coin, and leverage or a target.
   - The entry is the market price when the message is read. A named entry more than 0.3% away makes the call wait for that price, for up to a week.
-  - Network `hyperliquid` is perps (address = coin name). Network `hyperevm` is tokens on its chain: tracking only, no swaps, risk stays "Not checked" because no free checker covers it. One Settings switch, `hyperevm`, covers both.
+  - Network `hyperliquid` is perps (address = coin name). Network `hyperevm` is tokens on its chain: swaps through KyberSwap like the other EVM chains (23 Dec), but never copied (`canTrade` is false), and risk stays "Not checked" because no free checker covers it. One Settings switch, `hyperevm`, covers both.
   - Shared positions never show dollars or the address. A wallet address goes to Hyperliquid only after its owner opens their positions.
 - Phase 4, copy a caller (migration 050). Server: `src/copy/service.ts`, routes in `src/routes/copy.ts`, tests in `src/copy.test.ts`. App: the "Copy a caller" block in `src/web/app.js` (`openCaller`, `openCopySettings`, `openCopyLimits`, `openOffer`, `openSale`, `openCopying`). Links `/?copy=<id>` and `/?sale=<id>` open an offer or a sale.
   - Only Practice and Review & sign exist. Automatic copying is a later phase the owner must approve first. Maces never signs and never holds a key.

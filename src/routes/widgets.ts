@@ -84,8 +84,10 @@ async function social(s:Selection, ctx:Services,history:PnlHistory|null,override
   }
   const top=targets;
   const tokens=[...new Set([...groups.flatMap(g=>unpriced(g.rows)),...top.map(t=>t.address)])];
-  const prices=tokens.length?await ctx.calls?.currentPrices(tokens).catch(()=>null):null;
-  const visible=[...new Set([...top.map(t=>t.address)])];
+  const near=tokens.filter(a=>!splitKey(a)), far=tokens.filter(a=>splitKey(a));
+  const prices=near.length?await ctx.calls?.currentPrices(near).catch(()=>null)??new Map<string,string|null>():tokens.length?new Map<string,string|null>():null;
+  if(far.length&&ctx.alerts)for(const [k,v] of Object.entries(await ctx.alerts.chainPrices(far)))prices?.set(k,v);
+  const visible=[...new Set([...top.map(t=>t.address)])].filter(a=>!splitKey(a));
   const logos=visible.length?await ctx.market?.watch(visible,true).catch(()=>[]):[];
   const logo=(a:string)=>logos?.find(x=>x.address===a)?.imageUrl||"";
   const alerts=top.map(t=>({...t,symbol:cleanTokenText(t.symbol,10)||"?",price:formatted(prices?.get(t.address)??null),image:logo(t.address)}));

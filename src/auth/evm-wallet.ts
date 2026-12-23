@@ -24,7 +24,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     const r = rows[0], name = (r?.name ?? "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 40), a = r?.address;
     return [name, a ? `${a.slice(0, 4)}...${a.slice(-4)}` : ""].filter(Boolean).join(", ") || "your account";
   };
-  const off = (reply: FastifyReply) => reply.code(503).send({ error: "Ethereum, Base and BNB Chain wallets are not set up on this server" });
+  const off = (reply: FastifyReply) => reply.code(503).send({ error: "Ethereum-style chains wallets are not set up on this server" });
 
   app.post("/api/auth/evm/link", async (req, reply) => {
     if (!ctx.on) return off(reply);

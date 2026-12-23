@@ -220,6 +220,16 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await req("Tobi", "GET", `/${id}`)).json()).toMatchObject({ prediction: { right: true, result: 1, best: 0.71 }, split: { people: 2, right: 1, typical: expect.closeTo(0.34) } });
     expect((await req("Ada", "PUT", `/${id}/watch`, { moves: true })).statusCode).toBe(409);
   });
+  it("alerts on a market you never predicted on, and never makes a prediction by it", async () => {
+    const at = `/events/${event.id}/watch`, id = event.choices ? event.choices[0].id : market.id;
+    expect((await req("Ada", "PUT", at, { market: String(id), moves: true, decided: true })).json().watch).toEqual({ decided: true, moves: true });
+    expect((await req("Ada", "GET", `${at}?market=${id}`)).json().watch).toEqual({ decided: true, moves: true });
+    expect((await req("Tobi", "GET", `${at}?market=${id}`)).json().watch).toEqual({ decided: false, moves: false });
+    expect((await req("Ada", "PUT", at, { market: "999", moves: true })).statusCode).toBe(404);
+    mids[token()] = 0.71; market.oneDayPriceChange = 0.37; await later();
+    expect(told).toEqual([{ u: uid.Ada, body: expect.stringMatching(/Yes is at 71%/) }]);
+    expect((await req("Ada", "GET", `/events/${event.id}?chat=${chat}`)).json().said).toEqual([]);
+  });
   it("counts a 50/50 split as neither right nor wrong", async () => {
     const { id } = (await predict("Ada")).json(); Object.assign(market, { closed: true, outcomePrices: '["0.5","0.5"]', umaResolutionStatus: "resolved" }); await later();
     expect(told[0]!.body).toMatch(/No clear answer.*neither right nor wrong/);

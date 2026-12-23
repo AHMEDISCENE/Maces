@@ -909,6 +909,13 @@ const manyChains=()=>mc.on&&mc.enabled.length>1;
 // Where Maces can swap: Solana always, the other chains when the server has them on.
 const canSwapOn=x=>!evmNet(x)||(EVM_CHAINS.includes(x.network)&&!!S.me?.evmSwaps);
 const buyCoin=x=>openMarket(null,x.address,"swap",{network:x.network});
+// "base:0x…" back into a coin. Solana addresses come as they are.
+const coinOf=k=>{const m=/^(ethereum|base|bsc|hyperevm):(0x[0-9a-f]{40})$/.exec(k||"");return m?{network:m[1],address:m[2]}:{address:k}};
+const openCoin=k=>{const c=coinOf(k);openMarket(null,c.address,null,{network:c.network})};
+/** What you can do with anything Maces lists, always in this order: buy or trade it, pin a call, set an alert, share or copy it.
+ *  `items`: [icon, label, action, label for screen readers]. The first is the main one. */
+const rowActs=(...items)=>el("span",{class:"ex-acts"},...items.filter(Boolean).map(([ic,t,fn,say],i)=>i||t==="Pin"?el("button",{type:"button",class:"nt-tool","aria-label":say,title:say,onclick:fn},icon(ic,15)):el("button",{type:"button",class:"btn small primary ex-buy","aria-label":say,onclick:fn},icon(ic,14),t)));
+const actBar=(...items)=>{const k=items.filter(Boolean);return el("div",{class:"mk-btns act-bar"+(k.length>3?" four":k.length===3?" three":" two")},...k.map(([ic,t,fn,main])=>el("button",{type:"button",class:"mk-btn"+(main?" swap":""),onclick:fn},icon(ic,16),t)))};
 function chainLogo(n){
   const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":netName(n),role:"img"});
   const hyper=[["#0f3b35","M5 0H15Q20 0 20 5V15Q20 20 15 20H5Q0 20 0 15V5Q0 0 5 0Z"],["#97fce4","M3 10c0-3 1.3-5 3.2-5 2.300 0 2.200 3 3.800 3s1.500-3 3.800-3C15.700 5 17 7 17 10s-1.300 5-3.200 5c-2.300 0-2.200-3-3.800-3s-1.500 3-3.800 3C4.300 15 3 13 3 10Z"]];
@@ -4652,19 +4659,29 @@ function hlRow(c) {
 
 // 1. Perps in Market.
 async function perpMarkets(fresh) {
-  if (fresh || !HL.markets || Date.now() - HL.at > 60_000) { HL.markets = (await api("GET", "/api/hl/markets")).markets; HL.at = Date.now(); }
+  if (fresh || !HL.markets || Date.now() - HL.at > 60_000) { const [r] = await Promise.all([api("GET", "/api/hl/markets"), S.phxM ? null : phxMarkets()]); HL.markets = r.markets; HL.at = Date.now(); }
   return HL.markets;
 }
 const HL_TABS = { volume: ["Volume", (a, b) => b.volumeUsd - a.volumeUsd], chats: ["Your chats", (a, b) => b.calls - a.calls || b.volumeUsd - a.volumeUsd], up: ["Gainers", (a, b) => (b.change24hPct ?? -1e9) - (a.change24hPct ?? -1e9)],
   down: ["Losers", (a, b) => (a.change24hPct ?? 1e9) - (b.change24hPct ?? 1e9)], funding: ["Funding", (a, b) => Math.abs(b.funding) - Math.abs(a.funding)] };
 // Hyperliquid's own pictures. kPEPE is a thousand PEPE, so it wears the same one.
 const perpPic = (coin) => `https://app.hyperliquid.xyz/coins/${encodeURIComponent(coin.replace(/^k(?=[A-Z])/, ""))}.svg`;
-const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, perpIcon(m.coin),
+const perpItem = (m) => el("div", { class: "x-item" }, el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, perpIcon(m.coin),
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
-  el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })));
-const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => m.coin.toUpperCase() === k || m.coin.toUpperCase() === "K" + k).map(perpItem) : []; };
+  el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` }))),
+  perpActs(m));
+const perpActs = (m) => (S.me?.judge ? "" : rowActs(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage on Phoenix`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`]));
+/** Maces can't place orders on Hyperliquid. When Phoenix, which it does trade on, has the same coin at the same price, that is what Trade opens. */
+const phxPerp = (m) => { const x = (S.phxM || []).find((k) => k.assetClass === "crypto" && k.symbol === m.coin); return x && Math.abs(num(x.price) / m.price - 1) < .03 ? x : null; };
+function openPerpTrade(m, back) {
+  const body = cpCard(`Trade ${m.coin}`, "On Phoenix, Solana", "Maces shows Hyperliquid’s prices, and opens the trade on Phoenix, a Solana exchange for the same coin. Prices, funding and the highest leverage can differ a little between the two.\nIt uses USDC from your Solana wallet.");
+  headCoin(body, phxIcon(phxPerp(m) || { symbol: m.coin })); const f = phxForm(m.coin, ovAll() ? null : S.convos.find((c) => c.id === S.convoId), null); f.form.hidden = false; f.form.classList.add("ps-solo");
+  body.append(f.form, back ? cpFoot(cpBtn("Back", back)) : "");
+}
+const sharePerp = (m, back) => sharePost(`${m.coin} perp`, `${m.coin} perp on Hyperliquid\n${px5(m.price)}${m.change24hPct == null ? "" : `, ${signedPct(m.change24hPct)} in 24h`}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(m.coin)}`, back);
+const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => [k, "K" + k].includes(m.coin.toUpperCase()) || (k.length > 2 && m.coin.toUpperCase().startsWith(k))).sort((a, b) => (b.coin.toUpperCase() === k) - (a.coin.toUpperCase() === k) || b.volumeUsd - a.volumeUsd).slice(0, 3).map(perpItem) : []; };
 const perpTabs = (redraw) => el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; redraw(); } }, label)));
-const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces shows prices and tracks calls here. It can't trade on Hyperliquid."));
+const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces can't place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can."));
 const NO_PERP_CALLS = "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself.";
 // The full-width table, for Market with Compact off.
 async function loadPerpTable() {
@@ -4678,7 +4695,7 @@ async function loadPerpTable() {
   const row = (m) => el("tr", {}, el("td", { class: "tm-lead" }, el("button", { type: "button", class: "tm-tok", onclick: () => openPerp(m.coin) }, perpIcon(m.coin), el("span", { class: "tm-tok-t" }, el("b", { text: m.coin }), el("span", { class: "muted small", text: `up to ${m.maxLeverage}×` })))),
     el("td", {}, el("b", { text: px5(m.price) })), el("td", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "—" : signedPct(m.change24hPct) }), el("td", { text: hlRate(m.funding) }), el("td", { text: money(m.openInterestUsd) }), el("td", { text: money(m.volumeUsd) }),
     el("td", { class: m.calls ? "" : "muted", text: m.calls ? nOf(m.calls, "call") : "None yet" }),
-    el("td", {}, el("span", { class: "p6-two" }, S.me?.judge ? "" : el("button", { type: "button", class: "btn small", onclick: () => openPinPerp({ coin: m.coin, chat: ovAll() ? null : S.convoId }) }, "Pin call"), el("button", { type: "button", class: "btn small", onclick: () => openPerp(m.coin) }, "View"))));
+    el("td", {}, el("span", { class: "p6-two" }, S.me?.judge ? "" : perpActs(m))));
   const draw = () => {
     if (!ok()) return;
     const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0;
@@ -4709,10 +4726,10 @@ async function drawPerpList(pane) {
 
 // 2. One perp: price, chart with this chat's calls on it, funding.
 async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
-  const body = cpCard(`${coin} perp`, "Hyperliquid", "The dashed lines are where calls in your chat came in.\nFunding is paid every hour on the whole position, so leverage makes it cost more of the money you put in.\nMaces shows and tracks this market. It can't trade on it.");
+  const body = cpCard(`${coin} perp`, "Hyperliquid", "The dashed lines are where calls in your chat came in.\nFunding is paid every hour on the whole position, so leverage makes it cost more of the money you put in.\nMaces can’t place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   const load = async () => {
-    let d; try { d = await api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}${chat ? "&chat=" + chat : ""}`); } catch (e) { if (body.isConnected) hlFail(body, e, () => openPerp(coin, chat)); return; }
+    let d; try { [d] = await Promise.all([api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}${chat ? "&chat=" + chat : ""}`), S.phxM ? null : phxMarkets()]); } catch (e) { if (body.isConnected) hlFail(body, e, () => openPerp(coin, chat)); return; }
     if (!body.isConnected) return;
     const m = d.market, lev = Math.min(5, m.maxLeverage), day = m.funding * lev * 24 * 100, plot = el("div", { class: "p5-chart" });
     cpHead(body, `${coin} perp`, `Hyperliquid · up to ${m.maxLeverage}×`); headCoin(body, perpIcon(coin, 32));
@@ -4722,7 +4739,7 @@ async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
         cpRow("Open interest", "Money in open trades", money(m.openInterestUsd)), cpRow("24h volume", null, money(m.volumeUsd))),
       d.calls.length ? cpBox(...d.calls.slice(0, 8).map((c) => el("button", { type: "button", class: "so-row", onclick: () => openPerpCall(c.id) }, avatar(c.caller, "sm"), el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `${sideWord(c.side)}${c.leverage ? " " + x5(c.leverage) : ""} · ${c.endedAt ? hlEnd[c.endedBy].toLowerCase() : ago(c.at)}` })),
         el("span", { class: "so-n" + pctCls(c.movePct), text: c.entry == null ? "Waiting" : signedPct(c.movePct) })))) : "",
-      S.me?.judge ? "" : cpFoot(cpBtn("Pin a call", () => openPinPerp({ coin, chat }), true), cpBtn(d.alerts.length ? `Alerts (${d.alerts.length})` : "Set alert", () => openPerpAlerts(m, d.alerts, chat))));
+      S.me?.judge ? "" : actBar(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m, () => openPerp(coin, chat)), true], ["pin", "Pin call", () => openPinPerp({ coin, chat }), !phxPerp(m)], ["bell", d.alerts.length ? `Alerts (${d.alerts.length})` : "Price alert", () => openPerpAlerts(m, d.alerts, chat)], ["share", "Share", () => sharePerp(m, () => openPerp(coin, chat))]));
     hlChart(plot, d.chart, m, d.calls.filter((c) => !c.endedAt && c.entry));
   };
   await load();
@@ -4766,8 +4783,9 @@ function hlInput(t, value, placeholder, fn) {
   i.addEventListener("input", () => { const raw = i.value.replace(/[$,×x\s]/gi, ""), v = Number(raw), ok = !raw || (Number.isFinite(v) && v > 0); i.toggleAttribute("aria-invalid", !ok); fn(raw && ok ? v : null, ok); });
   return i;
 }
-function openPerpAlerts(m, alerts, chat) {
+async function openPerpAlerts(m, alerts, chat) {
   let at = null; const body = cpCard(`${m.coin} alerts`, `${px5(m.price)} now`, "One message when the price gets there, then the alert is gone. Prices are checked once a minute."), err = el("p", { class: "err small", role: "alert" });
+  if (!alerts) { try { alerts = (await api("GET", `/api/hl/markets/${m.coin}?frame=1h`)).alerts; } catch (e) { return hlFail(body, e, () => openPerpAlerts(m, null, chat)); } if (!body.isConnected) return; }
   const list = el("div"), draw = () => list.replaceChildren(alerts.length ? cpBox(...alerts.map((a) => cpRow(`${a.direction === "above" ? "Above" : "Below"} ${px5(a.target)}`, null, el("button", { type: "button", class: "x-close", "aria-label": `Remove the alert at ${px5(a.target)}`, onclick: async () => {
     try { await api("DELETE", `/api/hl/alerts/${a.id}`); alerts = alerts.filter((x) => x !== a); draw(); } catch (e) { toast(errText(e)); } } }, icon("x", 16))))) : "");
   const inp = hlInput("Alert price", null, px5(m.price).replace("$", ""), (v) => { at = v; });
@@ -4935,9 +4953,21 @@ const pmMeta = (m, under) => [(m.league || PM_TOPICS[m.topic]) === under ? "" : 
 const pmLabel = (m) => m.result === .5 ? "No clear answer" : m.result != null ? "Decided" : m.label ?? m.a;
 const pmFig = (m) => m.result != null ? (m.result === .5 ? "50/50" : pmShort(m.result ? m.a : m.b, 12)) : odd(m.odds);
 const pmGo = (m) => openPred(m.event, { market: m.choices ? null : m.market });
-const predItem = (m, under) => el("button", { type: "button", class: "p6-row", "aria-label": `${m.title} ${pmLabel(m)} ${pmFig(m)}`, onclick: () => pmGo(m) },
+const predItem = (m, under) => el("div", { class: "x-item" }, el("button", { type: "button", class: "p6-row", "aria-label": `${m.title} ${pmLabel(m)} ${pmFig(m)}`, onclick: () => pmGo(m) },
   el("span", {}, el("b", { text: m.title }), el("small", { text: pmMeta(m, under) }), m.predicted ? el("small", { class: "p5-said", text: `${nOf(m.predicted, "prediction")} in your chats` }) : ""),
-  el("span", {}, el("b", { text: pmFig(m) }), el("small", { text: pmShort(pmLabel(m), 26) }), m.change24h == null || m.result != null ? "" : el("small", { class: "p6-ch", text: `${points(m.change24h)} 24h` })));
+  el("span", {}, el("b", { text: pmFig(m) }), el("small", { text: pmShort(pmLabel(m), 26) }), m.change24h == null || m.result != null ? "" : el("small", { class: "p6-ch", text: `${points(m.change24h)} 24h` }))), predActs(m));
+/** The same actions as a coin. With several choices they are about the one shown, and each card names it. */
+const predActs = (m, tools) => { const t = { event: m.event, market: m.market }; return S.me?.judge || m.result != null || !m.market ? "" : rowActs(!tools && ptState() !== "none" && ["swap", m.choices > 1 ? "Buy" : `Buy ${pmShort(m.a, 12)}`, () => (m.choices > 1 ? pmGo(m) : ptGo({ ...t, side: "a" })), m.choices > 1 ? "See the choices to buy" : `Buy ${m.a}`],
+  ["pin", "Pin", () => openPredict({ ...t, side: "a" }), "Pin your prediction"], ["bell", "Alert", () => openPredAlert(t), "Set an alert"], ["share", "Share", () => sharePost(m.title, `${m.title}\n${m.choices > 1 && m.label ? m.label + " " : m.a + " "}${odd(m.odds)} on Polymarket\n${pmLinkOf(m)}`), "Share in a chat"]); };
+const pmLinkOf = (m) => (m.slug ? "https://polymarket.com/event/" + m.slug : "https://polymarket.com");
+/** Alerts on a market, whether or not you predicted anything. */
+async function openPredAlert({ event, market }, back) {
+  const body = cpCard("Alerts", "Polymarket", "Sent to your own chat, never to a group. A big move means 10 points or more in a day."); body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let w; try { w = await api("GET", `/api/predictions/events/${event}/watch?market=${market}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPredAlert({ event, market }, back)); }
+  if (!body.isConnected) return;
+  const flip = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", `/api/predictions/events/${event}/watch`, { market, [k]: on }); toast(on ? "Alert set" : "Alert off"); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
+  body.replaceChildren(el("p", { class: "p6-q", text: w.question }), cpBox(cpSwitch("When the odds move a lot", "10 points or more in a day", w.watch.moves, flip("moves")), cpSwitch("When it’s decided", null, w.watch.decided, flip("decided"))), cpFoot(cpBtn(back ? "Back" : "Done", back || closeBig, true)));
+}
 /** When a match starts, or how long is left. */
 function pmWhen(m) {
   const d = new Date(m.starts || m.ends || NaN), left = d - Date.now(); if (isNaN(d)) return "no end date";
@@ -4997,13 +5027,13 @@ async function loadPredTable() {
     return el("tr", { class: sub ? "sub" : null }, el("td", { class: "p6-tq" }, el("button", { type: "button", class: "tm-tok", onclick: () => pmGo(m) }, el("b", { text: m.title })), el("div", { class: "muted small", text: [m.league || PM_TOPICS[m.topic], m.choices > 1 ? `${m.choices} choices` : ""].filter(Boolean).join(" · ") })),
       el("td", {}, el("b", { class: "p6-od", text: pmFig(m) }), el("div", { class: "muted small", text: pmShort(pmLabel(m)) })), el("td", { text: m.change24h == null ? "—" : points(m.change24h) }), spark, el("td", { text: money(m.volume) }), el("td", { text: pmWhen(m).replace(/^ends (?!within)/, "") }),
       el("td", { class: "p6-tg" }, s ? [el("div", { class: "small", text: `${Math.round(share[0] * 100)}% ${pmShort(m.choices > 1 ? `${share[1]} on ${m.label}` : share[1], 26)} · ${s.people} ${s.people === 1 ? "person" : "people"}` }), pmBar(share[0], share[1], "the rest")] : el("span", { class: "muted small", text: m.predicted ? nOf(m.predicted, "prediction") : "Nobody yet" })),
-      el("td", {}, one && !judge ? el("span", { class: "p6-two" }, ...["a", "b"].map((k) => ptState() !== "none" ? ptBuyBtn({ event: m.event, market: m.market }, k, pmShort(m[k], 12), k === "a" ? m.odds : 1 - m.odds, "small") : el("button", { type: "button", class: "btn small", onclick: () => openPredict({ event: m.event, market: m.market, side: k }) }, `Predict ${pmShort(m[k], 12)}`))) : el("button", { type: "button", class: "btn small", onclick: () => pmGo(m) }, m.choices > 1 ? "See choices" : "View")));
+      el("td", {}, one && !judge ? el("span", { class: "p6-two" }, ...["a", "b"].map((k) => ptState() !== "none" ? ptBuyBtn({ event: m.event, market: m.market }, k, pmShort(m[k], 12), k === "a" ? m.odds : 1 - m.odds, "small") : el("button", { type: "button", class: "btn small", onclick: () => openPredict({ event: m.event, market: m.market, side: k }) }, `Predict ${pmShort(m[k], 12)}`))) : el("button", { type: "button", class: "btn small", onclick: () => pmGo(m) }, m.choices > 1 ? "See choices" : "View")), el("td", { class: "p6-acts" }, predActs(m, true)));
   };
   const draw = () => {
     if (!ok()) return;
     const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0, all = predGroups(rows, regroup, TERM.q), entries = all.slice(0, EXP.shown), shown = entries.filter((x) => x.m && !x.like).map((x) => x.m);
     if (narrowTerm.matches && rows.length) { T.wrap.replaceChildren(el("div", { class: "tm-scroll tm-list p6-list" }, ...predListOf(rows, regroup, draw, TERM.q))); T.wrap.firstChild.scrollTop = top; return; }
-    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("When"), th("Your chats", 1), th(""))), el("tbody", {}, ...entries.map((x) => x.head ? el("tr", { class: "p6-tsec" }, el("th", { colspan: "8", scope: "colgroup" }, el("div", { class: "p6-sec" }, ...pmHead(x)))) : x.like ? el("tr", { class: "p6-tlike" }, el("td", { colspan: "8" }, pmMore(x, draw))) : row(x.m, x.sub)))), moreRows(all.length, draw)) : el("p", { class: "muted tm-empty", text: TERM.q ? termNone() : predEmpty() }));
+    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("When"), th("Your chats", 1), th(""), th(""))), el("tbody", {}, ...entries.map((x) => x.head ? el("tr", { class: "p6-tsec" }, el("th", { colspan: "9", scope: "colgroup" }, el("div", { class: "p6-sec" }, ...pmHead(x)))) : x.like ? el("tr", { class: "p6-tlike" }, el("td", { colspan: "9" }, pmMore(x, draw))) : row(x.m, x.sub)))), moreRows(all.length, draw)) : el("p", { class: "muted tm-empty", text: TERM.q ? termNone() : predEmpty() }));
     const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
     const need = PM.tab === "mine" && !TERM.q ? [] : shown.map((m) => m.market).filter((m) => !PM.sparks[m]);
     for (let i = 0; i < need.length; i += 20) { const part = need.slice(i, i + 20); api("GET", "/api/predictions/sparks?m=" + part.join(",")).then((r) => { Object.assign(PM.sparks, r.sparks); if (ok()) for (const td of T.wrap.querySelectorAll(".p6-sp")) if (part.includes(td.dataset.m)) pmSpark(td, PM.sparks[td.dataset.m]); }).catch(() => {}); }
@@ -5048,8 +5078,9 @@ function predOne(body, e, c, said, chat, sub) {
     open ? "" : pmState[c.status] ? cpNote(`${pmState[c.status][0]}. ${pmState[c.status][1]}`) : "",
     cpSeg("Chart range", [["24h", "24h"], ["7d", "7d"], ["30d", "30d"], ["all", "All"]], PM.span, (v) => { PM.span = v; load(); }), plot,
     c.split ? pmGroup(c.split, c.a, c.b, !chat) : "", list, cpBox(pmTraded(c.volumeUsd), cpRow(open ? "Ends" : "Ended", null, pmDay(c.ends)), ...pmRules(c.rules)),
-    open && !S.me?.judge && c.tradable && ptState() !== "none" ? el("div", { class: "pt-foot" }, ptPair({ event: e.id, market: c.id, chat }, c.a, c.b, c.odds, true), el("button", { type: "button", class: "link small pt-free", text: "Or predict for free, for your record", onclick: () => openPredict({ event: e.id, market: c.id, side: "a", chat }) })) : open && !S.me?.judge ? cpFoot(...["a", "b"].map((s) => cpBtn(`Predict ${pmShort(c[s], 16)}`, () => openPredict({ event: e.id, market: c.id, side: s, chat }), s === "a"))) : "",
-    pmLinks(pmOut(url), S.me?.judge ? "" : pmLink("Share", () => sharePost(c.question, pmText(c, url), () => openPred(e.id, { chat, market: c.id })))));
+    open && !S.me?.judge ? el("div", { class: "pt-foot" }, c.tradable && ptState() !== "none" ? ptPair({ event: e.id, market: c.id, chat }, c.a, c.b, c.odds, true) : "",
+      actBar(["pin", "Pin call", () => openPredict({ event: e.id, market: c.id, side: "a", chat }), !c.tradable || ptState() === "none"], ["bell", "Alert", () => openPredAlert({ event: e.id, market: c.id }, () => openPred(e.id, { chat, market: c.id }))], ["share", "Share", () => sharePost(c.question, pmText(c, url), () => openPred(e.id, { chat, market: c.id }))])) : "",
+    pmLinks(pmOut(url), open || S.me?.judge ? "" : pmLink("Share", () => sharePost(c.question, pmText(c, url), () => openPred(e.id, { chat, market: c.id })))));
   load();
 }
 function predChoices(body, e, chat, sub) {
@@ -5060,7 +5091,7 @@ function predChoices(body, e, chat, sub) {
     el("span", {}, el("b", { text: pmFig(c) }), el("small", { class: "p6-ch", text: c.result != null ? "Decided" : c.status !== "open" ? "Being checked" : c.change24h == null ? "" : `${points(c.change24h)} 24h` })))));
     more.hidden = shown >= all.length; more.textContent = shown >= real.length && rest.length ? `Show ${Math.min(10, all.length - shown)} that are nearly decided` : `Show ${Math.min(10, all.length - shown)} more`; };
   draw();
-  body.replaceChildren(cpNote("Each one is its own Yes or No. Tap one to see its chart or predict."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
+  body.replaceChildren(cpNote("Each one is its own Yes or No. Tap one to buy it, pin a call or set an alert."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
     cpFoot(el("a", { class: "btn primary", href: e.url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13)), S.me?.judge ? "" : cpBtn("Share", () => sharePost(e.title, `${e.title}\n${all.slice(0, 3).map((c) => `${c.name || c.a} ${odd(c.odds)}`).join(", ")} on Polymarket\n${e.url}`, () => openPred(e.id, { chat })))));
 }
 
@@ -5692,8 +5723,8 @@ function renderPriceAlerts(big) {
         onTimeout: () => (x.kind === "pin" ? api("PUT", `/api/coin-alerts/pins/${x.callId}`, { removed: true }) : api("DELETE", `/api/coin-alerts/${x.id}`)).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
     } }, icon("x", 16));
     list.append(el("li", { class: "al-row" + (x.firedAt ? " fired" : "") + (x.muted ? " muted" : "") },
-      el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openMarket(null, x.tokenAddress) },
-        tokenIcon({ symbol: x.symbol, address: x.tokenAddress }, 32), el("b", { text: x.symbol || short(x.tokenAddress) }), el("span", { class: "muted small", text: who })),
+      el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openCoin(x.tokenAddress) },
+        tokenIcon({ symbol: x.symbol, ...coinOf(x.tokenAddress) }, 32), el("b", { text: x.symbol || short(coinOf(x.tokenAddress).address) }), el("span", { class: "muted small", text: who })),
       el("div", { class: "al-move" },
         el("span", { class: "al-ch" }, ch != null ? pctEl(x.changePct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: x.kind === "pin" ? " since pin" : " since added" })),
         el("span", { class: "al-track", role: "img", "aria-label": ch != null ? `${Math.round(prog)}% of the way to the alert` : "No price yet" }, el("i", { style: `width:${prog}%` })),
@@ -6403,11 +6434,9 @@ function drawTerm() {
       el("td", { class: "tm-num muted" }, x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—"),
       el("td", {}, tag),
       el("td", { class: "tm-acts" }, el("div", { class: "tm-acts-in" },
-        ...(evmNet(x) ? [canSwapOn(x) ? el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => buyCoin(x) }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })) : "",
-          el("button", { type: "button", class: canSwapOn(x) ? "nt-tool" : "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", canSwapOn(x) ? 15 : 13), canSwapOn(x) ? "" : el("span", { class: "tm-buy-t", text: "Share" }))] : [
-        el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
-        el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
-        el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15))]),
+        el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => buyCoin(x) }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
+        el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin", { network: x.network }) }, icon("pin", 15)),
+        el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert", { network: x.network }) }, icon("bell", 15)),
         el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: copyContract(x.address) }, icon("copy", 15)))));
   }));
   const table = el("table", { class: "tm-table" + (EXP.tab === "chats" ? " tm-chats" : "") },
@@ -6435,12 +6464,10 @@ function termSheet(x) {
   const sheet = el("div", { class: "tm-sheet", role: "dialog", "aria-modal": "true", "aria-label": `${sym} actions` },
     el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.chats ? chatTalk(x) + " · " + chatRank(x) : x.name || "" })),
       el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
-    evmNet(x) && canSwapOn(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); buyCoin(x); } }, icon("swap", 16), `Buy ${sym}`)
-      : evmNet(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); shareCoin(x); } }, icon("share", 16), `Share ${sym} in chat`)
-      : el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
+    el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); buyCoin(x); } }, icon("swap", 16), `Buy ${sym}`),
     el("div", { class: "tm-sheet-grid" },
       act("chart", "Open", () => openMarket(null, x.address, null, { explore: true, network: x.network })),
-      ...(evmNet(x) ? (canSwapOn(x) ? [act("share", "Share", () => shareCoin(x))] : []) : [act("pin", "Pin call", () => openMarket(null, x.address, "pin")), act("bell", "Alert", () => openMarket(null, x.address, "alert"))]),
+      act("pin", "Pin call", () => openMarket(null, x.address, "pin", { network: x.network })), act("bell", "Alert", () => openMarket(null, x.address, "alert", { network: x.network })),
       act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
       act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(coinKey(x)); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
       act(picked ? "x" : "plus", picked ? "Uncompare" : "Compare", () => {
@@ -6792,11 +6819,9 @@ async function openMarket(query, address, focus, { explore = false, network = nu
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
           el("span", { class: "ex-acts" },
-            ...(evmNet(x) ? [canSwapOn(x) ? el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy") : "",
-              el("button", { type: "button", class: canSwapOn(x) ? "nt-tool" : "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", 15), canSwapOn(x) ? "" : "Share")] : [
             el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
-            el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15))]),
+            el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
       }), moreRows(visible.length, drawRows), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
     };
@@ -7198,6 +7223,53 @@ function addSellPreview(risk, tk) {
   risk.append(el("div", {}, simulate, evidenceDot("Simulate sale", "Uses the displayed wallet’s public address with Jupiter and Solana. Tests up to about $0.10 of available tokens. No signature, trade or fee.")), report);
 }
 
+function coinAlertForm(tk) {
+  // Price alerts: add this coin to your list with a move trigger (pinned coins are on it already).
+  const inList = [...(S.coins?.pins || []), ...(S.coins?.own || [])].find((x) => x.tokenAddress === coinKey(tk));
+  let movePick = Number(inList?.movePct) || S.coins?.defaultMovePct || 10;
+  const steps = el("div", { class: "al-steps", role: "radiogroup", "aria-label": "Alert when it moves" }, ...MOVE_STEPS.map((v) =>
+    el("button", { type: "button", role: "radio", class: "mk-chip al-step" + (v === movePick ? " on" : ""), "aria-checked": String(v === movePick), onclick: (ev) => {
+      movePick = v; steps.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === ev.currentTarget); b.setAttribute("aria-checked", String(b === ev.currentTarget)); }); syncAl();
+    } }, `${v}%`)));
+  const alPreview = el("p", { class: "al-preview" });
+  const syncAl = () => {
+    const p = num(inList?.baseUsd) || num(tk.priceUsd);
+    alPreview.textContent = p ? `Maces messages your WhatsApp if ${tk.symbol || "it"} goes above ${price(String(p * (1 + movePick / 100)))} or below ${price(String(p * (1 - movePick / 100)))}.` : "Maces messages your WhatsApp when it moves this much.";
+  };
+  const saveAl = el("button", { class: "btn primary", text: inList ? "Update alert" : "Add coin", onclick: async () => {
+    saveAl.disabled = true;
+    try {
+      if (inList?.callId) await api("PUT", `/api/coin-alerts/pins/${inList.callId}`, { movePct: movePick });
+      else await api("POST", "/api/coin-alerts", { tokenAddress: tk.address, ...(evmNet(tk) ? { network: tk.network } : {}), movePct: movePick });
+      toast(`${tk.symbol || "Coin"} added to price alerts at ±${movePick}%`); closeDrawer(); loadPriceAlerts();
+    } catch (e) { toast(errText(e)); saveAl.disabled = false; }
+  } });
+  syncAl();
+  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: inList ? `${tk.symbol || "This coin"} is in your price alerts` : `Add ${tk.symbol || "this coin"} to price alerts` }),
+    el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
+    steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
+    el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + (evmNet(tk) ? " Up to 10 coins." : " Coins pinned in your chats join your list on their own and don't count toward your 10.") }));
+  return { form: alertForm, steps };
+}
+/** Pin a call on a coin outside Solana. The message with its contract is the call, so the whole message is shown before it goes. */
+function chainPinForm(tk, chat, after) {
+  const n = tk.network, sym = String(tk.symbol || "").replace(/[^\w$-]/g, "").slice(0, 16), chats = S.convos.filter((c) => c.kind !== "channel" && !c.archived);
+  let to = chats.some((c) => c.id === chat?.id) ? chat.id : chats[0]?.id;
+  const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", "aria-label": "Note" }), who = el("b"), msg = el("p"), err = el("p", { class: "err small", role: "alert" });
+  const text = () => `Calling ${sym || "a coin"} on ${networks[n]}\n${networks[n]} ${tk.address}${note.value.trim() ? "\n" + note.value.trim() : ""}`, title = () => chats.find((c) => c.id === to)?.title || "your chat";
+  const draw = () => { who.textContent = `Everyone in ${title()} will see this`; msg.textContent = text(); };
+  const go = el("button", { type: "button", class: "btn primary", disabled: !to, onclick: async () => {
+    go.disabled = true; err.textContent = "";
+    try { await api("POST", `/api/conversations/${to}/messages`, { body: text() }); toast(`Call posted to ${title()}`); if (to === S.convoId) { loadMessages(); setTimeout(() => loadNetworkCalls(S.convoId), 2500); } note.value = ""; draw(); after(); }
+    catch (e) { err.textContent = errText(e); } go.disabled = false;
+  } }, "Post now");
+  note.addEventListener("input", draw); if (to) draw();
+  const pick = chats.length > 1 ? el("select", { class: "field", "aria-label": "Chat", onchange: (ev) => { to = Number(ev.target.value); draw(); } }, ...chats.map((c) => el("option", { value: String(c.id), text: c.title || "Chat", selected: c.id === to }))) : "";
+  const form = el("section", { class: "mk-form cp-pin", hidden: true }, el("h3", {}, `Pin a call on ${tk.symbol || "this token"}`, infoDot("Pin a call", `On ${networks[n]} the message itself is the call. It counts in Top callers from the first price after you post it, and it always counts as a call to buy.`)),
+    to ? el("div", { class: "cp-pin-in" }, pick, note, el("div", { class: "so-post" }, who, msg), err, go) : el("p", { class: "muted small", text: "Follow a chat first, then you can pin calls there." }));
+  return { form, note };
+}
+
 async function showToken(box, address, focus, { explore = false, network = null } = {}) {
   const evm = evmNet({ network }), key = coinKey({ network, address });
   drawerToken = key;
@@ -7265,18 +7337,23 @@ async function showToken(box, address, focus, { explore = false, network = null 
     if (evm === "hyperevm" && said.length) box.append(el("section", { class: "mk-card" }, el("h3", { text: "Calls" }), el("div", { class: "so-list" }, ...said.slice(0, 5).map((c) => { const r = evmReturn(c); return el("button", { type: "button", class: "so-row", onclick: () => networkDetail(c, ovAll() ? null : S.convoId) }, avatar(c.caller, "sm"),
       el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `Called ${ago(c.posted_at)}${c.entry ? " at " + price(c.entry) : ""}` })), el("span", { class: "so-n" + pctCls(r), text: r == null ? "No price" : signedPct(r) })); }))));
   }
-  // Other chains: swap, share and copy. Plans, leverage and price alerts run on Solana.
+  // Other chains: the same bar as on Solana. Trade plans and leverage run on Solana only.
   if (evm) {
-    const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
-    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn" + (canSwapOn(tk) ? "" : " swap"), onclick: () => shareCoin(tk) }, icon(evm === "hyperevm" ? "pin" : "share", 16), evm === "hyperevm" ? "Pin a call" : "Share");
-    const sw = canSwapOn({ network: evm }) && !S.me.judge ? evmSwapForm(tk, evm) : null, watching = evm === "hyperevm";
-    const swapBtn = sw ? el("button", { type: "button", class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(sw.form.hidden) }, icon("swap", 16), "Swap") : "";
-    const show = (open) => { sw.form.hidden = !open; swapBtn.setAttribute("aria-expanded", String(open)); swapBtn.classList.toggle("on", open); if (open) sw.amount.focus({ preventScroll: true }); };
-    if (sw) sw.form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(false) }, icon("x", 18)));
-    box.append(el("footer", { class: "mk-actions" }, sw ? sw.form : "", el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
-      watching ? infoDot("HyperEVM in Maces", "Coins here can be tracked and called, not bought. None of the risk checkers Maces uses cover HyperEVM yet, so nothing here has been checked for you. Pin a call puts the coin in your message, and its result counts once you send it.") : infoDot("Trading on " + networks[evm], "Swaps here go through KyberSwap and your own wallet signs them. Trade plans, leverage and price alerts work on Solana coins for now. Share the coin in a chat to start a call.")),
-      el("div", { class: "mk-btns " + (sw && share ? "three" : "two") }, swapBtn, share, copy)));
-    if (sw && focus === "swap") show(true);
+    const judge = S.me?.judge, sw = canSwapOn({ network: evm }) && !judge ? evmSwapForm(tk, evm) : null, alarm = judge ? null : coinAlertForm(tk);
+    const pin = judge ? null : chainPinForm(tk, chat, () => { if (sw && askTradeAfterPin()) { show(sw.form, true); sw.form.querySelector(".sw-next")?.remove(); sw.form.prepend(el("p", { class: "sw-next", text: `Call posted. Buy ${tk.symbol || "it"} now? Optional.` })); } else show(pin.form, false); });
+    const pairs = [sw && [sw.form, "swap", "Swap", sw.amount], pin && [pin.form, "pin", "Pin call", pin.note], alarm && [alarm.form, "bell", "Price alert", null]].filter(Boolean).map(([form, ic, t, first]) => {
+      form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(form) }, icon("x", 18)));
+      return { form, first, btn: el("button", { type: "button", class: "mk-btn" + (t === "Swap" ? " swap" : ""), "aria-expanded": "false", onclick: () => show(form) }, icon(ic, 16), t) };
+    });
+    const show = (f, open = f.hidden) => {
+      for (const { form, btn } of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
+      if (open) (f === alarm?.form ? alarm.steps.querySelector(".on") : pairs.find((x) => x.form === f)?.first)?.focus({ preventScroll: true });
+    };
+    const last = judge ? el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy") : el("button", { type: "button", class: "mk-btn", onclick: () => shareCoin(tk) }, icon("share", 16), "Share");
+    box.append(el("footer", { class: "mk-actions" }, ...pairs.map((x) => x.form), el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
+      infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "None of the risk checkers Maces uses cover HyperEVM, so a coin here can be a trap that lets you buy and not sell. Start small and check the coin yourself.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + "Trade plans and leverage work on Solana coins for now.")),
+      el("div", { class: "mk-btns " + ["", "two", "two", "three", "four"][pairs.length + 1] }, ...pairs.map((x) => x.btn), last)));
+    const f = { swap: sw, pin, alert: alarm }[focus]?.form; if (f) show(f, true);
     return;
   }
 
@@ -7287,31 +7364,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
     else closeDrawer();
   });
   const pinForm = pin.form, note = pin.note;
-  // Price alerts: add this coin to your list with a move trigger (pinned coins are on it already).
-  const inList = [...(S.coins?.pins || []), ...(S.coins?.own || [])].find((x) => x.tokenAddress === tk.address);
-  let movePick = Number(inList?.movePct) || S.coins?.defaultMovePct || 10;
-  const steps = el("div", { class: "al-steps", role: "radiogroup", "aria-label": "Alert when it moves" }, ...MOVE_STEPS.map((v) =>
-    el("button", { type: "button", role: "radio", class: "mk-chip al-step" + (v === movePick ? " on" : ""), "aria-checked": String(v === movePick), onclick: (ev) => {
-      movePick = v; steps.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b === ev.currentTarget); b.setAttribute("aria-checked", String(b === ev.currentTarget)); }); syncAl();
-    } }, `${v}%`)));
-  const alPreview = el("p", { class: "al-preview" });
-  const syncAl = () => {
-    const p = num(inList?.baseUsd) || num(tk.priceUsd);
-    alPreview.textContent = p ? `Maces messages your WhatsApp if ${tk.symbol || "it"} goes above ${price(String(p * (1 + movePick / 100)))} or below ${price(String(p * (1 - movePick / 100)))}.` : "Maces messages your WhatsApp when it moves this much.";
-  };
-  const saveAl = el("button", { class: "btn primary", text: inList ? "Update alert" : "Add coin", onclick: async () => {
-    saveAl.disabled = true;
-    try {
-      if (inList?.callId) await api("PUT", `/api/coin-alerts/pins/${inList.callId}`, { movePct: movePick });
-      else await api("POST", "/api/coin-alerts", { tokenAddress: tk.address, movePct: movePick });
-      toast(`${tk.symbol || "Coin"} added to price alerts at ±${movePick}%`); closeDrawer(); loadPriceAlerts();
-    } catch (e) { toast(errText(e)); saveAl.disabled = false; }
-  } });
-  syncAl();
-  const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: inList ? `${tk.symbol || "This coin"} is in your price alerts` : `Add ${tk.symbol || "this coin"} to price alerts` }),
-    el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
-    steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
-    el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + " Coins pinned in your chats join your list on their own and don't count toward your 10." }));
+  const { form: alertForm, steps } = coinAlertForm(tk);
   const swap = swapForm(tk, swapChat, { exploreMint: explore ? address : null });
   const swapBtn = el("button", { class: "mk-btn swap", "aria-expanded": "false", onclick: () => {
     const wasComparing = swap.setComparing(false);
@@ -7569,12 +7622,13 @@ async function requireRecentWallet() {
   } catch (e) { toast(errText(e)); }
   return false;
 }
-// ---- Ethereum-style wallets: one address covers Ethereum, Base and BNB Chain ----
-const EVM_CHAINS = ["ethereum", "base", "bsc"];
+// ---- Ethereum-style wallets: one address covers Ethereum, Base, BNB Chain and HyperEVM ----
+const EVM_CHAINS = ["ethereum", "base", "bsc", "hyperevm"];
 const EVM_INFO = {
   ethereum: { id: 1, coin: "ETH", wrapped: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", rpc: "https://ethereum-rpc.publicnode.com", scan: "https://etherscan.io" },
   base: { id: 8453, coin: "ETH", wrapped: "0x4200000000000000000000000000000000000006", rpc: "https://mainnet.base.org", scan: "https://basescan.org" },
   bsc: { id: 56, coin: "BNB", wrapped: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", rpc: "https://bsc-dataseed.bnbchain.org", scan: "https://bscscan.com" },
+  hyperevm: { id: 999, coin: "HYPE", wrapped: "0x5555555555555555555555555555555555555555", rpc: "https://rpc.hyperliquid.xyz/evm", scan: "https://hyperevmscan.io" },
 };
 // Only for signing prediction trades: Maces shows no coins there.
 const POLYGON = { id: 137, name: "Polygon", coin: "POL", rpc: "https://polygon.drpc.org", scan: "https://polygonscan.com" };
@@ -7778,7 +7832,7 @@ async function evmSender(address, n) {
 const evmSwapWallet = () => { const ws = evmWallets(), id = Number(localStorage.getItem("maces.evmWallet")); return ws.find((w) => w.id === id) || ws[0] || null; };
 const evmCoinInfo = (n, address) => api("GET", `/api/evm/${n}/coins/${address}`).then((r) => r.coin);
 
-// ---- Swap on Ethereum, Base or BNB Chain, through KyberSwap. Same box as the Solana one. ----
+// ---- Swap on Ethereum, Base, BNB Chain or HyperEVM, through KyberSwap. Same box as the Solana one. ----
 function evmSwapForm(tk, n) {
   const wrapped = EVM_INFO[n].wrapped, isMajor = (a) => a === EVM_NATIVE || majors.some((m) => m.address === a);
   let majors = [], coins = [], quote = null, quotedAt = 0, seq = 0, timer = null, busy = false, slippage = 100, touched = false;
@@ -8015,7 +8069,7 @@ function openAddCoin() {
     catch (e) { err.textContent = errText(e); go.disabled = false; }
   } }, "Find it");
   md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: "Missing a coin?" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
-    el("p", { class: "muted aw-lead", text: "New coins on Ethereum, Base and BNB Chain may not be listed yet. Paste the contract and Maces checks your wallets for it." }), net, at, err, go));
+    el("p", { class: "muted aw-lead", text: "New coins may not be listed yet. Paste the contract and Maces checks your wallets for it." }), net, at, err, go));
   showDialog(md);
 }
 // The wallet that pays for swaps: the last one picked, else the first linked.
@@ -9777,7 +9831,7 @@ async function drawChart(box, tk, frame) {
     .map((c) => ({ c, t: new Date(c.calledAt).getTime() / 1000, p: Number(c.priceAtCallUsd) }));
   const inRange = pins.filter((x) => x.t >= t0 && x.t <= t1);
   // Alert triggers for this coin: its % band from the base price, and any old price levels.
-  const coinsHere = [...(S.coins?.pins || []), ...(S.coins?.own || [])].filter((x) => x.tokenAddress === tk.address && !x.firedAt && !x.muted);
+  const coinsHere = [...(S.coins?.pins || []), ...(S.coins?.own || [])].filter((x) => x.tokenAddress === coinKey(tk) && !x.firedAt && !x.muted);
   const lines = [...new Map(coinsHere.flatMap((x) => [1, -1].map((sgn) => { const p = Number(x.baseUsd) * (1 + sgn * Number(x.movePct) / 100); return [p.toPrecision(6), { p, label: `Alert ${sgn > 0 ? "+" : "−"}${Number(x.movePct)}%` }]; }))).values(),
     ...(S.coins?.levels || []).filter((l) => l.tokenAddress === tk.address).map((l) => ({ p: Number(l.targetUsd), label: `Alert ${l.direction === "below" ? "<" : ">"} ${price(l.targetUsd)}` }))];
 

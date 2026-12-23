@@ -2,7 +2,7 @@ import { UniversalProvider } from "@walletconnect/universal-provider";
 import QRCode from "qrcode";
 
 // Loaded only when someone picks Zerion on a phone, or WalletConnect.
-const CHAINS = [1, 8453, 56, 137]; // 137, Polygon, is only for prediction trades
+const CHAINS = [1, 8453, 56, 999, 137]; // 137, Polygon, is only for prediction trades
 let provider = null, starting = null;
 const setup = (projectId) => (starting ??= UniversalProvider.init({
   projectId, telemetryEnabled: false,

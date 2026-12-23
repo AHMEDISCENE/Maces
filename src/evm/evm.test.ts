@@ -1,3 +1,4 @@
+import { canTrade } from "../market/networks.js";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { hexToBytes } from "@noble/hashes/utils";
 import bs58 from "bs58";
@@ -104,7 +105,7 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     receipt: async (_n: string, h: string) => receipts[h] ?? null,
     rpc: async (_n: string, m: string) => m === "eth_estimateGas" ? estimate() : { timestamp: "0x" + Math.floor(Date.now() / 1000).toString(16) },
   };
-  const PRICE: Record<string, string> = { [WETH]: "3000", [USDC]: "1", [MEME]: "0.5", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": "3000", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": "600" };
+  const PRICE: Record<string, string> = { [WETH]: "3000", [USDC]: "1", [MEME]: "0.5", "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": "3000", "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c": "600", "0x5555555555555555555555555555555555555555": "60" };
   const market = {
     coinList: async (n: string) => (n === "base" ? { [USDC]: { decimals: 6, symbol: "USDC", name: "USD Coin" } } : {}) as Record<string, { decimals: number; symbol: string; name: string }>, coinsSeen: async () => [],
     evmCoins: async (_n: string, a: string[]) => new Map(a.map((x) => [x, { address: x, symbol: x === MEME ? "MEME" : null, name: null, image: null, price: PRICE[x] ?? null, liquidity: "50000", change24h: null }])),
@@ -198,6 +199,13 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     expect(Number(meme.avgBuyUsd)).toBeCloseTo(0.5);
     const act = JSON.stringify((await hit("GET", "/api/me/activity")).body);
     expect(act).toContain(MEME);
+  });
+  it("swaps on HyperEVM the same way, and never offers it for copying", async () => {
+    const me = await wallet(); held["hyperevm:" + NATIVE] = 10n ** 18n; allowed["hyperevm:" + NATIVE] = 0n;
+    const q = (await hit("GET", `/api/evm/quote?network=hyperevm&tokenIn=${NATIVE}&tokenOut=${MEME}&amount=1000&walletId=${me.id}`)).body.quote;
+    expect(q).toMatchObject({ steps: 1, gasCoin: "HYPE", enough: true });
+    expect((await hit("POST", "/api/evm/next", { quoteId: q.id })).body).toMatchObject({ step: "swap", chainId: 999, tx: { to: ROUTER } });
+    expect(canTrade("hyperevm")).toBe(false);
   });
   it("doesn't record another transaction as a swap, and explains a failed test run", async () => {
     const me = await wallet(), q = (await hit("GET", `/api/evm/quote?network=base&tokenIn=${USDC}&tokenOut=${MEME}&amount=1000&walletId=${me.id}`)).body.quote;

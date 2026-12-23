@@ -9,7 +9,7 @@ import { CONCENTRATION_EXEMPT, NATIVE_SOL } from "../risk/rules.js";
 import { riskInfo } from "../risk/coins.js";
 import { NATIVE, splitKey } from "../evm/chain.js";
 import type { EvmBalances, EvmWallets } from "../evm/wallets.js";
-import { CG_ID, TRADE_NETWORKS, type Network } from "../market/networks.js";
+import { CG_ID, NETWORKS, type Network } from "../market/networks.js";
 import type { HeliusApi } from "./helius-api.js";
 import { swapFromEnhancedTx } from "./onchain.js";
 import { priceSwap } from "./pricing.js";
@@ -149,7 +149,7 @@ export class WalletSync extends EventEmitter {
         [b.network, splitKey(b.address)?.address ?? b.address, b.price_usd, b.total_reserve_in_usd],
       );
     }
-    for (const network of TRADE_NETWORKS) {
+    for (const network of NETWORKS) {
       const coins = list.filter((b) => b.address !== NATIVE_SOL && !isLikelySpam(b) && (splitKey(b.address)?.network ?? "solana") === network).map((b) => splitKey(b.address)?.address ?? b.address).filter((a) => a !== NATIVE);
       await this.ensureRisk(coins, network);
     }

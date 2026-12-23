@@ -4735,3 +4735,16 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 /* On the full-screen table the ticket sits on the right, so the list stays readable beside it. */
 @media (min-width: 1100px) { .xc-layer.full:has(> .pt-ticket) { place-items: start end; padding: 96px 20px 20px; } .xc-layer.full > .card.xcard.pt-ticket { width: 410px; } .xc-layer.full:has(> .pt-ticket) .xc-scrim { background: rgba(12, 24, 38, .12); } }
 @media (max-width: 360px) { .pt-bal > span:has(+ .btn + .btn) { flex-basis: 100%; } .pt-bal > .btn + .btn, .pt-bal > .btn:has(+ .btn) { flex: 1; justify-content: center; text-align: center; } }
+
+/* The same actions under every coin, perp and prediction in a list, and in the bar on its card. */
+.x-item { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.x-item > .p5-row, .x-item > .p6-row { border-bottom: 0; }
+.x-item:not(:has(> .ex-acts)) { padding-bottom: 0; }
+.x-item > .p5-row + .ex-acts { padding-left: 48px; }
+.x-item > .p6-row + .ex-acts { padding-left: 0; }
+.x-item > .ex-acts { margin-top: -4px; }
+.x-item.sub { padding-left: 16px; } .x-item.sub > .p6-row { padding-left: 0; }
+.p6-two .ex-acts { padding: 0; justify-content: flex-end; flex-wrap: nowrap; }
+.cp-pin-in > .btn { justify-content: center; text-align: center; min-height: 44px; }
+.cp-pin-in { display: grid; gap: 10px; } .cp-pin-in .field { width: 100%; min-width: 0; } .cp-pin-in .so-post { margin: 0; } .cp-pin-in .so-post p { overflow-wrap: anywhere; white-space: pre-line; }
+.p6-acts { width: 1%; } .p6-acts .ex-acts { padding: 0; flex-wrap: nowrap; justify-content: flex-end; }

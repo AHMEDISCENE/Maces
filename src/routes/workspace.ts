@@ -595,7 +595,8 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       ctx.alerts.targetsFor(uid, null).then((t) => t.filter((x) => x.isYours && !x.crossedAt)),
     ]);
     const tokens = [...new Set([...list.pins, ...list.own, ...history, ...levels].map((x) => x.tokenAddress))];
-    const prices = ctx.calls ? await ctx.calls.currentPrices(tokens).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    const prices = new Map(ctx.calls ? await ctx.calls.currentPrices(tokens.filter((t) => !splitKey(t))).catch(() => new Map<string, string | null>()) : []);
+    for (const [k, v] of Object.entries(await ctx.alerts.chainPrices(tokens))) prices.set(k, v);
     const withMove = <T extends { tokenAddress: string; baseUsd: string }>(x: T) => {
       const now = prices.get(x.tokenAddress) ?? null;
       return { ...x, priceNowUsd: now, changePct: now != null ? new Decimal(now).div(x.baseUsd).minus(1).mul(100).toFixed(1) : null };
@@ -627,12 +628,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
-    const b = z.object({ tokenAddress: SOLANA_KEY, movePct: pctBody.optional() }).strict().safeParse(req.body);
+    const b = z.object({ tokenAddress: SOLANA_KEY, network: z.string().max(20).optional(), movePct: pctBody.optional() }).strict().or(z.object({ tokenAddress: z.string().max(42), network: z.enum(chains), movePct: pctBody.optional() }).strict()).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Pick a move between 1% and 500%" });
-    const t = ctx.market ? await ctx.market.token(b.data.tokenAddress).catch(() => null) : null;
+    const evm = b.data.network && b.data.network !== "solana" ? evmOf(b.data.tokenAddress, b.data.network) : null;
+    if (b.data.network && b.data.network !== "solana" && !evm) return reply.code(400).send({ error: "Not a contract address" });
+    const key = evm ? `${evm.network}:${evm.address}` : b.data.tokenAddress;
+    const t = !ctx.market ? null : await (evm ? ctx.market.tokenOn(evm.network, evm.address) : ctx.market.token(key)).catch(() => null);
     if (!t?.priceUsd || !(Number(t.priceUsd) > 0)) return reply.code(404).send({ error: "No price for this token yet" });
     try {
-      return { id: await ctx.alerts.addCoin(uid, { tokenAddress: b.data.tokenAddress, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct ?? (await userMovePct(uid)) }) };
+      return { id: await ctx.alerts.addCoin(uid, { tokenAddress: key, symbol: t.symbol ?? null, priceNowUsd: t.priceUsd, movePct: b.data.movePct ?? (await userMovePct(uid)) }) };
     } catch (e) {
       if (e instanceof TargetLimitError) return reply.code(409).send({ error: e.message });
       throw e;
