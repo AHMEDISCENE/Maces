@@ -262,7 +262,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/healthz", async () => {
     await db.query("SELECT 1");
     // Whether the optional ID arrived, never its value: "missing" also covers a misspelt name or one that wasn't deployed.
-    return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing" };
+    return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
+      predictionTrades: polyTrading ? polyTrading.keyState() : (["KEY", "SECRET", "PASSPHRASE"] as const).some((k) => config[`POLYMARKET_BUILDER_${k}`]) ? "missing a value" : "off" };
   });
 
   // ---- Wallet sign-in ----

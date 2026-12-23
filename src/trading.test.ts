@@ -239,3 +239,12 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await out({ usd: 41 })).statusCode).toBe(409); expect((await out({ usd: 1 })).statusCode).toBe(400); expect((await out({ walletId: await walletId("Tobi", "solana") })).statusCode).toBe(404);
   });
 });
+
+describe("checking the builder key", () => {
+  it("says whether Polymarket takes it, and never more than a word", async () => {
+    for (const [status, word] of [[200, "on"], [401, "key refused"], [502, "no answer"]] as const) {
+      const t = new PolyTrading({ key: "k", secret: "c2VjcmV0", passphrase: "p", code: "" }, { fetchImpl: (async () => new Response("[]", { status })) as typeof fetch });
+      expect(await t.checkKey()).toBe(word);
+    }
+  });
+});

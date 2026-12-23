@@ -138,6 +138,18 @@ export class PolyTrading {
   }
 
   /** The addresses that turn what's sent to them into Polymarket dollars for this one wallet. */
+  /** Whether Polymarket accepts the builder key: asked in the background, so a health check never waits for it. Only a fixed word leaves here. */
+  private key: { state: "checking" | "on" | "key refused" | "no answer"; at: number } = { state: "checking", at: 0 };
+  keyState() {
+    const now = Date.now();
+    if (now - this.key.at > (this.key.state === "on" ? 3_600_000 : 60_000)) { this.key.at = now; void this.checkKey(); }
+    return this.key.state;
+  }
+  async checkKey() {
+    const r = { method: "GET", path: "/transactions" };
+    const status = await (this.o.fetchImpl ?? fetch)("https://relayer-v2.polymarket.com" + r.path, { headers: { ...sign(this.builder, r, Math.floor(Date.now() / 1000)) }, signal: AbortSignal.timeout(12_000), redirect: "error" }).then(async (x) => { await x.body?.cancel(); return x.status; }).catch(() => 0);
+    return (this.key.state = status === 200 ? "on" : status === 401 || status === 403 ? "key refused" : "no answer");
+  }
   async into(wallet: string): Promise<{ solana: string; evm: string }> {
     return this.keep("in" + wallet, 10 * 60_000, async () => {
       const a = (await this.ask("https://bridge.polymarket.com/deposit", { address: wallet }))?.address;
