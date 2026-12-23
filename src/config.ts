@@ -65,6 +65,13 @@ const schema = z.object({
     console.warn(`WALLETCONNECT_PROJECT_ID is ignored: it should be 32 letters and numbers, and this has ${id.length}.`);
     return "";
   }),
+  /** Optional. Stripe key for "Buy with card". Needs an approved onramp application. A mistyped one only leaves card payments off. */
+  STRIPE_SECRET_KEY: z.string().default("").transform((v) => {
+    const k = v.replace(/["'\s]/g, "");
+    if (!k || /^(sk|rk)_(test|live)_[A-Za-z0-9]{10,250}$/.test(k)) return k;
+    console.warn("STRIPE_SECRET_KEY is ignored: it should start with rk_live_, sk_live_, rk_test_ or sk_test_.");
+    return "";
+  }),
   /** PAYMENTS=off turns sending and requesting tokens off. */
   PAYMENTS: z.enum(["on", "off"]).default("on"),
   /** From my.telegram.org (API development tools). Both set turns Telegram linking on. */

@@ -51,6 +51,11 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Paying for a prediction (23 Dec):
+  - The Buy ticket's "Pay with" lists the person's own coins (`ptPayWays`). Picking one opens the normal deposit for that amount plus 3%, waits for it to arrive, then returns to the ticket. Two approvals, by design: the price is checked again before buying.
+  - Buy with card: Stripe's hosted onramp (`src/onramp/stripe.ts`, `src/routes/card.ts`). Off without `STRIPE_SECRET_KEY`. The coin (SOL, or ETH on Ethereum) goes only to the person's own linked wallet, locked. `/healthz` says `cardPayments`: off, test, on or wrong format.
+  - US and EU buyers only; elsewhere the row is greyed out and says why. Never run against real Stripe yet: it needs the owner's approved application.
+
 - Everything behaves like a coin (23 Dec, migration 054):
   - Sign-in message for Ethereum wallets (`src/evm/siwe.ts`): the sentence may only hold plain URL characters. Phantom refuses anything else, so `plain()` cleans it and a test checks the whole message against the standard.
   - `rowActs` and `actBar` in `app.js` give coins, perps and predictions the same actions in the same order: buy or trade, pin a call, alert, share or copy. Use them for anything new that is listed (NFTs too).

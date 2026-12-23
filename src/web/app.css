@@ -4748,3 +4748,5 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .cp-pin-in > .btn { justify-content: center; text-align: center; min-height: 44px; }
 .cp-pin-in { display: grid; gap: 10px; } .cp-pin-in .field { width: 100%; min-width: 0; } .cp-pin-in .so-post { margin: 0; } .cp-pin-in .so-post p { overflow-wrap: anywhere; white-space: pre-line; }
 .p6-acts { width: 1%; } .p6-acts .ex-acts { padding: 0; flex-wrap: nowrap; justify-content: flex-end; }
+.pt-pay .p5-pick { max-width: 150px; }
+.pt-go:disabled { opacity: 1; } .pt-go:disabled b, .pt-go:disabled .pt-ic { opacity: .55; }

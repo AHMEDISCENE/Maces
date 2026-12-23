@@ -1,3 +1,4 @@
+import { StripeOnramp } from "./onramp/stripe.js";
 import { Polymarket } from "./predictions/polymarket.js";
 import { Predictions } from "./predictions/service.js";
 import { PolyTrading } from "./predictions/trading.js";
@@ -65,6 +66,7 @@ const predictions = config.PREDICTIONS === "off" ? null : new Predictions(db, ne
 const { POLYMARKET_BUILDER_KEY: key, POLYMARKET_BUILDER_SECRET: secret, POLYMARKET_BUILDER_PASSPHRASE: passphrase, POLYMARKET_BUILDER_CODE: code } = config;
 const polyTrading = predictions && key && secret && passphrase ? new PolyTrading({ key, secret, passphrase, code }) : null;
 if (predictions && !polyTrading && (key || secret || passphrase)) logger.warn("prediction trades stay off: Polymarket's builder key needs all three values");
+const card = config.STRIPE_SECRET_KEY ? new StripeOnramp(config.STRIPE_SECRET_KEY) : null;
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
   void ingest(db,msg).catch(() => logger.warn("EVM call lookup failed"));
@@ -115,7 +117,7 @@ evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; 
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
   await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, polyTrading });
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, card, polyTrading });
 copy = app.copies;
 const copyTimer = setInterval(() => void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
 

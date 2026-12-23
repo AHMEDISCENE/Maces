@@ -3983,6 +3983,7 @@ const ICONS = {
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
   key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], calendar: ["M8 2v4", "M16 2v4", "M3 10h18", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"], filter: ["M3 5h18", "M6 12h12", "M10 19h4"], smile: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  card: ["M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z", "M3 10h18", "M7 15h3"],
   coin: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M14.6 9.4A2.6 2.2 0 0 0 12 8c-1.4 0-2.6.8-2.6 2s1.2 1.6 2.6 2 2.6.8 2.6 2-1.2 2-2.6 2a2.6 2.2 0 0 1-2.6-1.4", "M12 6.2V8", "M12 16v1.8"], swap: ["m16 3 4 4-4 4", "M20 7H4", "m8 21-4-4 4-4", "M4 17h16"], warn: ["M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z", "M12 9v4", "M12 17h.01"], "pin-off": ["M12 17v5", "M15 9.34V6h1a2 2 0 0 0 0-4H7.89", "m2 2 20 20", "M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"], bell: ["M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9", "M10.3 21a1.9 1.9 0 0 0 3.4 0"], info: ["M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0", "M12 16v-4", "M12 8h.01"], expand: ["M15 3h6v6", "M9 21H3v-6", "m21 3-7 7", "m3 21 7-7"],
   "bell-off": ["M8.7 3A6 6 0 0 1 18 8a21 21 0 0 0 .6 5", "M17 17H3s3-2 3-9a4.7 4.7 0 0 1 .3-2", "M10.3 21a1.9 1.9 0 0 0 3.4 0", "m2 2 20 20"],
   note: ["M12 20h9", "M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"], lock: ["M5 11h14v10H5z", "M8 11V7a4 4 0 0 1 8 0v4"], clock: ["M12 6v6l4 2", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z"], "tri-up": ["M12 6l7 12H5z"], "tri-down": ["M12 18 5 6h14z"], chart: ["M3 3v18h18", "M18 17V9", "M13 17V5", "M8 17v-3"],
@@ -5274,7 +5275,7 @@ function openPtWallet(back) {
 
 // Buy. The price is read again right before the order, and the order can't go past the limit shown.
 async function openPtBuy(t) {
-  const back = () => openPtBuy({ ...t, side, usd }), chat = t.chat ?? (ovAll() ? null : S.convoId); let side = t.side || "a", usd = t.usd ?? 10, q = null, seq = 0, tell = false, timer;
+  const back = () => openPtBuy({ ...t, side, usd }), chat = t.chat ?? (ovAll() ? null : S.convoId); let side = t.side || "a", usd = t.usd ?? 10, q = null, seq = 0, tell = false, timer, ways = [], from = null, chose = false;
   const body = cpCard("Buy", "Polymarket", "Each share pays $1 if your side is right, and nothing if it isn’t. The price is what people are selling for right now.\nYou can sell before it’s decided, at the price then."); body.parentElement.classList.add("pt-ticket");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   let e; try { [{ event: e }] = await Promise.all([api("GET", `/api/predictions/events/${t.event}`), ptAccount().catch(() => null)]); } catch (x) { return body.isConnected && hlFail(body, x, back); }
@@ -5285,17 +5286,24 @@ async function openPtBuy(t) {
   const inp = el("input", { inputmode: "decimal", value: String(usd), "aria-label": "Amount in dollars", autocomplete: "off", maxlength: "9", oninput: () => { inp.value = inp.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d)\d+/, "$1"); usd = Number(inp.value) || 0; fit(); ask(350); } });
   const fit = () => { inp.style.width = Math.max(1, inp.value.length) + .3 + "ch"; for (const b of quick.children) b.classList.toggle("on", Number(b.dataset.v) === usd); };
   const quick = el("div", { class: "pt-q" }, ...[5, 10, 25].map((v) => el("button", { type: "button", class: "btn", "data-v": String(v), text: "$" + v, onclick: () => { usd = v; inp.value = String(v); fit(); ask(); } })), el("button", { type: "button", class: "btn", text: "Max", onclick: () => { usd = Math.floor((have() || 0) * 100) / 100; inp.value = String(usd); fit(); ask(); } }));
-  const go = cpBtn("", (b) => act(b), true);
+  const go = cpBtn("", (b) => act(b), true); let pick = null;
+  const addLink = el("button", { type: "button", class: "link", text: "Add money", onclick: () => openPtAdd(back) }), payEnd = el("span", { class: "pt-pay" }, addLink);
+  // Your own coins can pay too. They show up a moment later and never hold the ticket up.
+  if (PM.trade?.wallet) ptPayWays().then((k) => { if (!body.isConnected || !k.length) return; ways = k;
+    pick = el("select", { class: "field p5-pick", "aria-label": "Pay with", onchange: () => { if (pick.value === "add") return openPtAdd(back); chose = true; from = ways.find((x) => x.w[0] === pick.value) || null; words(); } }, el("option", { value: "", text: "Balance" }), ...ways.map((x) => el("option", { value: x.w[0], text: `${x.w[1]} · ${x.w[2] === "bsc" ? "BNB" : networks[x.w[2]]}` })), el("option", { value: "add", text: "Add money…" }));
+    payEnd.replaceChildren(pick); words(); }).catch(() => {});
   const words = () => {
     winT.textContent = `If ${name()} wins`; winS.textContent = q ? `${ptShares(q.shares)}, each pays $1` : "Each share pays $1"; win.textContent = q ? usd2(q.shares) : "—"; win.classList.toggle("win", !!q && q.shares > usd); lose.textContent = usd ? usd2(usd) : "—"; fee.textContent = q ? usd2(q.fee + .004999) : "—";
     bal.textContent = !PM.trade?.wallet ? "Not set up yet" : have() == null ? "Couldn’t read your balance" : `Polymarket balance, ${usd2(have())}`; limit.textContent = q ? `If the price moves above ${+(q.limit * 100).toFixed(1)}¢ first, it won’t go through.` : "";
-    const need = !PM.trade?.wallet ? "Set up your wallet" : have() != null && usd > have() + 1e-9 ? "Add money" : null; go.dataset.need = need || ""; go.textContent = need || `Buy ${name()} for ${usd2(usd)}`; go.disabled = !need && !q;
+    const short = have() != null && usd > have() + 1e-9; if (!chose) from = short ? ways.find((k) => k.has >= usd * 1.03) || null : null; if (pick) pick.value = from ? from.w[0] : "";
+    if (from && PM.trade?.wallet) { bal.textContent = `${from.w[1]} on ${networks[from.w[2]]}, ${usd2(from.has)}`; limit.textContent = "Sent to your own Polymarket wallet first, then you buy. Two approvals."; }
+    const need = !PM.trade?.wallet ? "Set up your wallet" : from ? `Pay ${usd2(usd)} with ${from.w[1]}` : short ? "Add money" : null; go.dataset.need = need || ""; go.textContent = need || `Buy ${name()} for ${usd2(usd)}`; go.disabled = need ? !!from && !(usd >= 1) : !q;
   };
   const ask = (wait = 0) => { const n = ++seq; q = null; clearTimeout(timer); words(); if (!(usd >= 1)) { err.textContent = usd ? "The smallest trade is $1" : ""; return; } err.textContent = "";
     timer = setTimeout(async () => { try { const r = (await api("GET", `/api/predictions/trade/quote?event=${e.id}&market=${c.id}&side=${side}&usd=${usd}`)).quote; if (n !== seq || !body.isConnected) return; q = r; words(); timer = setTimeout(() => again(n), 12_000); } catch (x) { if (n === seq && body.isConnected) err.textContent = errText(x); } }, wait); };
   const again = async (n) => { if (n !== seq || !body.isConnected || go.dataset.busy) return; if (document.visibilityState === "visible") { try { const r = (await api("GET", `/api/predictions/trade/quote?event=${e.id}&market=${c.id}&side=${side}&usd=${usd}`)).quote; if (n !== seq || !body.isConnected || go.dataset.busy) return; q = r; words(); } catch { /* the limit still protects them */ } } timer = setTimeout(() => again(n), 12_000); };
   const act = async (b) => {
-    if (b.dataset.need === "Set up your wallet") return openPtWallet(back); if (b.dataset.need) return openPtAdd(back);
+    if (b.dataset.need === "Set up your wallet") return openPtWallet(back); if (from) return ptSend(from.w, from.x, from.min, back, usd); if (b.dataset.need) return openPtAdd(back);
     const ord = q, amount = usd, said = name(), s = side; err.textContent = ""; b.dataset.busy = "1"; body.inert = true; ptBusy(b, "Checking…");
     try {
       if (!(await ptHere(back))) return;
@@ -5314,7 +5322,7 @@ async function openPtBuy(t) {
   body.replaceChildren(el("p", { class: "p6-q", text: c.question }), cpSeg("Your side", [["a", `${pmShort(c.a, 16)} ${ptCents(c.odds)}`], ["b", `${pmShort(c.b, 16)} ${ptCents(1 - c.odds)}`]], side, (v) => { side = v; ask(); }),
     el("label", { class: "pt-amt" }, el("i", { text: "$" }), inp), quick,
     cpBox(cpRow(winT, winS, win), cpRow("If it doesn’t", "The most you can lose", lose), cpRow("Polymarket’s fee", "Included. Maces adds nothing", fee)),
-    cpBox(cpRow("Pay with", bal, PM.trade?.wallet ? el("button", { type: "button", class: "link", text: "Add money", onclick: () => openPtAdd(back) }) : null), chat && S.convos.some((x) => x.id === chat && x.kind !== "channel") ? cpSwitch(`Show it in ${pmShort(S.convos.find((x) => x.id === chat).title || "this chat", 20)}`, "Off: Maces tells nobody. On: you see the post first", tell, (v) => { tell = v; }) : ""),
+    cpBox(cpRow("Pay with", bal, PM.trade?.wallet ? payEnd : null), chat && S.convos.some((x) => x.id === chat && x.kind !== "channel") ? cpSwitch(`Show it in ${pmShort(S.convos.find((x) => x.id === chat).title || "this chat", 20)}`, "Off: Maces tells nobody. On: you see the post first", tell, (v) => { tell = v; }) : ""),
     err, cpFoot(go), limit);
   fit(); ask();
 }
@@ -5325,18 +5333,69 @@ const ptRedraw = () => { document.dispatchEvent(new Event("maces-trades")); if (
 // Add money: from a linked wallet, or sent from anywhere to their own address.
 const PT_WAYS = [["solana:SOL", "SOL", "solana"], ["solana:USDC", "USDC", "solana"], ["base:USDC", "USDC", "base"], ["base:ETH", "ETH", "base"], ["ethereum:USDC", "USDC", "ethereum"], ["ethereum:ETH", "ETH", "ethereum"], ["bsc:USDC", "USDC", "bsc"], ["bsc:BNB", "BNB", "bsc"]];
 const PT_USDC = () => ({ solana: USDC_MINT, base: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", ethereum: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", bsc: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d" });
+const ptHeld = (coins, [, sym, net]) => coins.find((x) => (x.network || "solana") === net && (sym === "USDC" ? String(x.address).toLowerCase() === PT_USDC()[net].toLowerCase() : x.isNative || (net === "solana" && x.address === SOL_MINT)));
+/** What someone can pay from in their own wallets right now: each coin worth at least the smallest amount Polymarket takes. */
+async function ptPayWays() {
+  const [ways, coins] = await Promise.all([api("GET", "/api/predictions/trade/ways"), allCoins()]);
+  return PT_WAYS.filter((w) => ways.mins[w[0]]).map((w) => { const x = ptHeld(coins, w); return x && { w, x, min: ways.mins[w[0]], has: num(x.valueUsd) || 0 }; }).filter((k) => k && k.has >= k.min * 1.05).sort((a, b) => (b.w[1] === "USDC") - (a.w[1] === "USDC") || b.has - a.has);
+}
 async function openPtAdd(back) {
   if (!PM.trade?.wallet) return openPtWallet(() => openPtAdd(back));
   const body = cpCard("Add money", "To your Polymarket balance", "Polymarket changes what you send into dollars (pUSD, worth $1 each) in your own Polymarket wallet. Its converter takes a small cost, shown before you send.\nBelow the smallest amount, money can get stuck.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
-  let ways, coins; try { [ways, coins] = await Promise.all([api("GET", "/api/predictions/trade/ways"), allCoins()]); } catch (e) { return body.isConnected && hlFail(body, e, () => openPtAdd(back)); }
+  let ways, coins, card; try { [ways, coins, card] = await Promise.all([api("GET", "/api/predictions/trade/ways"), allCoins(), S.me?.card ? api("GET", "/api/card").catch(() => null) : null]); } catch (e) { return body.isConnected && hlFail(body, e, () => openPtAdd(back)); }
   if (!body.isConnected) return;
-  const held = ([key, sym, net]) => coins.find((x) => (x.network || "solana") === net && (sym === "USDC" ? String(x.address).toLowerCase() === PT_USDC()[net].toLowerCase() : x.isNative || (net === "solana" && x.address === SOL_MINT)));
+  const held = (w) => ptHeld(coins, w);
   const row = (w) => { const x = held(w), min = ways.mins[w[0]], net = w[2]; return el("button", { type: "button", class: "so-row", disabled: !x, onclick: () => ptSend(w, x, min, back) }, tokenIcon({ symbol: w[1], network: net, address: w[1] === "USDC" ? PT_USDC()[net] : net === "solana" ? SOL_MINT : EVM_NATIVE, imageUrl: x?.imageUrl }, 36), el("span", { class: "so-t" }, el("b", { text: w[1] }), el("small", { text: x ? `You have ${x.valueUsd != null ? usd2(num(x.valueUsd)) : coinAmt(x.amount, w[1])} on ${networks[net]}` : `None on ${networks[net]}` })), el("span", { class: "so-n", text: `From $${min}` })); };
   const open = PT_WAYS.filter((w) => ways.mins[w[0]]), main = open.filter((w) => w[2] === "solana"), other = open.filter((w) => w[2] !== "solana").sort((a, b) => !!held(b) - !!held(a)), more = el("div", { hidden: true }, ...other.map(row)), flip = el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { more.hidden = !more.hidden; flip.setAttribute("aria-expanded", String(!more.hidden)); } }, el("span", { class: "pt-ic" }, icon("coin", 17)), el("span", { class: "so-t" }, el("b", { text: "Other chains" }), el("small", { text: "Base, Ethereum, BNB Chain" })), icon("chev", 16));
   body.replaceChildren(el("h3", { class: "cp-l", text: "From your wallet" }), main.length + other.length ? cpBox(...main.map(row), other.length ? flip : "", more) : cpNote("Polymarket isn’t taking deposits right now. Try again later."),
+    ...(card && ways.into ? [el("h3", { class: "cp-l", text: "With a card" }), cpBox(cardRow(card, ways.mins, back))] : []),
     ways.into ? el("h3", { class: "cp-l", text: "From an exchange" }) : "", ways.into ? cpBox(el("button", { type: "button", class: "so-row pt-go", onclick: () => ptAddress(ways, back) }, el("span", { class: "pt-ic" }, icon("copy", 17)), el("span", { class: "so-t" }, el("b", { text: "Your deposit address" }), el("small", { text: "Buy USDC on an exchange that takes your currency, then send it here" })), icon("chev", 16))) : "",
     cpNote("The money goes to your own Polymarket wallet. Maces can’t move it, and you can take it out at any time."), back ? cpFoot(cpBtn("Back", back)) : "");
+}
+// Buy with card: Stripe's own page sells the coin and sends it to the person's own wallet. Maces never sees a card.
+function cardRow(card, mins, back) {
+  const here = PM.trade?.country, away = here && !card.countries.includes(here);
+  return el("button", { type: "button", class: "so-row pt-go", disabled: !!away, onclick: () => openCard(mins, back) }, el("span", { class: "pt-ic" }, icon(away ? "lock" : "card", 17)), el("span", { class: "so-t" }, el("b", { text: "Buy with card" }), el("small", { text: away ? `Not in ${ptPlace(here)} yet. Stripe sells crypto in the US and the EU` : "On Stripe’s page, sent to your own wallet" })), away ? "" : icon("chev", 16));
+}
+function openCard(mins, back) {
+  const ws = [...solWallets(), ...evmWallets()], again = () => openPtAdd(back); let to = ws[0], usd = 25;
+  const body = cpCard("Buy with card", "Stripe", "Stripe sells you the coin and sends it straight to your own wallet. Maces never sees your card or ID, and adds no fee.\nStripe’s fee is shown on its page before you pay. The first time, it asks who you are, as the law requires.");
+  if (!to) return body.append(cpNote("Add a wallet first. The coin is sent there."), cpFoot(cpBtn("Back", again)));
+  const err = el("p", { class: "err small", role: "alert" }), sym = () => (to.network === "evm" ? "ETH" : "SOL"), what = el("b", { class: "so-n" }), quick = el("div", { class: "pt-q" }, ...[25, 50, 100, 200].map((v) => el("button", { type: "button", class: "btn", "data-v": String(v), text: "$" + v, onclick: () => { usd = v; inp.value = String(v); fit(); } })));
+  const inp = el("input", { inputmode: "numeric", value: "25", "aria-label": "Amount in dollars", autocomplete: "off", maxlength: "4", oninput: () => { inp.value = inp.value.replace(/\D/g, ""); usd = Number(inp.value) || 0; fit(); } });
+  const go = cpBtn("Continue", async (b) => {
+    err.textContent = ""; body.inert = true; ptBusy(b, "Opening Stripe…");
+    try { const p = await api("POST", "/api/card", { walletId: to.id, usd }); if (body.isConnected) cardPay(p, to, back); }
+    catch (e) { err.textContent = errText(e); b.disabled = false; b.textContent = "Continue"; }
+    body.inert = false;
+  }, true);
+  const fit = () => {
+    const min = Math.max(10, Math.ceil((mins[to.network === "evm" ? "ethereum:ETH" : "solana:SOL"] || 0) * 1.3)); inp.style.width = Math.max(1, inp.value.length) + .3 + "ch"; what.textContent = sym(); go.disabled = usd < min || usd > 2000;
+    for (const b of quick.children) b.classList.toggle("on", Number(b.dataset.v) === usd);
+    err.textContent = usd && usd < min ? `Buy at least $${min}, so enough is left after fees.` : usd > 2000 ? "Up to $2,000 at a time." : "";
+  };
+  body.append(el("label", { class: "pt-amt" }, el("i", { text: "$" }), inp), quick, cpBox(cpRow("You get", "Sent by Stripe", what), cpRow("Into", null, ws.length > 1 ? el("select", { class: "field p5-pick", "aria-label": "Into wallet", onchange: (ev) => { to = ws[Number(ev.target.value)]; fit(); } }, ...ws.map((q, i) => el("option", { value: String(i), text: q.label || short(q.address) }))) : short(to.address))),
+    cpNote("Then you move it to Polymarket with one approval in your wallet."), err, cpFoot(go, cpBtn("Back", again)));
+  fit();
+}
+function cardPay(p, to, back) {
+  const start = Date.now(), into = to.label || short(to.address), body = cpCard("Pay on Stripe", `${p.symbol} into ${into}`, "The page belongs to Stripe, at crypto.link.com. Check the address before you type your card."), line = el("p", { class: "muted small", role: "status", text: "Pay on Stripe’s page, then come back here." });
+  body.append(p.test ? cpNote("Stripe is in test mode. No real money moves, and nothing arrives.") : "", line, cpFoot(el("a", { class: "btn primary", href: p.url, target: "_blank", rel: "noopener noreferrer", text: "Open Stripe ↗" }), cpBtn("Close", closeBig)));
+  const look = async () => {
+    if (Date.now() - start > 60 * 60_000 || !body.isConnected) return;
+    if (document.visibilityState === "visible") try {
+      const s = await api("GET", "/api/card/" + p.id); if (!body.isConnected) return;
+      if (s.status === "refused") return body.replaceChildren(cpNote("Stripe couldn’t take this payment. Its page says why."), cpFoot(cpBtn("Back", () => openPtAdd(back), true)));
+      if (s.status === "arrived") {
+        myCoinsP = null; cpHead(body, `Your ${p.symbol} is here`, into);
+        return body.replaceChildren(s.got ? el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: coinAmt(s.got, p.symbol) })) : "", cpNote("One more step: move it to your Polymarket balance."), cpFoot(cpBtn("Move to Polymarket", () => openPtAdd(back), true), cpBtn("Later", closeBig)));
+      }
+      if (s.status === "paid") line.textContent = `Paid. Stripe is sending your ${p.symbol}, usually within a few minutes.`;
+    } catch { /* look again */ }
+    setTimeout(look, 8000);
+  };
+  setTimeout(look, 8000);
 }
 function ptAddress(ways, back) {
   const body = cpCard("Your deposit address", "Only for your Polymarket balance", "Polymarket made this address for your wallet. Whatever arrives is changed into dollars in your balance, usually within a few minutes."); let net = "solana";
@@ -5347,9 +5406,9 @@ function ptAddress(ways, back) {
       cpFoot(cpBtn("Copy address", async () => { try { await navigator.clipboard.writeText(at); toast("Address copied"); } catch { toast("Couldn’t copy. Hold the address to select it."); } }, true), cpBtn("Back", () => openPtAdd(back))));
   }; draw();
 }
-function ptSend(w, x, min, back) {
+function ptSend(w, x, min, back, pay) {
   const [key, sym, net] = w, ws = net === "solana" ? solWallets() : evmWallets(), price = num(x.priceUsd) || (sym === "USDC" ? 1 : 0), most = num(x.amount) - (sym === "USDC" ? 0 : net === "solana" ? .003 : .0015); let from = ws[0], dec = sym === "USDC" ? 6 : net === "solana" ? 9 : 12;
-  const body = cpCard(`Add ${sym}`, `From ${networks[net]}`, "You see exactly what arrives before you sign. Maces builds the transfer to your own Polymarket wallet, and checks it again before it’s sent."), err = el("p", { class: "err small", role: "alert" }), got = el("b", { class: "so-n", text: "—" }), send = el("b", { class: "so-n", text: "—" }); let usd = 0, plan = null, seq = 0, timer;
+  const body = cpCard(pay ? `Pay with ${sym}` : `Add ${sym}`, `From your wallet on ${networks[net]}`, "You see exactly what arrives before you sign. Maces builds the transfer to your own Polymarket wallet, and checks it again before it’s sent."), err = el("p", { class: "err small", role: "alert" }), got = el("b", { class: "so-n", text: "—" }), send = el("b", { class: "so-n", text: "—" }); let usd = 0, plan = null, seq = 0, timer;
   if (!price || !from) return body.append(cpNote(from ? "There’s no price for that coin right now." : "Link the wallet that holds it first."), cpFoot(cpBtn("Back", () => openPtAdd(back))));
   const coin = () => Math.min(usd / price, Math.max(0, most)).toFixed(dec).replace(/\.?0+$/, ""), top = Math.floor(Math.max(0, most) * price * 100) / 100, inp = el("input", { inputmode: "decimal", value: "", placeholder: "0", "aria-label": "Amount in dollars", autocomplete: "off", maxlength: "9", oninput: () => { inp.value = inp.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d)\d+/, "$1"); set(Number(inp.value) || 0, 500, true); } });
   const go = cpBtn("Add money", async (b) => {
@@ -5357,24 +5416,25 @@ function ptSend(w, x, min, back) {
     try {
       if (p.network === "solana") { const signed = await signWithWallet(p.tx, p.wallet); b.textContent = "Sending…"; await api("POST", "/api/predictions/trade/deposit/send", { hold: p.hold, signedTransaction: signed }); }
       else { const s = await evmSender(from.address.toLowerCase(), net); await s.send(p.tx); }
-      myCoinsP = null; ptArrive(p, back);
+      myCoinsP = null; ptArrive(p, back, !!pay);
     } catch (e) { body.inert = false; err.textContent = e?.cancelled ? "You cancelled in your wallet. Nothing was sent." : errText(e); set(usd, 0, true); }
   }, true); go.disabled = true;
-  const set = (v, wait = 0, typed) => { usd = Math.min(v, 1e7); if (!typed) inp.value = v ? String(v) : ""; inp.style.width = Math.max(1, inp.value.length) + .3 + "ch"; plan = null; const n = ++seq; clearTimeout(timer); go.disabled = true; go.textContent = "Add money"; got.textContent = "—"; send.textContent = usd ? coinAmt(coin(), sym) : "—"; if (!usd) return; 
+  const set = (v, wait = 0, typed) => { usd = Math.min(v, 1e7); if (!typed) inp.value = v ? (Number.isInteger(v) ? String(v) : v.toFixed(2)) : ""; inp.style.width = Math.max(1, inp.value.length) + .3 + "ch"; plan = null; const n = ++seq; clearTimeout(timer); go.disabled = true; go.textContent = "Add money"; got.textContent = "—"; send.textContent = usd ? coinAmt(coin(), sym) : "—"; if (!usd) return; 
     if (usd < min * 1.05) return void (err.textContent = `Send at least ${usd2(min * 1.05 + .004999)}. Less can get stuck.`); if (usd > top + .01) return void (err.textContent = `You can send up to ${usd2(top)} from here.`); err.textContent = "";
     timer = setTimeout(async () => { got.textContent = "…"; try { const p = await api("POST", "/api/predictions/trade/deposit", { walletId: from.id, asset: key, amount: coin() }); if (n !== seq || !body.isConnected) return; plan = p; got.textContent = `About ${usd2(p.gets)}`; go.disabled = false; go.textContent = `Add ${usd2(p.gets)}`; timer = setTimeout(() => { if (n === seq && body.isConnected) set(usd, 0, true); }, 75_000); } catch (e) { if (n === seq && body.isConnected) { got.textContent = "—"; err.textContent = errText(e); } } }, wait); };
   body.append(el("label", { class: "pt-amt" }, el("i", { text: "$" }), inp), el("div", { class: "pt-q" }, ...[10, 25, 50].map((v) => el("button", { type: "button", class: "btn", text: "$" + v, disabled: v > top, onclick: () => set(v) })), el("button", { type: "button", class: "btn", text: "Max", onclick: () => set(top) })),
-    cpBox(ws.length > 1 ? cpRow("From", null, el("select", { class: "field p5-pick", "aria-label": "From wallet", onchange: (ev) => { from = ws[Number(ev.target.value)]; set(usd, 0, true); } }, ...ws.map((q, i) => el("option", { value: String(i), text: q.label || short(q.address) })))) : "", cpRow("You send", `You have ${coinAmt(x.amount, sym)}`, send), cpRow("Arrives", "After Polymarket’s conversion", got)), err, cpFoot(go, cpBtn("Back", () => openPtAdd(back))));
+    cpBox(ws.length > 1 ? cpRow("From", null, el("select", { class: "field p5-pick", "aria-label": "From wallet", onchange: (ev) => { from = ws[Number(ev.target.value)]; set(usd, 0, true); } }, ...ws.map((q, i) => el("option", { value: String(i), text: q.label || short(q.address) })))) : "", cpRow("You send", `You have ${coinAmt(x.amount, sym)}`, send), cpRow("Arrives", "After Polymarket’s conversion", got)), err, cpFoot(go, cpBtn("Back", () => (pay ? back() : openPtAdd(back)))));
+  if (pay) { body.prepend(cpNote(`Your wallet asks twice: once to send this, then once to buy when it arrives, usually about a minute later. Anything left over stays in your Polymarket balance.`)); set(Math.min(top, Math.ceil(Math.max(min * 1.05 + .01, pay * 1.03) * 100) / 100)); return; }
   inp.style.width = "1.3ch"; if (matchMedia("(hover: hover)").matches) inp.focus();
 }
-async function ptArrive(p, back) {
-  const was = PT.acct?.balance ?? 0, start = Date.now(), body = cpCard("On its way", "To your Polymarket balance", "You can close this. The money arrives either way."), line = el("p", { class: "muted small", role: "status", text: `Usually takes about ${p.seconds < 90 ? "a minute" : Math.ceil(p.seconds / 60) + " minutes"}.` });
+async function ptArrive(p, back, buying) {
+  const was = PT.acct?.balance ?? 0, start = Date.now(), body = cpCard("On its way", "To your Polymarket balance", buying ? "Keep this open and the ticket comes back by itself. If you close it, the money still arrives in your Polymarket balance." : "You can close this. The money arrives either way."), line = el("p", { class: "muted small", role: "status", text: `Usually takes about ${p.seconds < 90 ? "a minute" : Math.ceil(p.seconds / 60) + " minutes"}.` });
   body.append(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: usd2(p.gets) })), line, cpFoot(cpBtn("Close", closeBig)));
   const look = async () => {
     if (Date.now() - start > 15 * 60_000) return;
     try {
       const [a, { moves }] = await Promise.all([ptAccount(true), api("GET", "/api/predictions/trade/moves")]), m = moves.find((v) => !v.at || v.at > start - 30_000);
-      if (a.balance != null && a.balance > was + p.gets * .5) { ptRedraw(); if (!body.isConnected) return toast(`${usd2(a.balance - was)} arrived on Polymarket`); cpHead(body, "Money added", "Your Polymarket balance"); return body.replaceChildren(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: usd2(a.balance) }), el("span", { class: "muted small", text: "ready to use" })), cpFoot(cpBtn(back ? "Continue" : "Done", back || closeBig, true))); }
+      if (a.balance != null && a.balance > was + p.gets * .5) { ptRedraw(); if (!body.isConnected) return toast(`${usd2(a.balance - was)} arrived on Polymarket`); if (buying) { toast("It arrived. Check the price, then buy"); return back(); } cpHead(body, "Money added", "Your Polymarket balance"); return body.replaceChildren(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: usd2(a.balance) }), el("span", { class: "muted small", text: "ready to use" })), cpFoot(cpBtn(back ? "Continue" : "Done", back || closeBig, true))); }
       if (m?.state === "failed") return void line.replaceChildren("Polymarket’s converter couldn’t finish this one. Its support can trace it: ", el("a", { class: "link", href: "https://intercom.help/funxyz/en/articles/10732578-contact-us", target: "_blank", rel: "noopener noreferrer", text: "contact them" }), ".");
       if (m && body.isConnected) line.textContent = "Polymarket has seen it and is changing it into dollars.";
     } catch { /* look again */ }
