@@ -267,3 +267,10 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - A coin always shows its own picture, with its chain as a small round badge on the bottom right corner, like an "online" dot. Use `tokenIcon()` (perps: `perpIcon()`); never put a loose chain logo beside a coin's name.
 - A loose chain logo is only for the chain itself: chain menus, settings, wallets.
 - A coin nobody publishes a picture for keeps the coloured letter, with the badge.
+
+## Predictions
+
+- Odds are a navy bar on a neutral track, never green and red: Yes and No are answers, not good and bad. Green and red are only for odds that moved your way or not, and for Right and Wrong.
+- Big figure first (64%), then what it is a chance of. Both sides always add up to 100.
+- "Odds moved their way" and "Right" are never merged into one number.
+- Polymarket's logo appears once per card or list, small, next to its name.

@@ -1,3 +1,5 @@
+import { Polymarket } from "./predictions/polymarket.js";
+import { Predictions } from "./predictions/service.js";
 import { PERPS } from "./market/networks.js";
 import { PerpCalls, type PerpNews } from "./perps/calls.js";
 import { Hyperliquid } from "./perps/hyperliquid.js";
@@ -56,10 +58,13 @@ if (!tg) console.warn("Telegram features are off");
 const calls = new CallService(db, cg.background(), logger); // calls are Maces' own work: they pause first
 // Perp calls and prices from Hyperliquid: free, no key, and nothing in Maces can trade there.
 const perpCalls = config.PERPS === "off" ? null : new PerpCalls(db, new Hyperliquid());
+// Prediction markets: public odds from Polymarket, free and without a key. Maces keeps score and can't bet.
+const predictions = config.PREDICTIONS === "off" ? null : new Predictions(db, new Polymarket());
 // Calls are detected from followed chats; follows from new trades of linked wallets.
 for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) => {
   void ingest(db,msg).catch(() => logger.warn("EVM call lookup failed"));
   void perpCalls?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "perp call not read"));
+  void predictions?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "no market looked up"));
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
   void notifyMessage(msg).catch(() => {});
 });
@@ -105,7 +110,7 @@ evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; 
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
   await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls });
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions });
 copy = app.copies;
 const copyTimer = setInterval(() => void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
 
@@ -116,6 +121,7 @@ const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"p
 void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
 // Remembers when each coin first shows up as trending, so "your chats were early" is only ever said from our own record.
 const perpTimer = setInterval(() => void perpCalls?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "perp calls not updated")), 60_000);
+const predictionTimer = setInterval(() => void predictions?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "predictions not updated")), 60_000);
 const trendTimer = setInterval(() => void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
 free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes

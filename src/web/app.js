@@ -891,8 +891,13 @@ function chainButton(text,onclick,n){
 // The chain filter: one small button like the others beside it. "All chains" unless you pick one.
 function chainMenu(value,change){
   if(!manyChains())return "";
-  const b=el("button",{type:"button",class:"btn small mc-pick"+(value?" on":""),"aria-haspopup":"menu","aria-expanded":"false","aria-label":"Chain: "+(value?networks[value]:"All chains")},
-    value?chainLogo(value):el("span",{class:"mc-dots","aria-hidden":"true"},...mc.enabled.map(chainLogo)),el("span",{text:value?networks[value]:"All chains"}),icon("chev",13));
+  return pickMenu({label:"Chain",menu:"Show coins on",value,change,items:[["","All chains"],...mc.enabled.map(n=>[n,networks[n]])],pic:n=>n?chainLogo(n):icon("layout",16),
+    face:value?chainLogo(value):el("span",{class:"mc-dots","aria-hidden":"true"},...mc.enabled.map(chainLogo))});
+}
+/** A small dropdown: the choice on a button, the rest in a list under it. */
+function pickMenu({label,menu:title,value,change,items,pic=()=>"",face=""}){
+  const b=el("button",{type:"button",class:"btn small mc-pick"+(value?" on":""),"aria-haspopup":"menu","aria-expanded":"false","aria-label":label+": "+items.find(x=>x[0]===value)[1]},
+    face,el("span",{text:items.find(x=>x[0]===value)[1]}),icon("chev",13));
   b.addEventListener("click",ev=>{
     ev.preventDefault();
     if(document.querySelector(".mc-menu"))return document.querySelector(".mc-menu").shut();
@@ -905,9 +910,9 @@ function chainMenu(value,change){
       if(e.key==="Escape"){e.preventDefault();e.stopPropagation();shut();b.focus()}
       else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}
     };
-    const item=n=>el("button",{type:"button",role:"menuitemradio","aria-checked":String(value===n),class:"ci-mi"+(value===n?" on":""),onclick:()=>{shut();if(n!==value)change(n)}},
-      n?chainLogo(n):icon("layout",16),el("span",{class:"grow",text:n?networks[n]:"All chains"}),value===n?icon("check",16):"");
-    const menu=el("div",{class:"ci-menu mc-menu",role:"menu","aria-label":"Show coins on"},item(""),...mc.enabled.map(item));
+    const item=([n,t])=>el("button",{type:"button",role:"menuitemradio","aria-checked":String(value===n),class:"ci-mi"+(value===n?" on":""),onclick:()=>{shut();if(n!==value)change(n)}},
+      pic(n),el("span",{class:"grow",text:t}),value===n?icon("check",16):"");
+    const menu=el("div",{class:"ci-menu mc-menu",role:"menu","aria-label":title},...items.map(item));
     menu.shut=shut;document.body.append(menu);b.setAttribute("aria-expanded","true");
     const r=b.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
     menu.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";
@@ -924,7 +929,7 @@ async function loadChains(){
   chainPrompt();renderPinBar();renderBoard();renderMarketRow();if(S.convoId)loadNetworkCalls(S.convoId);loadNetworkCalls(null);
 }
 async function loadNetworkCalls(id){
-  loadPerpCalls(id);
+  loadPerpCalls(id);loadPredCards(id);
   if(!mc.on||id===0||!mc.enabled.some(n=>n!=="solana"))return;
   const version=mc.version;
   const data=await api("GET","/api/chains/calls"+(id?"?chat="+id:"")).catch(()=>null);
@@ -1109,7 +1114,7 @@ function shareCoin(x){
 }
 
 function showWorkspace() {
-  loadChains();
+  loadChains();loadPredPrefs();
   $("onboarding").hidden = true; $("workspace").hidden = false;
   if (localStorage.getItem("maces.swap") === "1") $("workspace").classList.add("swapped");
   const qs = new URLSearchParams(location.search), asked = Number(qs.get("chat"));
@@ -1713,7 +1718,7 @@ $("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(nu
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
 queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
-$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
+$("mk-explore").addEventListener("click", () => { EXP.view = "explore"; TERM.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
 $("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
@@ -2246,7 +2251,7 @@ function renderMessages(messages, latest = true) {
     const voice = m.media?.mime?.startsWith("audio/");
     const row = el("div", { class: "msg" + (m.isYou ? " me" : "") + (sticker ? " sticker" : "") + (voice ? " voice" : m.media && !sticker ? " gif" : "") }, el("div", { class: "who" }, m.ringUser ? profileFace({name:who,pic:m.isYou?S.me?.pic:m.pic},"sm",S.convoId,m.ringUser) : avatar(m.isYou ? S.me?.displayName || "You" : who, "sm", false, m.isYou ? S.me?.pic : m.pic), who, el("time", { text: hhmm(m.sentAt) })), body);
     row.dataset.mid = String(m.id);
-    networkCards(row,m.id);perpCards(row,m.id);
+    networkCards(row,m.id);perpCards(row,m.id);predCard(row,m.id);
     row.dataset.perp = perpsOn() && !S.me?.judge && !m.media && PERP_TALK.test(m.body || "") ? "1" : "";
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
@@ -4138,10 +4143,10 @@ function bigCard(cls, title, sub, fill, action) {
 const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
 const monthName = (m) => MONTH_FMT.format(new Date(m + "-01T00:00:00Z"));
 function openBoardBig() {
-  const b = S.board; if (!b || b.failed || !b.callers.length) return;
+  const b = S.board; if (!b || b.failed || !(b.callers.length || predsOn())) return;
   const convo = S.convoId; let view = b, pick = null, chain = "", open = null, stale = false;
   const subOf = () => `Every call in this chat${chain ? " on " + networks[chain] : ""} ${pick ? "in " + monthName(pick) : `from the last ${b.days || 30} days`}`;
-  const body = bigCard("xc-board", "Top callers", subOf(), () => {}, infoDot("How calls are scored", SCORE_NOTE));
+  const body = bigCard("xc-board" + (predsOn() ? " xc-copy" : ""), "Top callers", subOf(), () => {}, infoDot("How calls are scored", SCORE_NOTE + (predsOn() ? "\nPredictions are ranked apart from calls, by how many more someone got right than the odds alone would have. Five safe picks at 95% add almost nothing." : "")));
   const sub = body.parentElement?.querySelector(".xc-top p");
   const tabs = el("div", { class: "cf-tabs set-app-tabs xb-periods", role: "radiogroup", "aria-label": "Period" });
   const out = el("div", { "aria-live": "polite" });
@@ -4224,8 +4229,10 @@ function openBoardBig() {
   }
   function followBoxEl(c) { const box = el("div", { class: "so-follow" }); queueMicrotask(() => followBox(c, box)); return box; }
   drawTabs(); drawList(); drawRules(); pushHint();
-  body.append(bar, rulesCard);
-  body.append(out);
+  const callsPane = el("div", {}, bar, rulesCard, out);
+  if (!predsOn()) return body.append(callsPane);
+  const predPane = el("div", { hidden: true, "aria-live": "polite" });
+  body.append(cpSeg("Rank by", [["calls", "Calls"], ["preds", "Predictions"]], "calls", (v) => { callsPane.hidden = v !== "calls"; predPane.hidden = v === "calls"; if (sub) sub.textContent = v === "calls" ? subOf() : "Every prediction in this chat with a name on it"; if (v !== "calls") drawPredBoard(predPane, convo); }), callsPane, predPane);
 }
 // ---- Copy a caller ----
 const cpName = (c, convo) => { const t = c.isYou ? `${c.name || "You"} (you)` : c.name || "A member"; return c.ref ? el("button", { type: "button", class: "cp-name", "aria-label": `${t}, see their record`, onclick: () => openCaller(c, convo) }, t) : el("b", { text: t }); };
@@ -4477,7 +4484,7 @@ function renderBoard() {
   if (ovAll()) return renderRecord();
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const b = S.board;
-  const big = b && !b.failed && b.callers.length ? openBoardBig : null;
+  const big = b && !b.failed && (b.callers.length || predsOn()) ? openBoardBig : null;
   box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
     el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
@@ -4521,7 +4528,7 @@ async function loadPerpCalls(id) {
   if (id) {
     HL.chat = id; HL.group = data.calls;
     const log = $("messages"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-    for (const row of log.querySelectorAll(".msg[data-mid]")) { row.querySelectorAll(".p5-card").forEach((x) => x.remove()); perpCards(row, Number(row.dataset.mid)); }
+    for (const row of log.querySelectorAll(".msg[data-mid]")) { row.querySelectorAll(".p5-card:not(.p6-card)").forEach((x) => x.remove()); perpCards(row, Number(row.dataset.mid)); }
     if (stick) log.scrollTop = log.scrollHeight;
   } else HL.mine = data.calls;
   if (S.gen) renderMarketRow();
@@ -4605,26 +4612,32 @@ async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
   await load();
 }
 function hlChart(box, points, m, calls) {
-  if (points.length < 2) return box.replaceChildren(el("p", { class: "muted small", text: "No chart for this range right now." }));
-  const pts = [...points.slice(0, -1), { t: Date.now() / 1000, price: m.price }], w = Math.max(240, box.clientWidth || 340), h = 168, prices = pts.map((p) => p.price);
-  let lo = Math.min(...prices), hi = Math.max(...prices); const room = (hi - lo) || hi * .01;
-  // A call far off the range would flatten the price into a line, so only nearby ones are drawn.
-  const near = calls.filter((c) => c.entry > lo - room * .6 && c.entry < hi + room * .6).slice(0, 2);
-  lo = Math.min(lo, ...near.map((c) => c.entry)); hi = Math.max(hi, ...near.map((c) => c.entry));
+  lineChart(box, points.length < 2 ? [] : [...points.slice(0, -1), { t: Date.now() / 1000, v: m.price }].map((p) => ({ t: p.t, v: p.v ?? p.price })), { name: `${m.coin} price, last ${HL.frame}`, show: px5, clock: HL.frame === "1h" || HL.frame === "24h",
+    marks: calls.map((c) => ({ v: c.entry, text: `${c.caller.length > 18 ? c.caller.slice(0, 17) + "…" : c.caller} ${c.side}, ${px5(c.entry)}` })) });
+}
+/** One line over time, dashed lines where people came in, and the value under your finger. */
+function lineChart(box, pts, { name, show, clock, marks }) {
+  if (pts.length < 2) return box.replaceChildren(el("p", { class: "muted small", text: "No chart for this range right now." }));
+  const w = Math.max(240, box.clientWidth || 340), h = 168, values = pts.map((p) => p.v);
+  let lo = Math.min(...values), hi = Math.max(...values); const room = (hi - lo) || hi * .01;
+  // A mark far off the range would flatten the line, so only nearby ones are drawn.
+  const near = marks.filter((c) => c.v > lo - room * .6 && c.v < hi + room * .6).slice(0, 2);
+  lo = Math.min(lo, ...near.map((c) => c.v)); hi = Math.max(hi, ...near.map((c) => c.v));
   const y = (v) => 20 + (1 - (v - lo) / ((hi - lo) || 1)) * (h - 44), t0 = pts[0].t, x = (t) => 2 + ((t - t0) / (pts.at(-1).t - t0 || 1)) * (w - 10);
-  const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: "100%", role: "img", "aria-label": `${m.coin} price, last ${HL.frame}: from ${px5(pts[0].price)} to ${px5(m.price)}` }), taken = [];
+  const svg = svgEl("svg", { viewBox: `0 0 ${w} ${h}`, width: "100%", role: "img", "aria-label": `${name}: from ${show(pts[0].v)} to ${show(pts.at(-1).v)}` }), taken = [], labels = [];
   for (const c of near) {
-    const at = y(c.entry), below = at + 16; let text = taken.some((v) => Math.abs(v - below) < 15) ? at - 6 : below;
-    if (taken.some((v) => Math.abs(v - text) < 15)) text = null; else taken.push(text);
+    // Its label goes where the line isn't: left or right, above or below, whichever spot is emptiest.
+    const at = y(c.v), wide = c.text.length * 6.8, over = (s) => pts.filter((p) => { const px = x(p.t), py = y(p.v); return (s.end ? px > w - wide - 6 : px < wide + 6) && py > s.y - 14 && py < s.y + 5; }).length;
+    const spot = [{ end: true, y: at + 16 }, { end: true, y: at - 6 }, { end: false, y: at + 16 }, { end: false, y: at - 6 }].filter((s) => s.y > 12 && s.y < h && !taken.some((v) => Math.abs(v - s.y) < 15)).map((s) => ({ ...s, n: over(s) })).sort((m, n) => m.n - n.n)[0];
     svg.append(svgEl("line", { x1: 0, x2: w, y1: at, y2: at, class: "p5-call" }));
-    if (text != null) { const n = svgEl("text", { x: w - 2, y: text, "text-anchor": "end", class: "p5-tag" }); n.textContent = `${c.caller.length > 18 ? c.caller.slice(0, 17) + "…" : c.caller} ${c.side}, ${px5(c.entry)}`; svg.append(n); }
+    if (spot) { taken.push(spot.y); const n = svgEl("text", { x: spot.end ? w - 2 : 2, y: spot.y, "text-anchor": spot.end ? "end" : "start", class: "p5-tag" }); n.textContent = c.text; labels.push(n); }
   }
-  svg.append(svgEl("path", { d: "M" + pts.map((p) => `${x(p.t).toFixed(1)} ${y(p.price).toFixed(1)}`).join("L"), class: "p5-line" }), svgEl("circle", { cx: x(pts.at(-1).t), cy: y(m.price), r: 4, class: "p5-dot" }));
+  svg.append(svgEl("path", { d: "M" + pts.map((p) => `${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join("L"), class: "p5-line" }), svgEl("circle", { cx: x(pts.at(-1).t), cy: y(pts.at(-1).v), r: 4, class: "p5-dot" }), ...labels);
   const cross = svgEl("line", { y1: 0, y2: h, class: "p5-cross", visibility: "hidden" }), tip = el("div", { class: "p5-tip", hidden: true }); svg.append(cross);
   const move = (ev) => {
     const r = svg.getBoundingClientRect(), at = t0 + (((ev.clientX - r.left) / r.width * w - 2) / (w - 10)) * (pts.at(-1).t - t0), p = pts.reduce((a, b) => (Math.abs(b.t - at) < Math.abs(a.t - at) ? b : a));
     cross.setAttribute("x1", x(p.t)); cross.setAttribute("x2", x(p.t)); cross.setAttribute("visibility", "visible"); tip.hidden = false;
-    tip.replaceChildren(el("b", { text: px5(p.price) }), " ", new Date(p.t * 1000).toLocaleString([], HL.frame === "1h" || HL.frame === "24h" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+    tip.replaceChildren(el("b", { text: show(p.v) }), " ", new Date(p.t * 1000).toLocaleString([], clock ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
     tip.style.left = Math.max(0, Math.min(r.width - tip.offsetWidth, x(p.t) / w * r.width - tip.offsetWidth / 2)) + "px";
   };
   svg.addEventListener("pointermove", move); svg.addEventListener("pointerdown", move);
@@ -4728,6 +4741,261 @@ async function openHlPositions() {
     ...d.accounts.flatMap(({ account: a }) => a?.positions.map(one) || []), d.accounts.every(({ account: a }) => a && !a.positions.length) ? cpNote("No open positions.") : "",
     S.me?.judge ? "" : cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Off until you turn it on", d.prefs.share, pref("share"))),
     cpFoot(el("a", { class: "btn", href: "https://app.hyperliquid.xyz/portfolio", target: "_blank", rel: "noopener noreferrer" }, "Manage on Hyperliquid", icon("out", 13))));
+}
+
+// ---- Prediction markets: public odds from Polymarket, and a record of what people here said ----
+// A prediction is only ever made by tapping Predict. It can't be edited or deleted, and Maces can't place a bet.
+const PM = { prefs: { shown: true, suggest: true, hidden: [] }, chat: null, cards: [], tab: "popular", topic: "", span: "30d", lists: {}, sparks: {} };
+const PM_TOPICS = { crypto: "Crypto", sports: "Sports", politics: "Politics", tech: "Technology", economics: "Economics", entertainment: "Entertainment" };
+const PM_TABS = [["popular", "Popular"], ["mine", "Your chats"], ["new", "New"], ["ending", "Ending soon"]];
+const predsOn = () => !!S.me?.predictions && PM.prefs.shown;
+const PM_INFO = "Odds are what people on Polymarket pay for an answer. 64% means they think it happens about 64 times in 100. They move all day and can be wrong.\nPredicting here is free. Maces keeps score and can't place a bet.";
+function pmLogo(z = 16) {
+  const v = svgEl("svg", { viewBox: "0 0 20 20", width: z, height: z, role: "img", "aria-label": "Polymarket", class: "pm-logo" });
+  v.append(svgEl("rect", { width: 20, height: 20, rx: 5, fill: "#2354e6" }), svgEl("path", { d: "M5 6.6 14.6 4v12L5 13.4ZM5 6.6 14.6 10 5 13.4", fill: "none", stroke: "#fff", "stroke-width": 1.6, "stroke-linejoin": "round" })); return v;
+}
+const odd = (v) => (v == null ? "—" : v > 0 && v < .01 ? "<1%" : v > .99 && v < 1 ? ">99%" : (v > .5 ? 100 - Math.round((1 - v) * 100 + 1e-9) : Math.round(v * 100 + 1e-9)) + "%"); // both sides always add up to 100
+const points = (v) => { const n = Math.round(v * 100); return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)} ${Math.abs(n) === 1 ? "pt" : "pts"}`; };
+// Polymarket's days end at midnight in New York, so midnight belongs to the day before; a bare date is just that date.
+function pmDay(v) { if (!v) return "No date"; const bare = /T00:00:00/.test(v), d = new Date(+new Date(v) - (bare ? 0 : 60_000)), o = { day: "numeric", month: "short", timeZone: bare ? "UTC" : "America/New_York" }; if (+d - Date.now() > 300 * 86400e3) o.year = "numeric"; return d.toLocaleDateString("en-GB", o); }
+const pmSaid = (p) => (p.side === "a" ? p.a : p.b), pmShort = (t, n = 22) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+const pmBar = (v, a = "Yes", b = "No") => el("div", { class: "p6-bar", role: "img", "aria-label": `${a} ${odd(v)}, ${b} ${odd(1 - v)}` }, el("i", { style: `width:${v * 100}%` }));
+const pmSides = (v, a, b) => el("div", { class: "p6-yn" }, el("span", { text: `${a} ${odd(v)}` }), el("span", { text: `${b} ${odd(1 - v)}` }));
+const pmState = { checking: ["Being checked", "Polymarket is working out the answer. It can take a few days."], disputed: ["Being checked", "Someone disputed the answer. It can take days."], split: ["No result", "Polymarket split it 50/50, so it counts as neither right nor wrong."] };
+const pmLinks = (...k) => el("div", { class: "p6-lk" }, ...k), pmLink = (t, fn) => el("button", { type: "button", class: "link", onclick: fn }, t);
+const pmUrl = (url, c, many) => (many && c?.slug ? `${url}/${c.slug}` : url);
+
+async function loadPredPrefs() {
+  if (!S.me?.predictions) return;
+  try { PM.prefs = (await api("GET", "/api/predictions/prefs")).prefs; } catch { /* the defaults are fine */ }
+  if (S.convoId) loadPredCards(S.convoId);
+}
+async function loadPredCards(id) {
+  if (!id) return;
+  const show = predsOn() && PM.prefs.suggest;
+  if (!show && !PM.cards.length) return;
+  const data = show ? await api("GET", "/api/predictions/chat/" + id).catch(() => null) : { cards: [] };
+  if (!data || id !== S.convoId) return;
+  if (PM.chat === id && JSON.stringify(PM.cards) === JSON.stringify(data.cards)) return;
+  PM.chat = id; PM.cards = data.cards;
+  const log = $("messages"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+  for (const row of log.querySelectorAll(".msg[data-mid]")) { row.querySelectorAll(".p6-card").forEach((x) => x.remove()); predCard(row, Number(row.dataset.mid)); }
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+// 4. In the chat: a market that fits the message. Nobody has predicted anything yet.
+function predCard(row, mid) {
+  if (!predsOn() || !PM.prefs.suggest || PM.chat !== S.convoId) return;
+  const c = PM.cards.find((x) => x.mid === mid); if (!c) return;
+  const chat = S.convoId, view = () => openPred(c.event, { chat, market: c.market }), live = c.market && c.status === "open", judge = S.me?.judge;
+  const away = pmLink("Not this", async () => { try { await api("POST", "/api/predictions/dismiss", { message: mid }); PM.cards = PM.cards.filter((x) => x !== c); row.querySelector(".p6-card")?.remove(); } catch (e) { toast(errText(e)); } });
+  const card = el("div", { class: "p5-card p6-card" }, el("div", { class: "p5-hd" }, el("span", { class: "muted small", text: "Matching prediction" }), el("small", {}, pmLogo(14), "Polymarket")),
+    el("p", { class: "p6-q", text: c.question || c.title }),
+    ...(!c.market ? [el("p", { class: "muted small", text: "It has several answers to choose from." }), el("div", { class: "p5-act" }, el("button", { type: "button", class: "btn", onclick: view }, "See choices"))]
+      : [c.result != null ? el("p", { class: "p6-done", text: c.result === .5 ? "No clear answer" : `Decided: ${c.result ? c.a : c.b}` }) : c.fresh ? pmSides(c.odds, c.a, c.b) : el("p", { class: "muted small", text: "Odds aren't up to date. Open the market to see them." }),
+        c.result != null || !c.fresh ? "" : pmBar(c.odds, c.a, c.b), el("div", { class: "p6-ends muted small" }, el("span", { text: `Volume ${money(c.volume)}` }), el("span", { text: c.status === "open" ? `Ends ${pmDay(c.ends)}` : c.result == null ? "Being checked" : `Ended ${pmDay(c.ends)}` })),
+        live && !judge ? el("div", { class: "p5-act" }, ...["a", "b"].map((s) => el("button", { type: "button", class: "btn", onclick: () => openPredict({ event: c.event, market: c.market, side: s, chat }) }, `Predict ${pmShort(c[s], 14)}`))) : ""]),
+    pmLinks(c.market ? pmLink("View market", view) : "", c.market && !judge ? pmLink("Share", () => sharePost(c.question, pmText({ question: c.question, a: c.a, b: c.b, odds: c.odds, status: c.status, result: c.result }, `https://polymarket.com/event/${c.slug}`))) : "", judge ? "" : away),
+    ...c.said.map((p) => el("button", { type: "button", class: "p6-said", onclick: () => openPrediction(p.id) }, avatar(p.who, "sm", false, p.isYou ? S.me?.pic : p.pic), el("span", {}, el("b", { text: p.who }), ` said ${pmSaid(p)} at ${odd(p.odds)}`))),
+    c.more ? el("button", { type: "button", class: "link small p6-more", onclick: view }, `and ${c.more} more`) : "");
+  (row.querySelector(".body") || row).after(card);
+}
+const pmText = (c, url) => `${c.question}\n${c.result != null ? (c.result === .5 ? "No clear answer" : `Decided: ${c.result ? c.a : c.b}`) : `${c.a} ${odd(c.odds)}, ${c.b} ${odd(1 - c.odds)} on Polymarket`}\n${url}`;
+/** Anything Maces writes into a chat is shown in full first, and goes only when you say so.
+ *  What other people predicted goes back to their own chat only (`only`), never to another one. */
+function sharePost(title, text, back, only) {
+  const chats = S.convos.filter((c) => c.kind !== "channel"); let to = only || (!ovAll() && S.convoId) || chats[0]?.id;
+  if (!to) return toast("Follow a chat first, then you can share there");
+  const name = () => S.convos.find((c) => c.id === to)?.title || "your chat", body = cpCard("Share", " "), who = el("b"), err = el("p", { class: "err small", role: "alert" });
+  const say = () => { cpHead(body, "Share", `To ${name()}`); who.textContent = `Everyone in ${name()} will see this`; }; 
+  body.append(!only && chats.length > 1 ? cpBox(cpRow("Chat", null, el("select", { class: "field p5-pick", "aria-label": "Chat", onchange: (ev) => { to = Number(ev.target.value); say(); } }, ...chats.map((c) => el("option", { value: String(c.id), text: c.title || "Chat", selected: c.id === to }))))) : "",
+    el("div", { class: "so-post" }, who, el("p", { text })), err, cpFoot(cpBtn("Post now", async (b) => { b.disabled = true; err.textContent = ""; try { await api("POST", `/api/conversations/${to}/messages`, { body: text }); closeBig(); toast("Posted to " + name()); if (to === S.convoId) loadMessages(); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true), cpBtn(back ? "Back" : "Cancel", back || closeBig)));
+  say();
+}
+
+// 1. Predictions in Market.
+const pmMeta = (m) => [PM_TOPICS[m.topic], `${money(m.volume)} traded`, m.result != null ? "decided" : m.choices > 1 ? `${m.choices} choices` : `ends ${pmDay(m.ends)}`].filter(Boolean).join(" · ");
+const pmLabel = (m) => m.result === .5 ? "No clear answer" : m.result != null ? "Decided" : m.label ?? m.a;
+const pmFig = (m) => m.result != null ? (m.result === .5 ? "50/50" : pmShort(m.result ? m.a : m.b, 12)) : odd(m.odds);
+const pmGo = (m) => openPred(m.event, { market: m.choices ? null : m.market });
+const predItem = (m) => el("button", { type: "button", class: "p6-row", "aria-label": `${m.title} ${pmLabel(m)} ${pmFig(m)}`, onclick: () => pmGo(m) },
+  el("span", {}, el("b", { text: m.title }), el("small", { text: pmMeta(m) }), m.predicted ? el("small", { class: "p5-said", text: `${nOf(m.predicted, "prediction")} in your chats` }) : ""),
+  el("span", {}, el("b", { text: pmFig(m) }), el("small", { text: pmShort(pmLabel(m), 26) }), m.change24h == null || m.result != null ? "" : el("small", { class: "p6-ch", text: `${points(m.change24h)} 24h` })));
+async function predRows(fresh) {
+  const k = PM.tab + "|" + PM.topic, had = PM.lists[k];
+  if (!fresh && had && Date.now() - had.at < 60_000) return had.rows;
+  const { markets } = await api("GET", PM.tab === "mine" ? "/api/predictions/mine" : `/api/predictions/markets?sort=${PM.tab}${PM.topic ? "&topic=" + PM.topic : ""}`);
+  const rows = PM.tab === "mine" && PM.topic ? markets.filter((m) => m.topic === PM.topic) : markets; PM.lists[k] = { at: Date.now(), rows }; return rows;
+}
+const predTabs = (redraw) => el("div", { class: "cf-tabs set-app-tabs ex-tabs p6-tabs", role: "radiogroup", "aria-label": "Show predictions" }, ...PM_TABS.map(([k, t]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (PM.tab === k ? " on" : ""), "aria-checked": String(PM.tab === k), onclick: () => { PM.tab = k; redraw(); } }, t)));
+const predTopics = (redraw) => pickMenu({ label: "Topic", menu: "Show topics", value: PM.topic, change: (t) => { PM.topic = t; redraw(); }, items: [["", "All topics"], ...Object.entries(PM_TOPICS).filter(([k]) => !PM.prefs.hidden.includes(k))] });
+const predSource = () => el("span", { class: "p6-src" }, pmLogo(), el("span", { text: "Odds from Polymarket" }), infoDot("Prediction markets", PM_INFO));
+const predEmpty = () => (PM.tab === "mine" ? "No predictions in your chats yet. Open a market and tap Predict." : "Nothing here right now. Try another topic.");
+async function drawPredList(pane) {
+  EXP.shown = 40;
+  const redraw = () => { pane.textContent = ""; drawPredList(pane); }, list = el("div", { class: "p6-list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
+  pane.append(predTabs(redraw), el("div", { class: "p6-ctl" }, predSource(), predTopics(redraw), wide.matches ? compactSwitch(true, () => { closeDrawer(); openTerminal(); }) : ""), list);
+  let rows; const live = () => list.isConnected && !$("drawer").hidden;
+  const draw = () => list.replaceChildren(...(rows.length ? rows.slice(0, EXP.shown).map(predItem) : [el("p", { class: "muted", text: predEmpty() })]), moreRows(rows.length, draw), el("p", { class: "drawer-foot", text: "Predictions here use no money. Odds from Polymarket." }));
+  try { rows = await predRows(); if (live()) draw(); }
+  catch (e) { if (live()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); return; }
+  clearTimeout(EXP.live);
+  const again = async () => { if (!live()) return; if (document.visibilityState === "visible") { try { rows = await predRows(true); } catch { /* keep the old rows */ } if (live()) draw(); } EXP.live = setTimeout(again, 60_000); };
+  EXP.live = setTimeout(again, 60_000);
+}
+// The full-width table, for desktop with Compact off.
+async function loadPredTable() {
+  const T = TERM.el, req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "preds"; if (!T) return;
+  let rows; try { rows = await predRows(TERM.at && Date.now() - TERM.at > 55_000); if (!ok()) return; TERM.at = Date.now(); TERM.failed = false; }
+  catch (e) { if (!ok()) return; TERM.failed = true; drawLive(); if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadPredTable })); return; }
+  drawLive();
+  const th = (t, l) => el("th", { scope: "col", class: "p6-th" + (l ? " l" : "") }, t), judge = S.me?.judge;
+  const row = (m) => { const s = m.split, spark = el("td", { class: "p6-sp", "data-m": m.market }); pmSpark(spark, PM.sparks[m.market]);
+    const share = s ? (s.a >= s.b ? [s.a / s.people, m.a] : [s.b / s.people, m.b]) : null, one = !(m.choices > 1) && m.result == null;
+    return el("tr", {}, el("td", { class: "p6-tq" }, el("button", { type: "button", class: "tm-tok", onclick: () => pmGo(m) }, el("b", { text: m.title })), el("div", { class: "muted small", text: [PM_TOPICS[m.topic], m.choices > 1 ? `${m.choices} choices` : ""].filter(Boolean).join(" · ") })),
+      el("td", {}, el("b", { class: "p6-od", text: pmFig(m) }), el("div", { class: "muted small", text: pmShort(pmLabel(m)) })), el("td", { text: m.change24h == null ? "—" : points(m.change24h) }), spark, el("td", { text: money(m.volume) }), el("td", { text: pmDay(m.ends) }),
+      el("td", { class: "p6-tg" }, s ? [el("div", { class: "small", text: `${Math.round(share[0] * 100)}% ${pmShort(m.choices > 1 ? `${share[1]} on ${m.label}` : share[1], 26)} · ${s.people} ${s.people === 1 ? "person" : "people"}` }), pmBar(share[0], share[1], "the rest")] : el("span", { class: "muted small", text: m.predicted ? nOf(m.predicted, "prediction") : "Nobody yet" })),
+      el("td", {}, one && !judge ? el("span", { class: "p6-two" }, ...["a", "b"].map((k) => el("button", { type: "button", class: "btn small", onclick: () => openPredict({ event: m.event, market: m.market, side: k }) }, `Predict ${pmShort(m[k], 12)}`))) : el("button", { type: "button", class: "btn small", onclick: () => pmGo(m) }, m.choices > 1 ? "See choices" : "View")));
+  };
+  const draw = () => {
+    if (!ok()) return;
+    const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0, shown = rows.slice(0, EXP.shown);
+    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("Ends"), th("Your chats", 1), th(""))), el("tbody", {}, ...shown.map(row))), moreRows(rows.length, draw)) : el("p", { class: "muted tm-empty", text: predEmpty() }));
+    const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
+    const need = PM.tab === "mine" ? [] : shown.map((m) => m.market).filter((m) => !PM.sparks[m]);
+    for (let i = 0; i < need.length; i += 20) { const part = need.slice(i, i + 20); api("GET", "/api/predictions/sparks?m=" + part.join(",")).then((r) => { Object.assign(PM.sparks, r.sparks); if (ok()) for (const td of T.wrap.querySelectorAll(".p6-sp")) if (part.includes(td.dataset.m)) pmSpark(td, PM.sparks[td.dataset.m]); }).catch(() => {}); }
+  };
+  draw();
+}
+function pmSpark(slot, v) {
+  slot.textContent = ""; if (!v || v.length < 2) return;
+  const lo = Math.min(...v), hi = Math.max(...v), r = Math.max(hi - lo, .04), mid = (lo + hi) / 2, svg = svgEl("svg", { viewBox: "0 0 110 30", width: 110, height: 30, role: "img", "aria-label": `Odds over 7 days: from ${odd(v[0])} to ${odd(v.at(-1))}` });
+  svg.append(svgEl("path", { class: "p5-line", d: "M" + v.map((x, i) => `${(2 + i * 106 / (v.length - 1)).toFixed(1)} ${(15 - (x - mid) / r * 24).toFixed(1)}`).join("L") })); slot.append(svg);
+}
+
+// 2 and 3. One market, or the list of its choices.
+async function openPred(event, { chat = ovAll() ? null : S.convoId, market = null, back = false } = {}) {
+  const body = cpCard("Prediction", "Polymarket", PM_INFO);
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", `/api/predictions/events/${event}${chat ? "?chat=" + chat : ""}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPred(event, { chat, market, back })); }
+  if (!body.isConnected) return;
+  const e = d.event, sub = ["Polymarket", PM_TOPICS[e.topic]].filter(Boolean).join(" · "), c = market ? e.choices.find((x) => x.id === market) : e.choices.length === 1 ? e.choices[0] : null;
+  return c ? predOne(body, e, c, d.said.filter((p) => p.market === c.id), chat, sub) : predChoices(body, e, chat, sub);
+}
+const pmRules = (text) => { const more = el("div", { class: "p6-rules", hidden: true, text: text || "Polymarket gives no rules for this one." }), b = el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { more.hidden = !more.hidden; b.setAttribute("aria-expanded", String(!more.hidden)); } }, el("span", { class: "so-t" }, el("b", { text: "How it’s decided" }), el("small", { text: "Polymarket’s exact rules for this market" })), icon("chev", 16)); return [b, more]; };
+const pmOut = (url) => el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13));
+const pmTraded = (v) => cpRow("Traded so far", "Little money means odds move easily", money(v));
+const pmGroup = (s, a, b, all) => el("div", { class: "p6-box" }, el("div", { class: "p6-gh" }, el("b", { text: all ? "Your chats" : "Your group" }), el("span", { class: "muted small", text: `${s.people} ${s.people === 1 ? "person" : "people"} predicted` })), pmSides(s.a / s.people, a, b), pmBar(s.a / s.people, a, b), el("div", { class: "p6-ends muted small" }, ...[s.a, s.b].map((n) => el("span", { text: `${n} ${n === 1 ? "person" : "people"}` }))));
+const pmPeople = (list) => list.map((p) => el("button", { type: "button", class: "so-row", onclick: () => openPrediction(p.id) }, avatar(p.who, "sm", false, p.isYou ? S.me?.pic : p.pic), el("span", { class: "so-t" }, el("b", { text: p.who }), el("small", { text: `Said ${pmSaid(p)} at ${odd(p.odds)} · ${ago(p.at)}` })), p.right != null ? el("span", { class: "so-n" + (p.right ? " win" : " loss"), text: p.right ? "Right" : "Wrong" }) : el("span", { class: "so-n", text: p.result != null || !p.fresh || p.status !== "open" ? "" : points(p.now - p.odds) })));
+function predOne(body, e, c, said, chat, sub) {
+  const many = e.choices.length > 1, url = pmUrl(e.url, c, many), open = c.status === "open", game = c.a !== "Yes", plot = el("div", { class: "p5-chart" }), moved = el("span", { class: "muted small" }), base = `chance ${game ? "for " + c.a : "of Yes"}`;
+  cpHead(body, c.question, sub); moved.textContent = base;
+  const load = async () => {
+    plot.replaceChildren(el("p", { class: "muted small", text: "Loading…" })); const span = PM.span;
+    try {
+      const { points: h } = await api("GET", `/api/predictions/events/${e.id}/history?market=${c.id}&span=${span}`); if (!plot.isConnected || span !== PM.span) return;
+      const pts = h.map((p) => ({ t: p.t, v: p.odds })); if (open && pts.length) pts.push({ t: Date.now() / 1000, v: c.odds });
+      const by = pts.length > 1 ? Math.round((pts.at(-1).v - pts[0].v) * 100) : 0; moved.textContent = base + (pts.length > 1 ? ` · ${by ? `${by > 0 ? "up" : "down"} ${nOf(Math.abs(by), "point")}` : "unchanged"}${span === "all" ? " since it started" : ` in ${{ "24h": "24 hours", "7d": "7 days", "30d": "30 days" }[span]}`}` : "");
+      lineChart(plot, pts, { name: `Chance ${game ? "for " + c.a : "of Yes"}`, show: odd, clock: span === "24h", marks: said.map((p) => ({ v: p.side === "a" ? p.odds : 1 - p.odds, text: `${pmShort(p.who, 18)} said ${pmShort(pmSaid(p), 14)}, ${odd(p.odds)}` })) });
+    } catch (x) { if (plot.isConnected) plot.replaceChildren(el("p", { class: "muted small", text: errText(x) })); }
+  };
+  const list = said.length ? cpBox(...pmPeople(said.slice(0, 6))) : "";
+  body.replaceChildren(many ? el("button", { type: "button", class: "link small p6-back", onclick: () => openPred(e.id, { chat }) }, icon("chev", 14), "All choices") : "",
+    c.result != null ? el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: c.result === .5 ? "No clear answer" : `Decided: ${c.result ? c.a : c.b}` })) : el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: odd(c.odds) }), moved),
+    open ? "" : pmState[c.status] ? cpNote(`${pmState[c.status][0]}. ${pmState[c.status][1]}`) : "",
+    cpSeg("Chart range", [["24h", "24h"], ["7d", "7d"], ["30d", "30d"], ["all", "All"]], PM.span, (v) => { PM.span = v; load(); }), plot,
+    c.split ? pmGroup(c.split, c.a, c.b, !chat) : "", list, cpBox(pmTraded(c.volumeUsd), cpRow(open ? "Ends" : "Ended", null, pmDay(c.ends)), ...pmRules(c.rules)),
+    open && !S.me?.judge ? cpFoot(...["a", "b"].map((s) => cpBtn(`Predict ${pmShort(c[s], 16)}`, () => openPredict({ event: e.id, market: c.id, side: s, chat }), s === "a"))) : "",
+    pmLinks(pmOut(url), S.me?.judge ? "" : pmLink("Share", () => sharePost(c.question, pmText(c, url), () => openPred(e.id, { chat, market: c.id })))));
+  load();
+}
+function predChoices(body, e, chat, sub) {
+  let shown = 6; const all = e.choices.filter((c) => c.status === "open").concat(e.choices.filter((c) => c.status !== "open")), box = el("div", { class: "p6-box p6-ch-l" }), more = el("button", { type: "button", class: "link small", onclick: () => { shown += 10; draw(); } });
+  cpHead(body, e.title, sub);
+  const draw = () => { box.replaceChildren(...all.slice(0, shown).map((c) => el("button", { type: "button", class: "p6-row", onclick: () => openPred(e.id, { chat, market: c.id }) }, el("span", {}, el("b", { text: c.name || (c.a !== "Yes" ? `${c.a} or ${c.b}` : c.question) }), c.result != null ? "" : pmBar(c.odds, c.a, c.b), c.split ? el("small", { class: "p5-said", text: `${nOf(c.split.people, "prediction")} in ${chat ? "this chat" : "your chats"}` }) : ""),
+    el("span", {}, el("b", { text: pmFig(c) }), el("small", { class: "p6-ch", text: c.result != null ? "Decided" : c.status !== "open" ? "Being checked" : c.change24h == null ? "" : `${points(c.change24h)} 24h` })))));
+    more.hidden = shown >= all.length; more.textContent = `Show ${Math.min(10, all.length - shown)} more`; };
+  draw();
+  body.replaceChildren(cpNote("Each one is its own Yes or No. Tap one to see its chart or predict."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
+    cpFoot(el("a", { class: "btn primary", href: e.url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13)), S.me?.judge ? "" : cpBtn("Share", () => sharePost(e.title, `${e.title}\n${all.slice(0, 3).map((c) => `${c.name || c.a} ${odd(c.odds)}`).join(", ")} on Polymarket\n${e.url}`, () => openPred(e.id, { chat })))));
+}
+
+// 5. Predict. The odds it counts from are read again on the server at that moment.
+async function openPredict({ event, market, side, chat = ovAll() ? null : S.convoId }) {
+  const chats = S.convos.filter((c) => c.kind !== "channel"); if (!chats.some((c) => c.id === chat)) chat = chats[0]?.id;
+  if (!chat) return toast("Follow a chat first, then you can predict there");
+  const titleOf = (id) => S.convos.find((c) => c.id === id)?.title || "your chat", body = cpCard("Make a prediction", `To ${titleOf(chat)}`, "Your prediction counts from the odds at the moment you tap Predict, read straight from Polymarket.\nTop callers compares you with the odds: being right about something unlikely counts for more than a safe pick.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", `/api/predictions/events/${event}?chat=${chat}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPredict({ event, market, side, chat })); }
+  const c = d.event.choices.find((x) => x.id === market); if (!body.isConnected) return;
+  if (!c) return body.replaceChildren(cpNote("Polymarket doesn’t have that market any more."), cpFoot(cpBtn("Close", closeBig)));
+  if (c.status !== "open") return openPred(event, { chat, market });
+  let named = true, tell = true; const now = el("b"), err = el("p", { class: "err small", role: "alert" }), note = cpNote("");
+  const go = cpBtn("", async (b) => { err.textContent = ""; b.disabled = true; try { const r = await api("POST", "/api/predictions", { chat, event, market, side, named, tell }); PM.lists = {}; toast(`You said ${side === "a" ? c.a : c.b}`); loadPredCards(S.convoId); openPrediction(r.id); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true);
+  const words = () => { go.textContent = `Predict ${pmShort(side === "a" ? c.a : c.b, 18)}`; now.textContent = odd(side === "a" ? c.odds : 1 - c.odds); note.textContent = "No money is used and nothing is bought. " + (named ? "It goes on your record and can’t be deleted. If you change your mind, both stay." : "Only your side is counted, so it won’t be in Top callers. It can’t be deleted."); };
+  words();
+  body.replaceChildren(el("p", { class: "p6-q", text: c.question }), cpSeg("Your side", [["a", pmShort(c.a, 24)], ["b", pmShort(c.b, 24)]], side, (v) => { side = v; words(); }),
+    cpBox(cpRow("Odds now", "Your prediction counts from here", now), cpRow("Ends", "Then Polymarket decides the answer", pmDay(c.ends))),
+    cpBox(ovAll() && chats.length > 1 ? cpRow("Chat", null, el("select", { class: "field p5-pick", "aria-label": "Chat", onchange: (ev) => { chat = Number(ev.target.value); cpHead(body, "Make a prediction", `To ${titleOf(chat)}`); } }, ...chats.map((x) => el("option", { value: String(x.id), text: x.title || "Chat", selected: x.id === chat })))) : "",
+      cpSwitch("Show my name in this chat", "Off: only your side is counted", named, (v) => { named = v; words(); }), cpSwitch("Tell me when it’s decided", null, tell, (v) => { tell = v; })), note, err, cpFoot(go, cpBtn("Cancel", closeBig)));
+}
+
+// 6 and 7. One prediction: how the odds moved, and apart from that, who was right.
+async function openPrediction(id) {
+  const body = cpCard("Prediction", "Polymarket", "The big number is how far the odds moved towards what was said. That isn't the same as being right: only the final answer decides that, and only that counts in Top callers.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", `/api/predictions/${id}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPrediction(id)); }
+  if (!body.isConnected) return;
+  const p = d.prediction, s = d.split, view = () => openPred(p.event, { chat: p.chat, market: p.market }), judge = S.me?.judge, q = el("p", { class: "p6-q", text: p.question });
+  const share = (t) => (judge ? "" : cpBtn(t, () => sharePost(p.question, `${p.question}\n${p.result != null ? `${p.result === .5 ? "No clear answer" : `Decided: ${p.result ? p.a : p.b}`}\nThis chat: ${s.right} of ${s.people} right` : `${p.isYou ? "I" : p.named ? p.who : "Someone"} said ${pmSaid(p)} at ${odd(p.odds)}, now ${odd(p.now)}`}\nOdds from Polymarket. No money used.`, () => openPrediction(id), p.result == null && p.isYou ? null : p.chat), p.result != null));
+  if (p.result != null) {
+    cpHead(body, p.result === .5 ? "No clear answer" : `Decided: ${p.result ? p.a : p.b}`, `Polymarket · ${pmDay(p.ends)}`);
+    const rest = d.said.slice(2), n = rest.length + s.unnamed.people, ok = rest.filter((x) => x.right).length + s.unnamed.right, hid = el("div", { hidden: true }, ...pmPeople(rest), s.unnamed.people ? cpRow(`${s.unnamed.people} without a name`, null, p.result === .5 ? "" : `${s.unnamed.right} right`) : "");
+    const more = n ? el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { hid.hidden = !hid.hidden; more.setAttribute("aria-expanded", String(!hid.hidden)); } }, el("span", { class: "so-t" }, el("b", { text: `${n} more` }), p.result === .5 ? "" : el("small", { text: `${ok} right, ${n - ok} wrong` })), icon("chev", 16)) : "";
+    return body.replaceChildren(q, p.result === .5 ? cpNote(pmState.split[1]) : "", cpBox(...pmPeople(d.said.slice(0, 2)), more, hid),
+      p.result === .5 ? "" : el("div", { class: "p6-box" }, el("div", { class: "p6-gh" }, el("b", { text: "Your group was right" }), el("span", { class: "muted small", text: `${s.right} of ${s.people}` })), pmSides(s.a / s.people, p.a, p.b), pmBar(s.a / s.people, p.a, p.b), el("p", { class: "muted small", text: `The market gave ${p.a} ${odd(s.typical)} when most of you predicted` })), cpFoot(share("Share result"), cpBtn("View market", view)));
+  }
+  cpHead(body, `${p.who} said ${pmSaid(p)}`, `${d.chat} · ${ago(p.at)}`);
+  const by = Math.round((p.now - p.odds) * 100), w = d.watch, state = pmState[p.status], flip = (k) => async (on, sw) => { sw.disabled = true; try { Object.assign(w, (await api("PUT", `/api/predictions/${id}/watch`, { [k]: on })).watch); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
+  const place = (v) => `left:${v * 100}%`;
+  body.replaceChildren(q, el("div", { class: "p5-px" }, el("b", { class: "p5-big xl" + pctCls(by), text: `${by > 0 ? "+" : by < 0 ? "−" : ""}${nOf(Math.abs(by), "point")}` }), el("span", { class: "muted small", text: by > 0 ? "odds moved their way".replace("their", p.isYou ? "your" : "their") : by < 0 ? "odds moved the other way" : "odds haven’t moved" })),
+    el("div", { class: "p5-rng", role: "img", "aria-label": `${odd(p.odds)} when predicted, ${odd(p.now)} now` }, el("i", { class: "e", style: place(p.odds) }), el("i", { style: place(p.now) }), el("span", { class: "now", style: place(p.now), text: `Now ${odd(p.now)}` }), el("span", { class: "s", text: "0%" }), el("span", { class: "en", style: place(p.odds), text: `Then ${odd(p.odds)}` }), el("span", { class: "t", text: "100%" })),
+    p.fresh ? "" : cpNote("The odds couldn’t be updated in the last few minutes, so “now” is the last one Maces read."),
+    cpBox(cpRow("Odds when predicted", null, odd(p.odds)), cpRow("Odds now", null, odd(p.now)), cpRow("Highest since", null, odd(p.best)), cpRow("Final answer", state ? state[1] : "Kept apart from how the odds moved", state ? "Waiting" : "Not yet")),
+    judge ? "" : cpBox(cpSwitch("Tell me when it’s decided", null, w.decided, flip("decided")), cpSwitch("Tell me on big moves", "10 points or more in a day", w.moves, flip("moves"))), cpFoot(cpBtn("View market", view, true), share("Share")));
+  // Labels that would sit on each other: the ends give way first, and the numbers are in the list below.
+  const bar = body.querySelector(".p5-rng"), R = (k) => bar.querySelector(k).getBoundingClientRect(), box = bar.getBoundingClientRect();
+  for (const k of [".now", ".en"]) { const r = R(k), x = bar.querySelector(k); if (r.left < box.left) Object.assign(x.style, { transform: "none", left: "0" }); else if (r.right > box.right) Object.assign(x.style, { transform: "none", left: "auto", right: "0" }); }
+  if (R(".s").right > R(".en").left - 6) bar.querySelector(".s").remove(); if (R(".t").left < R(".en").right + 6) bar.querySelector(".t").remove();
+}
+
+// 8. Who predicts well here, against what the odds alone would have got.
+async function drawPredBoard(box, chat) {
+  box.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
+  let d; try { d = await api("GET", `/api/predictions/board/${chat}`); } catch (e) { return box.isConnected && box.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => drawPredBoard(box, chat)))); }
+  if (!box.isConnected) return;
+  const NEED = 5, top = d.people[0], edge = (x) => { const n = Math.round(x.vsOdds); return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`; }, of = (x) => `${x.right} of ${x.decided} right`;
+  if (!top) return box.replaceChildren(el("p", { class: "muted", text: "No predictions in this chat yet. Open Market, then Predictions, and tap Predict on one." }), cpFoot(cpBtn("Open Predictions", () => { closeBig(); EXP.view = "preds"; openMarket(); }, true)));
+  const ranked = top.decided >= NEED, st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t }));
+  const row = (x, i) => cpRow(x.decided >= NEED ? `${i + 1}  ${x.who}` : x.who, x.decided ? of(x) + (x.safe ? ", mostly safe picks" : "") : `${nOf(x.open, "prediction")} still open`, x.decided >= NEED ? edge(x) : `Needs ${NEED - x.decided} more`, "", avatar(x.who, "sm", false, x.isYou ? S.me?.pic : x.pic));
+  const got = top.right - Math.round(top.vsOdds);
+  const follow = top.isYou || S.me?.judge ? "" : cpBtn(top.follow ? "Following" : `Follow ${pmShort(top.who, 14)}`, async (b) => { b.disabled = true; try { top.follow = (await api("PUT", `/api/predictions/${top.id}/follow`, { on: !top.follow })).follow; b.textContent = top.follow ? "Following" : `Follow ${pmShort(top.who, 14)}`; boardAt = 0; if (top.follow) toast(`You'll hear about ${top.who}'s calls and predictions`); } catch (e) { toast(errText(e)); } b.disabled = false; }, true);
+  box.replaceChildren(...(ranked ? [el("div", { class: "p6-top" }, avatar(top.who, "md", false, top.isYou ? S.me?.pic : top.pic), el("div", {}, el("b", { text: top.who }), el("small", { class: "muted", text: `${nOf(top.decided, "prediction")} decided, ${top.open} still open` }))),
+    el("div", { class: "so-stats cp-st" }, st(String(top.right), "right"), st(String(top.wrong), "wrong"), st(edge(top), "vs the odds", pctCls(Math.round(top.vsOdds)))), cpNote(`The odds alone would get about ${got} of these ${top.decided} right. ${top.isYou ? "You" : top.who} got ${top.right}.`),
+    d.people.length > 1 ? cpBox(...d.people.slice(1).map((x, i) => row(x, i + 1))) : "", top.topics.length ? el("h3", { class: "cp-l", text: `${top.isYou ? "You" : top.who} by topic` }) : "", top.topics.length ? cpBox(...top.topics.map((t) => cpRow(PM_TOPICS[t.topic] || "Other", of(t), edge(t)))) : "",
+    cpFoot(follow, S.me?.judge ? "" : cpBtn("Share", () => sharePost("Top callers", `Best at predictions here: ${top.isYou ? "me" : top.who}\n${top.right} of ${top.decided} right, ${edge(top)} vs the odds\nOdds from Polymarket. No money used.`, openBoardBig, chat)))]
+    : [cpNote(`Nobody is ranked until ${NEED} of their predictions are decided, so one lucky guess can't lead.`), cpBox(...d.people.map(row))]));
+}
+
+// 9. Settings for predictions.
+function openPredSettings() {
+  const body = cpCard("Predictions", "Settings", "Maces compares messages with a list of popular markets here, on its own server. Nothing you write is sent to Polymarket. What you type in Market's search is, without your name.\nSwitching this off hides markets and cards for you. Your record stays."), p = PM.prefs;
+  const save = (patch) => async (on, sw) => { sw.disabled = true; try { PM.prefs = (await api("PUT", "/api/predictions/prefs", patch(on))).prefs; PM.lists = {}; if (!PM.prefs.shown && EXP.view === "preds") EXP.view = "explore"; if (PM.prefs.hidden.includes(PM.topic)) PM.topic = ""; loadPredCards(S.convoId); lock(); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; lock(); };
+  const lock = () => { for (const sw of [...body.querySelectorAll('[role="switch"]')].slice(1)) sw.disabled = !PM.prefs.shown; };
+  body.append(cpBox(cpSwitch("Predictions in Maces", "Markets, cards and records", p.shown, save((on) => ({ shown: on }))), cpSwitch("Suggest under messages", "Only when a message clearly matches a market", p.suggest, save((on) => ({ suggest: on })))),
+    el("h3", { class: "cp-l", text: "Topics you want to see" }), cpBox(...Object.entries(PM_TOPICS).map(([k, t]) => cpSwitch(t, null, !p.hidden.includes(k), save((on) => ({ hidden: on ? PM.prefs.hidden.filter((x) => x !== k) : [...new Set([...PM.prefs.hidden, k])] }))))),
+    cpNote("Maces shows odds and keeps score. It can’t place bets."), cpFoot(cpBtn("Done", closeBig, true)));
+  lock();
 }
 
 // ---- Private notes for this chat: a dated list, only you can see it ----
@@ -5564,7 +5832,7 @@ const TERM_COLS = [
 ];
 function openTerminal() {
   if (TERM.open) return;
-  TERM.open = true; TERM.prev = new Map();
+  TERM.open = true; TERM.prev = new Map(); TERM.view = EXP.view === "preds" && predsOn() ? "preds" : "explore"; TERM.at = 0; EXP.shown = 40;
   const close = el("button", { type: "button", class: "x-close", "aria-label": "Close the terminal", onclick: closeTerminal }, icon("x", 18));
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
   const filterPanel = el("div", { id: "terminal-explore-filters" });
@@ -5575,7 +5843,7 @@ function openTerminal() {
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
-      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."));
+      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true, text: "Odds from Polymarket. Predictions here use no money." }));
   TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on");
   TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
@@ -5607,15 +5875,19 @@ function compactSwitch(on, go) {
 }
 function drawCtrl() {
   const c = TERM.el.ctrl;
-  const go = () => { EXP.shown = 40; TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
+  const go = () => { EXP.shown = 40; TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
+  const views = predsOn() ? el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "tablist", "aria-label": "Market view" }, ...[["explore", "Tokens"], ...(perpsOn() ? [["perps", "Perps"]] : []), ["preds", "Predictions"]].map(([v, t]) => el("button", { type: "button", role: "tab", class: "cf-tab" + ((TERM.view || "explore") === v ? " on" : ""), "aria-selected": String((TERM.view || "explore") === v),
+    onclick: () => { if (v === "perps") { closeTerminal(); EXP.view = "perps"; return openMarket(); } TERM.view = v; TERM.at = 0; go(); } }, t))) : "";
+  TERM.el.root.querySelector(".tm-foot").hidden = TERM.view === "preds"; TERM.el.root.querySelector(".tm-foot2").hidden = TERM.view !== "preds";
+  if (TERM.view === "preds") { TERM.el.filterPanel.textContent = ""; TERM.el.bar.hidden = true; return c.replaceChildren(views, predTabs(go), predTopics(go), predSource(), compactSwitch(false, () => { closeTerminal(); EXP.view = "preds"; openMarket(); })); }
   const timed = exploreTimed();
-  c.replaceChildren(
+  c.replaceChildren(views,
     el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); go(); } }, w))) : "",
     chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }),
-    perpsOn() ? el("button", { type: "button", class: "btn small", onclick: () => { closeTerminal(); EXP.view = "perps"; openMarket(); } }, chainLogo(PERP), "Perps") : "",
+    perpsOn() && !predsOn() ? el("button", { type: "button", class: "btn small", onclick: () => { closeTerminal(); EXP.view = "perps"; openMarket(); } }, chainLogo(PERP), "Perps") : "",
     compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
@@ -5626,6 +5898,7 @@ function exploreSkeleton() {
 }
 async function loadTerm() {
   if (!TERM.el) return;
+  if (TERM.view === "preds") return loadPredTable();
   const terminal = TERM.el, key = exploreListUrl(), request = TERM.request = {};
   const current = () => TERM.el === terminal && TERM.request === request && key === exploreListUrl();
   if (!TERM.rows.length) terminal.wrap.replaceChildren(exploreSkeleton());
@@ -5962,7 +6235,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (network === PERP && address) return openPerp(address);
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
-  const input = el("input", { type: "search", value: query || "", placeholder: "Search by name, ticker or contract", autocomplete: "off", "aria-label": "Search tokens" });
+  const input = el("input", { type: "search", value: query || "", placeholder: focus || !(perpsOn() || predsOn()) ? "Search by name, ticker or contract" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
     el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
@@ -6028,8 +6301,8 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     const pane = el("div", { class: "ex-pane" });
     const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
       onclick: () => { EXP.view = v; results.textContent = ""; quick(); } }, label);
-    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Tokens"), perpsOn() ? viewBtn("perps", "Perps") : "", viewBtn("mine", "Shortcuts")), pane);
-    if (EXP.view === "mine") pane.append(shortcuts); else if (EXP.view === "perps" && perpsOn()) drawPerpList(pane); else drawExplore(pane);
+    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Tokens"), perpsOn() ? viewBtn("perps", "Perps") : "", predsOn() ? viewBtn("preds", "Predictions") : "", viewBtn("mine", "Shortcuts")), pane);
+    if (EXP.view === "mine") pane.append(shortcuts); else if (EXP.view === "perps" && perpsOn()) drawPerpList(pane); else if (EXP.view === "preds" && predsOn()) drawPredList(pane); else drawExplore(pane);
   };
   // Explore: trending, new, gainers or volume. Every row can be bought,
   // pinned or alerted in one tap; tapping the row opens the full token page with every risk check.
@@ -6110,9 +6383,13 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     results.append(el("p", { class: "muted small", text: "Searching…" }));
     const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide ? chainMenu(EXP.chain, (n) => { EXP.chain = n; run(q); }) : "");
     try {
+      const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !focus && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
+      // Predictions come after the coins, or first when that's the tab you searched from. They never hold the coins up.
+      const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map(predItem), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
+      const predsFirst = EXP.view === "preds"; if (predsFirst) results.prepend(preds);
       const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : "")), wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
       if (mine !== asked) return;
-      results.replaceChildren(top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
+      results.replaceChildren(predsFirst ? preds : "", top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
       if (wide) results.append(...perpMatches(q));
       if (r.missing?.length) results.append(el("p", { class: "muted small", text: `Couldn't reach ${r.missing.map((n) => networks[n]).join(" or ")}, so its coins aren't listed. Try again in a moment.` }));
       for (const x of r.results) {
@@ -6121,6 +6398,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
           num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : EXP.chain ? networks[EXP.chain] : "your chains"}. Try the contract address.` }));
+      if (!predsFirst) results.append(preds);
     } catch (e) { if (mine === asked) results.replaceChildren(top("Search"), el("p", { class: "err", text: errText(e) })); }
   };
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
@@ -9233,7 +9511,7 @@ function openRoadmap() {
 // ---- Settings ----
 
 // ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["chains", "Chains"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
+const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["predictions", "Predictions"], ["chains", "Chains"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
 // A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
 function savedTick(row) {
   if (!row) return;
@@ -9758,6 +10036,7 @@ async function openSettings(goTo = null) {
   const drawFs = (v) => fsSeg.replaceChildren(...TEXT_SIZES.map(([z, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (z === v ? " on" : ""), "aria-checked": String(z === v),
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
+  if (S.me?.predictions && !judge) body.append(sec("predictions", "Predictions", row("Prediction markets", "Odds from Polymarket, cards under matching messages, and the topics you want to see.", el("button", { type: "button", class: "btn small", text: "Choose", onclick: openPredSettings }))));
   if(mc.on&&!judge)body.append(chainSettings(sec,row));
   body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
     judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","Tap a photo to see the source and breakdown. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));

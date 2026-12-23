@@ -36,6 +36,8 @@ const schema = z.object({
   SWAPS: z.enum(["on", "off"]).default("on"),
   /** "off" turns leveraged trading (Jupiter Perps) off. */
   PERPS: z.enum(["on", "off"]).default("on"),
+  /** "off" turns prediction markets off: no Polymarket, no cards, no records shown. */
+  PREDICTIONS: z.enum(["on", "off"]).default("on"),
   /** Optional. Overrides the Jupiter Perps API address if Jupiter moves it. */
   PERPS_API_URL: z.string().default(""),
   /** Solana RPC for sending payments. Empty: Helius when HELIUS_API_KEY is set, else the public endpoint. */

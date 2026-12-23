@@ -22,6 +22,8 @@ import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
 import type { PerpCalls } from "./perps/calls.js";
 import { registerHyperliquidRoutes } from "./routes/hyperliquid.js";
+import { registerPredictionRoutes } from "./routes/predictions.js";
+import type { Predictions } from "./predictions/service.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
 import { registerPhoenixRoutes } from "./routes/phoenix.js";
 import { Phoenix } from "./perps/phoenix.js";
@@ -68,6 +70,8 @@ export interface AppDeps {
   perps?: JupiterPerps | null;
   /** Perp calls and prices from Hyperliquid. Read only. */
   hyper?: PerpCalls | null;
+  /** Prediction markets. Null: off on this server. */
+  predictions?: Predictions | null;
   /** Leveraged trading on Phoenix (115 markets). Omitted: built from config (PERPS=off turns it off). */
   phoenix?: Phoenix | null;
   /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
@@ -80,7 +84,7 @@ export interface AppDeps {
   evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, predictions = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -390,7 +394,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
-      evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
+      predictions: !!predictions, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -651,6 +655,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   app.decorate("perpCalls", hyper);
   await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser });
+  app.decorate("predictions", predictions);
+  await registerPredictionRoutes(app, { db, predictions, social, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
   await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });
   const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });

@@ -52,6 +52,13 @@ Use a dedicated throwaway database, separate from development and production.
 ## Recent work
 
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
+- Phase 6, prediction markets (migration 052). Server: `src/predictions/` (`polymarket.ts` is the free public API client, `match.ts` finds the market a message is about, `service.ts` keeps predictions, scores and alerts), routes in `src/routes/predictions.ts`, tests in `src/predictions.test.ts`. App: the "Prediction markets" block in `src/web/app.js` (`predCard`, `drawPredList`, `loadPredTable`, `openPred`, `openPredict`, `openPrediction`, `drawPredBoard`, `openPredSettings`). `PREDICTIONS=off` turns it off.
+  - The owner's three rules: a prediction counts only when someone taps Predict; predictions have their own tab in Top callers, ranked against the odds; a prediction can't be deleted (there is no delete route), and a changed mind adds a second one.
+  - Read only. Nothing can bet on Polymarket, and that must not be added without the owner's approval and a check of the rules in each country.
+  - Matching runs in Maces. Messages never go to Polymarket, only typed searches do. The matcher prefers silence to a wrong suggestion: try real sentences on live data after any change to `match.ts`.
+  - The score is right answers minus the sum of the odds, from 5 decided predictions. Odds movement is shown apart and never counts. A 50/50 result counts as nothing.
+  - Sharing other people's predictions only goes back to the chat they were made in (`only` in `sharePost`).
+  - Polymarket's old `/events` and `/markets` lists are being retired: use the `/keyset` ones, with gzip. Live odds come from the CLOB, because lists can be 5 minutes old. History is asked in pieces of 14 days.
 - Phase 5, Hyperliquid (migration 051). Server: `src/perps/` (`read-call.ts` reads messages, `hyperliquid.ts` is the free public API client, `calls.ts` keeps the calls), routes in `src/routes/hyperliquid.ts`, tests in `src/perps.hyper.test.ts`. App: the "Hyperliquid" block in `src/web/app.js` (`drawPerpList`, `openPerp`, `perpCards`, `openPinPerp`, `openPerpCall`, `openHlPositions`). `/?coin=hyperliquid:ETH` opens a perp. `PERPS=off` turns it off.
   - Read only. There is no order, key or signing code for Hyperliquid, and none may be added until signing, fees, margin and liquidation handling are checked and the owner approves. Phoenix stays for existing users.
   - Calls rank by price move, never by the leveraged result. A message counts by itself when it names a side, a coin, and leverage or a target.
