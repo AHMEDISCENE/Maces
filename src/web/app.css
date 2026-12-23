@@ -4613,6 +4613,14 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .p6-sp { min-width: 118px; }
 .p6-two { display: inline-flex; gap: 6px; }
 .tm-foot[hidden] { display: none; }
+.tm-search { flex: 1; min-width: 0; max-width: 440px; margin: 0 0 0 auto; background: var(--card); border: 1px solid var(--border); }
+.mk-search.tm-search input { padding-left: 26px !important; }
+@media (max-width: 480px) { .p6-t .p6-tq { min-width: 190px; } }
+.tm-found { padding: 4px 16px 16px; }
+.p5-t .p6-th, .p5-t td { padding-block: 8px !important; }
+.p5-t .tm-sym { left: 0; padding-left: 14px !important; }
+.p5-t .tm-lead { padding-left: 10px !important; }
+@media (max-width: 760px) { .tm-title { flex-wrap: wrap; } .tm-title .tm-live { flex: 1; } .tm-search { order: 3; flex: 1 0 100%; max-width: none; } }
 @media (max-width: 480px) { .ex-views .cf-tab, .p6-tabs .cf-tab { padding-inline: 10px; } }
 @media (max-width: 360px) { .ex-views .cf-tab, .p6-tabs .cf-tab { padding-inline: 7px; font-size: 12px; } }
 .mk-search input { text-overflow: ellipsis; }

@@ -4662,19 +4662,44 @@ const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-la
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
   el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })));
 const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => m.coin.toUpperCase() === k || m.coin.toUpperCase() === "K" + k).map(perpItem) : []; };
+const perpTabs = (redraw) => el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; redraw(); } }, label)));
+const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces shows prices and tracks calls here. It can't trade on Hyperliquid."));
+const NO_PERP_CALLS = "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself.";
+// The full-width table, for Market with Compact off.
+async function loadPerpTable() {
+  const T = TERM.el, req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "perps"; if (!T) return;
+  if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(exploreSkeleton());
+  try { await perpMarkets(Date.now() - HL.at > 25_000); if (!ok()) return; TERM.at = HL.at; TERM.failed = false; }
+  catch (e) { if (!ok()) return; TERM.failed = true; drawLive(); if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadPerpTable })); return; }
+  drawLive();
+  const q = TERM.q.replace(/[-/ ]?perps?$/i, "").toUpperCase(), th = (t, l) => el("th", { scope: "col", class: "p6-th" + (l ? " l tm-sym" : "") }, t);
+  const rows = HL.markets.filter((m) => (q ? m.coin.toUpperCase().includes(q) : HL.tab !== "chats" || m.calls)).sort((a, b) => (q ? Number(b.coin.toUpperCase() === q) - Number(a.coin.toUpperCase() === q) : 0) || HL_TABS[HL.tab][1](a, b));
+  const row = (m) => el("tr", {}, el("td", { class: "tm-lead" }, el("button", { type: "button", class: "tm-tok", onclick: () => openPerp(m.coin) }, perpIcon(m.coin), el("span", { class: "tm-tok-t" }, el("b", { text: m.coin }), el("span", { class: "muted small", text: `up to ${m.maxLeverage}×` })))),
+    el("td", {}, el("b", { text: px5(m.price) })), el("td", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "—" : signedPct(m.change24hPct) }), el("td", { text: hlRate(m.funding) }), el("td", { text: money(m.openInterestUsd) }), el("td", { text: money(m.volumeUsd) }),
+    el("td", { class: m.calls ? "" : "muted", text: m.calls ? nOf(m.calls, "call") : "None yet" }),
+    el("td", {}, el("span", { class: "p6-two" }, S.me?.judge ? "" : el("button", { type: "button", class: "btn small", onclick: () => openPinPerp({ coin: m.coin, chat: ovAll() ? null : S.convoId }) }, "Pin call"), el("button", { type: "button", class: "btn small", onclick: () => openPerp(m.coin) }, "View"))));
+  const draw = () => {
+    if (!ok()) return;
+    const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0;
+    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t p5-t" }, el("thead", {}, el("tr", {}, th("Coin", 1), th("Price"), th("24h"), th("Funding"), th("Open interest"), th("24h volume"), th("Your chats"), th(""))), el("tbody", {}, ...rows.slice(0, EXP.shown).map(row))), moreRows(rows.length, draw))
+      : el("p", { class: "muted tm-empty", text: q ? termNone() : NO_PERP_CALLS }));
+    const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
+  };
+  draw();
+}
 async function drawPerpList(pane) {
   EXP.shown = 40;
   const list = el("div", { class: "p5-list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
-  const tabs = el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; HL.more = false; pane.textContent = ""; drawPerpList(pane); } }, label)));
-  pane.append(tabs, el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces shows prices and tracks calls here. It can't trade on Hyperliquid.")), list);
+  const redraw = () => { pane.textContent = ""; drawPerpList(pane); };
+  pane.append(perpTabs(redraw), el("div", { class: "p6-ctl" }, perpSource(), wide.matches ? compactSwitch(true, () => { closeDrawer(); openTerminal(); }) : ""), list);
   const draw = () => {
     const rows = [...HL.markets].filter((m) => HL.tab !== "chats" || m.calls).sort(HL_TABS[HL.tab][1]), shown = rows.slice(0, EXP.shown);
-    list.replaceChildren(...(shown.length ? shown.map(perpItem) : [el("p", { class: "muted", text: "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself." })]),
+    list.replaceChildren(...(shown.length ? shown.map(perpItem) : [el("p", { class: "muted", text: NO_PERP_CALLS })]),
       moreRows(rows.length, draw), el("p", { class: "drawer-foot", text: "Not financial advice. Prices from Hyperliquid." }));
   };
   const live = () => list.isConnected && !$("drawer").hidden;
   try { await perpMarkets(); if (live()) draw(); }
-  catch (e) { if (live()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: () => { pane.textContent = ""; drawPerpList(pane); } })); return; }
+  catch (e) { if (live()) list.replaceChildren(el("p", { class: "err", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: redraw })); return; }
   clearTimeout(EXP.live);
   const again = async () => { if (!live()) return; if (document.visibilityState === "visible") { try { await perpMarkets(true); } catch { /* keep the old rows */ } if (live()) draw(); } EXP.live = setTimeout(again, 30_000); };
   EXP.live = setTimeout(again, 30_000);
@@ -4935,7 +4960,8 @@ async function drawPredList(pane) {
 // The full-width table, for desktop with Compact off.
 async function loadPredTable() {
   const T = TERM.el, req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "preds"; if (!T) return;
-  let rows; try { rows = await predRows(TERM.at && Date.now() - TERM.at > 55_000); if (!ok()) return; TERM.at = Date.now(); TERM.failed = false; }
+  if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(exploreSkeleton());
+  let rows; try { rows = TERM.q ? (await api("GET", "/api/predictions/search?q=" + encodeURIComponent(TERM.q))).markets : await predRows(TERM.at && Date.now() - TERM.at > 55_000); if (!ok()) return; TERM.at = Date.now(); TERM.failed = false; }
   catch (e) { if (!ok()) return; TERM.failed = true; drawLive(); if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadPredTable })); return; }
   drawLive();
   const th = (t, l) => el("th", { scope: "col", class: "p6-th" + (l ? " l" : "") }, t), judge = S.me?.judge;
@@ -4949,9 +4975,9 @@ async function loadPredTable() {
   const draw = () => {
     if (!ok()) return;
     const top = T.wrap.querySelector(".tm-scroll")?.scrollTop || 0, shown = rows.slice(0, EXP.shown);
-    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("Ends"), th("Your chats", 1), th(""))), el("tbody", {}, ...shown.map(row))), moreRows(rows.length, draw)) : el("p", { class: "muted tm-empty", text: predEmpty() }));
+    T.wrap.replaceChildren(rows.length ? el("div", { class: "tm-scroll" }, el("table", { class: "tm-table p6-t" }, el("thead", {}, el("tr", {}, th("Question", 1), th("Odds"), th("24h"), th("7 days", 1), th("Traded"), th("Ends"), th("Your chats", 1), th(""))), el("tbody", {}, ...shown.map(row))), moreRows(rows.length, draw)) : el("p", { class: "muted tm-empty", text: TERM.q ? termNone() : predEmpty() }));
     const sc = T.wrap.querySelector(".tm-scroll"); if (sc) sc.scrollTop = top;
-    const need = PM.tab === "mine" ? [] : shown.map((m) => m.market).filter((m) => !PM.sparks[m]);
+    const need = PM.tab === "mine" && !TERM.q ? [] : shown.map((m) => m.market).filter((m) => !PM.sparks[m]);
     for (let i = 0; i < need.length; i += 20) { const part = need.slice(i, i + 20); api("GET", "/api/predictions/sparks?m=" + part.join(",")).then((r) => { Object.assign(PM.sparks, r.sparks); if (ok()) for (const td of T.wrap.querySelectorAll(".p6-sp")) if (part.includes(td.dataset.m)) pmSpark(td, PM.sparks[td.dataset.m]); }).catch(() => {}); }
   };
   draw();
@@ -5064,7 +5090,7 @@ async function drawPredBoard(box, chat) {
   let d; try { d = await api("GET", `/api/predictions/board/${chat}`); } catch (e) { return box.isConnected && box.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => drawPredBoard(box, chat)))); }
   if (!box.isConnected) return;
   const NEED = 5, top = d.people[0], edge = (x) => { const n = Math.round(x.vsOdds); return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`; }, of = (x) => `${x.right} of ${x.decided} right`;
-  if (!top) return box.replaceChildren(el("p", { class: "muted", text: "No predictions in this chat yet. Open Market, then Predictions, and tap Predict on one." }), cpFoot(cpBtn("Open Predictions", () => { closeBig(); EXP.view = "preds"; openMarket(); }, true)));
+  if (!top) return box.replaceChildren(el("p", { class: "muted", text: "No predictions in this chat yet. Open Market, then Predictions, and tap Predict on one." }), cpFoot(cpBtn("Open Predictions", () => { closeBig(); openMarketView("preds"); }, true)));
   const ranked = top.decided >= NEED, st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t }));
   const row = (x, i) => cpRow(x.decided >= NEED ? `${i + 1}  ${x.who}` : x.who, x.decided ? of(x) + (x.safe ? ", mostly safe picks" : "") : `${nOf(x.open, "prediction")} still open`, x.decided >= NEED ? edge(x) : `Needs ${NEED - x.decided} more`, "", avatar(x.who, "sm", false, x.isYou ? S.me?.pic : x.pic));
   const got = top.right - Math.round(top.vsOdds);
@@ -5915,7 +5941,7 @@ let drawerToken = null;
 // A sortable table that refreshes itself every 30 s while it's open and the tab is visible.
 // Changed prices flash for a moment. Star coins into a Watchlist, tick up to 3 to compare them
 // side by side, and Buy, Pin, Alert or Copy from any row.
-const TERM = { open: false, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), timer: null, tick: null, at: 0, el: null };
+const TERM = { open: false, q: "", found: null, rows: [], prev: new Map(), sort: null, dir: -1, picks: new Map(), timer: null, tick: null, at: 0, el: null };
 const watchList = () => { try { return JSON.parse(localStorage.getItem("maces.watch") || "[]").filter((a) => typeof a === "string").slice(0, 30); } catch { return []; } };
 function toggleWatch(a) {
   const w = watchList(); const i = w.indexOf(a);
@@ -5929,23 +5955,51 @@ const TERM_COLS = [
   ["liq", "Liquidity", (x) => num(x.liquidityUsd)], ["vol", "Vol 24h", (x) => num(x.vol24hUsd)], ["fdv", "FDV", (x) => num(x.fdvUsd)],
   ["tx", "Buys / sells", (x) => (x.buys24h ?? 0) + (x.sells24h ?? 0)], ["age", "Age", (x) => (x.createdAt ? -new Date(x.createdAt).getTime() : null)],
 ];
+/** Opens Market the way you left it: the side panel, or full screen with Compact off. */
+function openMarketView(view) { EXP.view = view; if (exploreCompact()) openMarket(); else openTerminal(); }
+const termNone = () => `Nothing found for “${TERM.q}”.`;
+// Full-screen search looks through the tab you're on, and keeps your words when you change tab.
+function termSearch() {
+  let t = null;
+  const go = () => { TERM.q = input.value.trim().length > 1 ? input.value.trim().slice(0, 80) : ""; TERM.at = 0; TERM.found = null; EXP.shown = 40; TERM.rows = []; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
+  const set = () => { clear.hidden = !input.value; clearTimeout(t); t = setTimeout(() => { if (TERM.el) go(); }, 350); };
+  const input = el("input", { type: "search", autocomplete: "off", maxlength: "80", oninput: set });
+  const clear = el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: true, onclick: () => { input.value = ""; set(); input.focus(); } }, icon("x", 16));
+  return el("label", { class: "mk-search tm-search" }, icon("search", 17), input, clear);
+}
+async function loadFound() {
+  const T = TERM.el, q = TERM.q, key = q + askChains(); if (TERM.found === key) return;
+  const req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "explore";
+  T.wrap.replaceChildren(exploreSkeleton());
+  try {
+    const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.slice(0, 64)) + (mc.on ? askChains() : "")); if (!ok()) return;
+    TERM.found = key; TERM.at = Date.now(); TERM.failed = false;
+    T.wrap.replaceChildren(el("div", { class: "tm-scroll tm-found" }, r.missing?.length ? el("p", { class: "muted small", text: missingText(r.missing) }) : "", ...r.results.map((x) => coinFound(x, () => openMarket(null, x.address, null, { explore: true, network: x.network }))), r.results.length ? "" : el("p", { class: "muted tm-empty", text: termNone() + " Try the contract address." })));
+  } catch (e) { if (!ok()) return; TERM.failed = true; T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadFound })); }
+  drawLive();
+}
+const missingText = (n) => `Couldn't reach ${n.map((x) => networks[x]).join(" or ")}, so its coins aren't listed. Try again in a moment.`;
+/** One coin in a list of search results. */
+const coinFound = (x, onclick) => el("button", { type: "button", class: "res" + (coinKey(x) === drawerToken ? " on" : ""), onclick },
+  tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", evmNet(x) ? "" : levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
+  num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null);
 function openTerminal() {
   if (TERM.open) return;
-  TERM.open = true; TERM.prev = new Map(); TERM.view = EXP.view === "preds" && predsOn() ? "preds" : "explore"; TERM.at = 0; EXP.shown = 40;
+  TERM.open = true; TERM.prev = new Map(); TERM.view = EXP.view === "preds" && predsOn() ? "preds" : EXP.view === "perps" && perpsOn() ? "perps" : "explore"; TERM.at = 0; TERM.q = ""; TERM.found = null; EXP.shown = 40;
   const close = el("button", { type: "button", class: "x-close", "aria-label": "Close the terminal", onclick: closeTerminal }, icon("x", 18));
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
   const filterPanel = el("div", { id: "terminal-explore-filters" });
   const head = el("header", { class: "tm-head" },
-    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, el("span", { class: "tm-sp" }), close),
+    el("div", { class: "tm-title" }, el("h2", { text: "Market" }), live, termSearch(), close),
     el("div", { class: "tm-ctrl-l" }), filterPanel);
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
     el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
-      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true, text: "Odds from Polymarket. Predictions here use no money." }));
+      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true }));
   TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on"); unfold(root);
-  TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
+  TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else if (root.querySelector(".tm-search input").value) root.querySelector(".tm-search .mk-clear").click(); else closeTerminal(); } };
   addEventListener("keydown", TERM.onKey);
   TERM.onVis = () => { if (document.visibilityState === "visible" && Date.now() - TERM.at > 30_000) loadTerm(); };
   document.addEventListener("visibilitychange", TERM.onVis);
@@ -5974,11 +6028,16 @@ function compactSwitch(on, go) {
 }
 function drawCtrl() {
   const c = TERM.el.ctrl;
-  const go = () => { EXP.shown = 40; TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
-  const views = predsOn() ? el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "tablist", "aria-label": "Market view" }, ...[["explore", "Tokens"], ...(perpsOn() ? [["perps", "Perps"]] : []), ["preds", "Predictions"]].map(([v, t]) => el("button", { type: "button", role: "tab", class: "cf-tab" + ((TERM.view || "explore") === v ? " on" : ""), "aria-selected": String((TERM.view || "explore") === v),
-    onclick: () => { if (v === "perps") { closeTerminal(); EXP.view = "perps"; return openMarket(); } TERM.view = v; TERM.at = 0; go(); } }, t))) : "";
-  TERM.el.root.querySelector(".tm-foot").hidden = TERM.view === "preds"; TERM.el.root.querySelector(".tm-foot2").hidden = TERM.view !== "preds";
-  if (TERM.view === "preds") { TERM.el.filterPanel.textContent = ""; TERM.el.bar.hidden = true; return c.replaceChildren(views, predTabs(go), predTopics(go), predSource(), compactSwitch(false, () => { closeTerminal(); EXP.view = "preds"; openMarket(); })); }
+  const go = () => { EXP.shown = 40; TERM.rows = []; TERM.found = null; TERM.prev = new Map(); TERM.sort = null; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
+  const views = predsOn() || perpsOn() ? el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "tablist", "aria-label": "Market view" }, ...[["explore", "Tokens"], ...(perpsOn() ? [["perps", "Perps"]] : []), ...(predsOn() ? [["preds", "Predictions"]] : [])].map(([v, t]) => el("button", { type: "button", role: "tab", class: "cf-tab" + ((TERM.view || "explore") === v ? " on" : ""), "aria-selected": String((TERM.view || "explore") === v),
+    onclick: () => { TERM.view = v; EXP.view = v; TERM.at = 0; go(); } }, t))) : "";
+  const coins = TERM.view === "explore", foot2 = TERM.el.root.querySelector(".tm-foot2"), box = TERM.el.root.querySelector(".tm-search input"), small = compactSwitch(false, () => { EXP.view = TERM.view; closeTerminal(); openMarket(); });
+  box.placeholder = coins ? "Search by name, ticker or contract" : TERM.view === "perps" ? "Search perps" : "Search all of Polymarket"; box.setAttribute("aria-label", box.placeholder);
+  TERM.el.root.querySelector(".tm-foot").hidden = !coins || !!TERM.q; foot2.hidden = coins; foot2.textContent = TERM.view === "perps" ? "Not financial advice. Prices from Hyperliquid." : "Odds from Polymarket. Predictions here use no money.";
+  if (!coins || TERM.q) { TERM.el.filterPanel.textContent = ""; TERM.el.bar.hidden = true; }
+  if (TERM.view === "perps") return c.replaceChildren(views, perpTabs(go), perpSource(), small);
+  if (TERM.view === "preds") return c.replaceChildren(views, ...(TERM.q ? [] : [predTabs(go), predTopics(go)]), predSource(), small);
+  if (TERM.q) return c.replaceChildren(views, chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }), small);
   const timed = exploreTimed();
   c.replaceChildren(views,
     el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
@@ -5986,8 +6045,7 @@ function drawCtrl() {
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
       el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); go(); } }, w))) : "",
     chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }),
-    perpsOn() && !predsOn() ? el("button", { type: "button", class: "btn small", onclick: () => { closeTerminal(); EXP.view = "perps"; openMarket(); } }, chainLogo(PERP), "Perps") : "",
-    compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
+    small,
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
 }
 function exploreSkeleton() {
@@ -5998,6 +6056,8 @@ function exploreSkeleton() {
 async function loadTerm() {
   if (!TERM.el) return;
   if (TERM.view === "preds") return loadPredTable();
+  if (TERM.view === "perps") return loadPerpTable();
+  if (TERM.q) return loadFound();
   const terminal = TERM.el, key = exploreListUrl(), request = TERM.request = {};
   const current = () => TERM.el === terminal && TERM.request === request && key === exploreListUrl();
   if (!TERM.rows.length) terminal.wrap.replaceChildren(exploreSkeleton());
@@ -6490,11 +6550,9 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       if (mine !== asked) return;
       results.replaceChildren(predsFirst ? preds : "", top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
       if (wide) results.append(...perpMatches(q));
-      if (r.missing?.length) results.append(el("p", { class: "muted small", text: `Couldn't reach ${r.missing.map((n) => networks[n]).join(" or ")}, so its coins aren't listed. Try again in a moment.` }));
+      if (r.missing?.length) results.append(el("p", { class: "muted small", text: missingText(r.missing) }));
       for (const x of r.results) {
-        results.append(el("button", { class: "res" + (coinKey(x) === drawerToken ? " on" : ""), onclick: () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); } },
-          tokenIcon(x), el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, `${x.symbol || "?"} · ${x.name || ""}`, x.verified ? verifiedMark(x.verifiedBy) : "", evmNet(x) ? "" : levTag(x)), el("div", { class: "small muted" }, el("span", { class: "ca", text: short(x.address) }), ` · Liquidity ${usd(x.liquidityUsd, { whole: true })}`, x.possibleCopy ? el("span", { class: "lvl-danger", text: " · possible copy, check contract" }) : null)),
-          num(x.liquidityUsd) < 10000 ? badge("danger", "Low liquidity") : num(x.liquidityUsd) < 50000 ? badge("caution", "Thin pool") : null));
+        results.append(coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); }));
       }
       if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : EXP.chain ? networks[EXP.chain] : "your chains"}. Try the contract address.` }));
       if (!predsFirst) results.append(preds);
