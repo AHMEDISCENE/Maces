@@ -1,3 +1,5 @@
+import { safeImage } from "./images.js";
+export { safeImage };
 import { socials } from "./socials.js";
 import { backfill } from "./backfill.js";
 import { TraceCache, fundingPath } from "./trace.js";
@@ -44,16 +46,6 @@ export interface SearchResult {
   imageUrl?: string | null;
   /** Which chain it is on. Left out for Solana-only searches. */
   network?: Network;
-}
-
-const IMAGE_HOSTS = new Set(["coin-images.coingecko.com", "assets.coingecko.com", "static.datapi.jup.ag", "cdn.dexscreener.com"]);
-/** Token logos come from our data sources' own image hosts only; anything else is dropped. */
-export function safeImage(u: string | null | undefined): string | null {
-  if (!u) return null;
-  try {
-    const url = new URL(u);
-    return url.protocol === "https:" && IMAGE_HOSTS.has(url.hostname) && !url.pathname.includes("missing") ? url.href : null;
-  } catch { return null; }
 }
 
 /** Verified = CoinGecko lists it as a coin, or it is one of the well-known mints (SOL, USDC, ...). */

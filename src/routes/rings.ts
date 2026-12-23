@@ -1,4 +1,4 @@
-import { bearish, type CallRow } from "../calls/service.js";
+import { bearish, type LiveCall } from "../calls/service.js";
 import type { SharingService } from "../sharing/service.js";
 import type { PnlHistory } from "../portfolio/history.js";
 import { cleanTokenText } from "../risk/rules.js";
@@ -11,9 +11,9 @@ export function split(parts:Slice[]){
   const rest=parts.slice(7);
   return [...parts.slice(0,7),{symbol:"Others",pct:mean(rest.map(x=>x.pct))!,count:rest.length}];
 }
-export function callResults(rows:CallRow[],prices:Map<string,string|null>|null|undefined){
+export function callResults(rows:LiveCall[],prices:Map<string,string|null>|null|undefined){
   return rows.map(r=>{
-    const start=Number(r.priceAtCallUsd),now=Number(prices?.get(r.tokenAddress));
+    const start=Number(r.priceAtCallUsd),now=Number(r.now===undefined?prices?.get(r.tokenAddress):r.now);
     const move=(now/start-1)*(bearish(r.direction)?-100:100);
     return {symbol:cleanTokenText(r.symbol,10)||"Token",pct:start>0&&now>0&&Number.isFinite(move)?move:null};
   });
@@ -28,7 +28,7 @@ export function combine(mode:Mode,calls:Slice[],portfolio:{pct:number;parts:Slic
     holdings:portfolio?split(portfolio.parts):[],callLine,portfolioLine,
     line:usePortfolio?portfolioLine:callLine};
 }
-export async function ringFor(viewer:number,cid:number,owner:number|null,mode:Mode,rows:CallRow[],
+export async function ringFor(viewer:number,cid:number,owner:number|null,mode:Mode,rows:LiveCall[],
   prices:Map<string,string|null>|null|undefined,sharing:SharingService,history:PnlHistory|null){
   const calls=callResults(owner?rows.filter(r=>r.callerUserId===owner):rows,prices)
     .filter((x):x is Slice=>x.pct!==null);

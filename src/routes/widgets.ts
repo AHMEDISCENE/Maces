@@ -6,9 +6,11 @@ import type { MarketService, ExploreRow } from "../market/service.js";
 import { picFor } from "../lib/pics.js";
 import type { AlertService } from "../alerts/service.js";
 import { ringFor, callResults } from "./rings.js";
-import { type CallService } from "../calls/service.js";
+import { type CallService, unpriced } from "../calls/service.js";
 import type { SharingService } from "../sharing/service.js";
 import { PnlHistory } from "../portfolio/history.js";
+import { splitKey } from "../evm/chain.js";
+import type { Network } from "../market/networks.js";
 import { cleanTokenText } from "../risk/rules.js";
 
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -16,7 +18,7 @@ const preferences = z.object({
   chats:z.array(z.number().int().positive()).max(3).optional(),
   shortcuts:z.array(z.number().int().positive()).max(5).optional(), alerts:z.boolean().optional(),
   balance: z.boolean(), chat: z.number().int().positive().nullable(),
-  watch: z.array(z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)).max(3),
+  watch: z.array(z.string().regex(/^([1-9A-HJ-NP-Za-km-z]{32,44}|(ethereum|base|bsc|hyperevm):0x[0-9a-f]{40})$/)).max(3),
   frame: z.enum(["1h","4h","1d","1w","1m"]).default("1d"),
   theme: z.enum(["blue", "pistachio", "night"]),
 }).strict();
@@ -70,7 +72,7 @@ async function social(s:Selection, ctx:Services,history:PnlHistory|null,override
   }
 
   const groups=await Promise.all(ids.filter(id=>contacts.has(id)).map(async id=>({
-    id,contact:contacts.get(id)!, rows:await ctx.calls?.forConversation(id,50)??[]
+    id,contact:contacts.get(id)!, rows:await ctx.calls?.liveCalls(id,50)??[]
   })));
   const targets=[];
   if(s.alerts && ctx.alerts){
@@ -81,7 +83,7 @@ async function social(s:Selection, ctx:Services,history:PnlHistory|null,override
       targets.push({address:t.tokenAddress,symbol:t.symbol,change:"±"+Number(t.movePct)+"%"});
   }
   const top=targets;
-  const tokens=[...new Set([...groups.flatMap(g=>g.rows.map(r=>r.tokenAddress)),...top.map(t=>t.address)])];
+  const tokens=[...new Set([...groups.flatMap(g=>unpriced(g.rows)),...top.map(t=>t.address)])];
   const prices=tokens.length?await ctx.calls?.currentPrices(tokens).catch(()=>null):null;
   const visible=[...new Set([...top.map(t=>t.address)])];
   const logos=visible.length?await ctx.market?.watch(visible,true).catch(()=>[]):[];
@@ -116,24 +118,27 @@ export async function snapshot(s: Selection, ctx: Services, history: PnlHistory 
   async function watch() {
     if (!s.watch.length) return [];
     if (!market) return null;
-    const rows = await market.watch(s.watch, true);
-    return Promise.all(s.watch.map(async address => {
-      const r = rows.find(x => x.address === address);
+    const by = new Map<Network, string[]>();
+    for (const key of s.watch) { const e = splitKey(key), n = e?.network ?? "solana"; by.set(n, [...(by.get(n) ?? []), e?.address ?? key]); }
+    const rows = (await Promise.all([...by].map(([n, list]) => market.watch(list, true, n)))).flat();
+    return Promise.all(s.watch.map(async key => {
+      const e = splitKey(key), address = e?.address ?? key;
+      const r = rows.find(x => x.address === address && (x.network ?? "solana") === (e?.network ?? "solana"));
       if (!r) return {symbol:"?", price:"—", change:"—", line:[]};
-      const points = r.pool ? await market.candles(address, r.pool, s.frame ?? "1d").catch(() => []) : [];
+      const points = r.pool ? await market.candles(address, r.pool, s.frame ?? "1d", e?.network).catch(() => []) : [];
       const sorted = points.filter(c => Number(c.c) > 0 && Number.isFinite(Number(c.c))).sort((a,b) => a.t-b.t);
       const line = sorted.map(c => Number(c.c)).slice(-96);
       const start = Number(sorted[0]?.o ?? sorted[0]?.c);
       const last = line.at(-1);
       const period = start > 0 && last && line.length > 1 ? formatted(String(100 * (last / start - 1)), true) : "—";
-      return { ...coin(r), line, period };
+      return { ...coin(r), address: key, line, period };
     }));
   }
   const [extra, account, coins, trending, pins] = await Promise.all([
     social(s,ctx,history).catch(()=>({conversations:[],chatCalls:[],alerts:[],unavailable:true})),
     portfolio().catch(() => null), watch().catch(() => null),
     market?.explore("trending","24h").then(rows => rows.slice(0,2).map(coin)).catch(() => null) ?? null,
-    s.chat && calls ? calls.forConversation(s.chat,2).then(rows => rows.map(r => ({
+    s.chat && calls ? calls.liveCalls(s.chat,2).then(rows => rows.map(r => ({
       symbol: cleanTokenText(r.symbol,10) || "?", action: r.direction || "call", at: r.calledAt.getTime()
     }))).catch(() => null) : null,
   ]);
@@ -159,8 +164,8 @@ export function registerWidgets(app: FastifyInstance, ctx: Services) {
         AND (ci.pn_jid=m.pn_jid OR ci.lid_jid=m.lid_jid) JOIN users u ON u.id=ci.user_id
         WHERE f.user_id=$1 AND c.id=$2 AND u.id=$3`,[uid,cid,owner]);
       if(!rows.length)return reply.code(404).send();
-      const calls=await ctx.calls?.forConversation(cid,50)??[];
-      const prices=await ctx.calls?.currentPrices(calls.map(x=>x.tokenAddress)).catch(()=>null);
+      const calls=await ctx.calls?.liveCalls(cid,50)??[];
+      const prices=await ctx.calls?.currentPrices(unpriced(calls)).catch(()=>null);
       return {ring:await ringFor(uid,cid,owner,rows[0].ring_mode,calls,prices,ctx.sharing,history)};
     }
     const data=await social({uid,chats:ids,chat:null,watch:[],balance:false,theme:"blue"},ctx,history,q.data.source);

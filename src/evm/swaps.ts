@@ -126,8 +126,9 @@ export class EvmSwaps {
     const at = new Date(Number(block.timestamp) * 1000);
     if (!Number.isFinite(at.getTime())) throw new Error("no block time");
     const trade = await this.record(wallet, s, spent, got, r.block, at);
-    await this.db.query("UPDATE evm_swaps SET status = 'success', amount_out = $2 WHERE id = $1", [id, String(got)]);
+    // Balances first: once it says success, the portfolio already shows the new coin.
     await this.sync.refreshSnapshots(wallet).catch((e) => this.log.warn({ err: String(e), walletId: wallet.id }, "refresh after swap failed"));
+    await this.db.query("UPDATE evm_swaps SET status = 'success', amount_out = $2 WHERE id = $1", [id, String(got)]);
     if (trade) this.sync.emit("trade", { walletId: wallet.id, trade });
     return true;
   }

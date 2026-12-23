@@ -122,6 +122,21 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await db.query("SELECT count(*)::int AS n FROM caller_follows")).rows[0].n).toBe(0);
   });
 
+  it("counts every chain and Hyperliquid in the ring around a picture, but not a perp that has ended", async () => {
+    await call("Ada", wif, 1); await call("Ada", { network: "bsc", address: "0x" + "c".repeat(40), symbol: "CAKE" }, 2); await call("Tobi", { network: "base", address: "0x" + "d".repeat(40), symbol: "OLD" }, 1);
+    await db.query("UPDATE evm_quotes SET observed = now() - interval '2 hours' WHERE network = 'base'"); // an old price is unknown, not a result
+    await db.query("INSERT INTO perp_marks (coin, price, observed) VALUES ('ETH', 90, now()) ON CONFLICT (coin) DO UPDATE SET price = 90, observed = now()");
+    for (const ended of [false, true]) await db.query(`INSERT INTO perp_calls (conversation_id, caller_pn, caller_lid, caller_name, coin, direction, leverage, entry, seen, called_at, ended_at, ended_by, end_price)
+      VALUES ($1,$2,$3,'Ada','ETH','short',5,100,100,now(),$4,$5,$6)`, [chat, ids.Ada!.pn, ids.Ada!.lid, ended ? new Date() : null, ended ? "target" : null, ended ? 10 : null]);
+    const ring = async (q: string) => (await req("Tobi", "GET", `/api/profile-rings?ids=${chat}${q}`)).json();
+    const group = (await ring(""))[chat];
+    expect(group.callParts.map((x: { symbol: string; pct: number }) => [x.symbol, Math.round(x.pct)]).sort()).toEqual([["CAKE", 50], ["ETH", 10], ["WIF", 100]]);
+    expect(Math.round(group.pct)).toBe(53);
+    expect(Math.round((await ring(`&member=${uid.Ada}`)).ring.calls)).toBe(53); // and in Ada's own ring
+    expect((await ring(`&member=${uid.Tobi}`)).ring).toBeNull();
+    await db.query("DELETE FROM perp_calls; DELETE FROM perp_marks; DELETE FROM evm_quotes");
+  });
+
   it("sends one notification a person: the caller's to followers, the general one to the rest", async () => {
     await social.follow(uid.Tobi!, chat, { ...ids.Ada!, userId: uid.Ada! }, { calls: true, trades: false, everywhere: false });
     await social.onCall(news("Ada"));

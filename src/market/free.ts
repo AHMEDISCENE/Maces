@@ -1,3 +1,4 @@
+import { safeImage } from "./images.js";
 import { CoinGecko, CoinGeckoError } from "../coingecko/client.js";
 import type { CgBalance, CgBalancesResponse, CgPnlResponse, CgTokenInfoResponse, CgTradesResponse, TriState } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
@@ -103,6 +104,9 @@ function fromPairs(address: string, pairs: any[]): Coin | null {
     liquidity: liq.length ? liq.reduce((a, b) => a + b, 0) : null, fdv: num(top.fdv), mcap: num(top.marketCap), volume, change, txns,
     pool: top.pairAddress ?? null, createdAt: num(top.pairCreatedAt) ? new Date(num(top.pairCreatedAt)!).toISOString() : null };
 }
+
+/** The longest Explore list sent to a screen. */
+const LIST_MAX = 200;
 
 /** Spaces calls out to a service's free limit. A caller who would wait too long is told no instead. */
 class Lane {
@@ -254,9 +258,11 @@ export class FreeMarket extends CoinGecko {
   /** Coins by contract from DEX Screener, 30 to a call, each from its main pair. */
   private async pairsFor(n: Network, addresses: string[]): Promise<Coin[]> {
     const out: Coin[] = [];
-    for (let i = 0; i < addresses.length; i += 30) {
-      const chunk = addresses.slice(i, i + 30);
-      const rows = await this.keep(`pairs|${n}|${chunk.join()}`, 30_000, () => this.ask("dex", `${DEX}/tokens/v1/${n}/${chunk.join(",")}`));
+    const chunks: string[][] = [];
+    for (let i = 0; i < addresses.length; i += 30) chunks.push(addresses.slice(i, i + 30));
+    const got = await Promise.all(chunks.map((chunk) => this.keep(`pairs|${n}|${chunk.join()}`, 30_000, () => this.ask("dex", `${DEX}/tokens/v1/${n}/${chunk.join(",")}`))));
+    for (const [i, chunk] of chunks.entries()) {
+      const rows = got[i];
       for (const a of chunk) { const c = Array.isArray(rows) ? fromPairs(a, rows) : null; if (c) out.push(c); }
     }
     return out;
@@ -382,8 +388,8 @@ export class FreeMarket extends CoinGecko {
         const now = await this.solana(fresh.map((c) => c.address)).catch(() => new Map<string, Coin>()); // "recent" has no prices of its own
         return fresh.map((c) => ({ ...c, ...now.get(c.address), createdAt: c.createdAt }));
       }
-      if (sort === "volume") return load("/tokens/v2/toptraded/24h?limit=50");
-      if (sort === "trending") return load(`/tokens/v2/toptrending/${JUP_WINDOW[w]}?limit=50`);
+      if (sort === "volume") return load("/tokens/v2/toptraded/24h?limit=100");
+      if (sort === "trending") return load(`/tokens/v2/toptrending/${JUP_WINDOW[w]}?limit=100`);
       const both = [...(await load(`/tokens/v2/toptrending/${JUP_WINDOW[w]}?limit=100`)), ...(await load(`/tokens/v2/toptraded/${JUP_WINDOW[w]}?limit=100`))];
       return [...new Map(both.map((c) => [c.address, c])).values()];
     }, { stale: 10 * MINUTE, save: true });
@@ -393,7 +399,7 @@ export class FreeMarket extends CoinGecko {
     const id = n === "ethereum" ? "eth" : n;
     const load = (what: string, key: string) => this.keep(`gl|${n}|${key}`, 7 * MINUTE, async () => {
       const rows = poolRows(await this.gecko(`/networks/${id}/${what}`, true));
-      await this.notice(n, rows);
+      await this.notice(n, rows, sort === "new" ? "fresh" : "seen");
       return rows;
     }, { stale: 2 * HOUR, save: true });
     const trending = () => load(`trending_pools?include=base_token,quote_token&duration=${JUP_WINDOW[w]}`, "trending|" + w);
@@ -409,27 +415,43 @@ export class FreeMarket extends CoinGecko {
   }
 
   /** Coins seen in any list on a chain, newest first, kept so Maces can make its own list from them. */
-  private async seen(n: EvmChain): Promise<string[]> { return this.keep(`seen|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
-  private async notice(n: EvmChain, rows: PoolRow[]) {
-    const all = [...new Set([...rows.map((r) => r.base.address.toLowerCase()).filter((a) => EVM_KEY.test(a)), ...(await this.seen(n))])].slice(0, 300);
-    this.kept.set(`seen|${n}`, { at: this.o.now(), value: all });
-    await this.o.db?.query("INSERT INTO market_cache (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = excluded.payload, fetched_at = now()", [`seen|${n}`, JSON.stringify(all)]).catch(() => {});
+  private async seen(n: EvmChain, kind: "seen" | "fresh" = "seen"): Promise<string[]> { return this.keep(`${kind}|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
+  /** New coins are kept apart, so a rush of them never pushes out the ones people trade. */
+  private async notice(n: EvmChain, rows: PoolRow[], kind: "seen" | "fresh" = "seen") {
+    const all = [...new Set([...rows.map((r) => r.base.address.toLowerCase()).filter((a) => EVM_KEY.test(a)), ...(await this.seen(n, kind))])].slice(0, 300);
+    this.kept.set(`${kind}|${n}`, { at: this.o.now(), value: all });
+    await this.o.db?.query("INSERT INTO market_cache (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = excluded.payload, fetched_at = now()", [`${kind}|${n}`, JSON.stringify(all)]).catch(() => {});
   }
   /** Maces' own list, without GeckoTerminal: the coins it knows on this chain, with live figures from DEX Screener. */
   private async ownList(n: EvmChain, sort: string, w: W): Promise<PoolRow[]> {
-    const known = [...new Set([...(await this.seen(n)), ...EVM_MAJORS.filter((m) => m.network === n).map((m) => m.address)])];
-    if (sort === "new" || known.length < 20) throw unavailable("explore"); // nothing old can say what is new
-    const coins = (await this.pairsFor(n, known)).filter((c) => (c.liquidity ?? 0) >= 5000);
+    const fresh = sort === "new";
+    const known = [...new Set([...(fresh ? [] : await this.leaders(n)), ...(await this.seen(n, fresh ? "fresh" : "seen")), ...(fresh ? [] : EVM_MAJORS.filter((m) => m.network === n).map((m) => m.address))])];
+    if (known.length < 20) throw unavailable("explore");
+    known.splice(450);
+    const live = await this.keep(`own|${n}|${fresh}`, 2 * MINUTE, () => this.pairsFor(n, known), { stale: 10 * MINUTE });
+    const coins = live.filter((c) => fresh ? Date.parse(c.createdAt ?? "") > this.o.now() - 48 * HOUR : (c.liquidity ?? 0) >= 5000);
     if (!coins.length) throw unavailable("explore");
     const quote = EVM_MAJORS.find((m) => m.network === n && m.quote)!;
     return coins.sort((a, b) => (b.volume[w] ?? 0) - (a.volume[w] ?? 0)).map((c) => ({ network: n, pool: c.pool ?? "", createdAt: c.createdAt, reserveUsd: text(c.liquidity), priceUsd: text(c.price), fdvUsd: text(c.fdv),
       volume: strings(c.volume), change: strings(c.change), txns: c.txns as PoolRow["txns"],
       base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: quote.address, name: quote.symbol, symbol: quote.symbol, image_url: null } }));
   }
-  /** The saved list if there is one, else Maces' own at once, else a short wait for the real one. */
+  /** GeckoTerminal's list (20 pools), made longer with the other coins Maces knows there. Without it, Maces' own at once, except for what is new. */
   private async evmReady(n: EvmChain, sort: string, w: W): Promise<PoolRow[]> {
     const list = this.evmList(n, sort, w);
-    return this.soon(list, 1500).catch(() => this.ownList(n, sort, w)).catch(() => this.soon(list, 4500));
+    const [first, own] = await Promise.all([this.soon(list, 1500).catch(() => null), this.soon(this.ownList(n, sort, w), 4000).catch(() => [] as PoolRow[])]);
+    const main = first ?? (own.length && sort !== "new" ? [] : await this.soon(list, 4500));
+    const had = new Set(main.flatMap((r) => [r.base.address, r.quote.address].map((a) => a.toLowerCase())));
+    return this.faces(n, [...main, ...own.filter((r) => !had.has(r.base.address))]);
+  }
+  /** Fills in missing pictures: the public coin list first, then DEX Screener. */
+  private async faces<T extends { base: { address: string; image_url: string | null }; quote: { address: string; image_url: string | null } }>(n: Network, rows: T[]): Promise<T[]> {
+    const key = (a: string) => (n === "solana" ? a : a.toLowerCase());
+    const list = n === "solana" ? {} : await this.soon(this.listed(n), 2000).catch(() => ({}) as Record<string, string>);
+    const known = (t: { address: string; image_url: string | null }) => safeImage(t.image_url) ?? safeImage((list as Record<string, string>)[key(t.address)]);
+    const bare = [...new Set(rows.flatMap((r) => [r.base, r.quote]).filter((t) => !known(t)).map((t) => key(t.address)))].slice(0, 150);
+    const found = new Map(bare.length ? (await this.soon(this.pairsFor(n, bare), 2500).catch(() => [] as Coin[])).map((c) => [c.address, c.image]) : []);
+    return rows.map((r) => ({ ...r, base: { ...r.base, image_url: known(r.base) ?? found.get(key(r.base.address)) ?? null }, quote: { ...r.quote, image_url: known(r.quote) ?? found.get(key(r.quote.address)) ?? null } }));
   }
 
   private warming: ReturnType<typeof setInterval> | null = null;
@@ -440,13 +462,51 @@ export class FreeMarket extends CoinGecko {
   warm(everyMs = 25_000) {
     const jobs = ([["trending", "h1"], ["volume", "h24"], ["new", "h24"], ["trending", "h24"], ["trending", "h6"], ["trending", "m5"]] as [string, W][])
       .flatMap(([sort, w]) => (["ethereum", "base", "bsc", "hyperevm"] as EvmChain[]).map((n) => ({ n, sort, w })));
-    let i = 0;
-    const step = () => { const j = jobs[i++ % jobs.length]!; this.evmList(j.n, j.sort, j.w).catch(() => {}); };
+    // Further pages, a few times a day: they teach Maces more coins, which make every list longer.
+    const deep = [2, 3, 4, 5].flatMap((page) => (["ethereum", "base", "bsc", "hyperevm"] as EvmChain[]).map((n) => ({ n, page })));
+    let i = 0, d = 0;
+    const step = () => {
+      if (i % 3 === 2 && d < deep.length) { i++; const j = deep[d++]!; this.deeper(j.n, j.page).catch(() => {}); return; }
+      if (i % 1500 === 0) d = 0;
+      const j = jobs[i++ % jobs.length]!; this.evmList(j.n, j.sort, j.w).catch(() => {});
+    };
     step();
     this.warming = setInterval(step, everyMs);
     this.warming.unref?.();
+    const sweepAll = async () => { for (const n of ["hyperevm", "base", "bsc", "ethereum"] as EvmChain[]) await this.sweep(n).catch(() => this.o.sleep(90_000).then(() => this.sweep(n))).catch(() => {}); };
+    this.sweeping = setInterval(() => void sweepAll(), HOUR);
+    this.sweeping.unref?.();
+    void sweepAll();
   }
-  stopWarming() { if (this.warming) clearInterval(this.warming); }
+  /** The most traded of a chain's publicly listed coins, from the last sweep. */
+  private leaders(n: EvmChain): Promise<string[]> { return this.keep(`top|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
+  /** Looks every listed coin of a chain up on DEX Screener, 30 at a time, and keeps the 250 with the most trading. Twice a day, unhurried. */
+  async sweep(n: EvmChain, pauseMs = 1000): Promise<number> {
+    return this.keep(`swept|${n}`, 12 * HOUR, async () => {
+      const all = Object.keys(await this.coinList(n)), live: Coin[] = [];
+      let asked = 0, failed = 0;
+      for (let i = 0; i < all.length; i += 30, asked++) {
+        const chunk = all.slice(i, i + 30);
+        const rows = await this.ask("dex", `${DEX}/tokens/v1/${n}/${chunk.join(",")}`, {}, true).catch(() => { failed++; return null; });
+        if (Array.isArray(rows)) for (const a of chunk) { const c = fromPairs(a, rows); if (c && (c.liquidity ?? 0) >= 5000 && (c.volume.h24 ?? 0) > 0) live.push(c); }
+        if (pauseMs) await this.o.sleep(pauseMs);
+      }
+      if (!live.length || failed > asked / 4) throw unavailable("sweep");
+      const top = live.sort((a, b) => b.volume.h24! - a.volume.h24!).slice(0, 250).map((c) => c.address);
+      this.kept.set(`top|${n}`, { at: this.o.now(), value: top });
+      await this.o.db?.query("INSERT INTO market_cache (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = excluded.payload, fetched_at = now()", [`top|${n}`, JSON.stringify(top)]).catch(() => {});
+      return top.length;
+    }, { save: true });
+  }
+  private deeper(n: EvmChain, page: number) {
+    return this.keep(`deep|${n}|${page}`, 6 * HOUR, async () => {
+      const rows = poolRows(await this.gecko(`/networks/${n === "ethereum" ? "eth" : n}/pools?include=base_token,quote_token&sort=h24_volume_usd_desc&page=${page}`, true));
+      await this.notice(n, rows);
+      return rows.length;
+    }, { save: true });
+  }
+  private sweeping: ReturnType<typeof setInterval> | null = null;
+  stopWarming() { if (this.warming) clearInterval(this.warming); if (this.sweeping) clearInterval(this.sweeping); }
 
   /** Waits a few seconds for a list. One still queued carries on loading and is there on the next look. */
   private async soon<T>(list: Promise<T>, ms = 6000): Promise<T> {
@@ -464,21 +524,21 @@ export class FreeMarket extends CoinGecko {
     const got = await Promise.allSettled(ids.map(async (id) => {
       const n = chainOf(id);
       if (n !== "solana") return this.evmReady(n, kind, w);
-      return (await this.soon(this.solanaList(kind, w))).map((c) => ({ network: n as Network | undefined, pool: c.pool ?? "", createdAt: c.createdAt, reserveUsd: text(c.liquidity), priceUsd: text(c.price), fdvUsd: text(c.fdv),
+      return this.faces("solana", (await this.soon(this.solanaList(kind, w))).map((c) => ({ network: n as Network | undefined, pool: c.pool ?? "", createdAt: c.createdAt, reserveUsd: text(c.liquidity), priceUsd: text(c.price), fdvUsd: text(c.fdv),
         volume: strings(c.volume), change: strings(c.change), txns: c.txns as Record<string, { buys?: number; sells?: number }>,
-        base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: USDC, name: "USD Coin" as string | null, symbol: "USDC" as string | null, image_url: null as string | null } }));
+        base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: USDC, name: "USD Coin" as string | null, symbol: "USDC" as string | null, image_url: null as string | null } })));
     }));
     got.forEach((g, i) => { if (g.status === "rejected") missing.push(ids[i]!); });
     if (missing.length >= ids.length) throw (got[0] as PromiseRejectedResult).reason;
     const lists = got.map((g) => (g.status === "fulfilled" ? g.value : []));
     const by = (f: (r: (typeof lists)[number][number]) => number) => lists.flat().sort((a, b) => f(b) - f(a));
-    if (kind === "volume") return by((r) => num(r.volume.h24) ?? 0).slice(0, 40);
-    if (kind === "new") return by((r) => Date.parse(r.createdAt ?? "") || 0).slice(0, 40);
+    if (kind === "volume") return by((r) => num(r.volume.h24) ?? 0).slice(0, LIST_MAX);
+    if (kind === "new") return by((r) => Date.parse(r.createdAt ?? "") || 0).slice(0, LIST_MAX);
     // A coin nobody can really trade shows any percentage it likes: gainers need some money behind them.
-    if (kind === "gainers") return by((r) => num(r.change[w]) ?? -Infinity).filter((r) => (num(r.change[w]) ?? 0) > 0 && (num(r.reserveUsd) ?? 0) >= 5000).slice(0, 40);
+    if (kind === "gainers") return by((r) => num(r.change[w]) ?? -Infinity).filter((r) => (num(r.change[w]) ?? 0) > 0 && (num(r.reserveUsd) ?? 0) >= 5000).slice(0, LIST_MAX);
     // Trending has no score two services share, so the chains take turns, each in its own order.
     const out: (typeof lists)[number] = [];
-    for (let i = 0; out.length < 40 && lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) out.push(l[i]!);
+    for (let i = 0; out.length < LIST_MAX && lists.some((l) => i < l.length); i++) for (const l of lists) if (l[i]) out.push(l[i]!);
     return out;
   }
 

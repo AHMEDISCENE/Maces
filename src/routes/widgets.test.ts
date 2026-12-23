@@ -8,7 +8,7 @@ it("limits a widget to selected data, removes private fields and preserves unava
     candles: async () => [{c:4},{c:0},{c:5}],
     explore: async () => { throw new Error("unavailable"); }
   };
-  const calls = { forConversation:async () => [{ symbol:"SOL", calledAt:new Date(10), callerName:"private", note:"private" }] };
+  const calls = { liveCalls:async () => [{ symbol:"SOL", calledAt:new Date(10), callerName:"private", note:"private" }] };
   const sharing = { myPortfolio:async () => ({ totalValueUsd:"215", fetchedAt:new Date(50), walletAddress:"private" }),
     activeWallets:async () => [{id:2}] };
   const history = {widgetDay:async () => ({changePct:"1.5",changeUsd:"3.2"})};
@@ -21,7 +21,7 @@ it("limits a widget to selected data, removes private fields and preserves unava
 });
 it("does not query private sources when the user leaves them off", async () => {
   const load = vi.fn();
-  const ctx = { calls:{forConversation:load},sharing:{myPortfolio:load},market:null };
+  const ctx = { calls:{liveCalls:load},sharing:{myPortfolio:load},market:null };
   await snapshot({...selection,chat:null,balance:false},ctx as never,null);
   expect(load).not.toHaveBeenCalled();
 });
@@ -29,7 +29,7 @@ it("does not query private sources when the user leaves them off", async () => {
 it("shows only selected chats, respects short calls and prioritizes active personal price targets",async()=>{
   const ctx={
     db:{query:async()=>({rows:[{id:7,kind:"group",title:"Research"}]})},
-    calls:{forConversation:async()=>[
+    calls:{liveCalls:async()=>[
       {symbol:"SOL",tokenAddress:"sol",priceAtCallUsd:"100",direction:"short",note:"private"},
       {symbol:"JUP",tokenAddress:"jup",priceAtCallUsd:"2",direction:"long"}],
       currentPrices:async()=>new Map([["sol","80"],["jup","1"]])},

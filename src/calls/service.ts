@@ -119,6 +119,11 @@ const SCORED = `(SELECT * FROM ${ALL_CALLS} x WHERE x.price::numeric > 0)`;
 export const PERP_MINE = `(COALESCE(c.pinned_by = $1, false) OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
   AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))`;
 
+/** The parts of a call that rings and widgets need, whichever chain it is on. */
+export type LiveCall = Pick<CallRow, "tokenAddress" | "symbol" | "priceAtCallUsd" | "callerUserId" | "calledAt"> & { direction: string | null; now?: string | null };
+/** The coins in these calls whose price still has to be asked for. */
+export const unpriced = (rows: LiveCall[]) => rows.filter((r) => r.now === undefined).map((r) => r.tokenAddress);
+
 /** One call with its caller and its result so far. */
 export interface CallResult {
   ref: string; key: string; userId: number | null; pn: string | null; lid: string | null;
@@ -263,6 +268,24 @@ export class CallService extends EventEmitter {
       [conversationId, limit, new Date(this.now())],
     );
     return this.byIds(rows.map((r) => r.id));
+  }
+
+  /**
+   * Live calls in a chat on every chain and on Hyperliquid, newest first, for rings and widgets.
+   * `now` is the saved price; left out for Solana, whose prices are asked for together.
+   */
+  async liveCalls(conversationId: number, limit = 50): Promise<LiveCall[]> {
+    const [solana, { rows }] = await Promise.all([this.forConversation(conversationId, limit), this.db.query(
+      `SELECT c.network, c.symbol, c.token_address, c.direction, c.price, c.end_price, c.called_at, COALESCE(c.pinned_by, ci.user_id)::int AS user_id
+       FROM ${ALL_CALLS} c
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE (i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn)
+         OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid) LIMIT 1) ci ON true
+       WHERE c.conversation_id = $1 AND c.network <> 'solana'
+         AND NOT EXISTS (SELECT 1 FROM perp_calls p WHERE c.ref = 'p' || p.id AND p.ended_at IS NOT NULL)
+       ORDER BY c.called_at DESC LIMIT $2`, [conversationId, limit])]);
+    return [...solana, ...rows.map((r): LiveCall => ({ tokenAddress: r.network + ":" + r.token_address, symbol: r.symbol, direction: r.direction,
+      priceAtCallUsd: r.price, now: r.end_price, callerUserId: r.user_id, calledAt: new Date(r.called_at) }))]
+      .sort((a, b) => b.calledAt.getTime() - a.calledAt.getTime()).slice(0, limit);
   }
 
   /** Live calls this person made, in every chat they follow (the general Overview). */

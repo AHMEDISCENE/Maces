@@ -92,6 +92,20 @@ describe("free market data", () => {
     await expect(m.megafilter({ sort: "pool_created_at_desc", networks: "bsc" })).rejects.toBeInstanceOf(CoinGeckoError);
   });
 
+  it("makes a short list longer with the chain's most traded listed coins, and finds missing pictures", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => "0x" + String(i + 10).padStart(40, "0")), logo = (i: number) => `https://assets.coingecko.com/coins/images/${i}/thumb/a.png`;
+    const { m } = market((u) => u.includes("tokens.coingecko.com") ? { tokens: many.map((address, i) => ({ chainId: 999, address, logoURI: i === 5 ? "" : logo(i) })) }
+      : u.includes("geckoterminal") ? { data: [{ attributes: { address: "p" }, relationships: { base_token: { data: { id: "hyperevm_" + FAKE } }, quote_token: { data: { id: "hyperevm_" + many[0] } } } }], included: [] }
+      : u.includes("dexscreener") ? [...many.map((a, i) => ({ ...pair(a, "C" + i, i === 7 ? 10 : 9000, "hyperevm"), volume: { h24: i + 1 }, info: i === 9 ? null : { imageUrl: "https://cdn.dexscreener.com/" + i } })),
+        { ...pair(FAKE, "F", 9000, "hyperevm"), info: { imageUrl: "https://cdn.dexscreener.com/f" } }] : 500);
+    expect(await m.sweep("hyperevm", 0)).toBe(59); // the one with an empty pool is left out
+    const rows = await m.megafilter({ sort: "h24_volume_usd_desc", networks: "hyperevm" }), by = new Map(rows.map((r) => [r.base.address, r.base.image_url]));
+    expect(rows.length).toBe(59); // GeckoTerminal's one, plus 58: the coin on its other side isn't repeated
+    expect(by.get(FAKE)).toBe("https://cdn.dexscreener.com/f");
+    expect(by.get(many[5]!)).toBe("https://cdn.dexscreener.com/5");
+    expect(by.get(many[9]!)).toBe(logo(9).replace("thumb", "small"));
+  });
+
   it("leaves worthless pools out of the gainers", async () => {
     const day = (priceChange: number) => ({ stats24h: { priceChange } });
     const { m } = market(() => [jup(BONK, "Real", 1, day(50)), jup(NFT, "Empty", 1, { ...day(90000), liquidity: 12 }), jup(SOL, "Down", 1, day(-5))]);

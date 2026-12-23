@@ -1142,6 +1142,7 @@ function showWorkspace() {
       else if (widget === "alerts") { setScope(true,true); loadPriceAlerts().then(openAlertsBig); }
       else if (widget === "settings") openSettings("widgets");
       else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(widget)) openMarket("",widget);
+      else if (/^(ethereum|base|bsc|hyperevm):0x[0-9a-f]{40}$/.test(widget)) openMarket(null, widget.split(":")[1], null, { network: widget.split(":")[0] });
     });
   }
   S.booted = true;
@@ -2249,7 +2250,7 @@ function renderMessages(messages, latest = true) {
     if (m.buttons) row.append(...botButtons(m, m === lastKb));
     const pinned = (S.msgPins || []).some((p) => p.id === m.id);
     const cardTok = caTok;
-    if (m.reactions?.length) row.append(reactChips(m));
+    if (m.reactions?.length) { row.classList.add("has-rx"); row.append(reactChips(m)); }
     row.append(el("div", { class: "m-act" },
       el("button", { type: "button", "aria-label": `React to ${who}'s message`, title: "React", onclick: (ev) => { ev.stopPropagation(); reactMenu(m, ev.currentTarget); } }, icon("smile", 16)),
       msgText(m) ? el("button", { type: "button", "aria-label": `Reply to ${who}`, title: "Reply", onclick: (ev) => { ev.stopPropagation(); replyTo(m); } }, icon("reply", 16)) : "",
@@ -2262,8 +2263,9 @@ function renderMessages(messages, latest = true) {
       ""));
     // Touch screens have no hover: a tap on the message shows its reply and forward buttons.
     if (msgText(m)) swipeReply(row, () => replyTo(m));
-    row.addEventListener("dblclick", (ev) => { if (ev.target.closest("button,a,input") || phone.matches) return; getSelection()?.removeAllRanges(); reactMsg(m, myReaction(m) === "👍" ? "" : "👍"); });
-    row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
+    row.addEventListener("dblclick", (ev) => { if (ev.target.closest("button,a,input") || matchMedia("(pointer: coarse)").matches) return; getSelection()?.removeAllRanges(); reactMenu(m, null); });
+    holdToReact(row, () => reactMenu(m, null));
+    row.addEventListener("click", (ev) => { if (ev.target.closest("button,a") || matchMedia("(pointer: coarse)").matches) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
   const divider = box.querySelector(".unread-divider");
@@ -2352,8 +2354,10 @@ function payRow(p) {
       p.status === "paid" || p.kind === "request" ? copyAction(payLine(p), "Copy payment details") : "",
       el("button", { type: "button", "aria-label": pinned ? "Unpin this payment" : "Pin this payment", title: pinned ? "Unpin" : "Pin", onclick: (ev) => { ev.stopPropagation(); pinned ? pinPay(p, 0) : payPinMenu(p, ev.currentTarget); } }, icon(pinned ? "pin-off" : "pin", 16))));
   row.dataset.mid = "pay-" + p.id;
+  if (canReact && p.reactions?.length) row.classList.add("has-rx");
+  if (!S.me?.judge) holdToReact(row, () => reactMenu(p, null, true));
   swipeReply(row, quote);
-  row.addEventListener("click", (ev) => { if (ev.target.closest("button,a")) return; const on = row.classList.contains("act-on"); $("messages").querySelectorAll(".act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
+  row.addEventListener("click", (ev) => { if (ev.target.closest("button,a") || matchMedia("(pointer: coarse)").matches) return; const on = row.classList.contains("act-on"); $("messages").querySelectorAll(".act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
   return row;
 }
 async function pinPay(p, days) {
@@ -2771,41 +2775,41 @@ function openPay(mode = "send") {
   if (mode === "send") loadSendChoices().then(() => { if (mode === "send") draw(); });
 }
 // ---- Reactions: one emoji per person per message, sent to the real chat too (like WhatsApp) ----
-const QUICK_REACT = ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "🚀"];
+const QUICK_REACT = ["❤️", "👍", "👎", "😂", "😮", "😢", "🙏", "🔥", "🚀"];
+// Telegram takes only its own set.
+const TELE_REACT = ["❤️", "👍", "👎", "🤣", "😱", "😢", "🙏", "🔥", "🎉"];
 const myReaction = (m) => (m.reactions || []).find((r) => r.mine)?.e || "";
+// One badge on the corner of the bubble. Tapping it shows who reacted, and lets you change yours.
 function reactChips(m, payment = false) {
-  return el("div", { class: "m-reacts" }, ...m.reactions.map((r) => {
-    const names = (r.who || []).join(", ") + (r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : "");
-    return el("button", { type: "button", class: "m-react" + (r.mine ? " mine" : ""), title: names, "aria-pressed": String(!!r.mine),
-      "aria-label": `${r.e} ${r.n}: ${names}${r.mine ? ". Tap to remove yours" : ". Tap to react the same"}`,
-      onclick: (ev) => { ev.stopPropagation(); reactMsg(m, r.mine ? "" : r.e, payment); } },
-      el("span", { class: "m-re", text: r.e }), r.n > 1 ? el("span", { class: "m-rn", text: String(r.n) }) : "");
-  }));
+  const total = m.reactions.reduce((n, r) => n + r.n, 0), names = m.reactions.map((r) => `${r.e} ${(r.who || []).join(", ")}${r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : ""}`).join("; ");
+  return el("button", { type: "button", class: "m-reacts" + (myReaction(m) ? " mine" : ""), title: names, "aria-label": `Reactions: ${names}. Open`, onclick: (ev) => { ev.stopPropagation(); reactMenu(m, ev.currentTarget, payment); } },
+    ...[...m.reactions].sort((a, b) => b.n - a.n).slice(0, 3).map((r) => el("span", { class: "m-re", text: r.e })), total > 1 ? el("span", { class: "m-rn", text: String(total) }) : "");
 }
 let closeReactionMenu = null;
+// Like iMessage: the message lifts out of a blurred chat, the reactions sit above it, and everything
+// else you can do with it sits below.
 function reactMenu(m, anchor, payment = false) {
   closeReactionMenu?.();
   document.querySelector(".ci-menu")?.remove(); document.querySelector(".ci-scrim")?.remove();
-  const mobile = phone.matches, mine = myReaction(m);
-  const row = anchor.closest("[data-mid]");
-  const chat = $("messages"), viewport = window.visualViewport;
-  const close = () => {
-    menu.remove();
-    document.removeEventListener("pointerdown", away, true);
-    document.removeEventListener("keydown", esc);
-    chat.removeEventListener("scroll", place);
-    window.removeEventListener("resize", place);
-    viewport?.removeEventListener("resize", place);
-    viewport?.removeEventListener("scroll", place);
-    closeReactionMenu = null;
+  const chat = $("messages"), id = (payment ? "pay-" : "") + m.id, rowNow = () => chat.querySelector(`[data-mid="${id}"]`), row = rowNow();
+  if (!row) return;
+  const mine = myReaction(m), own = row.classList.contains("me"), tele = !payment && convoPlatform() === "telegram", viewport = window.visualViewport;
+  const canReact = !payment || (m.status === "paid" && (m.iPay || m.iReceive));
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let gone = false;
+  const close = (instant) => {
+    if (gone) return; gone = true; closeReactionMenu = null;
+    document.removeEventListener("keydown", keys, true); window.removeEventListener("resize", quit); viewport?.removeEventListener("resize", place);
+    const back = rowNow(); if (back) back.style.visibility = "";
+    if (instant === true || still) layer.remove(); else { layer.classList.add("out"); setTimeout(() => layer.remove(), 180); }
+    if (anchor?.isConnected) anchor.focus?.({ preventScroll: true });
   };
-  const away = (ev) => { if (!menu.contains(ev.target)) close(); };
-  const esc = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); close(); anchor.focus({ preventScroll: true }); } };
+  const quit = () => close(true);
   const pick = (e) => { close(); reactMsg(m, e === mine ? "" : e, payment); };
-  const em = (e, label) => el("button", { type: "button", role: "menuitem", class: "rx" + (e === mine ? " on" : ""), text: e, title: label || (e === mine ? "Remove" : ""), "aria-label": e === mine ? `Remove your ${e}` : `React ${label || e}`, onclick: () => pick(e) });
+  const em = (e, label) => el("button", { type: "button", class: "rx" + (e === mine ? " on" : ""), text: e, title: label || null, "aria-pressed": String(e === mine), "aria-label": e === mine ? `Remove your ${e}` : `React ${label || e}`, onclick: () => pick(e) });
   const more = el("div", { class: "rx-more", hidden: true });
-  const plus = el("button", { type: "button", role: "menuitem", class: "rx rx-plus", "aria-label": "More emoji", title: "More emoji", "aria-expanded": "false", onclick: async () => {
-    more.hidden = !more.hidden; plus.setAttribute("aria-expanded", String(!more.hidden));
+  const plus = el("button", { type: "button", class: "rx rx-plus", "aria-label": "More emoji", title: "More emoji", "aria-expanded": "false", onclick: async () => {
+    more.hidden = !more.hidden; plus.setAttribute("aria-expanded", String(!more.hidden)); acts.hidden = !more.hidden;
     if (more.hidden || more.childElementCount) return place();
     const find = el("input", { type: "search", class: "em-find", placeholder: "Search emoji", "aria-label": "Search emoji", autocomplete: "off" });
     const grid = el("div", { class: "rx-grid" }, el("p", { class: "muted small", text: "Loading emoji…" }));
@@ -2819,46 +2823,86 @@ function reactMenu(m, anchor, payment = false) {
       for (const g of emojiData) { if (g.n === "Flags" && !words.length) continue; for (const [e, l] of g.e) if (words.every((w) => l.includes(w))) { hits.push(em(e, l.split(" ").slice(0, 4).join(" "))); if (hits.length >= 160) break; } if (hits.length >= 160) break; }
       grid.replaceChildren(...(hits.length ? hits : [el("p", { class: "muted small", text: "No emoji found" })]));
     };
-    find.addEventListener("input", fill); fill();
-    place();
-    if (!mobile) find.focus({ preventScroll: true });
-  } }, icon("plus", 16));
-  const menu = el("div", { class: "ci-menu rx-menu", role: "menu", "aria-label": payment ? "React to payment" : "React to message" },
-    el("div", { class: "rx-row" }, ...QUICK_REACT.map((e) => em(e)), plus), more,
-    !payment && convoPlatform() === "telegram" ? el("small", { class: "rx-note muted", text: "Telegram groups can limit which reactions are allowed." }) : "");
-  document.body.append(menu);
+    find.addEventListener("input", fill); fill(); place();
+    if (!phone.matches) find.focus({ preventScroll: true });
+  } }, icon("smile", 20));
+  const bar = canReact ? el("div", { class: "rx-bar", role: "group", "aria-label": payment ? "React to payment" : "React to message" }, el("div", { class: "rx-row" }, ...(tele ? TELE_REACT : QUICK_REACT).map((e) => em(e))), plus) : "";
+  // The lifted copy is only a picture of the message: the real one stays in the chat.
+  const lift = row.cloneNode(true); lift.removeAttribute("data-mid"); lift.classList.remove("act-on", "swiping", "flash"); lift.classList.add("rx-lift"); lift.inert = true; lift.querySelectorAll(".m-act,.sw-hint").forEach((x) => x.remove());
+  const who = (m.reactions || []).length ? el("div", { class: "rx-who" }, ...m.reactions.map((r) => el("div", {}, el("span", { class: "m-re", text: r.e }), el("span", { text: (r.who || []).join(", ") + (r.n > (r.who || []).length ? ` and ${r.n - r.who.length} more` : "") })))) : "";
+  // The same buttons the message has on a computer, as a list. Each is pressed on the real message.
+  const tools = [...row.querySelectorAll(".m-act button:not([hidden])")].map((b, i) => [b, i]).filter(([b]) => b.title !== "React");
+  const acts = el("div", { class: "rx-acts" }, ...tools.map(([b, i]) => el("button", { type: "button", "aria-label": b.getAttribute("aria-label"), onclick: () => { close(true); rowNow()?.querySelectorAll(".m-act button:not([hidden])")[i]?.click(); } }, el("span", { text: b.title || b.getAttribute("aria-label") }), b.querySelector("svg")?.cloneNode(true) || "")));
+  const layer = el("div", { class: "rx-layer" + (own ? " me" : ""), role: "dialog", tabindex: "-1", "aria-modal": "true", "aria-label": payment ? "Payment" : "Message", onclick: (ev) => { if (ev.target === layer) close(); }, oncontextmenu: (ev) => ev.preventDefault() },
+    bar, lift, el("div", { class: "rx-under" }, more, who, acts, tele && canReact ? el("small", { class: "rx-note", text: "Telegram groups can limit which reactions are allowed." }) : ""));
+  const under = layer.lastElementChild, from = row.getBoundingClientRect();
+  document.body.append(layer);
   function place() {
-    if (!menu.isConnected) return close();
-    const target = mobile ? (row.isConnected ? row : chat.querySelector(`[data-mid="${row.dataset.mid}"]`)) : anchor;
-    if (!target?.isConnected) return close();
-    const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1;
-    const left = viewport?.offsetLeft ?? 0, top = viewport?.offsetTop ?? 0;
-    const width = viewport?.width ?? innerWidth, height = viewport?.height ?? innerHeight;
-    const margin = 8;
-    const r = target.getBoundingClientRect(), bounds = chat.getBoundingClientRect();
-    const visibleTop = Math.max(top + margin, mobile ? bounds.top : top);
-    const visibleBottom = Math.min(top + height - margin, mobile ? bounds.bottom : top + height);
-    if (r.bottom <= visibleTop || r.top >= visibleBottom) return close();
-
-    menu.style.setProperty("--rx-width", (width - 2 * margin) / zoom + "px");
-    menu.style.maxHeight = Math.max(0, visibleBottom - visibleTop) / zoom + "px";
-    const { width: mw, height: mh } = menu.getBoundingClientRect();
-    const x = Math.max(left + margin, Math.min(left + width - mw - margin, r.left + (r.width - mw) / 2));
-    const above = r.top - visibleTop, below = visibleBottom - r.bottom;
-    const preferred = above >= mh + margin || above > below ? r.top - mh - margin : r.bottom + margin;
-    const y = Math.max(visibleTop, Math.min(visibleBottom - mh, preferred));
-    menu.style.left = x / zoom + "px";
-    menu.style.top = y / zoom + "px";
+    if (gone) return;
+    const zoom = Number(getComputedStyle(document.documentElement).zoom) || 1, gap = 10, edge = 10;
+    const top = (viewport?.offsetTop ?? 0) + edge, height = (viewport?.height ?? innerHeight) - 2 * edge, width = viewport?.width ?? innerWidth;
+    lift.style.width = from.width / zoom + "px"; lift.style.maxHeight = "";
+    // Laid-out sizes: the panels are still growing in when this first runs.
+    const badge = lift.classList.contains("has-rx") ? 16 : 0, bh = bar ? bar.offsetHeight * zoom + gap + badge : badge, uh = under.offsetHeight * zoom + gap;
+    const room = Math.max(72, height - bh - uh), tall = Math.min(from.height, room);
+    if (from.height > room) lift.style.maxHeight = room / zoom + "px";
+    const y = Math.max(top + bh, Math.min(top + height - uh - tall, from.top));
+    lift.style.left = from.left / zoom + "px"; lift.style.top = y / zoom + "px";
+    const side = (node, at) => { const w = node.offsetWidth * zoom; node.style.left = Math.max(edge, Math.min(width - w - edge, own ? from.right - w : from.left)) / zoom + "px"; node.style.top = at / zoom + "px"; };
+    if (bar) side(bar, y - bh); side(under, y + tall + gap);
+    return y;
   }
-  closeReactionMenu = close;
-  document.addEventListener("pointerdown", away, true);
-  document.addEventListener("keydown", esc);
-  chat.addEventListener("scroll", place, { passive: true });
-  window.addEventListener("resize", place);
-  viewport?.addEventListener("resize", place);
-  viewport?.addEventListener("scroll", place);
-  place();
-  if (!mobile) menu.querySelector(".rx")?.focus({ preventScroll: true });
+  const keys = (ev) => {
+    if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); return close(); }
+    if (ev.key !== "Tab") return;
+    const all = [...layer.querySelectorAll("button,input")].filter((x) => x.offsetParent && !x.closest("[inert]")), at = all.indexOf(document.activeElement);
+    ev.preventDefault(); all[at < 0 ? (ev.shiftKey ? all.length - 1 : 0) : (at + (ev.shiftKey ? -1 : 1) + all.length) % all.length]?.focus();
+  };
+  closeReactionMenu = quit;
+  document.addEventListener("keydown", keys, true); window.addEventListener("resize", quit); viewport?.addEventListener("resize", place);
+  const y = place();
+  row.style.visibility = "hidden";
+  if (!still) lift.animate([{ transform: `translateY(${from.top - y}px) scale(1)` }, { transform: "translateY(0) scale(1.025)", offset: .7 }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.8,.3,1)" });
+  layer.focus({ preventScroll: true });
+}
+// Press and hold a message (or double-tap it) to react. A finger that moves is scrolling or swiping.
+function holdToReact(row, open) {
+  let t = null, x = 0, y = 0, held = false, last = 0;
+  const stop = () => { clearTimeout(t); t = null; row.classList.remove("holding"); };
+  row.addEventListener("pointerdown", (ev) => {
+    held = false; if (ev.pointerType === "mouse" || !ev.isPrimary || ev.target.closest("a,input,.m-act")) return;
+    x = ev.clientX; y = ev.clientY; row.classList.add("holding");
+    t = setTimeout(() => { stop(); held = true; navigator.vibrate?.(12); open(); }, 380);
+  });
+  row.addEventListener("pointermove", (ev) => { if (t && Math.hypot(ev.clientX - x, ev.clientY - y) > 9) stop(); });
+  for (const e of ["pointerup", "pointercancel", "pointerleave"]) row.addEventListener(e, stop);
+  row.addEventListener("contextmenu", (ev) => { if (phone.matches || matchMedia("(pointer: coarse)").matches) { if (!ev.target.closest("a")) ev.preventDefault(); } });
+  // The click that follows a hold belongs to the hold, not to the button under the finger.
+  row.addEventListener("click", (ev) => { if (held) { held = false; ev.preventDefault(); ev.stopPropagation(); } }, true);
+  row.addEventListener("click", (ev) => {
+    if (ev.target.closest("button,a,input,video") || !matchMedia("(pointer: coarse)").matches) return;
+    const now = Date.now(); if (now - last < 320) { last = 0; open(); } else last = now;
+  });
+}
+// Cards in the chat lean toward the pointer, or toward the finger pressing them, and settle back.
+const TILT = ".ca-card,.p5-card,.mc-inline,.pay-card";
+{
+  let card = null;
+  const flat = () => { if (card) { card.style.transform = ""; card.classList.remove("tilting"); card = null; } };
+  const lean = (ev) => {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const hit = ev.target.closest?.(TILT);
+    if (hit !== card) flat();
+    if (!hit || hit.closest(".rx-layer,.swiping")) return flat();
+    card = hit; card.classList.add("tilting");
+    const r = card.parentElement.getBoundingClientRect(), b = card.getBoundingClientRect(), max = 7;
+    const px = Math.max(-1, Math.min(1, (ev.clientX - (b.left + b.width / 2)) / (b.width / 2 || r.width))), py = Math.max(-1, Math.min(1, (ev.clientY - (b.top + b.height / 2)) / (b.height / 2 || r.height)));
+    card.style.transform = `perspective(720px) rotateX(${(-py * max).toFixed(2)}deg) rotateY(${(px * max).toFixed(2)}deg) scale(1.012)`;
+  };
+  const box = $("messages");
+  box.addEventListener("pointermove", (ev) => { if (ev.pointerType === "mouse") lean(ev); }, { passive: true });
+  box.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "mouse") lean(ev); }, { passive: true });
+  box.addEventListener("pointerleave", flat); for (const e of ["pointerup", "pointercancel"]) window.addEventListener(e, (ev) => { if (ev.pointerType !== "mouse") flat(); });
 }
 async function reactMsg(m, emoji, payment = false) {
   const id = S.convoId, before = m.reactions ? m.reactions.map((r) => ({ ...r })) : [];
@@ -2867,7 +2911,7 @@ async function reactMsg(m, emoji, payment = false) {
   if (emoji) { const hit = list.find((r) => r.e === emoji); if (hit) { hit.n += 1; hit.mine = true; hit.who = ["You", ...(hit.who || [])]; } else list.push({ e: emoji, n: 1, mine: true, who: ["You"] }); }
   m.reactions = list;
   const chips = redrawReacts(m, payment);
-  if (emoji) popCount(chips?.querySelector(".m-react.mine"));
+  if (emoji) feedback(chips, { transform: ["scale(.3)", "scale(1.18)", "scale(1)"] }, 280);
   const path = payment ? `/api/pay/${m.id}/react` : `/api/conversations/${id}/messages/${m.id}/react`;
   try { await api("POST", path, { emoji }); }
   catch (e) { m.reactions = before; if (S.convoId === id) redrawReacts(m, payment); toast(errText(e)); }
@@ -2875,7 +2919,7 @@ async function reactMsg(m, emoji, payment = false) {
 function redrawReacts(m, payment) {
   const row = $("messages").querySelector(`[data-mid="${payment ? "pay-" : ""}${m.id}"]`);
   if (!row) return;
-  row.querySelector(".m-reacts")?.remove();
+  row.querySelector(".m-reacts")?.remove(); row.classList.toggle("has-rx", !!m.reactions?.length);
   if (m.reactions?.length) return row.insertBefore(reactChips(m, payment), row.querySelector(".m-act"));
 }
 
@@ -4467,7 +4511,7 @@ function renderBoard() {
 // ---- Price alerts ----
 // ---- Hyperliquid: live perps, calls on them, and your own positions, view only ----
 // Nothing here can open, change or close a trade. Calls count by how far the price moved, never by leverage.
-const HL = { chat: null, group: [], mine: [], markets: null, at: 0, tab: "volume", more: false, frame: "7d" };
+const HL = { chat: null, group: [], mine: [], markets: null, at: 0, tab: "volume", frame: "7d" };
 const PERP_TALK = /\b(?:long|short)(?:ing)?\b/i;
 const perpsOn = () => mc.on && enabledChain("hyperevm");
 const x5 = (n) => `${Number(Number(n).toFixed(1))}×`;
@@ -4527,18 +4571,21 @@ async function perpMarkets(fresh) {
 }
 const HL_TABS = { volume: ["Volume", (a, b) => b.volumeUsd - a.volumeUsd], chats: ["Your chats", (a, b) => b.calls - a.calls || b.volumeUsd - a.volumeUsd], up: ["Gainers", (a, b) => (b.change24hPct ?? -1e9) - (a.change24hPct ?? -1e9)],
   down: ["Losers", (a, b) => (a.change24hPct ?? 1e9) - (b.change24hPct ?? 1e9)], funding: ["Funding", (a, b) => Math.abs(b.funding) - Math.abs(a.funding)] };
-const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, tokenIcon({ symbol: m.coin, address: m.coin }),
+// Hyperliquid's own pictures. kPEPE is a thousand PEPE, so it wears the same one.
+const perpPic = (coin) => `https://app.hyperliquid.xyz/coins/${encodeURIComponent(coin.replace(/^k(?=[A-Z])/, ""))}.svg`;
+const perpItem = (m) => el("button", { type: "button", class: "p5-row", "aria-label": `${m.coin} perp, ${px5(m.price)}`, onclick: () => openPerp(m.coin) }, tokenIcon({ symbol: m.coin, address: m.coin, imageUrl: perpPic(m.coin) }),
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
   el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })));
 const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => m.coin.toUpperCase() === k || m.coin.toUpperCase() === "K" + k).map(perpItem) : []; };
 async function drawPerpList(pane) {
+  EXP.shown = 40;
   const list = el("div", { class: "p5-list", "aria-live": "polite" }, el("p", { class: "muted small", text: "Loading…" }));
   const tabs = el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; HL.more = false; pane.textContent = ""; drawPerpList(pane); } }, label)));
   pane.append(tabs, el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces shows prices and tracks calls here. It can't trade on Hyperliquid.")), list);
   const draw = () => {
-    const rows = [...HL.markets].filter((m) => HL.tab !== "chats" || m.calls).sort(HL_TABS[HL.tab][1]), shown = HL.more ? rows : rows.slice(0, 30);
+    const rows = [...HL.markets].filter((m) => HL.tab !== "chats" || m.calls).sort(HL_TABS[HL.tab][1]), shown = rows.slice(0, EXP.shown);
     list.replaceChildren(...(shown.length ? shown.map(perpItem) : [el("p", { class: "muted", text: "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself." })]),
-      rows.length > shown.length ? el("button", { type: "button", class: "link small", onclick: () => { HL.more = true; draw(); } }, `Show all ${rows.length}`) : "", el("p", { class: "drawer-foot", text: "Not financial advice. Prices from Hyperliquid." }));
+      moreRows(rows.length, draw), el("p", { class: "drawer-foot", text: "Not financial advice. Prices from Hyperliquid." }));
   };
   const live = () => list.isConnected && !$("drawer").hidden;
   try { await perpMarkets(); if (live()) draw(); }
@@ -5571,7 +5618,7 @@ function compactSwitch(on, go) {
 }
 function drawCtrl() {
   const c = TERM.el.ctrl;
-  const go = () => { TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
+  const go = () => { EXP.shown = 40; TERM.rows = []; TERM.prev = new Map(); TERM.sort = null; drawCtrl(); loadTerm(); };
   const timed = exploreTimed();
   c.replaceChildren(
     el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
@@ -5621,7 +5668,7 @@ function drawTerm() {
         label, on ? icon(TERM.dir > 0 ? "tri-up" : "tri-down", 8) : ""));
   };
   const pc = (v) => (v == null ? el("span", { class: "muted", text: "—" }) : pctEl(v));
-  const body = el("tbody", {}, ...rows.map((x, i) => {
+  const body = el("tbody", {}, ...rows.slice(0, EXP.shown).map((x, i) => {
     const was = TERM.prev.get(coinKey(x)); const now = num(x.priceUsd);
     const flash = was != null && now != null && now !== was ? (now > was ? " up" : " down") : "";
     const tag = exploreRiskBadge(x);
@@ -5657,7 +5704,7 @@ function drawTerm() {
   // Phones: once you swipe sideways, the name column lets go and scrolls away, so the numbers get the room.
   box.addEventListener("scroll", () => box.classList.toggle("scrolled", box.scrollLeft > 8), { passive: true });
   const loading = TERM.el.wrap.firstElementChild?.classList.contains("explore-skeleton");
-  TERM.el.wrap.replaceChildren(missingNote(exploreListUrl()), box); box.scrollLeft = scroll;
+  TERM.el.wrap.replaceChildren(missingNote(exploreListUrl()), box, moreRows(rows.length, drawTerm)); box.scrollLeft = scroll;
   if (loading) feedback(box, { opacity: [.5, 1] });
   TERM.prev = new Map(TERM.rows.map((x) => [coinKey(x), num(x.priceUsd)]));
   // Picked rows stay current with the newest numbers.
@@ -5803,7 +5850,16 @@ function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerNa
 // Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
 const EXPLORE_LIST_TABS = [["trending", "Trending"], ["chats", "Your chats"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
 const defaultExploreFilters = () => ({ search: "", liquidity: "", age: "", volume: "", hideFlagged: false });
-const EXP = { chain: "", view: "explore", tab: "trending", w: "1h", cw: "24h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
+const EXP = { shown: 40, chain: "", view: "explore", tab: "trending", w: "1h", cw: "24h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
+// Long lists grow as you reach their end, so they open fast.
+function moreRows(total, draw) {
+  if (total <= EXP.shown) return "";
+  const go = () => { EXP.shown += 40; draw(); };
+  const b = el("button", { type: "button", class: "link small ex-more", onclick: go }, `Show more (${total - EXP.shown} left)`);
+  const seen = new IntersectionObserver((es) => { if (!b.isConnected) return seen.disconnect(); if (es.some((e) => e.isIntersecting)) { seen.disconnect(); go(); } }, { rootMargin: "300px" });
+  setTimeout(() => seen.observe(b), 0);
+  return b;
+}
 const exploreTimed = () => EXP.tab === "trending" || EXP.tab === "gainers" || EXP.tab === "chats";
 // Your chats keep their own window: an hour is plenty for the market and too short for most chats.
 const exploreWindow = () => EXP.tab === "chats" ? EXP.cw : exploreTimed() ? EXP.w : "24h";
@@ -5993,7 +6049,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; showToken(detail, x.address, f, { explore: !f, network: x.network });
   };
   const drawExplore = async (pane) => {
-    const redraw = () => { pane.textContent = ""; drawExplore(pane); };
+    const redraw = () => { EXP.shown = 40; pane.textContent = ""; drawExplore(pane); };
     const tabEl = el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; redraw(); } }, label)));
     const timed = exploreTimed();
@@ -6008,7 +6064,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       if (!rows) return;
       const visible = filterExploreRows(rows);
       if (!visible.length) return list.replaceChildren(el("p", { class: "muted", text: exploreEmptyText() }));
-      list.replaceChildren(...visible.map((x) => {
+      list.replaceChildren(...visible.slice(0, EXP.shown).map((x) => {
         const tag = exploreRiskBadge(x);
         return el("div", { class: "ex-row", role: "listitem" },
           el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
@@ -6024,7 +6080,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15))]),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
-      }), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
+      }), moreRows(visible.length, drawRows), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
     pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, full), panel, list);
@@ -6097,7 +6153,7 @@ function money(s) {
 function count(n) { if (n == null) return "—"; return n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e4 ? (n / 1e3).toFixed(1) + "k" : n.toLocaleString(); }
 function tokenIcon(tk) {
   const sym = (tk.symbol || "?").replace(/^\$/, "");
-  if (tk.imageUrl) return el("img", { class: "mk-icon img", src: tk.imageUrl, alt: "", referrerpolicy: "no-referrer", onerror: (ev) => ev.target.replaceWith(tokenIcon({ ...tk, imageUrl: null })) });
+  if (tk.imageUrl) return el("img", { class: "mk-icon img", loading: "lazy", decoding: "async", src: tk.imageUrl, alt: "", referrerpolicy: "no-referrer", onerror: (ev) => ev.target.replaceWith(tokenIcon({ ...tk, imageUrl: null })) });
   let h = 0; for (const c of tk.address) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   const bg = /^USD/i.test(sym) ? "#2874b4" : ["#2874b4", "#173b56", "#2e6b4f", "#7b3fb0", "#0f7c8c", "#b8336a"][h % 6];
   return el("span", { class: "mk-icon", style: `background:${bg}`, "aria-hidden": "true", text: /^USD/i.test(sym) ? "$" : [...sym][0].toUpperCase() });
@@ -9366,11 +9422,11 @@ function widgetSettings(row) {
     const input=el("input",{type:"search",class:"field","aria-label":"Find a token",placeholder:"Search token or address"});
     const results=el("div",{class:"wg-results"});
     const picker=el("div",{},input,results);
-    const addressLabel=a=>names.get(a)?.symbol||short(a);
+    const addressLabel=a=>names.get(a)?.symbol||short(a.split(":").pop());
     function item(a){
       const x=names.get(a);
       return el("div",{class:"wg-coin"},x?.imageUrl?tokenIcon(x):icon("coin",19),el("b",{},addressLabel(a)),
-        el("span",{class:"small muted"},x?.possibleCopy?"Check · "+short(a):x?.symbol?short(a):""));
+        el("span",{class:"small muted"},x?.possibleCopy?"Check · "+short(a.split(":").pop()):x?.symbol?short(a.split(":").pop()):""));
     }
     function drawPins(){
       pinned.replaceChildren();count.textContent=state.watch.length+" / 3";
@@ -9383,7 +9439,7 @@ function widgetSettings(row) {
         }):"",button("Remove","x",()=>{state.watch.splice(i,1);drawPins();suggest();save();})));
       });
     }
-    const stars=watchList().filter(a=>!a.includes(":"));
+    const stars=watchList();
     function suggest(list=stars,search=false){
       results.replaceChildren();
       for(const a of list.filter(a=>!state.watch.includes(a)).slice(0,search?6:3)){
@@ -9401,17 +9457,17 @@ function widgetSettings(row) {
       results.textContent="Searching…";
       delay=setTimeout(async()=>{
         try {
-          const r=await api("GET","/api/market/search?q="+encodeURIComponent(q));
+          const r=await api("GET","/api/market/search?q="+encodeURIComponent(q)+(mc.on?"&chains="+mc.enabled.join(","):""));
           if(input.value.trim()!==q)return;
-          for(const x of r.results)names.set(x.address,x);
-          suggest(r.results.map(x=>x.address),true);
+          for(const x of r.results)names.set(coinKey(x),x);
+          suggest(r.results.map(coinKey),true);
         }catch{if(input.value.trim()===q)results.textContent="Search unavailable. Try again.";}
       },350);
     };
     drawPins();suggest();
     const list=[...new Set([...state.watch,...stars.slice(0,6)])];
     if(list.length)fetchExploreRows("/api/market/watch?a="+list.join(",")).then(rows=>{
-      for(const x of rows)names.set(x.address,x);
+      for(const x of rows)names.set(coinKey(x),x);
       drawPins();if(!input.value)suggest();
     }).catch(()=>{});
     controls.replaceChildren(row("Show my balance","Display your balance and estimated 24h change on Portfolio and Overview.",balance),
