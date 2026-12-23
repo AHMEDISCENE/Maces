@@ -3,7 +3,7 @@ import type { CgBalance, CgBalancesResponse, CgPnlResponse, CgTokenInfoResponse,
 import type { Db } from "../db/pool.js";
 import type { EvmCoin } from "../evm/wallets.js";
 import { KNOWN_TOKENS, NATIVE_SOL } from "../risk/rules.js";
-import { EVM_KEY, EVM_MAJORS, splitId, type EvmNetwork, type Network } from "./networks.js";
+import { EVM_KEY, EVM_MAJORS, splitId, type EvmChain, type Network } from "./networks.js";
 
 /**
  * Maces' market data without a paid plan. Every method answers in the same shape as the CoinGecko
@@ -23,10 +23,10 @@ import { EVM_KEY, EVM_MAJORS, splitId, type EvmNetwork, type Network } from "./n
 const SOL = KNOWN_TOKENS.SOL!, USDC = KNOWN_TOKENS.USDC!, USDT = KNOWN_TOKENS.USDT!;
 const DEX = "https://api.dexscreener.com", LLAMA = "https://coins.llama.fi", GOPLUS = "https://api.gopluslabs.io/api/v1", GECKO = "https://api.geckoterminal.com/api/v2";
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
-const LLAMA_ID: Record<Network, string> = { solana: "solana", ethereum: "ethereum", base: "base", bsc: "bsc" };
-const CHAIN_NO: Record<EvmNetwork, number> = { ethereum: 1, base: 8453, bsc: 56 };
+const LLAMA_ID: Record<Network, string> = { solana: "solana", ethereum: "ethereum", base: "base", bsc: "bsc", hyperevm: "hyperliquid" };
+const CHAIN_NO: Record<EvmChain, number> = { ethereum: 1, base: 8453, bsc: 56, hyperevm: 999 };
 /** CoinGecko's public token lists: static files, no key. They say which contracts are listed coins. */
-const LISTS: Record<EvmNetwork, string> = { ethereum: "uniswap", base: "base", bsc: "binance-smart-chain" };
+const LISTS: Record<EvmChain, string> = { ethereum: "uniswap", base: "base", bsc: "binance-smart-chain", hyperevm: "hyperevm" };
 const WINDOWS = ["m5", "h1", "h6", "h24"] as const;
 type W = (typeof WINDOWS)[number];
 const JUP_WINDOW: Record<W, string> = { m5: "5m", h1: "1h", h6: "6h", h24: "24h" };
@@ -256,10 +256,10 @@ export class FreeMarket extends CoinGecko {
   }
 
   /** Listed coins on a chain: contract to logo. Fetched once a day and kept for good. */
-  private async listed(n: EvmNetwork): Promise<Record<string, string>> {
+  private async listed(n: EvmChain): Promise<Record<string, string>> {
     return Object.fromEntries(Object.entries(await this.coinList(n)).map(([a, c]) => [a, c.logo]));
   }
-  coinList(n: EvmNetwork): Promise<Record<string, { logo: string; decimals: number; symbol: string; name: string }>> {
+  coinList(n: EvmChain): Promise<Record<string, { logo: string; decimals: number; symbol: string; name: string }>> {
     return this.keep("coins|" + n, 24 * HOUR, async () => {
       const r = await this.ask("gecko", `https://tokens.coingecko.com/${LISTS[n]}/all.json`);
       const out: Record<string, { logo: string; decimals: number; symbol: string; name: string }> = {};
@@ -268,9 +268,9 @@ export class FreeMarket extends CoinGecko {
       return out;
     }, { stale: 365 * 24 * HOUR, save: true });
   }
-  coinsSeen(n: EvmNetwork) { return this.seen(n); }
+  coinsSeen(n: EvmChain) { return this.seen(n); }
   /** Prices for a wallet's coins: DEX Screener, with DefiLlama for the majors and for anything it doesn't have. */
-  async evmCoins(n: EvmNetwork, addresses: string[]): Promise<Map<string, EvmCoin>> {
+  async evmCoins(n: EvmChain, addresses: string[]): Promise<Map<string, EvmCoin>> {
     const all = [...new Set(addresses)], major = (a: string) => EVM_MAJORS.some((m) => m.network === n && m.address === a);
     const [pairs, list] = await Promise.all([this.pairsFor(n, all).catch(() => [] as Coin[]), this.listed(n).catch(() => ({}) as Record<string, string>)]);
     const by = new Map(pairs.map((c) => [c.address, c])), ask = all.filter((a) => major(a) || !by.get(a)?.price).slice(0, 200), live = new Map<string, number>();
@@ -354,7 +354,7 @@ export class FreeMarket extends CoinGecko {
     // One search answers for every chain at once and the busiest crowds out the rest, so each chain
     // is also asked for pairs against its own coin.
     const pairs = EVM_KEY.test(query.toLowerCase()) ? await this.allPairs(n, query.toLowerCase())
-      : (await Promise.all([find(query), n === "solana" ? [] : find(`${query} ${n === "bsc" ? "WBNB" : "WETH"}`)])).flat();
+      : (await Promise.all([find(query), n === "solana" ? [] : find(`${query} ${n === "bsc" ? "WBNB" : n === "hyperevm" ? "WHYPE" : "WETH"}`)])).flat();
     const seen = new Set<string>(), low = (a: string) => (n === "solana" ? a : a.toLowerCase());
     const mine = pairs.filter((p) => p?.chainId === n && p.pairAddress && p.baseToken?.address && p.quoteToken?.address && !seen.has(p.pairAddress) && !!seen.add(p.pairAddress));
     const side = async (t: any, image: string | null) => { const l = await this.listing(n, low(t.address)); return { address: low(t.address), name: t.name ?? null, symbol: t.symbol ?? null, image_url: l.image ?? image, coingecko_coin_id: l.id }; };
@@ -379,7 +379,7 @@ export class FreeMarket extends CoinGecko {
     }, { stale: 10 * MINUTE, save: true });
   }
 
-  private evmList(n: EvmNetwork, sort: string, w: W) {
+  private evmList(n: EvmChain, sort: string, w: W) {
     const id = n === "ethereum" ? "eth" : n;
     const load = (what: string, key: string) => this.keep(`gl|${n}|${key}`, 7 * MINUTE, async () => {
       const rows = poolRows(await this.gecko(`/networks/${id}/${what}`, true));
@@ -399,14 +399,14 @@ export class FreeMarket extends CoinGecko {
   }
 
   /** Coins seen in any list on a chain, newest first, kept so Maces can make its own list from them. */
-  private async seen(n: EvmNetwork): Promise<string[]> { return this.keep(`seen|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
-  private async notice(n: EvmNetwork, rows: PoolRow[]) {
+  private async seen(n: EvmChain): Promise<string[]> { return this.keep(`seen|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
+  private async notice(n: EvmChain, rows: PoolRow[]) {
     const all = [...new Set([...rows.map((r) => r.base.address.toLowerCase()).filter((a) => EVM_KEY.test(a)), ...(await this.seen(n))])].slice(0, 300);
     this.kept.set(`seen|${n}`, { at: this.o.now(), value: all });
     await this.o.db?.query("INSERT INTO market_cache (key, payload) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET payload = excluded.payload, fetched_at = now()", [`seen|${n}`, JSON.stringify(all)]).catch(() => {});
   }
   /** Maces' own list, without GeckoTerminal: the coins it knows on this chain, with live figures from DEX Screener. */
-  private async ownList(n: EvmNetwork, sort: string, w: W): Promise<PoolRow[]> {
+  private async ownList(n: EvmChain, sort: string, w: W): Promise<PoolRow[]> {
     const known = [...new Set([...(await this.seen(n)), ...EVM_MAJORS.filter((m) => m.network === n).map((m) => m.address)])];
     if (sort === "new" || known.length < 20) throw unavailable("explore"); // nothing old can say what is new
     const coins = (await this.pairsFor(n, known)).filter((c) => (c.liquidity ?? 0) >= 5000);
@@ -417,7 +417,7 @@ export class FreeMarket extends CoinGecko {
       base: { address: c.address, name: c.name, symbol: c.symbol, image_url: c.image }, quote: { address: quote.address, name: quote.symbol, symbol: quote.symbol, image_url: null } }));
   }
   /** The saved list if there is one, else Maces' own at once, else a short wait for the real one. */
-  private async evmReady(n: EvmNetwork, sort: string, w: W): Promise<PoolRow[]> {
+  private async evmReady(n: EvmChain, sort: string, w: W): Promise<PoolRow[]> {
     const list = this.evmList(n, sort, w);
     return this.soon(list, 1500).catch(() => this.ownList(n, sort, w)).catch(() => this.soon(list, 4500));
   }
@@ -429,7 +429,7 @@ export class FreeMarket extends CoinGecko {
    */
   warm(everyMs = 25_000) {
     const jobs = ([["trending", "h1"], ["volume", "h24"], ["new", "h24"], ["trending", "h24"], ["trending", "h6"], ["trending", "m5"]] as [string, W][])
-      .flatMap(([sort, w]) => (["ethereum", "base", "bsc"] as EvmNetwork[]).map((n) => ({ n, sort, w })));
+      .flatMap(([sort, w]) => (["ethereum", "base", "bsc", "hyperevm"] as EvmChain[]).map((n) => ({ n, sort, w })));
     let i = 0;
     const step = () => { const j = jobs[i++ % jobs.length]!; this.evmList(j.n, j.sort, j.w).catch(() => {}); };
     step();

@@ -1,6 +1,6 @@
 import { splitKey } from "../evm/chain.js";
 import { credit } from "../market/credit.js";
-import { NETWORKS } from "../market/networks.js";
+import { NETWORKS, PERPS } from "../market/networks.js";
 import { pushTo } from "../lib/push.js";
 import { picFor } from "../lib/pics.js";
 import { hasMacesOpen, onChange, tabClosed, tabOpened } from "../lib/live.js";
@@ -20,6 +20,7 @@ import { linkFor } from "../chats/link.js";
 import type { SocialService } from "../social/service.js";
 import type { JupiterPerps } from "../perps/jupiter-perps.js";
 import { perpsSummary } from "./perps.js";
+import type { PerpCalls } from "../perps/calls.js";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60_000;
 
@@ -32,6 +33,7 @@ interface Ctx {
   social: SocialService | null;
   /** Leveraged positions shown in shared portfolios, as percent and leverage only. */
   perps?: JupiterPerps | null;
+  hyper?: PerpCalls | null;
   appOrigin: string;
   stillActive?: (req: FastifyRequest) => Promise<boolean>;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null;
@@ -532,8 +534,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!portfolio) return reply.code(404).send({ error: "No portfolio yet" });
     // Their open perps, if any: market, side, leverage and percent, never dollars. Waits 3 seconds at most.
     const addrs = (wallets ?? []).filter((w) => w.network === "solana").map((w) => w.address);
-    const perps = await Promise.race([perpsSummary(ctx.perps ?? null, addrs), new Promise<[]>((r) => setTimeout(() => r([]), 3000).unref?.())]);
-    return { ...portfolio, perps, attribution: credit() };
+    const soon = <T>(p: Promise<T[]>) => Promise.race([p.catch(() => [] as T[]), new Promise<T[]>((r) => setTimeout(() => r([]), 3000).unref?.())]);
+    // Hyperliquid only when they turned that on themselves: their address is public, so it is their choice.
+    const [perps, hyper] = await Promise.all([soon(perpsSummary(ctx.perps ?? null, addrs)), soon(ctx.hyper?.shared(p.data.userId) ?? Promise.resolve([]))]);
+    return { ...portfolio, perps: [...perps, ...hyper], attribution: credit() };
   });
 
   // Your own portfolio for the general Overview (not tied to a chat). Only you see this.
@@ -568,7 +572,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!q.success) return reply.code(400).send({ error: "Bad filter" });
     if (!ctx.calls) return { calls: [], attribution: credit() };
     const span = { who: q.data.who, from: q.data.from ? new Date(q.data.from + "T00:00:00Z") : null, to: q.data.to ? new Date(q.data.to + "T23:59:59Z") : null };
-    const [rows, evm] = await Promise.all([ctx.calls.history(uid, span), ctx.calls.evmHistory(uid, span)]);
+    const [rows, onChains, perps] = await Promise.all([ctx.calls.history(uid, span), ctx.calls.evmHistory(uid, span), ctx.calls.perpHistory(uid, span)]), evm = [...onChains, ...perps];
     const byConvo = new Map<number, CallRow[]>();
     for (const c of rows) byConvo.set(c.conversationId, [...(byConvo.get(c.conversationId) ?? []), c]);
     const titles = await chatTitles(uid, [...new Set([...byConvo.keys(), ...evm.map((c) => c.conversationId)])]);
@@ -613,7 +617,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (month != null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return reply.code(400).send({ error: "Pick a month like 2026-11" });
     if (!ctx.calls || !ctx.social) return { callers: [], days: 30, months: [] };
     // One ranking for every chain; `network` narrows it only when the viewer asks.
-    const network = (NETWORKS as readonly string[]).includes(req.query.network ?? "") ? req.query.network! : null;
+    const network = ([...NETWORKS, PERPS] as readonly string[]).includes(req.query.network ?? "") ? req.query.network! : null;
     const [board, months, rules] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month, network), ctx.calls.callMonths(p.data.id, network), ctx.social.rules(uid, p.data.id)]);
     return { callers: await ctx.social.withFollows(uid, p.data.id, board), rules, days: 30, month: month ?? null, months, attribution: credit() };
   });

@@ -6,7 +6,7 @@ import { CHAINS, coinKey, NATIVE, splitKey, units } from "../evm/chain.js";
 import type { EvmSwaps } from "../evm/swaps.js";
 import type { EvmWallets } from "../evm/wallets.js";
 import { pushTo, type PushKind, type PushNote } from "../lib/push.js";
-import { EVM_MAJORS, NETWORKS, type EvmNetwork, type Network } from "../market/networks.js";
+import { canTrade, EVM_MAJORS, TRADE_NETWORKS, type EvmNetwork, type TradeNetwork as Network } from "../market/networks.js";
 import type { MarketService, TokenDetail } from "../market/service.js";
 import { isMajor } from "../risk/coins.js";
 import { cleanTokenText, KNOWN_TOKENS } from "../risk/rules.js";
@@ -160,7 +160,8 @@ export class CopyService {
       const c = (await this.db.query(`SELECT c.*, COALESCE(c.pinned_by, i.user_id)::int AS uid, c.conversation_id::int AS chat FROM ${ALL_CALLS} c
         LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE (i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid) LIMIT 1) i ON true WHERE c.ref = $1`, [ref])).rows[0];
       const at = c && new Date(c.called_at);
-      if (!c || !(this.now() - at.getTime() < MAX_STALE_MIN * MIN)) return told;
+      // A perp, or a coin on a chain that is only tracked, is never copied.
+      if (!c || !canTrade(c.network) || !(this.now() - at.getTime() < MAX_STALE_MIN * MIN)) return told;
       const who: Caller = { userId: c.uid, pn: c.caller_pn, lid: c.caller_lid }, network = c.network as Network, key = network === "solana" ? c.token_address : coinKey(network, c.token_address);
       if (isMajor(key)) return told;
       const { rows } = await this.db.query<Rule>(`SELECT ${RULE} FROM copy_rules r JOIN follows f ON f.user_id = r.user_id AND f.conversation_id = r.conversation_id JOIN users u ON u.id = r.user_id
@@ -568,7 +569,7 @@ export class CopyService {
   }
   private async prices(open: Copy[]): Promise<Map<string, number>> {
     const out = new Map<string, number>();
-    for (const n of NETWORKS) {
+    for (const n of TRADE_NETWORKS) {
       const list = [...new Set(open.filter((c) => c.network === n).map((c) => c.address))];
       for (let i = 0; i < list.length; i += 30) for (const row of (await this.d.market?.watch(list.slice(i, i + 30), false, n).catch(() => [])) ?? []) if (Number(row.priceUsd) > 0) out.set(n + row.address, Number(row.priceUsd));
     }
@@ -585,7 +586,7 @@ export class CopyService {
     for (const r of [...done].sort((a, b) => a.at.getTime() - b.at.getTime())) { run = r.pct! < 0 ? run + 1 : 0; losing = Math.max(losing, run); }
     const by = [...done].sort((a, b) => b.pct! - a.pct!), coin = (r: (typeof done)[number] | undefined) => (r ? { symbol: r.symbol, network: r.network, pct: r.pct! } : null);
     // Calls to buy, against their own confirmed trades. A coin they hide from this chat just reads as not bought.
-    const buys = all.filter((r) => !bearish(r.direction));
+    const buys = all.filter((r) => !bearish(r.direction) && canTrade(r.network));
     let bought = 0, quick = 0;
     if (shares && owner != null && buys.length) {
       const keys = [...new Set(buys.map((r) => (r.network === "solana" ? r.address : r.network + ":" + r.address)))], ok = new Set<string>();

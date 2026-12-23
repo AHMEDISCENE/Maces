@@ -20,6 +20,8 @@ import type { Config } from "./config.js";
 import type { Db } from "./db/pool.js";
 import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
+import type { PerpCalls } from "./perps/calls.js";
+import { registerHyperliquidRoutes } from "./routes/hyperliquid.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
 import { registerPhoenixRoutes } from "./routes/phoenix.js";
 import { Phoenix } from "./perps/phoenix.js";
@@ -64,6 +66,8 @@ export interface AppDeps {
   jupiter?: Jupiter | null;
   /** Leveraged trading through Jupiter Perps. Omitted: built from config (PERPS=off turns it off). */
   perps?: JupiterPerps | null;
+  /** Perp calls and prices from Hyperliquid. Read only. */
+  hyper?: PerpCalls | null;
   /** Leveraged trading on Phoenix (115 markets). Omitted: built from config (PERPS=off turns it off). */
   phoenix?: Phoenix | null;
   /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
@@ -76,7 +80,7 @@ export interface AppDeps {
   evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -625,7 +629,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
   const social = calls ? new SocialService(db, calls, sharing, market ?? null) : null;
   if (social) await registerSocialRoutes(app, { db, social, requireUser });
-  await registerChatRoutes(app, { db, sharing, wa, tg, calls, social, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
+  await registerChatRoutes(app, { db, sharing, wa, tg, calls, social, perps: perpsApi, hyper, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
   // Only the signed companion, never the build directory or signing material.
   app.get("/api/widgets/android", (req, reply) => {
     if (requireUser(req, reply) == null) return;
@@ -645,6 +649,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.decorate("copies", copy);
   if (copy && social) await registerCopyRoutes(app, { db, copy, social, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
+  app.decorate("perpCalls", hyper);
+  await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
   await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });
   const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });

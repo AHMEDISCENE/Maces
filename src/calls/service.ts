@@ -91,7 +91,8 @@ export function changePct(from: string | null, to: string | null): string | null
 /**
  * Every call, whichever chain it is on, in one shape. A call on Ethereum, Base or BNB Chain counts
  * from the first price after the sender confirmed the chain, and is priced from the saved quotes;
- * a quote older than an hour is unknown. `ref` names one call without giving away who made it.
+ * a quote older than an hour is unknown. A perp on Hyperliquid counts by how far the price itself
+ * moved, never by its leverage, and stops at its target or stop. `ref` names one call without giving away who made it.
  */
 export const ALL_CALLS = `(
   SELECT 's' || id AS ref, 'solana' AS network, conversation_id, message_id, pinned_by, caller_pn, caller_lid, caller_name, symbol, token_address, direction,
@@ -104,9 +105,19 @@ export const ALL_CALLS = `(
          NULL, false
   FROM evm_calls e LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
   WHERE e.network IS NOT NULL AND e.confirmed_at IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL)
+  UNION ALL
+  SELECT 'p' || p.id, 'hyperliquid', p.conversation_id, p.message_id, p.pinned_by, p.caller_pn, p.caller_lid, p.caller_name, p.coin, p.coin, p.direction,
+         p.entry::text, COALESCE(p.end_price::text, CASE WHEN p.ended_at IS NULL AND k.observed > now() - interval '1 hour' THEN k.price::text END),
+         p.ended_by IS NOT DISTINCT FROM 'unpinned', p.called_at, NULL, p.target IS NOT NULL AND p.stop IS NOT NULL
+  FROM perp_calls p LEFT JOIN perp_marks k ON k.coin = p.coin
+  WHERE p.ended_by IS DISTINCT FROM 'missed'
 )`;
 /** Only the calls with a price to score from: an unknown result is left out, never guessed. */
 const SCORED = `(SELECT * FROM ${ALL_CALLS} x WHERE x.price::numeric > 0)`;
+
+/** Whether perp call `c` was made by user $1. */
+export const PERP_MINE = `(COALESCE(c.pinned_by = $1, false) OR EXISTS (SELECT 1 FROM chat_identities i WHERE i.user_id = $1
+  AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid))))`;
 
 /** One call with its caller and its result so far. */
 export interface CallResult {
@@ -477,14 +488,20 @@ export class CallService extends EventEmitter {
          AND (c.pinned_by = $1 OR (c.caller_pn IS NOT NULL AND c.caller_pn = me.pn_jid) OR (c.caller_lid IS NOT NULL AND c.caller_lid = me.lid_jid))`,
       [userId, conversationId],
     );
-    if (!rows.length) return 0;
+    const perps = await this.db.query<{ chat: number }>(
+      `UPDATE perp_calls c SET ended_at = $3, ended_by = CASE WHEN c.entry IS NULL THEN 'missed' ELSE 'unpinned' END,
+         end_price = CASE WHEN c.entry IS NULL THEN NULL ELSE (SELECT price FROM perp_marks k WHERE k.coin = c.coin AND k.observed > now() - interval '1 hour') END
+       WHERE c.ended_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2) AND ${PERP_MINE} RETURNING c.conversation_id::int AS chat`,
+      [userId, conversationId, new Date(this.now())]);
+    for (const c of new Set(perps.rows.map((r) => r.chat))) changed(c, "calls");
+    if (!rows.length) return perps.rows.length;
     const prices = await this.currentPrices(rows.map((r) => r.token_address)).catch(() => new Map<string, string | null>());
     const at = new Date(this.now());
     for (const r of rows) {
       await this.db.query("UPDATE calls SET unpinned_at = $2, price_at_unpin_usd = $3 WHERE id = $1 AND unpinned_at IS NULL", [r.id, at, prices.get(r.token_address) ?? null]);
     }
     for (const c of new Set(rows.map((r) => r.conversation_id))) changed(c, "calls");
-    return rows.length;
+    return rows.length + perps.rows.length;
   }
 
   private async byIds(ids: number[]): Promise<CallRow[]> {
@@ -564,6 +581,22 @@ export class CallService extends EventEmitter {
     return rows.map((r) => ({ id: "evm-" + r.id, network: r.network, conversationId: r.cid, token: { address: r.address, symbol: r.symbol, name: null },
       caller: { name: r.name, isYou: r.mine }, calledAt: r.at, priceAtCallUsd: r.entry, priceNowUsd: r.price, changeSinceCallPct: changePct(r.entry, r.price),
       riskAtCall: { level: "not_checked", reasons: [] as string[] }, direction: null, followers: [], endedAt: null }));
+  }
+
+  /** The same history for perp calls on Hyperliquid. */
+  async perpHistory(userId: number, o: { who: "all" | "mine" | "taken" | "friends"; from?: Date | null; to?: Date | null }) {
+    if (o.who === "taken") return [];
+    const { rows } = await this.db.query<{ id: number; cid: number; coin: string; direction: string; entry: string | null; end: string | null; price: string | null; at: Date; ended: Date | null; name: string | null; mine: boolean }>(
+      `SELECT * FROM (SELECT c.id::int AS id, c.conversation_id::int AS cid, c.coin, c.direction, c.entry::text AS entry, c.end_price::text AS end, c.called_at AS at, c.ended_at AS ended,
+              CASE WHEN k.observed > now() - interval '1 hour' THEN k.price::text END AS price, COALESCE(contact_name($1, c.caller_pn, c.caller_lid), c.caller_name) AS name, ${PERP_MINE} AS mine
+       FROM perp_calls c JOIN follows f ON f.conversation_id = c.conversation_id AND f.user_id = $1 LEFT JOIN perp_marks k ON k.coin = c.coin
+       WHERE c.ended_by IS DISTINCT FROM 'missed' AND ($3::timestamptz IS NULL OR c.called_at >= $3) AND ($4::timestamptz IS NULL OR c.called_at <= $4)) x
+       WHERE $2::text = 'all' OR mine = ($2::text = 'mine') ORDER BY at DESC LIMIT 150`, [userId, o.who, o.from ?? null, o.to ?? null]);
+    return rows.map((r) => {
+      const end = r.ended ? r.end : r.price, move = changePct(r.entry, end);
+      return { id: "perp-" + r.id, network: "hyperliquid", conversationId: r.cid, token: { address: r.coin, symbol: r.coin, name: null }, caller: { name: r.name, isYou: r.mine }, calledAt: r.at,
+        priceAtCallUsd: r.entry, priceNowUsd: end, changeSinceCallPct: move != null && r.direction === "short" ? String(-Number(move)) : move, riskAtCall: null, direction: r.direction, followers: [], endedAt: r.ended };
+    });
   }
 
   private allowLookup(conversationId: number): boolean {

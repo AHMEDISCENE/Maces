@@ -12,7 +12,7 @@ import { cleanTokenText, combine, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, tokenRi
 import type { WalletSync } from "../trades/sync.js";
 import { contractChecks } from "../calls/evm.js";
 import { splitKey } from "../evm/chain.js";
-import { CG_ID, EVM_KEY, EVM_MAJORS, evmMajorsFor, isEvmQuote, knownOn, type EvmNetwork, type Network } from "./networks.js";
+import { CG_ID, EVM_KEY, EVM_MAJORS, evmMajorsFor, isEvmQuote, knownOn, type EvmChain, type Network } from "./networks.js";
 
 /**
  * The market drawer: search any Solana token and see its price, chart, liquidity and full risk
@@ -304,7 +304,7 @@ export class MarketService {
     return { results: all.slice(0, on.length > 1 ? 20 : 10), missing };
   }
 
-  private async searchEvm(q: string, network: EvmNetwork): Promise<SearchResult[]> {
+  private async searchEvm(q: string, network: EvmChain): Promise<SearchResult[]> {
     const key = network + "|" + q.toLowerCase();
     const hit = this.searches.get(key);
     if (hit && this.now() - hit.at < SEARCH_TTL_MS) return hit.results;
@@ -599,7 +599,7 @@ export class MarketService {
   }
 
   /** The same page for a token on Ethereum, Base or BNB Chain. Read-only: nothing here can be swapped yet. */
-  async tokenOn(network: EvmNetwork, address: string): Promise<TokenDetail> {
+  async tokenOn(network: EvmChain, address: string): Promise<TokenDetail> {
     if (!EVM_KEY.test(address)) throw new Error("Not a contract address");
     const key = network + ":" + address;
     const hit = this.tokens.get(key);
@@ -634,7 +634,7 @@ export class MarketService {
   }
 
   /** CoinGecko's security facts for an EVM token, saved like Solana's so Explore can reuse them. */
-  private async infoOn(network: EvmNetwork, address: string): Promise<CgTokenInfo | null> {
+  private async infoOn(network: EvmChain, address: string): Promise<CgTokenInfo | null> {
     const { rows } = await this.db.query<{ payload: CgTokenInfo }>(
       "SELECT payload FROM risk_snapshots WHERE network = $1 AND token_address = $2 AND fetched_at >= $3 ORDER BY fetched_at DESC LIMIT 1",
       [network, address, new Date(this.now() - 30 * 60_000)]);

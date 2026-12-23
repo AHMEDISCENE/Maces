@@ -5,15 +5,15 @@ import { changed } from "../lib/live.js";
 import type { Check, Level } from "../risk/rules.js";
 import type { StoredMessage } from "./service.js";
 
-export const chains = ["ethereum","base","bsc"] as const;
+export const chains = ["ethereum","base","bsc","hyperevm"] as const;
 export type Chain = typeof chains[number];
 export const chainOn = () => process.env.MACES_MULTICHAIN !== "0";
 const address = /\b0x[0-9a-f]{40}\b/gi;
-const name = /\b(?:bnb(?: chain)?|bsc|ethereum|eth|base)\b/gi;
+const name = /\b(?:hyper ?evm|bnb(?: chain)?|bsc|ethereum|eth|base)\b/gi;
 function network(s:string):Chain {
-  return /^base$/i.test(s) ? "base" : /^eth/i.test(s) ? "ethereum" : "bsc";
+  return /^hyper/i.test(s) ? "hyperevm" : /^base$/i.test(s) ? "base" : /^eth/i.test(s) ? "ethereum" : "bsc";
 }
-const reply = /^(?:on )?(bnb(?: chain)?|bsc|ethereum|eth|base)(?: · Maces ([0-9a-f]{16}))?[.!]?$/i;
+const reply = /^(?:on )?(hyper ?evm|bnb(?: chain)?|bsc|ethereum|eth|base)(?: · Maces ([0-9a-f]{16}))?[.!]?$/i;
 export function mentions(text:string) {
   const result = new Map<string,{address:string,network:Chain|null,pair:boolean}>();
   for(const line of text.split(/\n|;/)){
@@ -23,13 +23,13 @@ export function mentions(text:string) {
     for(const m of matches){
       const a=m[0].toLowerCase();
       const prefix=line.slice(0,m.index);
-      const link=prefix.match(/(?:^|\s)https:\/\/(?:www\.)?(dexscreener\.com|etherscan\.io|basescan\.org|bscscan\.com|geckoterminal\.com)\/(ethereum|eth|base|bsc|token)(?:\/(?:pools|tokens))?\/$/i);
+      const link=prefix.match(/(?:^|\s)https:\/\/(?:www\.)?(dexscreener\.com|etherscan\.io|basescan\.org|hyperevmscan\.io|bscscan\.com|geckoterminal\.com)\/(ethereum|eth|base|bsc|hyperevm|token)(?:\/(?:pools|tokens))?\/$/i);
       if(/https?:\/\/\S*$/i.test(prefix)&&!link) continue;
       let n:Chain|null=null;
       if(link){
         if(link[2]!.toLowerCase()==="token"&&/dexscreener|geckoterminal/i.test(link[1]!))continue;
         const host=link[1]!.toLowerCase();
-        n=host==="etherscan.io"?"ethereum":host==="basescan.org"?"base":host==="bscscan.com"?"bsc":network(link[2]!);
+        n=host==="etherscan.io"?"ethereum":host==="basescan.org"?"base":host==="bscscan.com"?"bsc":host==="hyperevmscan.io"?"hyperevm":network(link[2]!);
         if([...hints].some(h=>h!==n)) n=null;
       }else if(hints.size===1&&matches.length===1&&!/\b(?:not|except|versus|vs|or)\b|\?/i.test(line)){
         n=[...hints][0]!;
@@ -109,8 +109,10 @@ export async function ingest(db:Db,m:Incoming){
   }
 }
 
+/** GoPlus has no HyperEVM, so nothing there is asked or guessed: every answer stays "Unknown". */
 export async function security(n:Chain,a:string){
-  const data=await read("https://api.gopluslabs.io/api/v1/token_security/"+({ethereum:1,base:8453,bsc:56})[n]+"?contract_addresses="+a);
+  const no=({ethereum:1,base:8453,bsc:56} as Partial<Record<Chain,number>>)[n];
+  const data=no==null?null:await read("https://api.gopluslabs.io/api/v1/token_security/"+no+"?contract_addresses="+a);
   const t=data?.result?.[a];
   const flag=(x:unknown)=>x==="1"?"Yes":x==="0"?"No":"Unknown";
   return {"Honeypot detected":flag(t?.is_honeypot),"Sell tax":typeof t?.sell_tax==="string"&&/^\d+(\.\d+)?$/.test(t.sell_tax)?+(Number(t.sell_tax)*100).toFixed(3)+"%":"Unknown",
@@ -154,7 +156,7 @@ export async function feed(db:Db,user:number,chat:number|null){
     LEFT JOIN evm_quotes q ON q.network=e.network AND q.address=e.address
     LEFT JOIN evm_watches w ON w.user_id=$1 AND w.call_id=e.id
     WHERE m.sent_at>=f.created_at AND (e.conversation_id=$2 OR ($2 IS NULL AND i.user_id IS NOT NULL))
-    AND (e.network IS NULL OR e.network=ANY(COALESCE((SELECT networks FROM chain_preferences WHERE user_id=$1),ARRAY['base','bsc','ethereum'])))
+    AND (e.network IS NULL OR e.network=ANY(COALESCE((SELECT networks FROM chain_preferences WHERE user_id=$1),ARRAY['base','bsc','ethereum','hyperevm'])))
     ORDER BY e.posted_at DESC,e.id DESC LIMIT 100`,[user,chat]);
   return rows;
 }

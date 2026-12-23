@@ -4,7 +4,7 @@ import type { Db } from "../db/pool.js";
 import { splitKey } from "../evm/chain.js";
 import { chatAudience, pushTo, type PushKind, type PushNote } from "../lib/push.js";
 import type { MarketService, ExploreRow, ExploreWindow } from "../market/service.js";
-import { NETWORKS, type Network } from "../market/networks.js";
+import { CHAIN_NAME, NETWORKS, PERPS, switchFor, type Network } from "../market/networks.js";
 import { coinChecks, isMajor, riskInfo } from "../risk/coins.js";
 import { cleanTokenText, combine, type Level } from "../risk/rules.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
@@ -20,7 +20,6 @@ const HOUR = 3600_000, DAY = 24 * HOUR;
 const FRESH_TRADE_MS = 30 * 60_000;
 export const MAX_FOLLOWS = 100;
 export const WINDOW_MS: Record<ExploreWindow, number> = { "5m": 5 * 60_000, "1h": HOUR, "6h": 6 * HOUR, "24h": DAY };
-const CHAIN_NAME: Record<string, string> = { solana: "Solana", ethereum: "Ethereum", base: "Base", bsc: "BNB Chain" };
 
 export interface Caller { userId: number | null; pn: string | null; lid: string | null }
 export interface CallNews extends Caller {
@@ -154,7 +153,7 @@ export class SocialService {
     if (!users.length) return new Set();
     const { rows } = await this.db.query<{ id: number }>(
       `SELECT u.id::int AS id FROM users u LEFT JOIN chain_preferences p ON p.user_id = u.id
-       WHERE u.id = ANY($1::bigint[]) AND COALESCE((u.push_prefs->>$2)::boolean, true) AND (p.networks IS NULL OR $3 = ANY(p.networks))`, [users, kind, network]);
+       WHERE u.id = ANY($1::bigint[]) AND COALESCE((u.push_prefs->>$2)::boolean, true) AND (p.networks IS NULL OR $3 = ANY(p.networks))`, [users, kind, switchFor(network)]);
     return new Set(rows.map((r) => r.id));
   }
   async nameFor(viewer: number, who: Caller, fallback: string | null): Promise<string> {
@@ -188,7 +187,7 @@ export class SocialService {
     const on = c.network === "solana" ? "" : ` on ${CHAIN_NAME[c.network] ?? c.network}`;
     const link = `/?chat=${c.conversationId}` + (c.network === "solana" ? "&buy=" + c.address : "");
     const base = { tag: "call" + c.conversationId, url: `/?chat=${c.conversationId}`,
-      actions: [c.network === "solana" ? { action: "buy", title: "Buy", url: link } : { action: "open", title: "Open coin", url: `/?coin=${c.network}:${c.address}` }] };
+      actions: [c.network === "solana" ? { action: "buy", title: "Buy", url: link } : { action: "open", title: c.network === PERPS ? "Open chart" : "Open coin", url: `/?coin=${c.network}:${c.address}` }] };
     const agree = interested.size ? await this.agreement(c, [...interested], topUsers, top) : new Map<number, number>();
     for (const id of interested) {
       if (!this.allow("caller" + id, 40)) continue;
@@ -361,7 +360,7 @@ export class SocialService {
     const messages = (await this.db.query<{ n: number }>(`SELECT count(*)::int AS n FROM visible_messages($1) m WHERE m.conversation_id = $2 AND m.sent_at > $3 AND NOT ${mine}`, [userId, conversationId, from])).rows[0]!.n;
     const chains = (await this.db.query<{ networks: string[] }>("SELECT networks FROM chain_preferences WHERE user_id = $1", [userId])).rows[0]?.networks;
     const calls = (await this.calls.results(conversationId, userId, from, new Date(this.now() + 60_000)))
-      .filter((c) => c.userId !== userId && !c.unpinned && (!chains || chains.includes(c.network)));
+      .filter((c) => c.userId !== userId && !c.unpinned && (!chains || chains.includes(switchFor(c.network))));
     const groups = new Map<string, CallResult[]>();
     for (const c of calls) { const k = keyOf(c.network, c.address); groups.set(k, [...(groups.get(k) ?? []), c]); }
     const risks = await this.newRisks(calls.filter((c) => c.network === "solana"));

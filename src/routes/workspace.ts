@@ -1,6 +1,6 @@
 import { credit } from "../market/credit.js";
 import { chains, chainOn, feed, security } from "../calls/evm.js";
-import { EVM_KEY, parseNetworks, type EvmNetwork, type Network } from "../market/networks.js";
+import { EVM_KEY, parseNetworks, type EvmChain, type Network } from "../market/networks.js";
 import { createHash } from "node:crypto";
 import { toVoiceNote } from "../whatsapp/audio.js";
 import { Giphy } from "../gifs/giphy.js";
@@ -58,7 +58,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.post("/api/chains",async(req,reply)=>{
     const uid=requireUser(req,reply); if(uid==null)return;
-    const b=z.object({networks:z.array(z.enum(["solana",...chains])).min(1).max(4)}).safeParse(req.body);
+    const b=z.object({networks:z.array(z.enum(["solana",...chains])).min(1).max(5)}).safeParse(req.body);
     if(!chainOn()||!b.success)return reply.code(400).send({error:"Select at least one chain"});
     await db.query("INSERT INTO chain_preferences VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET networks=excluded.networks",[uid,[...new Set(b.data.networks)]]);
     return {saved:true};
@@ -140,7 +140,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   }
 
   /** A contract on Ethereum, Base or BNB Chain, when the request names one of them. */
-  function evmOf(address: string, net?: string): { network: EvmNetwork; address: string } | null {
+  function evmOf(address: string, net?: string): { network: EvmChain; address: string } | null {
     const network = chains.find((n) => n === net), a = address.toLowerCase();
     return chainOn() && network && EVM_KEY.test(a) ? { network, address: a } : null;
   }

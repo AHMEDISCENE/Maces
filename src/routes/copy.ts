@@ -5,19 +5,19 @@ import type { Db } from "../db/pool.js";
 import { ChainError } from "../evm/chain.js";
 import { SwapError } from "../evm/kyber.js";
 import { credit } from "../market/credit.js";
-import { NETWORKS } from "../market/networks.js";
+import { TRADE_NETWORKS } from "../market/networks.js";
 import type { SocialService } from "../social/service.js";
 import { JupiterError } from "../swap/jupiter.js";
 
-const REF = z.string().regex(/^[se]\d{1,18}$/), ID = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const REF = z.string().regex(/^[se]\d{1,18}$/), ANY_REF = z.string().regex(/^[sep]\d{1,18}$/), ID = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const money = (min: number, max: number) => z.number().min(min).max(max).refine((v) => Number.isInteger(Math.round(v * 1e6) / 1e4), "two decimals");
 export const COPY_BODY = z.object({
   mode: z.enum(["practice", "review"]), what: z.enum(["buys", "calls", "both"]), amountUsd: money(1, 10_000), dailyUsd: money(1, 100_000), maxOpen: z.number().int().min(1).max(20), copySells: z.boolean(),
-  networks: z.array(z.enum(NETWORKS)).min(1).max(4).transform((a) => [...new Set(a)]), skipRisky: z.boolean(), skipUnproven: z.boolean(), skipHeld: z.boolean(),
+  networks: z.array(z.enum(TRADE_NETWORKS)).min(1).max(4).transform((a) => [...new Set(a)]), skipRisky: z.boolean(), skipUnproven: z.boolean(), skipHeld: z.boolean(),
   minPoolUsd: z.number().min(0).max(1e9), maxMovePct: z.number().min(0.5).max(50), slippageBps: z.number().int().min(10).max(1000), staleMin: z.number().int().min(1).max(60),
 }).strict();
 const fits = [(b: { dailyUsd: number; amountUsd: number }) => b.dailyUsd >= b.amountUsd, { message: "Most in one day must be at least one trade" }] as const;
-const START = COPY_BODY.extend({ ref: REF }).strict().refine(...fits), CHANGE = COPY_BODY.refine(...fits);
+const START = COPY_BODY.extend({ ref: ANY_REF }).strict().refine(...fits), CHANGE = COPY_BODY.refine(...fits);
 const PER_MINUTE = 30;
 
 /** Copying a caller: their profile, your limits, offers to review and what came of them. */
@@ -47,7 +47,7 @@ export async function registerCopyRoutes(app: FastifyInstance, ctx: { db: Db; co
 
   app.get<{ Params: { id: string }; Querystring: { ref?: string } }>("/api/conversations/:id/caller/profile", async (req, reply) => {
     const b = begin(req, reply, "look"); if (!b) return;
-    const ref = REF.safeParse(req.query.ref);
+    const ref = ANY_REF.safeParse(req.query.ref);
     if (!(await follows(b.uid, b.id))) return reply.code(404).send({ error: "Chat not found" });
     const p = ref.success ? await copy.profile(b.uid, b.id, ref.data) : null;
     return p ? { ...p, attribution: credit() } : reply.code(404).send({ error: "That caller isn't in this chat any more" });

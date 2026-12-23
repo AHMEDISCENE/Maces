@@ -11,7 +11,7 @@ import type { SocialService } from "../social/service.js";
 export async function registerSocialRoutes(app: FastifyInstance, ctx: { db: Db; social: SocialService; requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null }) {
   const { db, social } = ctx;
   const id = z.object({ id: z.coerce.number().int().positive() });
-  const ref = z.string().regex(/^[se]\d{1,18}$/);
+  const ref = z.string().regex(/^[sep]\d{1,18}$/);
   /** The signed-in person and the chat, only if they follow it. Otherwise the reply is already sent. */
   async function chat(req: FastifyRequest, reply: FastifyReply): Promise<{ uid: number; chat: number } | null> {
     const uid = ctx.requireUser(req, reply);
