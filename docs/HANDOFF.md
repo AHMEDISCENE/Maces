@@ -64,7 +64,7 @@ Use a dedicated throwaway database, separate from development and production.
   - Balances come from public nodes through Multicall3; override with `ETHEREUM_RPC_URL`, `BASE_RPC_URL`, `BSC_RPC_URL`. A brand-new coin is unknown until Maces meets it or the user adds its contract ("Missing a coin?").
   - Swaps use KyberSwap without a key. The server checks every built transaction (router, coins, amount, receiver, least received, no fee) before the wallet sees it. Allowances are for the exact amount.
   - Phones: `/add/<one-time token>` opens in the wallet's own browser and only adds that wallet; it does not sign in.
-  - WalletConnect is hidden until `WALLETCONNECT_PROJECT_ID` is set (32 characters, public).
+  - WalletConnect is on in production since 23 Dec 2026 (`WALLETCONNECT_PROJECT_ID`, 32 characters, public, on the Maces service in Railway). `/healthz` shows `walletConnect`: on, missing or wrong format. AppKit is not used. No real wallet has connected through it yet.
   - Not tested with real wallets or real money yet: Phantom, Zerion, Base app, MetaMask, WalletConnect.
 
 - Nothing is based on CoinGecko (the owner's decision, 23 Dec 2026, judging is over). `FreeMarket` (`src/market/free.ts`) answers every market call, in the `CoinGecko` client's shape, from Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal and Solana RPC. `MarketSource` (`src/market/source.ts`) asks it first and CoinGecko only when it fails. `MARKET_SOURCE=free` never asks CoinGecko. Build new features on the free path; add new market calls to `FreeMarket` and `MarketSource`.
