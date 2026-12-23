@@ -513,7 +513,7 @@ export class MarketService {
   }
 
   /** Explore uses existing security snapshots plus current list data, without fetching token reports. */
-  async exploreRisk(rows: ExploreRow[]) {
+  async exploreRisk<T extends ExploreRow>(rows: T[]) {
     if (!rows.length) return [];
     const now = new Date(this.now());
     const { rows: saved } = await this.db.query<{ network?: Network; token_address: string; payload: CgTokenInfo }>(

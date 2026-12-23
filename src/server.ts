@@ -1,4 +1,4 @@
-import { chainOn, ingest, refreshEvm } from "./calls/evm.js";
+import { chainOn, evmCalls, ingest, refreshEvm } from "./calls/evm.js";
 import { Chains } from "./evm/chain.js";
 import { Kyber } from "./evm/kyber.js";
 import { EvmSwaps } from "./evm/swaps.js";
@@ -6,7 +6,7 @@ import { EvmWallets } from "./evm/wallets.js";
 import { serviceLogger as logger } from "./lib/service-log.js";
 import { AlertService } from "./alerts/service.js";
 import { buildApp } from "./app.js";
-import { CallService } from "./calls/service.js";
+import { CallService, type CallRow } from "./calls/service.js";
 import { CoinGecko } from "./coingecko/client.js";
 import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
@@ -20,6 +20,8 @@ import { HeliusApi } from "./trades/helius-api.js";
 import { type NewTradeEvent, WalletSync } from "./trades/sync.js";
 import { WhatsAppManager } from "./whatsapp/manager.js";
 import { TelegramManager } from "./telegram/manager.js";
+import { SocialService } from "./social/service.js";
+import { SharingService } from "./sharing/service.js";
 import { chatAudience, Push, pushTo, setPush } from "./lib/push.js";
 
 const config = loadConfig();
@@ -69,17 +71,9 @@ async function notifyMessage(msg: { conversationId: number; sender?: { pn?: stri
     actions: [{ action: "reply", title: "Reply", url: `/?chat=${msg.conversationId}&reply=1` }],
   }));
 }
-calls.on("call", (call: { conversationId: number; tokenAddress: string; symbol: string | null; direction: string | null; callerName: string | null; callerPn?: string | null; pinnedBy?: number | null }) => {
-  void (async () => {
-    const who = await chatAudience(db, call.conversationId, { userId: call.pinnedBy, pn: call.callerPn });
-    const t = (await db.query<{ title: string | null }>("SELECT title FROM conversations WHERE id = $1", [call.conversationId])).rows[0]?.title || "a chat";
-    const dir = ({ buy: "Buy", sell: "Sell", long: "Long", short: "Short" } as Record<string, string>)[call.direction ?? ""] ?? "New";
-    pushTo(who, "calls", { title: `${dir} call: ${call.symbol || "a coin"}`, body: `${call.callerName || "Someone"} in ${t}`, tag: `call${call.conversationId}`, url: `/?chat=${call.conversationId}`,
-      actions: [{ action: "buy", title: "Buy", url: `/?chat=${call.conversationId}&buy=${call.tokenAddress}` }] });
-  })().catch(() => {});
-});
 sync.on("trade", (e: NewTradeEvent) => {
   calls.onTrade(e.walletId, e.trade).catch((err) => logger.error({ err: String(err) }, "call follow matching failed"));
+  social.onTrade(e.walletId, e.trade).catch((err) => logger.warn({ err: String(err) }, "trade notification failed"));
 });
 const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : null;
 sync.history = helius;
@@ -90,13 +84,24 @@ const evmWallets = chainOn() ? new EvmWallets(db, new Chains({ ethereum: config.
 const evmSwaps = evmWallets && config.SWAPS !== "off" ? new EvmSwaps(db, evmWallets, new Kyber(), sync,
   async (network, unix, token) => (await cg.poolMinuteClose("", unix, token, network))?.price ?? null, logger) : null;
 sync.evm = evmWallets;
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market: new MarketService(db, cg, sync) });
+const market = new MarketService(db, cg, sync);
+const social = new SocialService(db, calls, new SharingService(db, sync), market);
+const callFailed = (err: unknown) => logger.warn({ err: String(err) }, "call notification failed");
+calls.on("call", (c: CallRow) => void social.onCall({ conversationId: c.conversationId, network: "solana", address: c.tokenAddress, symbol: c.symbol, direction: c.direction, callerName: c.callerName,
+  planned: !!c.plan, userId: c.callerUserId, pn: c.callerPn ?? null, lid: c.callerLid ?? null }).catch(callFailed));
+evmCalls.on("call", (c: { conversation_id: string; network: string; address: string; symbol: string | null; caller_name: string | null; caller_pn: string | null; caller_lid: string | null }) => void (async () => {
+  const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
+  await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid });
+})().catch(callFailed));
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 await tg?.restoreAll();
 const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
 void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
+// Remembers when each coin first shows up as trending, so "your chats were early" is only ever said from our own record.
+const trendTimer = setInterval(() => void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
 free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
@@ -114,6 +119,7 @@ if (helius) {
 
 const shutdown = async () => {
   clearInterval(evmTimer);
+  clearInterval(trendTimer);
   free.stopWarming();
   alerts.stop();
   await wa?.shutdown();

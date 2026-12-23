@@ -17,6 +17,7 @@ import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
 import type { TelegramManager } from "../telegram/manager.js";
 import { linkFor } from "../chats/link.js";
+import type { SocialService } from "../social/service.js";
 import type { JupiterPerps } from "../perps/jupiter-perps.js";
 import { perpsSummary } from "./perps.js";
 
@@ -28,6 +29,7 @@ interface Ctx {
   wa: WhatsAppManager | null;
   tg?: TelegramManager | null;
   calls: CallService | null;
+  social: SocialService | null;
   /** Leveraged positions shown in shared portfolios, as percent and leverage only. */
   perps?: JupiterPerps | null;
   appOrigin: string;
@@ -609,11 +611,11 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     const month = req.query.month;
     if (month != null && !/^20\d\d-(0[1-9]|1[0-2])$/.test(month)) return reply.code(400).send({ error: "Pick a month like 2026-11" });
-    if (!ctx.calls) return { callers: [], days: 30, months: [] };
+    if (!ctx.calls || !ctx.social) return { callers: [], days: 30, months: [] };
     // One ranking for every chain; `network` narrows it only when the viewer asks.
     const network = (NETWORKS as readonly string[]).includes(req.query.network ?? "") ? req.query.network! : null;
-    const [callers, months] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month, network), ctx.calls.callMonths(p.data.id, network)]);
-    return { callers, days: 30, month: month ?? null, months, attribution: credit() };
+    const [board, months, rules] = await Promise.all([ctx.calls.scoreboard(p.data.id, uid, 30, month, network), ctx.calls.callMonths(p.data.id, network), ctx.social.rules(uid, p.data.id)]);
+    return { callers: await ctx.social.withFollows(uid, p.data.id, board), rules, days: 30, month: month ?? null, months, attribution: credit() };
   });
 
   /** One chat's calls as the viewer sees them: prices now, and follows only where that person shares. */
@@ -732,7 +734,10 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
       [p.data.id, uid, before],
     );
     // Loading the newest page means you are looking at the chat: it counts as read.
-    if (!req.query.before) await db.query("UPDATE follows SET last_read_at = now() WHERE user_id = $1 AND conversation_id = $2", [uid, p.data.id]);
+    // The answer says when you last looked, for "While you were away".
+    const readAt = req.query.before ? null : (await db.query<{ at: Date | null }>(
+      `UPDATE follows f SET last_read_at = now() FROM (SELECT COALESCE(last_read_at, created_at) AS at FROM follows WHERE user_id = $1 AND conversation_id = $2 FOR UPDATE) was
+       WHERE f.user_id = $1 AND f.conversation_id = $2 RETURNING was.at`, [uid, p.data.id])).rows[0]?.at ?? null;
     const pins = (await db.query(
       `SELECT mp.message_id::int AS id, mp.expires_at, msg.body, msg.kind, msg.sent_at,
               COALESCE(contact_name($2, msg.sender_pn, msg.sender_lid), m.display_name, msg.sender_name) AS sender_name,
@@ -744,7 +749,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
        WHERE mp.conversation_id = $1 AND mp.expires_at > now() ORDER BY mp.pinned_at DESC LIMIT 3`,
       [p.data.id, uid],
     )).rows.map((r) => ({ id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, expiresAt: r.expires_at }));
-    return { pins, messages: rows.reverse().map((r) => ({ ringUser:r.ring_user, id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
+    return { pins, readAt, messages: rows.reverse().map((r) => ({ ringUser:r.ring_user, id: r.id, body: r.body, kind: r.kind, sentAt: r.sent_at, senderName: r.sender_name, isYou: !!r.is_you, pic: picFor(r.avatar, r.sender_pn ?? r.sender_lid),
       media: r.media_url ? { url: r.media_url, mime: r.media_mime } : r.media_kept ? { url: `/api/media/${r.id}`, mime: r.media_mime } : null,
       // A bot's buttons, without the callback data (the server keeps that; the browser sends row and column).
       buttons: r.markup ? publicMarkup(r.markup) : null,

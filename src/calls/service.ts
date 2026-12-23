@@ -89,20 +89,33 @@ export function changePct(from: string | null, to: string | null): string | null
 }
 
 /**
- * Every scored call, whichever chain it is on, in one shape. A call on Ethereum, Base or BNB Chain
- * counts from the first price after the sender confirmed the chain, and is priced from the saved
- * quotes; a quote older than an hour is unknown, and an unknown result is left out, never guessed.
+ * Every call, whichever chain it is on, in one shape. A call on Ethereum, Base or BNB Chain counts
+ * from the first price after the sender confirmed the chain, and is priced from the saved quotes;
+ * a quote older than an hour is unknown. `ref` names one call without giving away who made it.
  */
-const SCORED = `(
-  SELECT 'solana' AS network, conversation_id, pinned_by, caller_pn, caller_lid, caller_name, symbol, token_address, direction,
-         price_at_call_usd::text AS price, price_at_unpin_usd::text AS end_price, unpinned_at IS NOT NULL AS unpinned, called_at
-  FROM calls WHERE price_at_call_usd > 0
+export const ALL_CALLS = `(
+  SELECT 's' || id AS ref, 'solana' AS network, conversation_id, message_id, pinned_by, caller_pn, caller_lid, caller_name, symbol, token_address, direction,
+         price_at_call_usd::text AS price, price_at_unpin_usd::text AS end_price, unpinned_at IS NOT NULL AS unpinned, called_at,
+         risk_level_at_call AS risk, plan IS NOT NULL AS planned
+  FROM calls
   UNION ALL
-  SELECT e.network, e.conversation_id, NULL::bigint, e.caller_pn, e.caller_lid, e.caller_name, e.symbol, e.address, NULL,
-         e.entry::text, CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END, false, e.priced_at
+  SELECT 'e' || e.id, e.network, e.conversation_id, e.message_id, NULL::bigint, e.caller_pn, e.caller_lid, e.caller_name, COALESCE(e.symbol, q.symbol), e.address, NULL,
+         e.entry::text, CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END, false, COALESCE(e.priced_at, e.confirmed_at),
+         NULL, false
   FROM evm_calls e LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
-  WHERE e.entry IS NOT NULL AND e.network IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL)
+  WHERE e.network IS NOT NULL AND e.confirmed_at IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL)
 )`;
+/** Only the calls with a price to score from: an unknown result is left out, never guessed. */
+const SCORED = `(SELECT * FROM ${ALL_CALLS} x WHERE x.price::numeric > 0)`;
+
+/** One call with its caller and its result so far. */
+export interface CallResult {
+  ref: string; key: string; userId: number | null; pn: string | null; lid: string | null;
+  /** As this viewer saved them in their phone. Never send this to anyone else: use publicName. */
+  name: string | null; publicName: string | null; pic: string | null;
+  network: string; address: string; symbol: string | null; direction: string | null;
+  messageId: number | null; planned: boolean; risk: Level | null; unpinned: boolean; at: Date; pct: number | null;
+}
 
 export class CallService extends EventEmitter {
   private lookups = new Map<number, number[]>();
@@ -322,6 +335,34 @@ export class CallService extends EventEmitter {
     return rows.map((r) => r.m);
   }
 
+  /** Every call in a chat over a span, newest first, with who made it and how it has done. `pct` is null when a price is unknown. */
+  async results(conversationId: number, viewerId: number, from: Date, to: Date, network: string | null = null): Promise<CallResult[]> {
+    const { rows } = await this.db.query(
+      `SELECT c.*, c.message_id::int AS mid, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
+              COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
+              contact_name($3, c.caller_pn, c.caller_lid) AS saved_name, COALESCE(cm.display_name, c.caller_name) AS public_name,
+              COALESCE(c.caller_pn, c.caller_lid) AS pic_jid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS avatar
+       FROM ${ALL_CALLS} c
+       LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
+         AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
+       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE (i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn)
+         OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid) LIMIT 1) ci ON true
+       WHERE c.conversation_id = $1 AND c.called_at >= $2 AND c.called_at < $4 AND ($5::text IS NULL OR c.network = $5)
+       ORDER BY c.called_at DESC LIMIT 1000`,
+      [conversationId, from, viewerId, to, network],
+    );
+    const ended = (r: { network: string; unpinned: boolean; end_price: string | null }) => r.network !== "solana" || (r.unpinned && r.end_price != null);
+    const needNow = [...new Set(rows.filter((r) => !ended(r) && r.price != null).map((r) => r.token_address as string))];
+    const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
+    return rows.map((r) => {
+      const move = changePct(r.price, ended(r) ? r.end_price : now.get(r.token_address) ?? null);
+      const pct = move == null ? null : bearish(r.direction) ? -Number(move) : Number(move);
+      return { ref: r.ref, key: r.key, userId: r.user_id, pn: r.caller_pn, lid: r.caller_lid, name: r.saved_name ?? r.public_name, publicName: r.public_name,
+        pic: picFor(r.avatar, r.pic_jid), network: r.network, address: r.token_address, symbol: r.symbol, direction: r.direction, messageId: r.mid,
+        planned: r.planned, risk: r.risk, unpinned: r.unpinned, at: new Date(r.called_at), pct: pct != null && Number.isFinite(pct) ? pct : null };
+    });
+  }
+
   /**
    * Results by caller, for the last `days` days or, with `month` ("YYYY-MM", UTC), that calendar month.
    * All chains count together unless the viewer picks one. Chains someone switched off in Settings
@@ -330,43 +371,23 @@ export class CallService extends EventEmitter {
   async scoreboard(conversationId: number, viewerId: number, days = 30, month?: string, network: string | null = null) {
     let from = new Date(this.now() - days * 86400_000), to = new Date(this.now() + 86400_000);
     if (month) { const y = Number(month.slice(0, 4)), mo = Number(month.slice(5, 7)); from = new Date(Date.UTC(y, mo - 1, 1)); to = new Date(Date.UTC(y, mo, 1)); }
-    const { rows } = await this.db.query<{ key: string; name: string | null; user_id: number | null; network: string; symbol: string | null; token_address: string;
-      direction: string | null; price: string; end_price: string | null; unpinned: boolean; called_at: Date; pic_jid: string | null; avatar: string | null }>(
-      `SELECT COALESCE(COALESCE(c.pinned_by, ci.user_id)::text, c.caller_pn, c.caller_lid, c.caller_name, '?') AS key,
-              COALESCE(contact_name($3, c.caller_pn, c.caller_lid), cm.display_name, c.caller_name) AS name, COALESCE(c.pinned_by, ci.user_id)::int AS user_id,
-              c.network, c.symbol, c.token_address, c.direction, c.price, c.end_price, c.unpinned, c.called_at,
-              COALESCE(c.caller_pn, c.caller_lid) AS pic_jid, (SELECT avatar FROM users WHERE id = COALESCE(c.pinned_by, ci.user_id)) AS avatar
-       FROM ${SCORED} c
-       LEFT JOIN LATERAL (SELECT display_name FROM conversation_members m WHERE m.conversation_id = c.conversation_id
-         AND ((m.pn_jid IS NOT NULL AND m.pn_jid = c.caller_pn) OR (m.lid_jid IS NOT NULL AND m.lid_jid = c.caller_lid)) LIMIT 1) cm ON true
-       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE TRUE
-         AND ((i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn) OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid)) LIMIT 1) ci ON true
-       WHERE c.conversation_id = $1 AND c.called_at >= $2 AND c.called_at < $4 AND ($5::text IS NULL OR c.network = $5)
-       ORDER BY c.called_at DESC LIMIT 500`,
-      [conversationId, from, viewerId, to, network],
-    );
-    const needNow = [...new Set(rows.filter((r) => r.network === "solana" && (!r.unpinned || r.end_price == null)).map((r) => r.token_address))];
-    const now = needNow.length ? await this.currentPrices(needNow).catch(() => new Map<string, string | null>()) : new Map<string, string | null>();
-    const by = new Map<string, { name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null;
+    const by = new Map<string, { ref: string; who: { userId: number | null; pn: string | null; lid: string | null }; name: string | null; userId: number | null; pic: string | null; results: number[]; best: { symbol: string | null; pct: number } | null;
       worst: { symbol: string | null; pct: number } | null; recent: { symbol: string | null; network: string; direction: string | null; pct: string; at: string; live: boolean }[] }>();
-    for (const r of rows) {
-      const end = r.network !== "solana" || (r.unpinned && r.end_price != null) ? r.end_price : now.get(r.token_address) ?? null;
-      const move = changePct(r.price, end);
-      if (move == null) continue;
-      const pct = bearish(r.direction) ? -Number(move) : Number(move);
-      if (!Number.isFinite(pct)) continue;
-      const g = by.get(r.key) ?? { name: r.name, userId: r.user_id, pic: picFor(r.avatar, r.pic_jid), results: [], best: null, worst: null, recent: [] };
+    for (const r of await this.results(conversationId, viewerId, from, to, network)) {
+      if (r.pct == null) continue;
+      const pct = r.pct;
+      const g = by.get(r.key) ?? { ref: r.ref, who: { userId: r.userId, pn: r.pn, lid: r.lid }, name: r.name, userId: r.userId, pic: r.pic, results: [], best: null, worst: null, recent: [] };
       g.results.push(pct);
       if (!g.best || pct > g.best.pct) g.best = { symbol: r.symbol, pct };
       if (!g.worst || pct < g.worst.pct) g.worst = { symbol: r.symbol, pct };
       // Rows come newest first: the first five are this caller's latest calls.
-      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, network: r.network, direction: r.direction, pct: pct.toFixed(1), at: new Date(r.called_at).toISOString(), live: !r.unpinned });
+      if (g.recent.length < 5) g.recent.push({ symbol: r.symbol, network: r.network, direction: r.direction, pct: pct.toFixed(1), at: r.at.toISOString(), live: !r.unpinned });
       by.set(r.key, g);
     }
     return [...by.values()].map((g) => {
       const wins = g.results.filter((x) => x > 0).length;
       const avg = g.results.reduce((a, b) => a + b, 0) / g.results.length;
-      return { name: g.name, pic: g.pic, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
+      return { ref: g.ref, who: g.who, name: g.name, pic: g.pic, isYou: g.userId === viewerId, calls: g.results.length, wins, winRatePct: Math.round((wins / g.results.length) * 100),
         avgPct: avg.toFixed(1), best: g.best ? { symbol: g.best.symbol, pct: g.best.pct.toFixed(1) } : null,
         worst: g.worst ? { symbol: g.worst.symbol, pct: g.worst.pct.toFixed(1) } : null, recent: g.recent };
     }).sort((a, b) => Number(b.avgPct) - Number(a.avgPct) || b.calls - a.calls);

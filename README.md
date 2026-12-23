@@ -47,6 +47,7 @@ The repository history starts on 5 December 2026. During the build window we con
 
 - **Chats.** Follow selected WhatsApp and Telegram conversations, organize them into folders, search messages and forward a message to another chat with an optional note. Telegram trading bots support commands, buttons and replies.
 - **Calls.** Pin a Buy, Sell, Long or Short call. Maces records the entry price and risk, tracks performance and shows eligible followers under the chat’s sharing rules. Top callers ranks the last 30 days or a past month with calls, including losses. Bots are excluded.
+- **Social.** Follow a caller for new calls and shared trades, see which coins your own chats are talking about, catch up with While you were away, and post a weekly recap.
 - **Overview.** Search for tokens or messages, inspect a call and switch between Portfolio, Calls, Trades, Alerts and Notes. The market panel puts entry prices, current prices and changes since each call side by side.
 
 Type `$` followed by at least two letters in the message box. Selecting a result inserts the ticker and contract together. Use the smiley to react or double-click a message on desktop to like it. Reactions go to the linked chat.
@@ -281,7 +282,7 @@ The server counts calls by day and endpoint internally.
 
 ## Roadmap
 
-**Settings → About → Coming next** lists planned work, including Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
+**Settings → About → Coming next** lists planned work, including Discord, NFTs and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
 
 ## Media & Resources
 

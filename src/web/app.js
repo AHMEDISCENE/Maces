@@ -796,7 +796,7 @@ function notifySection(sec, row) {
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "When someone pins a call."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "Every new call in chats you follow."], ["callers", "Callers you follow", "Set up with the bell in Top callers."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
@@ -2090,12 +2090,94 @@ new ResizeObserver(() => updateChatJump()).observe($("messages"));
 async function loadMessages() {
   const id = S.convoId;
   try {
-    const [{ messages, pins }, pay] = await Promise.all([api("GET", `/api/conversations/${id}/messages`), api("GET", `/api/pay?conversationId=${id}`).catch(() => null)]);
+    const [{ messages, pins, readAt }, pay] = await Promise.all([api("GET", `/api/conversations/${id}/messages`), api("GET", `/api/pay?conversationId=${id}`).catch(() => null)]);
     if (id !== S.convoId) return;
     if(mc.on)loadNetworkCalls(id);
     S.msgPins = pins || []; S.payments = pay?.payments || [];
-    renderMessages(messages); renderMsgPin();
+    renderMessages(messages); renderMsgPin(); loadAway(id, readAt);
   } catch (e) { $("messages").replaceChildren(el("div", { class: "empty err", text: errText(e) })); }
+}
+// ---- While you were away: what you missed, under the unread line. Only you see it, and nothing leaves Maces. ----
+S.away = null;
+const AWAY_MIN = 20;
+async function loadAway(id, readAt) {
+  if (!readAt || !chatUnread.labelCount || chatUnread.awayAsked || !chatUnread.first) return;
+  chatUnread.awayAsked = true; S.away = null;
+  try {
+    const r = await api("GET", `/api/conversations/${id}/away?since=${encodeURIComponent(new Date(readAt).toISOString())}`);
+    // A handful of messages and no call is quicker to read than to sum up.
+    if (id !== S.convoId || !r?.calls || (r.messages < AWAY_MIN && !r.calls.length)) return;
+    S.away = { id, r };
+    $("messages").querySelector(".unread-divider")?.after(awayCard());
+  } catch { /* the chat itself is there */ }
+}
+const nOf = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const pctCls = (v) => (num(v) > 0 ? " win" : num(v) < 0 ? " loss" : "");
+// One coin or call in a short list: chain, name, one line under it, result on the right. Tap to open the coin.
+function socialRow(x, sub, value, extra) {
+  return el("button", { type: "button", class: "so-row", onclick: () => { closeBig(); openMarket(null, x.address, null, { network: x.network }); } }, chainLogo(x.network),
+    el("span", { class: "so-t" }, el("b", { text: x.symbol || short(x.address) }), el("small", { text: sub })), extra || "",
+    value === undefined ? el("span", { class: "so-n" + pctCls(x.pct), text: pct(x.pct, "No price") }) : el("span", { class: "so-n", text: value }));
+}
+const callSide = (c) => (c.direction ? dirLabel(c.direction) + " · " : "") + (c.name || "A member") + (c.planned ? " · with a plan" : "");
+const callRows = (list) => el("div", { class: "so-list" }, ...list.map((c) => socialRow(c, `${callSide(c)} · ${ago(c.at)}`)));
+function awayCard() {
+  const a = S.away; if (!a || a.id !== S.convoId || a.closed) return null;
+  const r = a.r;
+  const card = el("section", { class: "so-away", "aria-label": "While you were away" },
+    el("div", { class: "so-head" }, el("h4", { text: "While you were away" }), el("small", { text: "Only you see this" }),
+      el("button", { type: "button", class: "so-x", "aria-label": "Close", onclick: () => { a.closed = true; card.remove(); } }, icon("x", 16))),
+    el("p", { class: "so-sum", text: [nOf(r.messages, "message"), r.calls.length ? nOf(r.calls.length, "new call") : "", r.plans ? nOf(r.plans, "plan") : ""].filter(Boolean).join(" · ") }),
+    ...r.coins.map((c) => socialRow(c, c.risk ? "New risk: " + c.risk.reason : c.callers > 1 ? `${c.callers} callers · first by ${c.first || "a member"}` : `Called by ${c.first || "a member"}`, undefined, c.risk ? badge(c.risk.level, "") : "")));
+  const acts = [r.first ? el("button", { type: "button", class: "btn primary", text: "Go to first call", onclick: () => jumpToMsg(r.first) }) : "",
+    r.calls.length > 1 ? el("button", { type: "button", class: "btn", text: `All ${r.calls.length} calls`, onclick: () => bigCard("xc-social", "New calls", "While you were away · newest first", (b) => b.append(callRows(r.calls))) }) : ""].filter(Boolean);
+  if (acts.length) card.append(el("div", { class: "so-foot" }, ...acts));
+  return card;
+}
+
+// ---- Weekly recap: a chat's week in one card. Posting is always a tap of yours, after seeing the exact message. ----
+function openRecap() {
+  const id = S.convoId, title = S.convo?.title || S.convos.find((c) => c.id === id)?.title || "This chat";
+  const body = bigCard("xc-social xc-recap", "Weekly recap", title, () => {}, infoDot("About the weekly recap", "Monday to Sunday, UTC. Results run from the price at the call to the price now, or to when the call ended. Calls without a known price count as calls but not as won or lost. Names are only as you see them here: a posted recap uses the names people chose themselves, and never says who made the worst call."));
+  const sub = body.parentElement?.querySelector(".xc-top p");
+  const tabs = el("div", { class: "cf-tabs set-app-tabs so-weeks", role: "radiogroup", "aria-label": "Week" }), out = el("div", { "aria-live": "polite" });
+  let week = "last", ask = 0;
+  const load = async () => {
+    const seq = ++ask;
+    tabs.replaceChildren(...[["last", "Last week"], ["this", "This week"]].map(([w, t]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (w === week ? " on" : ""), "aria-checked": String(w === week), onclick: () => { if (week !== w) { week = w; load(); } } }, t)));
+    out.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
+    let r; try { r = await api("GET", `/api/conversations/${id}/recap?week=${week}`); }
+    catch (e) { if (seq === ask) out.replaceChildren(el("p", { class: "err small", text: errText(e) }), el("button", { class: "btn small", text: "Try again", onclick: load })); return; }
+    if (seq !== ask) return;
+    if (sub) sub.textContent = `${title} · ${r.span}`;
+    if (!r.calls) return out.replaceChildren(el("p", { class: "muted", text: week === "last" ? "No calls in this chat last week." : "No calls in this chat yet this week." }));
+    const stat = (n, t) => el("div", {}, el("b", { text: n }), el("span", { text: t }));
+    const foot = el("div", { class: "so-foot" }), all = el("div", { hidden: true }, el("h3", { class: "so-h", text: "Every call" }), callRows(r.all));
+    const buttons = () => foot.replaceChildren(
+      el("button", { type: "button", class: "btn primary", disabled: !!S.me?.judge, onclick: preview }, icon("share", 16), "Post to chat"),
+      el("button", { type: "button", class: "btn", "aria-expanded": String(!all.hidden), text: all.hidden ? "Full report" : "Hide report", onclick: () => { all.hidden = !all.hidden; buttons(); if (!all.hidden) all.scrollIntoView({ block: "start", behavior: "smooth" }); } }));
+    const box = el("div", { class: "so-post", hidden: true });
+    const preview = () => {
+      box.hidden = false; foot.hidden = true;
+      const go = el("button", { type: "button", class: "btn primary", text: "Post now", onclick: async () => {
+        go.disabled = true;
+        try { await api("POST", `/api/conversations/${id}/messages`, { body: r.post }); closeBig(); toast("Recap posted to " + title); if (id === S.convoId) loadMessages(); }
+        catch (e) { go.disabled = false; toast(errText(e)); }
+      } });
+      box.replaceChildren(el("b", { text: `Everyone in ${title} will see this` }), el("p", { text: r.post }),
+        el("div", { class: "so-foot" }, go, el("button", { type: "button", class: "btn", text: "Cancel", onclick: () => { box.hidden = true; foot.hidden = false; } })));
+      box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    };
+    buttons();
+    out.replaceChildren(el("div", { class: "so-stats" }, stat(r.calls, r.calls === 1 ? "call" : "calls"), stat(r.callers, r.callers === 1 ? "caller" : "callers"), r.wonPct == null ? "" : stat(r.wonPct + "%", "won")),
+      r.partial ? el("p", { class: "muted small", text: "You joined this chat in Maces during the week, so mentions count from then." }) : "",
+      el("div", { class: "so-list" }, r.best ? socialRow(r.best, `Best call · ${r.best.name || "A member"}`) : "", r.worst ? socialRow(r.worst, `Worst call · ${r.worst.name || "A member"}`) : "",
+        r.talked ? socialRow(r.talked, "Most talked about", nOf(r.talked.mentions, "mention")) : "",
+        r.top ? el("div", { class: "so-row" }, avatar(r.top.name || "Member", "sm", false, r.top.pic), el("span", { class: "so-t" }, el("b", { text: r.top.isYou ? "You" : r.top.name || "A member" }), el("small", { text: `Top caller · ${nOf(r.top.calls, "call")}, ${r.top.won} won` })),
+          el("span", { class: "so-n" + pctCls(r.top.avgPct), text: pct(r.top.avgPct) + " avg" })) : ""),
+      foot, box, all);
+  };
+  body.append(tabs, out); load();
 }
 const PLACE = { image: "[image]", video: "[video]", audio: "[voice note]", sticker: "[sticker]", document: "[document]" };
 function renderMessages(messages, latest = true) {
@@ -2137,7 +2219,7 @@ function renderMessages(messages, latest = true) {
         el("button", { type: "button", class: "link small notice-act", onclick: () => openMarket(null, a.token.address, null, { network: a.token.network }) }, icon("chart", 14), `Check ${a.token.symbol || "this token"} in Market`)));
       continue;
     }
-    if (m.id === chatUnread.first) box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` })));
+    if (m.id === chatUnread.first) { box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` }))); const card = awayCard(); if (card) box.append(card); }
     const who = m.isYou ? "You" : (m.senderName || "Member");
     const caTok = m.media || !enabledChain("solana") ? null : tokenOfMsg(m);
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
@@ -4005,7 +4087,7 @@ const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "short", year: "nu
 const monthName = (m) => MONTH_FMT.format(new Date(m + "-01T00:00:00Z"));
 function openBoardBig() {
   const b = S.board; if (!b || b.failed || !b.callers.length) return;
-  const convo = S.convoId; let view = b, pick = null, chain = "";
+  const convo = S.convoId; let view = b, pick = null, chain = "", open = null, stale = false;
   const subOf = () => `Every call in this chat${chain ? " on " + networks[chain] : ""} ${pick ? "in " + monthName(pick) : `from the last ${b.days || 30} days`}`;
   const body = bigCard("xc-board", "Top callers", subOf(), () => {}, infoDot("How calls are scored", SCORE_NOTE));
   const sub = body.parentElement?.querySelector(".xc-top p");
@@ -4013,11 +4095,12 @@ function openBoardBig() {
   const out = el("div", { "aria-live": "polite" });
   const choose = async (m, n = chain) => {
     if (m === pick && n === chain) return; pick = m; chain = n; drawTabs(); if (sub) sub.textContent = subOf();
-    if (m == null && !n) { view = b; return drawList(); }
+    if (m == null && !n && !stale) { view = b; return drawList(); }
     out.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
     try {
       const r = await api("GET", `/api/conversations/${convo}/scoreboard?` + new URLSearchParams({ ...(m ? { month: m } : {}), ...(n ? { network: n } : {}) }));
       if (pick !== m || chain !== n) return; view = Array.isArray(r?.callers) ? r : { callers: [], failed: true };
+      if (m == null && !n && !view.failed && convo === S.convoId) { S.board = view; stale = false; }
     } catch { if (pick !== m || chain !== n) return; view = { callers: [], failed: true }; }
     drawList();
   };
@@ -4026,6 +4109,42 @@ function openBoardBig() {
   const tab = (m, label) => el("button", { type: "button", role: "radio", class: "cf-tab" + (pick === m ? " on" : ""), "aria-checked": String(pick === m), onclick: () => choose(m) }, label);
   const bar = el("div", { class: "xb-pickers" });
   const drawTabs = () => { tabs.replaceChildren(tab(null, "30 days"), ...(b.months || []).map((m) => tab(m, monthName(m)))); bar.replaceChildren(many ? tabs : "", chainMenu(chain, (n) => choose(pick, n))); };
+  // Alerts about callers: who you follow is private, they are never told.
+  const change = async (row, sw, path, body, done) => { sw.disabled = true; try { done(await api("PUT", `/api/conversations/${convo}/${path}`, body)); savedTick(row); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } sw.disabled = !!sw.dataset.off; };
+  const swRow = (t, d, on, fn, info) => { const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: on, disabled: !!S.me?.judge });
+    const row = el("div", { class: "so-sw" }, el("span", { class: "so-t" }, el("b", {}, t, info || ""), el("small", { text: d })), sw); sw.addEventListener("change", () => fn(row, sw)); return row; };
+  const rulesCard = el("div", { class: "so-card" });
+  const drawRules = () => { const r = b.rules || { top3: false, sameCoin: true }; const set = (k) => (row, sw) => change(row, sw, "caller-rules", { [k]: sw.checked }, (x) => { b.rules = x.rules; pushHint(); });
+    rulesCard.replaceChildren(swRow("Top 3 callers here", "Follows whoever is top, as it changes", r.top3, set("top3"), infoDot("Caller alerts", "Caller alerts come as notifications on devices you've turned on in Settings. While Calls is on there, you also hear about every other call. Turn Calls off to hear only from the callers you follow. Nobody is told that you follow them.")),
+      swRow("Same coin, 2 callers", "When callers you follow agree on a coin", r.sameCoin, set("sameCoin")), hint); };
+  const hint = el("div", { class: "so-hint", hidden: true });
+  const pushHint = async () => {
+    const wants = b.rules?.top3 || b.callers.some((c) => c.follow) || view.callers.some((c) => c.follow);
+    const on = pushOk() && Notification.permission === "granted" && !!(await pushSub().catch(() => null));
+    hint.hidden = !wants || on;
+    hint.replaceChildren(el("span", { text: "Notifications are off on this device." }), el("button", { type: "button", class: "link", text: "Turn on", onclick: () => { closeBig(); openSettings("notifications"); } }));
+  };
+  const saveFollow = (c, row, sw, want) => change(row, sw, "caller", { ref: c.ref, ...want }, (x) => { c.follow = x.follow; boardAt = 0; if (view !== b) stale = true; if (!x.follow) open = null; drawList(); pushHint(); });
+  async function followBox(c, box) {
+    const f = c.follow || { calls: false, trades: false, everywhere: false };
+    const draw = (shares) => box.replaceChildren(
+      swRow("New calls", "And any plan pinned with them", f.calls, (row, sw) => saveFollow(c, row, sw, { ...f, calls: sw.checked })),
+      swRow("Buys and sells", shares == null ? "Checking…" : shares ? `${c.name || "This caller"} shares trades in this chat` : `${c.name || "This caller"} doesn't share trades with you here`, f.trades && shares !== false, (row, sw) => saveFollow(c, row, sw, { ...f, trades: sw.checked })),
+      swRow("In every chat", "Not only this one", f.everywhere, (row, sw) => saveFollow(c, row, sw, { ...f, everywhere: sw.checked })));
+    const lock = (shares) => { draw(shares); const sw = box.querySelectorAll("input")[1]; if (!shares) { sw.disabled = true; sw.dataset.off = "1"; } };
+    lock(c.shares ?? null);
+    if (c.shares == null) { try { c.shares = (await api("GET", `/api/conversations/${convo}/caller?ref=${c.ref}`)).sharesTrades; } catch { c.shares = false; } if (box.isConnected) lock(c.shares); }
+  }
+  async function bell(c, btn) {
+    if (open === c.ref) { open = null; return drawList(); }
+    open = c.ref;
+    if (c.follow || S.me?.judge) return drawList();
+    // The first tap follows their calls straight away; the switches underneath change it.
+    btn.disabled = true;
+    try { c.follow = (await api("PUT", `/api/conversations/${convo}/caller`, { ref: c.ref, calls: true, trades: false, everywhere: false })).follow; boardAt = 0; if (view !== b) stale = true; toast(`Following ${c.name || "this caller"}`); pushHint(); }
+    catch (e) { open = null; toast(errText(e)); }
+    drawList();
+  }
   function drawList() {
     if (view.failed) return out.replaceChildren(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => { const m = pick; pick = undefined; choose(m); } }));
     if (!view.callers.length) return out.replaceChildren(el("p", { class: "muted", text: "No priced calls in this period." }));
@@ -4037,7 +4156,9 @@ function openBoardBig() {
         el("div", { class: "xb-head" }, el("span", { class: "board-n", text: String(i + 1) }), avatar(c.name || "Member", "sm", false, c.pic),
           el("span", { class: "board-who" }, el("b", { text: c.isYou ? `${c.name || "You"} (you)` : c.name || "A member" }),
             el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.wins} won · ${losses} lost` })),
-          el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : "") }, pc(c.avgPct), el("small", { text: "avg" }))),
+          el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : "") }, pc(c.avgPct), el("small", { text: "avg" })),
+          c.isYou || !c.ref ? "" : el("button", { type: "button", class: "so-bell" + (c.follow ? " on" : ""), "data-ref": c.ref, "aria-expanded": String(open === c.ref), "aria-label": c.follow ? `Alerts for ${c.name || "this caller"}` : `Follow ${c.name || "this caller"}`, title: c.follow ? "Alerts" : "Follow", onclick: (ev) => bell(c, ev.currentTarget) }, icon("bell", 17))),
+        open === c.ref && !c.isYou ? followBoxEl(c) : "",
         el("div", { class: "xb-rate" }, el("span", { class: "xb-bar", role: "img", "aria-label": `${c.winRatePct}% of calls won` }, el("i", { style: `width:${c.winRatePct}%` })), el("span", { class: "small muted", text: `${c.winRatePct}% wins` })),
         el("div", { class: "xb-bw small" }, c.best ? el("span", {}, "Best ", el("b", { text: `${c.best.symbol || "?"} ${pc(c.best.pct)}` })) : null,
           c.worst && c.calls > 1 ? el("span", {}, "Worst ", el("b", { text: `${c.worst.symbol || "?"} ${pc(c.worst.pct)}` })) : null),
@@ -4045,10 +4166,13 @@ function openBoardBig() {
           el("span", {}, manyChains() ? chainLogo(r.network || "solana") : "", evmNet(r) ? r.symbol || "?" : `${dirLabel(r.direction || "long")} ${r.symbol || "?"}`), pctEl(r.pct),
           el("span", { class: "muted small", text: `${ago(r.at)}${r.live ? " · live" : ""}` })))) : null));
     });
+    const had = document.activeElement?.dataset?.ref;
     out.replaceChildren(list);
+    if (had) out.querySelector(`.so-bell[data-ref="${had}"]`)?.focus({ preventScroll: true });
   }
-  drawTabs(); drawList();
-  body.append(bar);
+  function followBoxEl(c) { const box = el("div", { class: "so-follow" }); queueMicrotask(() => followBox(c, box)); return box; }
+  drawTabs(); drawList(); drawRules(); pushHint();
+  body.append(bar, rulesCard);
   body.append(out);
 }
 let alertsBig = null;
@@ -4090,7 +4214,7 @@ function renderBoard() {
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
       el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
   });
-  box.append(list);
+  box.append(list, el("button", { type: "button", class: "link small so-open", onclick: openRecap }, icon("calendar", 14), "Weekly recap"));
 }
 
 // ---- Price alerts ----
@@ -4977,7 +5101,7 @@ function drawCtrl() {
     el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "radiogroup", "aria-label": "Show" }, ...EXPLORE_LIST_TABS.map(([t, label]) =>
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; go(); } }, t === "watch" ? icon("star", 13) : "", label))),
     timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
-      el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; go(); } }, w))) : "",
+      el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); go(); } }, w))) : "",
     chainMenu(EXP.chain, (n) => { EXP.chain = n; go(); }),
     compactSwitch(false, () => { closeTerminal(); EXP.view = "explore"; openMarket(); }),
     exploreFilterControls(TERM.el.filterPanel, drawTerm));
@@ -5034,7 +5158,7 @@ function drawTerm() {
           onclick: () => { toggleWatch(coinKey(x)); if (EXP.tab === "watch") loadTerm(); else drawTerm(); } }, icon("star", 15)),
         el("span", { class: "tm-n", text: String(i + 1) }),
         el("button", { type: "button", class: "tm-tok", "aria-haspopup": narrowTerm.matches ? "dialog" : null, onclick: () => (narrowTerm.matches ? termSheet(x) : openMarket(null, x.address, null, { explore: true, network: x.network })) }, tokenIcon(x),
-          el("span", { class: "tm-tok-t" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small", text: x.name || "" }))))),
+          el("span", { class: "tm-tok-t" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small", text: x.chats ? chatTalk(x) + " · " + chatRank(x) : x.name || "" }), x.chats ? chatEarly(x, true) : "")))),
       el("td", { class: "tm-price" + flash }, x.priceUsd ? price(x.priceUsd) : "—"),
       el("td", { class: "tm-num" }, pc(x.ch5m)), el("td", { class: "tm-num" }, pc(x.ch1h)), el("td", { class: "tm-num" }, pc(x.ch6h)), el("td", { class: "tm-num" }, pc(x.ch24h)),
       el("td", { class: "tm-num" }, money(x.liquidityUsd)), el("td", { class: "tm-num" }, money(x.vol24hUsd)), el("td", { class: "tm-num" }, money(x.fdvUsd)),
@@ -5049,7 +5173,7 @@ function drawTerm() {
         el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15))]),
         el("button", { type: "button", class: "nt-tool", title: "Copy contract", "aria-label": `Copy ${x.symbol || "token"} contract`, onclick: copyContract(x.address) }, icon("copy", 15)))));
   }));
-  const table = el("table", { class: "tm-table" },
+  const table = el("table", { class: "tm-table" + (EXP.tab === "chats" ? " tm-chats" : "") },
     el("thead", {}, el("tr", {}, ...TERM_COLS.map(([k, label]) => th(k, label)), el("th", { scope: "col", text: "Risk" }), el("th", { scope: "col", class: "tm-acts-h", "aria-label": "Actions" }))), body);
   const scroll = TERM.el.wrap.querySelector(".tm-scroll")?.scrollLeft || 0;
   const box = el("div", { class: "tm-scroll" + (scroll > 8 ? " scrolled" : "") }, table);
@@ -5072,7 +5196,7 @@ function termSheet(x) {
   const act = (ic, label, fn) => el("button", { type: "button", class: "tm-sheet-act", onclick: () => { close(); fn(); } }, icon(ic, 18), el("span", { text: label }));
   const starred = watchList().includes(coinKey(x)), picked = TERM.picks.has(coinKey(x));
   const sheet = el("div", { class: "tm-sheet", role: "dialog", "aria-modal": "true", "aria-label": `${sym} actions` },
-    el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" })),
+    el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.chats ? chatTalk(x) + " · " + chatRank(x) : x.name || "" })),
       el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
     evmNet(x) && canSwapOn(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); buyCoin(x); } }, icon("swap", 16), `Buy ${sym}`)
       : evmNet(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); shareCoin(x); } }, icon("share", 16), `Share ${sym} in chat`)
@@ -5200,14 +5324,20 @@ function niceStep(x) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 
 function routerName(r) { const k = String(r || "").toLowerCase(); return k === "iris" || k === "metis" ? "Jupiter" : k === "jupiterz" ? "JupiterZ market makers" : k === "dflow" ? "DFlow" : k === "okx" ? "OKX" : r ? String(r) : "Jupiter"; }
 function routeText(q) { return q?.route?.length ? q.route.join(" + ") : routerName(q?.router); }
 // Explore state, kept while the app is open: view, tab, window, and a 30 s copy per list.
-const EXPLORE_LIST_TABS = [["trending", "Trending"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
+const EXPLORE_LIST_TABS = [["trending", "Trending"], ["chats", "Your chats"], ["new", "New"], ["gainers", "Gainers"], ["volume", "Volume"], ["watch", "Watchlist"]];
 const defaultExploreFilters = () => ({ search: "", liquidity: "", age: "", volume: "", hideFlagged: false });
-const EXP = { chain: "", view: "explore", tab: "trending", w: "1h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
-const exploreTimed = () => EXP.tab === "trending" || EXP.tab === "gainers";
-const exploreWindow = () => exploreTimed() ? EXP.w : "24h";
+const EXP = { chain: "", view: "explore", tab: "trending", w: "1h", cw: "24h", cache: {}, filters: defaultExploreFilters(), filtersOpen: false };
+const exploreTimed = () => EXP.tab === "trending" || EXP.tab === "gainers" || EXP.tab === "chats";
+// Your chats keep their own window: an hour is plenty for the market and too short for most chats.
+const exploreWindow = () => EXP.tab === "chats" ? EXP.cw : exploreTimed() ? EXP.w : "24h";
+const setExploreWindow = (w) => { if (EXP.tab === "chats") EXP.cw = w; else EXP.w = w; };
+const chatTalk = (x) => `${nOf(x.chats, "chat")} · ${nOf(x.mentions, "mention")}`;
+const chatRank = (x) => (x.rank ? `#${x.rank} trending` : x.rankKnown ? "Not trending" : "Trending not known");
+const chatEarly = (x, brief) => (x.earlyHours ? el("span", { class: "so-tag", title: "Your chats had it first: the time between the first post there and the first time Maces saw it trending" }, icon("clock", 12), brief ? `${x.earlyHours}h early` : `Your chats were ${x.earlyHours}h early`) : "");
 const exploreFilterCount = () => Object.values(EXP.filters).filter(Boolean).length;
 const showIn = (n) => (EXP.chain ? EXP.chain === n : !mc.on ? n === "solana" : enabledChain(n));
 function exploreListUrl() {
+  if (EXP.tab === "chats") return "/api/market/chats?w=" + EXP.cw + askChains();
   if (EXP.tab !== "watch") return "/api/market/explore?tab=" + EXP.tab + "&w=" + exploreWindow() + askChains();
   const addresses = watchList().filter((a) => showIn(a.includes(":") ? a.split(":")[0] : "solana"));
   return addresses.length ? "/api/market/watch?explore=1&a=" + addresses.join(",") : "";
@@ -5239,13 +5369,14 @@ function filterExploreRows(rows, now = Date.now()) {
   return rows.filter((row) => {
     const hours = (now - Date.parse(row.createdAt)) / 3_600_000;
     const matchesSearch = !q || row.symbol?.toLowerCase().includes(q) || row.name?.toLowerCase().includes(q) || row.address === (/^0x/i.test(search) ? q : search);
-    const windowVolume = exploreWindow() === "24h" ? row.vol24hUsd : row.volumeUsd;
+    const windowVolume = exploreWindow() === "24h" || EXP.tab === "chats" ? row.vol24hUsd : row.volumeUsd;
     return matchesSearch && minimum(row.liquidityUsd, liquidity) && minimum(hours, age) && minimum(windowVolume, volume)
       && !(hideFlagged && row.riskLevel === "danger");
   });
 }
 function exploreEmptyText() {
   if (exploreFilterCount()) return "No tokens match your filters.";
+  if (EXP.tab === "chats") return `Nobody in your chats talked about a coin in the last ${{ "5m": "5 minutes", "1h": "hour", "6h": "6 hours", "24h": "24 hours" }[EXP.cw]}. A coin counts once its contract or a call has been posted in the chat.`;
   return EXP.tab === "watch" ? "Star tokens in full-screen Explore to see them here." : "Nothing here right now.";
 }
 function exploreRiskBadge(row) {
@@ -5295,7 +5426,7 @@ function exploreFilterControls(panel, onChange) {
   panel.replaceChildren(
     el("h3", { text: "Market activity" }),
     el("div", { class: "ex-filter-grid" }, label("liquidity", "Minimum liquidity (USD)", "number"),
-      label("age", "Pool age (min. hours)", "number"), label("volume", "Minimum " + exploreWindow() + " volume (USD)", "number")),
+      label("age", "Pool age (min. hours)", "number"), label("volume", "Minimum " + (EXP.tab === "chats" ? "24h" : exploreWindow()) + " volume (USD)", "number")),
     el("h3", { text: "Risk" }),
     el("label", { class: "ex-filter-risk" }, hide, "Hide flagged"),
     el("p", { class: "muted small ex-filter-note", text: "Hides tokens with a red risk check. Tokens marked Not checked stay visible and may still be risky." }),
@@ -5389,7 +5520,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       el("button", { type: "button", role: "radio", class: "cf-tab" + (EXP.tab === t ? " on" : ""), "aria-checked": String(EXP.tab === t), onclick: () => { EXP.tab = t; redraw(); } }, label)));
     const timed = exploreTimed();
     const winEl = timed ? el("div", { class: "mk-tf ex-win", role: "group", "aria-label": "Time window" }, ...["5m", "1h", "6h", "24h"].map((w) =>
-      el("button", { type: "button", class: EXP.w === w ? "on" : null, "aria-pressed": String(EXP.w === w), onclick: () => { EXP.w = w; redraw(); } }, w))) : "";
+      el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); redraw(); } }, w))) : "";
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, exploreSkeleton());
     const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
     const panel = el("div", { id: "compact-explore-filters" });
@@ -5405,7 +5536,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
           el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
             tokenIcon(x),
             el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || "?"), el("span", { class: "muted small ex-name", text: x.name || "" }),
-              el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
+              x.chats ? el("span", { class: "small muted ex-figs" }, el("span", { text: chatTalk(x) }), el("span", { text: chatRank(x), title: x.rank ? `On ${networks[x.network || "solana"]}'s trending list` : null }), chatEarly(x)) : el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
           el("span", { class: "ex-acts" },
@@ -8518,14 +8649,10 @@ function openRiskHelp() {
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
-  ["Trending vs your chats", "What's trending on the market next to what your groups are calling."],
-  ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
-  ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
   ["Discord", "The same calls, checks and trades for Discord servers."],
   ["NFTs", "NFT cards in chat with floor price and volume, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Prediction odds", "Polymarket odds beside calls about the same event."],
-  ["Chat summaries", "A short recap of what your group called while you were away."],
   ["Copy a caller", "Follow a top caller's trades with your own limits, signed by your wallet."],
   ["Tax export", "Your swaps and trades as a file for your accountant."],
 ];

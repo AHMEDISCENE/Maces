@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import type { Db } from "../db/pool.js";
 import { changed } from "../lib/live.js";
 import type { Check, Level } from "../risk/rules.js";
@@ -67,6 +68,8 @@ export async function quote(db:Db,n:Chain,a:string){
     WHERE q.observed<now()-interval '60 seconds' RETURNING *`,[n,a,+best.priceUsd,+best.liquidity.usd,symbol])).rows[0];
   return q??(await db.query("SELECT * FROM evm_quotes WHERE network=$1 AND address=$2",[n,a])).rows[0];
 }
+/** "call": someone's call has its chain, so it counts from now on. */
+export const evmCalls=new EventEmitter();
 export async function priceEntry(db:Db,c:any){
   const q=await quote(db,c.network,c.address);
   if(q)await db.query("UPDATE evm_calls SET entry=$2,symbol=$3,priced_at=$5 WHERE id=$1 AND entry IS NULL AND network=$4 AND confirmed_at<=$5",[c.id,q.price,q.symbol,c.network,q.observed]);
@@ -83,7 +86,7 @@ export async function ingest(db:Db,m:Incoming){
       AND NOT EXISTS (SELECT FROM evm_calls other WHERE other.message_id=e.message_id AND other.address=e.address AND other.network=$1)
       AND ($5 IS NOT NULL OR (SELECT count(*) FROM evm_calls WHERE message_id=x.id)=1)
       RETURNING e.*`,[network(r[1]!),m.conversationId,m.sender.pn,m.sender.lid,r[2]?.toLowerCase()??null,m.replyKey??null,m.replyMid??null]);
-    for(const c of rows)await priceEntry(db,c);
+    for(const c of rows){await priceEntry(db,c);evmCalls.emit("call",c)}
     if(rows.length)changed(m.conversationId,"messages");
     return;
   }
@@ -101,7 +104,7 @@ export async function ingest(db:Db,m:Incoming){
       SELECT id,conversation_id,sender_pn,sender_lid,sender_name,$3,$4,sent_at,CASE WHEN $4::text IS NULL THEN NULL ELSE date_trunc('milliseconds',clock_timestamp()) END,$5 FROM messages
       WHERE id=$1 AND conversation_id=$2 AND body=$6 AND NOT EXISTS(SELECT FROM evm_calls WHERE message_id=$1 AND address=$3 AND network IS NOT DISTINCT FROM $4)
       ON CONFLICT DO NOTHING RETURNING *`,[m.id,m.conversationId,a,n,randomBytes(8).toString("hex"),m.body]);
-    if(n&&rows[0])await priceEntry(db,rows[0]);
+    if(n&&rows[0]){await priceEntry(db,rows[0]);evmCalls.emit("call",rows[0])}
     if(rows.length)changed(m.conversationId,"messages");
   }
 }

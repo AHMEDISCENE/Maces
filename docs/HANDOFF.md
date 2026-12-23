@@ -51,6 +51,14 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
+- Phase 3, social intelligence (migration 049). Server: `src/social/service.ts`, routes in `src/routes/social.ts`, tests in `src/social.test.ts`. App: `openBoardBig` (bell and caller rules), `awayCard`, `openRecap`, and the "Your chats" tab in Explore.
+  - `SocialService.onCall` and `onTrade` send every call and trade notification, one per person, with hourly limits. Trade alerts obey the trader's sharing rules and never show amounts.
+  - Callers are named to the browser only by `ref` (a call id). Never send `who` from `scoreboard()`; it can hold a phone id.
+  - Posted recaps use public names only and never name the worst caller. Nothing posts by itself.
+  - "Trending" place is per chain. `trend_seen` is filled every 10 minutes; "early" tags appear only for coins first seen trending after recording began.
+  - No AI service reads messages: the away card and recap are counted from stored calls and coin mentions.
+
 - Phase 2, wallets and swaps on Ethereum, Base and BNB Chain (migration 048). Server: `src/evm/` and `src/auth/evm-wallet.ts`, routes in `src/routes/evm.ts`. App: the "Ethereum-style wallets" block in `src/web/app.js` (`evmFound`, `linkEvm`, `openAddWallet`, `addHere`, `evmSwapForm`).
   - One EVM address covers all three chains and is stored once, with `network = 'evm'`. Use `solWallets()` for anything that signs on Solana. A coin outside Solana is identified by `chain:address` (`coinKey`, `key` on holdings).
   - Balances come from public nodes through Multicall3; override with `ETHEREUM_RPC_URL`, `BASE_RPC_URL`, `BSC_RPC_URL`. A brand-new coin is unknown until Maces meets it or the user adds its contract ("Missing a coin?").

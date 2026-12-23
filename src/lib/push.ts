@@ -6,9 +6,9 @@ import type { Db as Pool } from "../db/pool.js";
  * Off by default: nothing is sent until a person turns them on in Settings, which subscribes that browser.
  * Payloads are end-to-end encrypted to the browser by the Web Push standard; the push service can't read them.
  */
-export type PushKind = "messages" | "calls" | "alerts" | "payments" | "test";
+export type PushKind = "messages" | "calls" | "callers" | "alerts" | "payments" | "test";
 export interface PushNote { title: string; body: string; tag?: string; url?: string; actions?: { action: string; title: string; url: string }[] }
-export const PUSH_KINDS: PushKind[] = ["messages", "calls", "alerts", "payments"];
+export const PUSH_KINDS: PushKind[] = ["messages", "calls", "callers", "alerts", "payments"];
 
 let current: Push | null = null;
 /** Send to people; a no-op when push isn't set up (tests, local runs). Never throws. */

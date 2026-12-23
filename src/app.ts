@@ -28,6 +28,8 @@ import { Transfers } from "./pay/transfer.js";
 import { Giphy } from "./gifs/giphy.js";
 import { JupiterPerps } from "./perps/jupiter-perps.js";
 import { registerWorkspaceRoutes } from "./routes/workspace.js";
+import { registerSocialRoutes } from "./routes/social.js";
+import { SocialService } from "./social/service.js";
 import { Jupiter } from "./swap/jupiter.js";
 import type { MarketService } from "./market/service.js";
 import { SharingService } from "./sharing/service.js";
@@ -527,7 +529,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   });
 
   // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
-  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
+  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), callers: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
   app.get("/api/push", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -617,7 +619,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const sharing = new SharingService(db, sync);
   const gifs = giphy !== undefined ? giphy : config.GIPHY_API_KEY ? new Giphy({ apiKey: config.GIPHY_API_KEY }) : null;
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
-  await registerChatRoutes(app, { db, sharing, wa, tg, calls, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
+  const social = calls ? new SocialService(db, calls, sharing, market ?? null) : null;
+  if (social) await registerSocialRoutes(app, { db, social, requireUser });
+  await registerChatRoutes(app, { db, sharing, wa, tg, calls, social, perps: perpsApi, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
   // Only the signed companion, never the build directory or signing material.
   app.get("/api/widgets/android", (req, reply) => {
     if (requireUser(req, reply) == null) return;
