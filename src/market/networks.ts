@@ -32,7 +32,7 @@ export const EVM_MAJORS: { network: EvmNetwork; address: string; symbol: string;
   { network: "base", address: "0x4200000000000000000000000000000000000006", symbol: "WETH", words: ["eth", "ethereum", "weth", "ether", "wrapped ether"], quote: true },
   { network: "ethereum", address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", symbol: "USDC", words: ["usdc", "usd coin"], quote: true },
   { network: "base", address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", symbol: "USDC", words: ["usdc", "usd coin"], quote: true },
-  { network: "bsc", address: "0x8ac76a51cc950d9822d68b83fe1ad97cd32d580d", symbol: "USDC", words: ["usdc", "usd coin"], quote: true },
+  { network: "bsc", address: "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", symbol: "USDC", words: ["usdc", "usd coin"], quote: true },
   { network: "ethereum", address: "0xdac17f958d2ee523a2206206994597c13d831ec7", symbol: "USDT", words: ["usdt", "tether"], quote: true },
   { network: "bsc", address: "0x55d398326f99059ff775485246999027b3197955", symbol: "USDT", words: ["usdt", "tether"], quote: true },
   { network: "ethereum", address: "0x2260fac5e5542a773aa44fbcfedf7c193bc2c599", symbol: "WBTC", words: ["btc", "bitcoin", "wbtc", "wrapped bitcoin"] },
