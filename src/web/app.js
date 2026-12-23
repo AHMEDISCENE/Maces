@@ -4884,7 +4884,7 @@ const PM = { trade: {}, more: new Set(), prefs: { shown: true, suggest: true, hi
 const PM_TOPICS = { crypto: "Crypto", sports: "Sports", politics: "Politics", tech: "Technology", economics: "Economics", entertainment: "Entertainment" };
 const PM_TABS = [["popular", "Popular"], ["mine", "Your chats"], ["new", "New"], ["ending", "Ending soon"]];
 const predsOn = () => !!S.me?.predictions && PM.prefs.shown;
-const PM_INFO = "Odds are what people on Polymarket pay for an answer. 64% means they think it happens about 64 times in 100. They move all day and can be wrong.\nPredicting here is free: Maces only keeps score. Buying uses real money, and stays off until you switch it on in Settings.";
+const PM_INFO = "Odds are what people on Polymarket pay for an answer. 64% means they think it happens about 64 times in 100. They move all day and can be wrong.\nFree predictions use your Maces account. Only named picks count in Top callers. Real trades require a separate wallet sign-in to Polymarket.";
 function pmLogo(z = 16) {
   const v = svgEl("svg", { viewBox: "0 0 20 20", width: z, height: z, role: "img", "aria-label": "Polymarket", class: "pm-logo" });
   v.append(svgEl("rect", { width: 20, height: 20, rx: 5, fill: "#2354e6" }), svgEl("path", { d: "M5 6.6 14.6 4v12L5 13.4ZM5 6.6 14.6 10 5 13.4", fill: "none", stroke: "#fff", "stroke-width": 1.6, "stroke-linejoin": "round" })); return v;
@@ -5100,7 +5100,7 @@ function predChoices(body, e, chat, sub) {
 async function openPredict({ event, market, side, chat = ovAll() ? null : S.convoId }) {
   const chats = S.convos.filter((c) => c.kind !== "channel"); if (!chats.some((c) => c.id === chat)) chat = chats[0]?.id;
   if (!chat) return toast("Follow a chat first, then you can predict there");
-  const titleOf = (id) => S.convos.find((c) => c.id === id)?.title || "your chat", body = cpCard("Make a prediction", `To ${titleOf(chat)}`, "Your prediction counts from the odds at the moment you tap Predict, read straight from Polymarket.\nTop callers compares you with the odds: being right about something unlikely counts for more than a safe pick.");
+  const titleOf = (id) => S.convos.find((c) => c.id === id)?.title || "your chat", body = cpCard("Make a prediction", `To ${titleOf(chat)}`, "Maces saves your choice, chat, time and live Polymarket odds under your Maces account. Turning off your name hides it from the chat.\nTop callers compares you with the odds: being right about something unlikely counts for more than a safe pick.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   let d; try { d = await api("GET", `/api/predictions/events/${event}?chat=${chat}`); } catch (e) { return body.isConnected && hlFail(body, e, () => openPredict({ event, market, side, chat })); }
   const c = d.event.choices.find((x) => x.id === market); if (!body.isConnected) return;
@@ -5108,7 +5108,7 @@ async function openPredict({ event, market, side, chat = ovAll() ? null : S.conv
   if (c.status !== "open") return openPred(event, { chat, market });
   let named = true, tell = true; const now = el("b"), err = el("p", { class: "err small", role: "alert" }), note = cpNote("");
   const go = cpBtn("", async (b) => { err.textContent = ""; b.disabled = true; try { const r = await api("POST", "/api/predictions", { chat, event, market, side, named, tell }); PM.lists = {}; toast(`You said ${side === "a" ? c.a : c.b}`); loadPredCards(S.convoId); openPrediction(r.id); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true);
-  const words = () => { go.textContent = `Predict ${pmShort(side === "a" ? c.a : c.b, 18)}`; now.textContent = odd(side === "a" ? c.odds : 1 - c.odds); note.textContent = "No money is used and nothing is bought. " + (named ? "It goes on your record and can’t be deleted. If you change your mind, both stay." : "Only your side is counted, so it won’t be in Top callers. It can’t be deleted."); };
+  const words = () => { go.textContent = `Predict ${pmShort(side === "a" ? c.a : c.b, 18)}`; now.textContent = odd(side === "a" ? c.odds : 1 - c.odds); note.textContent = "Free pick on your Maces account. No purchase or Polymarket login. " + (named ? "It counts in Top callers." : "Your name is hidden in chat and this pick is unranked.") + " Picks can’t be deleted."; };
   words();
   body.replaceChildren(el("p", { class: "p6-q", text: c.question }), cpSeg("Your side", [["a", pmShort(c.a, 24)], ["b", pmShort(c.b, 24)]], side, (v) => { side = v; words(); }),
     cpBox(cpRow("Odds now", "Your prediction counts from here", now), cpRow("Ends", "Then Polymarket decides the answer", pmDay(c.ends))),
@@ -5179,7 +5179,7 @@ function openPredSettings() {
 // ---- Buying predictions with real money, on Polymarket ----
 // Off until someone switches it on in Settings, after a location check and the risks. Orders go straight from this
 // browser to Polymarket: Maces never holds the money, the wallet or the order.
-const PT = { lib: null, on: null, acct: null, at: 0, tab: "lev" };
+const PT = { lib: null, on: null, acct: null, at: 0 };
 /** none: not available on this server. off: not switched on. closed: Polymarket doesn't allow it where they are. */
 const ptState = () => (!S.me?.predictionTrades || !predsOn() ? "none" : PM.trade?.on ? "on" : PM.trade?.closed ? "closed" : "off");
 const ptCents = (v) => odd(v).replace("%", "¢"), usd2 = (v) => "$" + (Math.floor(v * 100 + 1e-6) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -5447,11 +5447,11 @@ async function ptArrive(p, back, buying) {
 const ptTrade = (t, all) => el("button", { type: "button", class: "so-row", onclick: () => openPtTrade(t) }, el("span", { class: "so-t" }, el("b", { text: all ? t.title : pmShort(t.title, 54) }), el("small", { text: `${pmShort(t.said, 18)} · ${ptShares(t.shares)} · bought at ${ptCents(t.bought)}` })), t.collect ? el("span", { class: "so-n win", text: `Collect ${usd2(t.value)}` }) : el("span", { class: "so-n" + (t.pnl >= .005 ? " win" : t.pnl <= -.005 ? " loss" : ""), text: ptGain(t.pnl) }));
 const ptBal = (a) => el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: "Polymarket balance" }), PM.trade?.wallet ? el("b", { text: a?.balance == null ? "—" : usd2(a.balance) }) : el("b", { class: "pt-t", text: "Not set up yet" })), a?.balance >= .01 ? el("button", { type: "button", class: "btn small", text: "Take out", onclick: () => openPtOut() }) : "", ptState() === "on" ? el("button", { type: "button", class: "btn small", text: PM.trade?.wallet ? "Add money" : "Set up", onclick: () => openPtAdd() }) : "");
 async function openPtTrades() {
-  const body = cpCard("Your trades", "On Polymarket", "Only you see these in Maces. Trades on Polymarket are public on the blockchain, under your Polymarket wallet’s address.");
+  const body = cpCard("Open positions", PM.trade?.wallet ? "Polymarket · " + short(PM.trade.wallet) : "Polymarket", "These positions come from your Polymarket wallet. They are public on-chain. Free Maces predictions are scored separately.");
   body.append(el("p", { class: "muted small", text: "Loading…" })); let a; try { a = await ptAccount(true); } catch (e) { return body.isConnected && hlFail(body, e, openPtTrades); }
   if (!body.isConnected) return;
   const ts = [...(a.trades || [])].sort((x, y) => y.collect - x.collect || y.value - x.value);
-  body.replaceChildren(ptBal(a), a.trades == null ? cpNote("Couldn’t read your trades from Polymarket. Try again in a moment.") : ts.length ? cpBox(...ts.map((t) => ptTrade(t, true))) : cpNote("Nothing yet. What you buy shows up here."), cpFoot(cpBtn("Done", closeBig, true)));
+  body.replaceChildren(ptBal(a), a.trades == null ? cpNote("Couldn’t read your trades from Polymarket. Try again in a moment.") : ts.length ? cpBox(...ts.map((t) => ptTrade(t, true))) : cpNote("No open positions in this Polymarket wallet."), cpFoot(cpBtn("Done", closeBig, true)));
 }
 async function openPtTrade(t) {
   const body = cpCard(t.title, "Your trade · Polymarket", "What you’d get by selling all of it now, from the best offers on Polymarket. It changes all the time."), err = el("p", { class: "err small", role: "alert" }), big = el("b", { class: "p5-big xl", text: usd2(t.value) });
@@ -5488,7 +5488,7 @@ async function drawPtTab(pane, all) {
   pane.replaceChildren(s === "on" || PM.trade?.wallet ? mine : el("div", { class: "pt-bal" }, el("span", {}, el("b", { class: "pt-t", text: s === "closed" ? "Not available in your country" : "Trading is off" }), el("small", { text: s === "closed" ? "You can still predict for free" : "Turn it on to buy with real money" })), el("button", { type: "button", class: "btn small", text: s === "closed" ? "Why" : "Turn on", onclick: () => (s === "closed" ? ptClosed() : openPredSettings()) })),
     el("div", { class: "p6-sec" }, el("b", { text: "Popular now" }), el("button", { type: "button", class: "link small", text: "All predictions", onclick: all })), hot, el("p", { class: "drawer-foot", text: "Prices from Polymarket. You can lose what you put in." }));
   const sig = () => ptState() + PM.trade?.wallet, was = sig();
-  const you = async () => { if (!hot.isConnected) return document.removeEventListener("maces-trades", you); if (sig() !== was) { document.removeEventListener("maces-trades", you); return drawPtTab(pane, all); } if (!mine.isConnected) return; const a = await ptAccount().catch(() => null), ts = a?.trades || []; mine.replaceChildren(ptBal(a), ...(ts.length ? [el("div", { class: "p6-sec" }, el("b", { text: "Your trades" }), el("button", { type: "button", class: "link small", text: "See all", onclick: openPtTrades })), cpBox(...[...ts].sort((x, y) => y.collect - x.collect || y.value - x.value).slice(0, 3).map((t) => ptTrade(t)))] : [])); };
+  const you = async () => { if (!hot.isConnected) return document.removeEventListener("maces-trades", you); if (sig() !== was) { document.removeEventListener("maces-trades", you); return drawPtTab(pane, all); } if (!mine.isConnected) return; const a = await ptAccount().catch(() => null), ts = a?.trades || []; mine.replaceChildren(ptBal(a), ...(ts.length ? [el("div", { class: "p6-sec" }, el("b", { text: "Open positions" }), el("button", { type: "button", class: "link small", text: "See all", onclick: openPtTrades })), cpBox(...[...ts].sort((x, y) => y.collect - x.collect || y.value - x.value).slice(0, 3).map((t) => ptTrade(t)))] : [])); };
   you(); document.addEventListener("maces-trades", you);
   try {
     const { markets } = await api("GET", "/api/predictions/markets?sort=popular"); if (!hot.isConnected) return;
@@ -6774,6 +6774,11 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (network === PERP && address) return openPerp(address);
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
+  const trading = !address && focus === "trade";
+  const spotChains = ["solana", ...EVM_CHAINS].filter(n => enabledChain(n) && canSwapOn({network:n}));
+  const tabs = [["spot","Spot"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  let tab = "spot", activeChain = spotChains[0], searchChain = "";
+  const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: focus || !(perpsOn() || predsOn()) ? "Search by name, ticker or contract" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
@@ -6784,10 +6789,61 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         input.dispatchEvent(new Event("input"));
         input.focus();
       } }, icon("x", 16)))), results, detail);
+  const searchBox = input.parentElement;
+  if (trading && tabs.length > 1) searchBox.before(cpSeg("Trade", tabs, tab, v => {
+    if(tab===v)return;
+    tab=v; clearTimeout(t); input.value=""; body.querySelector(".mk-clear").hidden=true;
+    detail.replaceChildren(); results.replaceChildren(); drawerToken=null; quick();
+  }));
   let t = null, asked = 0;
   const quick = () => {
     asked++;
     if (address || detail.childElementCount) return;
+    if(trading){
+      searchBox.hidden=tab==="lev";
+      input.placeholder=tab==="pred"?"Search prediction markets":"Search by name, ticker or contract";
+      if(tab==="lev"){
+        const pane=el("div",{},cpNote("Loading Phoenix markets…"));
+        results.append(el("div",{class:"trade-venue"},chainLogo("solana"),"Phoenix · Solana USDC"),pane);
+        return phxMarkets().then(markets=>{
+          if(!pane.isConnected)return;
+          const f=phxForm(markets.some(m=>m.symbol==="SOL")?"SOL":null,ovAll()?null:S.convos.find(c=>c.id===S.convoId),null);
+          f.form.hidden=false; f.form.classList.add("ps-solo");
+          pane.replaceChildren(f.form);
+        });
+      }
+      if(tab==="pred"){
+        const pane=el("div",{class:"pt-pane"});
+        results.append(cpNote("Free picks use your Maces account. Buying shares requires a wallet sign-in to Polymarket."),pane);
+        if(ptState()==="none")return drawPredList(pane);
+        return drawPtTab(pane,()=>openMarket("",null,null,{preds:true}));
+      }
+    }
+    if(spot()){
+      if(!activeChain)return results.append(cpNote("Swaps are unavailable on your enabled networks."));
+      const formBox=el("div",{class:"sw-any"}), mine=el("div",{class:"ps-mine",role:"listbox","aria-label":"Your coins"});
+      let form;
+      const swapOn=n=>{
+        if(!spotChains.includes(n))return;
+        activeChain=n;
+        form=n==="solana"?swapForm(null,ovAll()?null:S.convos.find(c=>c.id===S.convoId)):evmSwapForm(null,n);
+        form.form.hidden=false;form.form.classList.add("ps-solo");
+        const row=el("div",{class:"sw-chains",role:"radiogroup","aria-label":"Swap on"},...spotChains.map(c=>
+          el("button",{type:"button",role:"radio",class:"sw-chain"+(c===n?" on":""),"aria-checked":String(c===n),onclick:()=>{if(c!==activeChain)swapOn(c)}},chainLogo(c),c==="bsc"?"BNB":networks[c])));
+        formBox.replaceChildren(row,form.form);
+      };
+      swapOn(activeChain);
+      results.append(el("div",{class:"mk-quick"},formBox,el("h3",{text:"Your coins"}),mine));
+      allCoins().then(cs=>{
+        const coins=cs.filter(x=>spotChains.includes(x.network||"solana"));
+        if(!coins.length)return mine.append(cpNote("Search above to find a coin."));
+        mine.replaceChildren(...coins.slice(0,8).map(x=>coinRow(x,c=>{
+          const n=c.network||"solana"; if(activeChain!==n)swapOn(n);
+          form.setPay(c); form.form.scrollIntoView({block:"nearest",behavior:"smooth"});
+        })));
+      });
+      return;
+    }
     const pick = (label, a) => el("button", { type: "button", class: "mk-chip", onclick: () => { input.value = label; body.querySelector(".mk-clear").hidden = false; showToken(detail, a, focus); } }, label);
     const called = [...new Map(S.calls.map((c) => [c.token.address, c.token.symbol])).entries()].slice(0, 6);
     // Leverage on Phoenix: a few big markets up front, all of them one tap away.
@@ -6807,39 +6863,19 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     });
     const allBtn = el("button", { type: "button", class: "link small lv-all", onclick: () => openPhx(null) }, icon("search", 13), el("span", { text: "All markets" }));
     const levSec = [el("div", { class: "lv-h" }, el("h3", { text: "Trade with leverage" }), el("span", { class: "muted small", text: "Phoenix · crypto, stocks, gold" })), lev, allBtn];
-    // Swap: the swap itself comes first, with your coins under it, one tap to pay with any of them.
-    const sw = focus === "swap" ? swapForm(null, ovAll() ? null : S.convos.find((c) => c.id === S.convoId)) : null;
-    if (sw) { sw.form.hidden = false; sw.form.classList.add("ps-solo"); }
-    // One Swap screen for every chain: Solana first, the others a tap away.
-    let swNow = sw, swNet = "solana";
-    const swBox = el("div", { class: "sw-any" }), chainRow = el("div", { class: "sw-chains", role: "radiogroup", "aria-label": "Swap on" });
-    const swapOn = (n) => {
-      if (n !== swNet || !swBox.childElementCount) { swNow = n === "solana" ? sw : evmSwapForm(null, n); swNow.form.hidden = false; swNow.form.classList.add("ps-solo"); swNet = n; }
-      chainRow.replaceChildren(...["solana", ...EVM_CHAINS].filter(enabledChain).map((c) => el("button", { type: "button", role: "radio", class: "sw-chain" + (c === n ? " on" : ""), "aria-checked": String(c === n), onclick: () => swapOn(c) }, chainLogo(c), c === "bsc" ? "BNB" : networks[c])));
-      swBox.replaceChildren(manyChains() && S.me?.evmSwaps ? chainRow : "", swNow.form);
-      return swNow;
-    };
-    if (sw) swapOn("solana");
     const open = (x) => { input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; results.textContent = ""; showToken(detail, x.address, focus); };
     const mine = el("div", { class: "ps-mine", role: "listbox", "aria-label": "Your coins" });
     const mineSec = [el("h3", { text: "Your coins" }), mine];
-    (sw && S.me?.evmSwaps ? allCoins() : myCoins()).then((cs) => {
+    myCoins().then((cs) => {
       if (!cs.length) { mine.replaceChildren(el("p", { class: "muted small", text: "No coins in your wallet yet. Search any coin above." })); return; }
-      mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, sw ? (c) => { const f = swapOn(c.network || "solana"); f.setPay(c); f.form.scrollIntoView({ block: "nearest", behavior: "smooth" }); } : open)));
+      mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, open)));
     });
     const popular = MAJOR_PICKS.filter(([, a]) => a !== SOL_MINT && a !== USDC_MINT).map(([sym, a]) => ({ address: a, symbol: sym }));
-    const shortcuts = (el("div", { class: "mk-quick" + (focus === "trade" ? " lv-first" : "") },
-      sw ? swBox : "",
-      ...(focus === "trade" ? [...levSec, ...mineSec] : [...mineSec, ...levSec]),
+    const shortcuts = (el("div", { class: "mk-quick" }, ...mineSec, ...levSec,
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
-      sw ? "" : el("h3", { text: "Popular" }),
-      sw ? "" : el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, tokenIcon(x), x.symbol)))));
-    if (focus === "trade" && ptState() !== "none") {
-      const pane = el("div", { class: "pt-pane" }), show = () => { if (PT.tab === "pred") drawPtTab(pane, () => openMarket("", null, null, { preds: true })); else pane.replaceChildren(shortcuts); };
-      results.append(cpSeg("Trade", [["lev", "Leverage"], ["pred", "Predictions"]], PT.tab, (v) => { PT.tab = v; show(); }), pane); return show();
-    }
-    // Swap, Trade and Add coins keep their own shortcuts. Plain Market opens on Explore: browse without searching.
+      el("h3", { text: "Popular" }),
+      el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, tokenIcon(x), x.symbol)))));
     if (focus) return results.append(shortcuts);
     const pane = el("div", { class: "ex-pane" });
     const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
@@ -6916,27 +6952,33 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     };
     EXP.live = setTimeout(refresh, 30_000);
   };
-  // Market looks on every chain that is on. Swap, Trade and Add coins stay on Solana, where Maces can act.
+  // Market and spot search use enabled chains. Leverage uses the Phoenix market picker.
   const run = async (q) => {
-    const mine = ++asked, wide = mc.on && !focus;
+    const mine = ++asked, wide = mc.on && (!focus || spot());
+    if(trading||focus==="swap"){detail.replaceChildren();drawerToken=null}
     results.textContent = "";
     if (q.length < 2) return quick();
     results.append(el("p", { class: "muted small", text: "Searching…" }));
-    const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide ? chainMenu(EXP.chain, (n) => { EXP.chain = n; run(q); }) : "");
+    const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide && !(trading&&tab==="pred") ? chainMenu(spot()?searchChain:EXP.chain, (n) => { if(spot())searchChain=n;else EXP.chain=n; run(q); }) : "");
     try {
+      if(trading&&tab==="pred"){
+        const {markets}=await api("GET","/api/predictions/search?q="+encodeURIComponent(q.slice(0,80)));
+        if(mine===asked)results.replaceChildren(top(markets.length?"Predictions":"No matching predictions"),...markets.map(m=>predItem(m)));
+        return;
+      }
       const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !focus && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
       // Predictions come after the coins, or first when that's the tab you searched from. They never hold the coins up.
       const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map((m) => predItem(m)), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
       const predsFirst = EXP.view === "preds"; if (predsFirst) results.prepend(preds);
-      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? askChains() : "")), wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
+      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains="+(searchChain||mc.enabled.join(",")) : askChains() : "")), !focus && wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
       if (mine !== asked) return;
       results.replaceChildren(predsFirst ? preds : "", top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
-      if (wide) results.append(...perpMatches(q));
+      if (!focus && wide) results.append(...perpMatches(q));
       if (r.missing?.length) results.append(el("p", { class: "muted small", text: missingText(r.missing) }));
       for (const x of r.results) {
-        results.append(coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, focus, { network: x.network }); }));
+        results.append(coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot()?"swap":focus, { network: x.network }); }));
       }
-      if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : EXP.chain ? networks[EXP.chain] : "your chains"}. Try the contract address.` }));
+      if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : networks[spot()?searchChain:EXP.chain] || "your chains"}. Try the contract address.` }));
       if (!predsFirst) results.append(preds);
     } catch (e) { if (mine === asked) results.replaceChildren(top("Search"), el("p", { class: "err", text: errText(e) })); }
   };
@@ -6945,7 +6987,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (address) showToken(detail, address, focus, { explore, network });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
-  if (!address && !(EXP.view !== "mine" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
+  if (!address && !trading && !(EXP.view !== "mine" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
 }
 // $294.68M, $1.17B: short money for the stat tiles.
 function money(s) {
@@ -7893,6 +7935,19 @@ const evmSwapWallet = () => { const ws = evmWallets(), id = Number(localStorage.
 const evmCoinInfo = (n, address) => api("GET", `/api/evm/${n}/coins/${address}`).then((r) => r.coin);
 
 // ---- Swap on Ethereum, Base, BNB Chain or HyperEVM, through KyberSwap. Same box as the Solana one. ----
+function fundingWallet(ws,current,key,refresh,label="From"){
+  if(!current)return "";
+  const items=ws.map(w=>[String(w.id),walletName(w,S.me.wallets.indexOf(w))+" · "+short(w.address)]);
+  const box=el("div",{class:"sw-wallet"},el("span",{class:"muted small",text:label}));
+  const draw=id=>{
+    const choose=items.length===1?el("span",{class:"wallet-single"},icon("wallet",15),items[0][1]):
+      pickMenu({label,menu:"Choose a wallet",items,value:id,face:icon("wallet",15),change:next=>{
+        localStorage.setItem(key,next);draw(next);refresh();box.lastChild.focus({preventScroll:true});
+      }});
+    box.replaceChildren(box.firstChild,choose);
+  };
+  draw(String(current.id));return box;
+}
 function evmSwapForm(tk, n) {
   const wrapped = EVM_INFO[n].wrapped, isMajor = (a) => a === EVM_NATIVE || majors.some((m) => m.address === a);
   let majors = [], coins = [], quote = null, quotedAt = 0, seq = 0, timer = null, busy = false, slippage = 100, touched = false;
@@ -7916,8 +7971,7 @@ function evmSwapForm(tk, n) {
   const go = el("button", { class: "btn primary sw-go ps-go", disabled: true, onclick: () => (evmSwapWallet() ? openReview() : addOne()) }, "Review swap");
   const addOne = async () => { if (await requireRecentWallet()) openAddWallet(); };
   const ws = evmWallets();
-  const from = ws.length ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }), el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.evmWallet", ev.target.value); loadCoins(); requote(); } },
-    ...ws.map((w) => { const o = el("option", { value: String(w.id), text: `${walletName(w, S.me.wallets.indexOf(w))} · ${short(w.address)}` }); o.selected = w.id === evmSwapWallet()?.id; return o; }))) : "";
+  const from=fundingWallet(ws,evmSwapWallet(),"maces.evmWallet",()=>{coins=[];draw();loadCoins();requote()});
   const main = el("div", { class: "ps-main" },
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)), el("div", { class: "ps-line" }, amount, payTok), payUsd), flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)), el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
@@ -8514,9 +8568,7 @@ function swapForm(tk, chat, opts = {}) {
     if (iss) planWarn.textContent = `This plan makes ${iss.count} orders; the smallest would be ${usd(iss.small)}. Jupiter needs $10 or more per order: put in about ${usd(iss.need)}, or use fewer steps.`;
   }
   const ws = solWallets();
-  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }),
-    el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
-      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const payFrom = ws.length>1 ? fundingWallet(ws,swapWallet(),"maces.swapWallet",()=>requote(),"From") : "";
 
   const heading = el("h3", { text: "Swap" });
   const receiveLabel = el("span", { text: "You receive" });
@@ -8983,9 +9035,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => (needsSetup ? doSetup() : doOpen()) });
   const done = el("div", { class: "sw-done", hidden: true });
   const ws = solWallets();
-  const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
-    el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
-      ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
+  const payFrom = ws.length>1 ? fundingWallet(ws,swapWallet(),"maces.swapWallet",()=>requote(),"Trade from") : "";
   // Exits ride along with the trade: set right after it opens, in one more signature.
   let plan = opts.plan ? clonePlan(opts.plan) : null;
   const planSum = el("span", { class: "pl-sum" });
@@ -9060,6 +9110,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
     else go.replaceChildren(sideArrow(side, 10), `Open ${L} ${sideWord(side)}`);
   }
   function requote() {
+    const my = ++seq;
     clearTimeout(timer); q = null; done.hidden = true; drawMarket(); sync();
     if (!m) return;
     const v = num(amount.value.trim());
@@ -9067,7 +9118,6 @@ function phxForm(sym, chat, tk, note, opts = {}) {
     if (v == null || !Number.isFinite(v) || v <= 0) { out.replaceChildren(errP("Type dollars, like 10")); return; }
     if (v < 1) { out.replaceChildren(errP("Put in at least $1.")); return; }
     out.textContent = "Checking the trade on Solana…";
-    const my = ++seq;
     timer = setTimeout(async () => {
       try {
         const r = await api("POST", "/api/phoenix/open", { symbol: m.symbol, side, collateralUsd: Math.round(v * 100) / 100, leverage: Math.round(lev * 10) / 10, walletId: swapWallet()?.id });

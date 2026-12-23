@@ -52,6 +52,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Trade opens on Spot across enabled swap networks. Leverage uses Phoenix on Solana. The funding wallet is static for one EVM address and uses the shared picker for multiple addresses. Free predictions belong to a Maces account. Polymarket shows open positions for the linked trading wallet. Checked the UI at 390 and 1280 with sample accounts. Live signatures and real orders remain untested.
+
 - Paying for a prediction (23 Dec):
   - The Buy ticket's "Pay with" lists the person's own coins (`ptPayWays`). Picking one opens the normal deposit for that amount plus 3%, waits for it to arrive, then returns to the ticket. Two approvals, by design: the price is checked again before buying.
   - Buy with card: Stripe's hosted onramp (`src/onramp/stripe.ts`, `src/routes/card.ts`). Off without `STRIPE_SECRET_KEY`. The coin (SOL, or ETH on Ethereum) goes only to the person's own linked wallet, locked. `/healthz` says `cardPayments`: off, test, on or wrong format.

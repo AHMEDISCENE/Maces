@@ -4750,3 +4750,16 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .p6-acts { width: 1%; } .p6-acts .ex-acts { padding: 0; flex-wrap: nowrap; justify-content: flex-end; }
 .pt-pay .p5-pick { max-width: 150px; }
 .pt-go:disabled { opacity: 1; } .pt-go:disabled b, .pt-go:disabled .pt-ic { opacity: .55; }
+/* Trade reuses the Market controls and account picker. */
+.mk-head > .cp-seg { margin:12px 0 0; }
+.mk-head > .cp-seg .cf-tab { font-size:14px; min-width:0; }
+.trade-venue,.wallet-single { display:inline-flex; align-items:center; gap:5px; color:var(--muted); font-size:13px; }
+.trade-venue { margin:4px 0 12px; }
+.ps-solo .sw-top:has(.sw-wallet) { padding-right:0; }
+.ps-solo .sw-top:has(.sw-wallet) h3 { display:none; }
+.sw-wallet { min-width:0; max-width:100%; }
+.sw-wallet .mc-pick,.wallet-single { min-width:0; max-width:100%; }
+.sw-wallet .mc-pick span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wallet-single { overflow-wrap:anywhere; color:inherit; }
+.mc-menu[aria-label="Choose a wallet"] { max-height: min(46vh,360px); overflow:auto; overflow-wrap:anywhere; }
+.sw-any .sw-chains { flex-wrap:wrap; }
