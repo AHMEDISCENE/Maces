@@ -13,7 +13,8 @@ import { coinChecks } from "../risk/coins.js";
 import { WalletSync } from "../trades/sync.js";
 import { call, ChainError, coinKey, keccakHex, NATIVE, packCalls, units, unpackCalls, type Receipt } from "./chain.js";
 import { Kyber, readResult, ROUTER } from "./kyber.js";
-import { buildEvmMessage, signerOf } from "./siwe.js";
+import { newNonce } from "../auth/siws.js";
+import { buildEvmMessage, plain, signerOf } from "./siwe.js";
 import { EvmSwaps } from "./swaps.js";
 import { EvmWallets } from "./wallets.js";
 
@@ -33,6 +34,9 @@ const swapData = (p: { tokenIn: string; tokenOut: string; receiver: string; amou
   return "0xe21fd0e9" + w(32) + w(ROUTER) + w(ROUTER) + w(0) + w(160) + w(0) + desc;
 };
 
+/** The message grammar from EIP-4361: the sentence may only use URL characters and spaces. */
+const EIP4361 = /^[a-z0-9.:-]+ wants you to sign in with your Ethereum account:\n0x[0-9a-fA-F]{40}\n\n[A-Za-z0-9 :/?#[\]@!$&'()*+,;=\-._~]+\n\nURI: https?:\/\/[^\s]+\nVersion: 1\nChain ID: [0-9]+\nNonce: [a-zA-Z0-9]{8,}\nIssued At: \d{4}-\d\d-\d\dT[\d:.]+Z\nExpiration Time: \d{4}-\d\d-\d\dT[\d:.]+Z$/;
+
 describe("Ethereum-style wallets", () => {
   it("knows which wallet signed, and only accepts a plain signature", () => {
     const m = buildEvmMessage({ domain: "maces.test", origin: "https://maces.test", address: ME, nonce: "abcdefgh1234", issuedAt: new Date("2026-12-23T00:00:00Z") });
@@ -40,6 +44,13 @@ describe("Ethereum-style wallets", () => {
     expect(signerOf(m, sign(key, m))).toBe(ME);
     expect(signerOf(m + " ", sign(key, m))).not.toBe(ME);
     expect(signerOf(m, sign(key, m) + "00")).toBeNull();
+  });
+  it("writes the message exactly as the standard says, or Phantom refuses to show it", () => {
+    for (const who of ["Ada, FuMm…9xQz", "Adébáyọ̀ 🚀, 7abc...9xyz", "Zoë\nURI: https://evil.test"]) {
+      const m = buildEvmMessage({ domain: "maces.test", origin: "https://maces.test", address: ME, nonce: newNonce(), issuedAt: new Date(), statement: `Prove this wallet is yours, for the Maces account ${who}. This is not a transaction, costs no fees and can't move money.` });
+      expect(m).toMatch(EIP4361);
+    }
+    expect(plain("Adébáyọ̀…")).toBe("Adebayo...");
   });
   it("packs many reads into one and keeps a failed one apart", () => {
     const d = packCalls([{ to: USDC, data: call.balanceOf(ME) }]);
@@ -126,6 +137,7 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     held["base:" + USDC] = 200_000_000n; held["base:" + NATIVE] = 10n ** 18n;
     const link = await evmSign(key);
     expect(link.message).toContain("for the Maces account");
+    expect(link.message).toMatch(EIP4361);
     expect(link.r.body.added).toBe(true);
     const me = await hit("GET", "/api/me");
     expect(me.body.wallets.map((x: any) => [x.network, x.canReceive])).toEqual([["solana", true], ["evm", false]]);

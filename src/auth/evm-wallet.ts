@@ -22,7 +22,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
   const nameOf = async (uid: number) => {
     const { rows } = await db.query<{ name: string | null; address: string | null }>("SELECT u.display_name AS name, (SELECT address FROM wallets WHERE user_id = u.id AND network = 'solana' ORDER BY id LIMIT 1) AS address FROM users u WHERE u.id = $1", [uid]);
     const r = rows[0], name = (r?.name ?? "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 40), a = r?.address;
-    return [name, a ? `${a.slice(0, 4)}…${a.slice(-4)}` : ""].filter(Boolean).join(", ") || "your account";
+    return [name, a ? `${a.slice(0, 4)}...${a.slice(-4)}` : ""].filter(Boolean).join(", ") || "your account";
   };
   const off = (reply: FastifyReply) => reply.code(503).send({ error: "Ethereum, Base and BNB Chain wallets are not set up on this server" });
 

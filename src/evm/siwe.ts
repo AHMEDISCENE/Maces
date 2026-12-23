@@ -3,13 +3,19 @@ import { hexToBytes } from "@noble/hashes/utils";
 import { NONCE_TTL_MS } from "../auth/siws.js";
 import { checksum, keccakHex } from "./chain.js";
 
+/**
+ * The standard allows only plain characters in the sentence, and Phantom refuses to show anything else
+ * ("invalid formatting"). Accents are written without them, and what is left over is dropped.
+ */
+export const plain = (s: string) => s.normalize("NFKD").replace(/…/g, "...").replace(/[^A-Za-z0-9 :/?#[\]@!$&'()*+,;=\-._~]/g, "").replace(/ {2,}/g, " ").trim();
+
 /** Sign-In With Ethereum (EIP-4361): the same idea as the Solana sign-in, in the wording these wallets recognise. */
 export function buildEvmMessage(p: { domain: string; origin: string; address: string; nonce: string; issuedAt: Date; statement?: string }): string {
   return [
     `${p.domain} wants you to sign in with your Ethereum account:`,
     checksum(p.address),
     "",
-    p.statement ?? "Prove this wallet is yours to Maces. This is not a transaction, costs no fees and can't move money.",
+    plain(p.statement ?? "Prove this wallet is yours to Maces. This is not a transaction, costs no fees and can't move money."),
     "",
     `URI: ${p.origin}`,
     "Version: 1",
