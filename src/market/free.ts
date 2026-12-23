@@ -140,7 +140,7 @@ export interface FreeOptions {
 
 export class FreeMarket extends CoinGecko {
   private readonly o: Required<Pick<FreeOptions, "fetchImpl" | "now" | "sleep">> & FreeOptions;
-  private readonly lanes: Record<"jup" | "dex" | "llama" | "plus" | "gecko" | "rpc", Lane>;
+  private readonly lanes: Record<"jup" | "dex" | "llama" | "plus" | "gecko" | "rpc" | "list", Lane>;
   private readonly kept = new Map<string, { at: number; value: unknown }>();
   private readonly flying = new Map<string, Promise<unknown>>();
 
@@ -149,7 +149,7 @@ export class FreeMarket extends CoinGecko {
     this.o = { ...opts, fetchImpl: opts.fetchImpl ?? fetch, now: opts.now ?? Date.now, sleep: opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))) };
     const lane = (perMinute: number, wait: number) => new Lane(perMinute, wait, this.o.now, this.o.sleep);
     // Jupiter's limit is shared with swaps, so prices leave room for them.
-    this.lanes = { jup: lane(opts.jupiterKey ? 45 : 24, 4000), dex: lane(240, 3000), llama: lane(120, 4000), plus: lane(25, 5000), gecko: lane(opts.demoKey ? 25 : 6, 8000), rpc: lane(120, 4000) };
+    this.lanes = { jup: lane(opts.jupiterKey ? 45 : 24, 4000), dex: lane(240, 3000), llama: lane(120, 4000), plus: lane(25, 5000), gecko: lane(opts.demoKey ? 25 : 6, 8000), rpc: lane(120, 4000), list: lane(30, 8000) };
   }
 
   override background(): CoinGecko { return this; }
@@ -277,7 +277,8 @@ export class FreeMarket extends CoinGecko {
   }
   coinList(n: EvmChain): Promise<Record<string, { logo: string; decimals: number; symbol: string; name: string }>> {
     return this.keep("coins|" + n, 24 * HOUR, async () => {
-      const r = await this.ask("gecko", `https://tokens.coingecko.com/${LISTS[n]}/all.json`);
+      // A plain file with no tight limit: never held up when GeckoTerminal asks us to slow down.
+      const r = await this.ask("list", `https://tokens.coingecko.com/${LISTS[n]}/all.json`, {}, true);
       const out: Record<string, { logo: string; decimals: number; symbol: string; name: string }> = {};
       for (const t of r?.tokens ?? []) if (t?.chainId === CHAIN_NO[n] && EVM_KEY.test(String(t.address).toLowerCase())) out[String(t.address).toLowerCase()] = { logo: String(t.logoURI ?? "").replace("/thumb/", "/small/"), decimals: num(t.decimals) ?? 18, symbol: String(t.symbol ?? ""), name: String(t.name ?? "") };
       if (!Object.keys(out).length) throw unavailable("list");

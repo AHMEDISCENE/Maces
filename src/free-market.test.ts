@@ -106,6 +106,12 @@ describe("free market data", () => {
     expect(by.get(many[9]!)).toBe(logo(9).replace("thumb", "small"));
   });
 
+  it("still loads the coin list while GeckoTerminal asks us to slow down", async () => {
+    const { m } = market((u) => u.includes("tokens.coingecko.com") ? { tokens: [{ chainId: 56, address: CAKE, symbol: "CAKE" }] } : 429);
+    await m.megafilter({ sort: "h24_volume_usd_desc", networks: "bsc" }).catch(() => {});
+    expect(Object.keys(await m.coinList("bsc"))).toEqual([CAKE]);
+  });
+
   it("leaves worthless pools out of the gainers", async () => {
     const day = (priceChange: number) => ({ stats24h: { priceChange } });
     const { m } = market(() => [jup(BONK, "Real", 1, day(50)), jup(NFT, "Empty", 1, { ...day(90000), liquidity: 12 }), jup(SOL, "Down", 1, day(-5))]);
