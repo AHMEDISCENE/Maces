@@ -42,6 +42,7 @@ Not on the owner's list. Added because Maces handles private chats and wallets.
 - Private keys and secret phrases in messages are hidden before saving (`src/secrets.test.ts`).
 - Adding or removing a wallet, changing where payments land and deleting the account need a recent wallet signature.
 - The server checks every transaction before the wallet sees it.
+- Prediction trading: off by default, the location check runs in the person's own browser and closes when unsure, orders never pass through our server, and the builder key only signs what `maySign` allows (`src/trading.test.ts`).
 - Anything that shows or notifies about a person's trades follows their sharing settings, hidden coins included.
 
 ## Known and accepted

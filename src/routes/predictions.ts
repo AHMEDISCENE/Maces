@@ -8,7 +8,7 @@ import type { SocialService } from "../social/service.js";
 const ID = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER), MARKET = z.string().regex(/^\d{1,12}$/), TOPIC = z.enum(TOPIC_KEYS);
 const PER_MINUTE = 60;
 
-/** Prediction markets: public odds, and a record of what people said. There is no route that bets, and none that deletes a prediction. */
+/** Prediction markets: public odds, and a record of what people said. Nothing here buys anything (see trading.ts), and there is no route that deletes a prediction. */
 export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: Db; predictions: Predictions | null; social: SocialService | null; requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null }) {
   const { db } = ctx, asked = new Map<number, number[]>();
   const route = (work: (uid: number, p: Predictions, req: FastifyRequest, reply: FastifyReply) => Promise<unknown>) => async (req: FastifyRequest, reply: FastifyReply) => {
@@ -63,7 +63,7 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
     const e = await p.poly.event(q.data.id);
     if (!e) return reply.code(404).send({ error: "Polymarket doesn't have that market any more" });
     const ids = e.choices.map((c) => c.id), [splits, said] = await Promise.all([p.splits(uid, q.data.chat ?? null, ids), p.list(uid, { chat: q.data.chat ?? null, markets: ids })]);
-    return { event: { id: e.id, title: e.title, topic: e.topic, volume: e.volumeUsd, ends: e.ends, url: "https://polymarket.com/event/" + e.slug, choices: e.choices.map(({ token: _t, starts: _s, ...c }) => ({ ...c, split: splits[c.id] ?? null })) }, said };
+    return { event: { id: e.id, title: e.title, topic: e.topic, volume: e.volumeUsd, ends: e.ends, url: "https://polymarket.com/event/" + e.slug, choices: e.choices.map(({ token: _t, tokenB, condition: _c, starts: _s, ...c }) => ({ ...c, tradable: !!tokenB, split: splits[c.id] ?? null })) }, said };
   }));
   app.get("/api/predictions/events/:id/history", route(async (_uid, p, req, reply) => {
     const q = z.object({ id: MARKET, market: MARKET, span: z.enum(Object.keys(SPANS) as [Span, ...Span[]]).default("30d") }).safeParse({ ...(req.params as object), ...(req.query as object) });

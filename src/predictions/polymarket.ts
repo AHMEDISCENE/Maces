@@ -2,7 +2,7 @@ import { cleanTokenText } from "../risk/rules.js";
 
 /**
  * Polymarket's public information, free and without a key: markets, odds, history and answers. Only
- * reads. Maces never places a bet, signs anything, or tells Polymarket who is asking.
+ * reads, and never tells Polymarket who is asking. Buying lives apart, in trading.ts.
  */
 export class PolyError extends Error { constructor(message: string, readonly status = 502) { super(message); } }
 
@@ -20,7 +20,7 @@ export interface Choice {
   id: string; slug: string | null; question: string; /** Its name among several choices, like a date or a team. */ name: string | null;
   /** The two sides, normally Yes and No. Odds are always for the first. */
   a: string; b: string; odds: number; change24h: number | null; volumeUsd: number; ends: string | null; starts: string | null;
-  status: Status; /** 1: side a was right. 0: side b. */ result: number | null; token: string; rules: string;
+  status: Status; /** 1: side a was right. 0: side b. */ result: number | null; token: string; /** Side b's token, and the market's own id on the chain. Only needed to trade. */ tokenB?: string; condition?: string; rules: string;
 }
 export interface PolyEvent { id: string; slug: string; title: string; topic: Topic | null; volumeUsd: number; volume24hUsd: number; ends: string | null; created: string | null; /** Only one choice can win. */ exclusive: boolean; /** Matches only: when it starts, and the league. */ kickoff?: string | null; league?: string | null; choices: Choice[] }
 export type Sort = "popular" | "new" | "ending";
@@ -37,14 +37,14 @@ const prose = (v: unknown) => (typeof v === "string" ? v : "").split(/\r?\n/).ma
 const ID = /^\d{1,12}$/, TOKEN = /^\d{1,90}$/, SLUG = /^[a-z0-9-]{1,200}$/;
 
 export function readChoice(m: any): Choice | null {
-  const sides = list(m?.outcomes), prices = list(m?.outcomePrices).map(num), token = list(m?.clobTokenIds)[0] ?? "", odds = prices[0];
+  const sides = list(m?.outcomes), prices = list(m?.outcomePrices).map(num), [token = "", tokenB = ""] = list(m?.clobTokenIds), odds = prices[0];
   if (!ID.test(String(m?.id ?? "")) || sides.length !== 2 || odds == null || odds < 0 || odds > 1 || !TOKEN.test(token)) return null;
   const uma = String(m.umaResolutionStatus ?? ""), over = m.closed === true, sum = odds + (prices[1] ?? 0);
   const final = over && uma !== "disputed" && uma !== "proposed" && Math.abs(sum - 1) < 1e-6;
   const status: Status = final && (odds === 0 || odds === 1) ? "decided" : final && odds === 0.5 && uma === "resolved" ? "split" : uma === "disputed" ? "disputed" : over || uma === "proposed" || m.acceptingOrders === false ? "checking" : "open";
   const change = num(m.oneDayPriceChange);
   return { id: String(m.id), slug: SLUG.test(m.slug ?? "") ? m.slug : null, question: text(m.question, 300), name: text(m.groupItemTitle, 80) || null, a: text(sides[0], 60) || "Yes", b: text(sides[1], 60) || "No", odds, change24h: change, volumeUsd: num(m.volumeNum ?? m.volume) ?? 0,
-    ends: when(m.endDate), starts: when(m.startDate ?? m.createdAt), status, result: status === "decided" ? odds : status === "split" ? 0.5 : null, token, rules: prose(m.description) };
+    ends: when(m.endDate), starts: when(m.startDate ?? m.createdAt), status, result: status === "decided" ? odds : status === "split" ? 0.5 : null, token, ...(TOKEN.test(tokenB) && /^0x[0-9a-f]{64}$/i.test(m.conditionId ?? "") ? { tokenB, condition: m.conditionId } : {}), rules: prose(m.description) };
 }
 export function readEvent(e: any): PolyEvent | null {
   if (!ID.test(String(e?.id ?? "")) || !SLUG.test(e?.slug ?? "")) return null;

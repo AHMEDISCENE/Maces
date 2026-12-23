@@ -8,7 +8,7 @@ import { PolyError, type Choice, type PolyEvent, type Polymarket, type Status, t
 
 /**
  * Predictions on public markets. One counts only when someone taps Predict: a message can bring up a
- * market, never a prediction. They can't be edited or deleted, and Maces can't place a bet.
+ * market, never a prediction. They can't be edited or deleted. Buying is a separate thing, in trading.ts.
  */
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 /** Decided predictions needed before someone is ranked. */

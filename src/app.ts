@@ -4,6 +4,7 @@ import { httpLogging } from "./lib/service-log.js";
 import { pushKey, pushNow } from "./lib/push.js";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { buildSync } from "esbuild";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,8 @@ import type { PerpCalls } from "./perps/calls.js";
 import { registerHyperliquidRoutes } from "./routes/hyperliquid.js";
 import { registerPredictionRoutes } from "./routes/predictions.js";
 import type { Predictions } from "./predictions/service.js";
+import type { PolyTrading } from "./predictions/trading.js";
+import { registerTradingRoutes } from "./routes/trading.js";
 import { registerPerpsRoutes } from "./routes/perps.js";
 import { registerPhoenixRoutes } from "./routes/phoenix.js";
 import { Phoenix } from "./perps/phoenix.js";
@@ -72,6 +75,7 @@ export interface AppDeps {
   hyper?: PerpCalls | null;
   /** Prediction markets. Null: off on this server. */
   predictions?: Predictions | null;
+  polyTrading?: PolyTrading | null;
   /** Leveraged trading on Phoenix (115 markets). Omitted: built from config (PERPS=off turns it off). */
   phoenix?: Phoenix | null;
   /** GIF search; tests pass a fake. Default: Giphy when GIPHY_API_KEY is set. */
@@ -84,7 +88,7 @@ export interface AppDeps {
   evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, predictions = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, polyTrading = null, predictions = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -169,10 +173,18 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
   }).outputFiles[0]!.text : null;
   const wcv = wcBundle ? createHash("sha256").update(wcBundle).digest("hex").slice(0, 12) : "";
+  // Polymarket's own library, for people who trade predictions. Large, so it is separate, only built when trading is on, and sent compressed.
+  const pmBundle = polyTrading ? buildSync({
+    entryPoints: [join(webDir, "polymarket.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false,
+    define: { "process.env.NODE_ENV": '"production"' },
+  }).outputFiles[0]!.text : null;
+  const pmv = pmBundle ? createHash("sha256").update(pmBundle).digest("hex").slice(0, 12) : "", pmZip = pmBundle ? gzipSync(pmBundle) : null;
+  const connect = (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
+    + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "");
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
-  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv).digest("hex").slice(0, 12), css: stamp("app.css") };
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply
@@ -181,7 +193,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff")
         .header("cache-control", (req.query as { v?: string } | undefined)?.v ? "public, max-age=31536000, immutable" : "no-cache")
-        .header("content-security-policy", csp.replace("%WC%", wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : ""))
+        .header("content-security-policy", csp.replace("%WC%", connect))
         .send(file.endsWith(".html") ? body.replaceAll("%CREDIT%", credit()) : body);
   };
   const html = "text/html; charset=utf-8";
@@ -200,6 +212,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/assets/walletconnect.js", (req, reply) => wcBundle ? reply
     .header("cache-control", (req.query as { v?: string }).v === wcv ? "public, max-age=31536000, immutable" : "no-cache")
     .header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8").send(wcBundle) : reply.code(404).send());
+  app.get("/assets/polymarket.js", (req, reply) => {
+    if (!pmBundle) return reply.code(404).send();
+    reply.header("cache-control", (req.query as { v?: string }).v === pmv ? "public, max-age=31536000, immutable" : "no-cache").header("vary", "accept-encoding").header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8");
+    return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding", "gzip").send(pmZip) : reply.send(pmBundle);
+  });
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
   app.get("/assets/emoji.json", page("emoji.json", "application/json; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
@@ -394,7 +411,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
-      predictions: !!predictions, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
+      predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -663,6 +680,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });
+  await registerTradingRoutes(app, { db, predictions, trading: polyTrading, transfers: payApi, requireUser, judge: (req) => judgeId(req) != null });
   await registerEvmRoutes(app, { db, sync, wallets: evm?.wallets ?? null, swaps: evm?.swaps ?? null, requireUser });
   if (market && config.NODE_ENV !== "test") market.mintRpc = rpc;
   if (market && jup) market.jupiter = jup;

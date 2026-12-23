@@ -4702,3 +4702,36 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
     }
   }
 }
+
+/* Buying predictions on Polymarket. Locked prices are greyed, with a lock, until trading is switched on. */
+.pt-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn.pt-b { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; min-height: 44px; padding: 0 14px; text-align: left; }
+.pt-b span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pt-b b { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 16px; font-variant-numeric: tabular-nums; }
+.btn.pt-b.small { display: inline-flex; min-height: 34px; padding: 0 10px; } .pt-b.small b { font-size: 13px; }
+.btn.pt-b.locked, .btn.pt-b.locked:hover { background: var(--panel); border-color: var(--border); color: var(--muted); }
+.pt-foot { margin-top: 12px; } .pt-free { display: block; width: 100%; min-height: 44px; margin-top: 2px; text-align: center; }
+.pt-row { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.pt-qn { display: block; width: 100%; margin: 0 0 9px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pt-qn b { display: block; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; } .pt-qn small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; }
+.btn.pt-see { width: 100%; }
+.pt-bal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--mr-card, 14px); background: var(--card); }
+.pt-bal > span { flex: 1 1 120px; min-width: 0; } .pt-bal small { display: block; color: var(--muted); font-size: 13px; } .pt-bal b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; } .pt-bal b.pt-t { font-size: 15px; }
+.pt-amt { display: flex; align-items: baseline; justify-content: center; padding: 16px 0 4px; font-weight: 700; font-size: 46px; cursor: text; }
+.pt-amt i { margin-right: 3px; font-style: normal; font-size: 27px; color: var(--muted); }
+.pt-amt input { box-sizing: content-box; max-width: 78%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.pt-amt input:focus { outline: none; } .pt-amt:focus-within { box-shadow: inset 0 -2px 0 var(--border); }
+.pt-q { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; } .pt-q .btn { min-height: 44px; padding: 0; text-align: center; justify-content: center; font-variant-numeric: tabular-nums; } .pt-q .on { background: var(--panel); border-color: var(--ink); }
+.pt-lim { margin: 10px 0 0; text-align: center; } .pt-lim:empty { display: none; }
+.pt-ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--panel); color: var(--ink); }
+.pt-risk { margin: 0 0 12px; padding: 0 0 0 18px; font-size: 13.5px; line-height: 1.5; } .pt-risk li + li { margin-top: 7px; }
+.pt-ok { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--mr-card, 14px); font-size: 14px; line-height: 1.45; cursor: pointer; } .pt-ok input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; flex: none; width: 20px; height: 20px; margin: 1px 0 0; border-radius: 0; background: none; box-shadow: none; accent-color: var(--navy); } .pt-ok input::before, .pt-ok input::after { content: none !important; }
+.pt-go > svg:last-child { flex: none; color: var(--muted); transform: rotate(-90deg); }
+.pt-shut { display: flex; align-items: flex-start; gap: 12px; } .pt-shut svg { flex: none; color: var(--muted); }
+.pt-addr { display: block; margin: 4px 0 12px; padding: 14px; border: 1px solid var(--border); border-radius: var(--mr-card, 14px); background: var(--panel); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: all; }
+.pt-warn { display: flex; gap: 8px; margin: 0 0 12px; font-size: 13px; line-height: 1.45; color: var(--danger-text, #a32d28); } .pt-warn svg { flex: none; margin-top: 1px; }
+.so-row:disabled { opacity: .5; cursor: default; }
+.so-row > .mk-icon { flex: none; }
+/* On the full-screen table the ticket sits on the right, so the list stays readable beside it. */
+@media (min-width: 1100px) { .xc-layer.full:has(> .pt-ticket) { place-items: start end; padding: 96px 20px 20px; } .xc-layer.full > .card.xcard.pt-ticket { width: 410px; } .xc-layer.full:has(> .pt-ticket) .xc-scrim { background: rgba(12, 24, 38, .12); } }
+@media (max-width: 360px) { .pt-bal > span:has(+ .btn + .btn) { flex-basis: 100%; } .pt-bal > .btn + .btn, .pt-bal > .btn:has(+ .btn) { flex: 1; justify-content: center; text-align: center; } }

@@ -2,7 +2,7 @@ import { UniversalProvider } from "@walletconnect/universal-provider";
 import QRCode from "qrcode";
 
 // Loaded only when someone picks Zerion on a phone, or WalletConnect.
-const CHAINS = [1, 8453, 56];
+const CHAINS = [1, 8453, 56, 137]; // 137, Polygon, is only for prediction trades
 let provider = null, starting = null;
 const setup = (projectId) => (starting ??= UniversalProvider.init({
   projectId, telemetryEnabled: false,
@@ -17,7 +17,7 @@ export async function connect(projectId, onUri) {
   if (p.session) await p.disconnect().catch(() => {});
   p.removeAllListeners?.("display_uri");
   p.on("display_uri", onUri);
-  await p.connect({ optionalNamespaces: { eip155: { chains: CHAINS.map((c) => "eip155:" + c), methods: ["personal_sign", "eth_sendTransaction"], events: ["accountsChanged", "chainChanged"], rpcMap: {} } } });
+  await p.connect({ optionalNamespaces: { eip155: { chains: CHAINS.map((c) => "eip155:" + c), methods: ["personal_sign", "eth_sendTransaction", "eth_signTypedData_v4"], events: ["accountsChanged", "chainChanged"], rpcMap: {} } } });
   if (!p.session) throw new Error("The wallet didn't connect. Try again.");
   return wrap();
 }

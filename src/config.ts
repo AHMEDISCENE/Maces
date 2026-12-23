@@ -2,6 +2,8 @@ import "dotenv/config";
 import { z } from "zod";
 
 // All configuration comes from environment variables. Secrets are never hard-coded.
+/** Values pasted into a dashboard often bring spaces or quotes along. */
+const tidy = (v: string) => v.replace(/["'\s]/g, "");
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   /** Optional. Paid CoinGecko key, a spare for when a free source fails. Nothing depends on it. */
@@ -38,6 +40,15 @@ const schema = z.object({
   PERPS: z.enum(["on", "off"]).default("on"),
   /** "off" turns prediction markets off: no Polymarket, no cards, no records shown. */
   PREDICTIONS: z.enum(["on", "off"]).default("on"),
+  /**
+   * Optional. Polymarket's free builder key (polymarket.com, Settings, Builder). All three turn real trades
+   * on for people who switch them on; without them predictions stay free and nothing can be bought.
+   */
+  POLYMARKET_BUILDER_KEY: z.string().default("").transform(tidy),
+  POLYMARKET_BUILDER_SECRET: z.string().default("").transform(tidy),
+  POLYMARKET_BUILDER_PASSPHRASE: z.string().default("").transform(tidy),
+  /** Optional. The public builder code, so Polymarket counts trades made here. Adds no fee. */
+  POLYMARKET_BUILDER_CODE: z.string().default("").transform((v) => (/^0x[0-9a-fA-F]{64}$/.test(tidy(v)) ? tidy(v) : "")),
   /** Optional. Overrides the Jupiter Perps API address if Jupiter moves it. */
   PERPS_API_URL: z.string().default(""),
   /** Solana RPC for sending payments. Empty: Helius when HELIUS_API_KEY is set, else the public endpoint. */

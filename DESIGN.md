@@ -278,4 +278,6 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - Odds are a navy bar on a neutral track, never green and red: Yes and No are answers, not good and bad. Green and red are only for odds that moved your way or not, and for Right and Wrong.
 - Big figure first (64%), then what it is a chance of. Both sides always add up to 100.
 - "Odds moved their way" and "Right" are never merged into one number.
+- Buying: prices in cents on the two sides (Yes 64¢, No 36¢), navy or plain, never green and red. While trading is off they are greyed with a small lock, stay readable, and tapping one says how to turn it on.
+- A buy always shows what you get if you win, the most you can lose, the fee, and the price it stops at.
 - Polymarket's logo appears once per card or list, small, next to its name.

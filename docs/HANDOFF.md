@@ -54,7 +54,13 @@ Use a dedicated throwaway database, separate from development and production.
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
 - Phase 6, prediction markets (migration 052). Server: `src/predictions/` (`polymarket.ts` is the free public API client, `match.ts` finds the market a message is about, `service.ts` keeps predictions, scores and alerts), routes in `src/routes/predictions.ts`, tests in `src/predictions.test.ts`. App: the "Prediction markets" block in `src/web/app.js` (`predCard`, `drawPredList`, `loadPredTable`, `openPred`, `openPredict`, `openPrediction`, `drawPredBoard`, `openPredSettings`). `PREDICTIONS=off` turns it off.
   - The owner's three rules: a prediction counts only when someone taps Predict; predictions have their own tab in Top callers, ranked against the odds; a prediction can't be deleted (there is no delete route), and a changed mind adds a second one.
-  - Read only. Nothing can bet on Polymarket, and that must not be added without the owner's approval and a check of the rules in each country.
+  - Real trades on Polymarket (migration 053) were approved by the owner on 23 Dec 2026. Server: `src/predictions/trading.ts` and `src/routes/trading.ts`. Browser: `src/web/polymarket.js` (Polymarket's own library, its own bundle, loaded only when needed) and the `openPt…` functions in `src/web/app.js`. Tests: `src/trading.test.ts`. On only when `POLYMARKET_BUILDER_KEY`, `_SECRET` and `_PASSPHRASE` are set; `POLYMARKET_BUILDER_CODE` is optional.
+    - Off for each person until they turn it on in Settings, Predictions. Their own browser asks Polymarket where they are, at switch-on and again before every buy. No answer means no trading. Countries Polymarket closes, and the ones it closes only on its site, stay closed.
+    - Never send orders, or the location check, through Maces' server: that would hide where people really are. Orders go from the browser to Polymarket.
+    - Maces' server only signs requests to Polymarket's relayer that `maySign` allows. Widen that list with care: it is what stops the key being used for anything else.
+    - People in a closed country, or who switch trading off, can still sell, collect and take money out. Keep it that way.
+    - Change `NOTICE` in `trading.ts` when the risks people accept change: everyone is asked again.
+    - Not tested with real money yet: sign-in with a real wallet, a buy, a sell, collecting, adding and taking out money.
   - Matching runs in Maces. Messages never go to Polymarket, only typed searches do. The matcher prefers silence to a wrong suggestion: try real sentences on live data after any change to `match.ts`.
   - The score is right answers minus the sum of the odds, from 5 decided predictions. Odds movement is shown apart and never counts. A 50/50 result counts as nothing.
   - Sharing other people's predictions only goes back to the chat they were made in (`only` in `sharePost`).
