@@ -12,10 +12,12 @@ import { JupiterError } from "../swap/jupiter.js";
 const REF = z.string().regex(/^[se]\d{1,18}$/), ID = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const money = (min: number, max: number) => z.number().min(min).max(max).refine((v) => Number.isInteger(Math.round(v * 1e6) / 1e4), "two decimals");
 export const COPY_BODY = z.object({
-  ref: REF, mode: z.enum(["practice", "review"]), what: z.enum(["buys", "calls", "both"]), amountUsd: money(1, 10_000), dailyUsd: money(1, 100_000), maxOpen: z.number().int().min(1).max(20), copySells: z.boolean(),
+  mode: z.enum(["practice", "review"]), what: z.enum(["buys", "calls", "both"]), amountUsd: money(1, 10_000), dailyUsd: money(1, 100_000), maxOpen: z.number().int().min(1).max(20), copySells: z.boolean(),
   networks: z.array(z.enum(NETWORKS)).min(1).max(4).transform((a) => [...new Set(a)]), skipRisky: z.boolean(), skipUnproven: z.boolean(), skipHeld: z.boolean(),
   minPoolUsd: z.number().min(0).max(1e9), maxMovePct: z.number().min(0.5).max(50), slippageBps: z.number().int().min(10).max(1000), staleMin: z.number().int().min(1).max(60),
-}).strict().refine((b) => b.dailyUsd >= b.amountUsd, { message: "Most in one day must be at least one trade" });
+}).strict();
+const fits = [(b: { dailyUsd: number; amountUsd: number }) => b.dailyUsd >= b.amountUsd, { message: "Most in one day must be at least one trade" }] as const;
+const START = COPY_BODY.extend({ ref: REF }).strict().refine(...fits), CHANGE = COPY_BODY.refine(...fits);
 const PER_MINUTE = 30;
 
 /** Copying a caller: their profile, your limits, offers to review and what came of them. */
@@ -52,7 +54,7 @@ export async function registerCopyRoutes(app: FastifyInstance, ctx: { db: Db; co
   });
   app.put("/api/conversations/:id/copy", async (req, reply) => {
     const b = begin(req, reply); if (!b) return;
-    const s = COPY_BODY.safeParse(req.body);
+    const s = START.safeParse(req.body);
     if (!s.success) return reply.code(400).send({ error: s.error.issues.find((i) => i.message.startsWith("Most"))?.message ?? "Check the amounts and limits" });
     if (!(await follows(b.uid, b.id))) return reply.code(404).send({ error: "Chat not found" });
     const { ref, ...settings } = s.data, who = await social.callerOf(b.id, ref);
@@ -76,7 +78,11 @@ export async function registerCopyRoutes(app: FastifyInstance, ctx: { db: Db; co
   app.put("/api/copy/rules/:id", async (req, reply) => {
     const c = begin(req, reply); if (!c) return;
     const b = z.object({ active: z.boolean() }).strict().safeParse(req.body);
-    if (!b.success) return reply.code(400).send({ error: "Check the settings" });
+    if (!b.success) {
+      const s = CHANGE.safeParse(req.body);
+      if (!s.success) return reply.code(400).send({ error: s.error.issues.find((i) => i.message.startsWith("Most"))?.message ?? "Check the amounts and limits" });
+      try { return (await copy.change(c.uid, c.id, s.data)) ? { ok: true } : reply.code(404).send({ error: "Not found" }); } catch (e) { return refuse(reply, e); }
+    }
     return (await copy.setActive(c.uid, c.id, b.data.active)) ? { active: b.data.active } : reply.code(404).send({ error: "Not found" });
   });
   app.delete("/api/copy/rules/:id", async (req, reply) => {

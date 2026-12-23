@@ -89,18 +89,27 @@ export class CopyService {
     if (s.what !== "calls" && !(await this.d.social.canSeeTrades(uid, who.userId, chat))) throw new CopyError("They don't share trades with you in this chat, so only their calls can be copied", 403);
     const had = await this.ruleFor(uid, chat, who);
     const v = [s.mode, s.what, s.amountUsd, s.dailyUsd, s.maxOpen, s.copySells, s.networks, s.skipRisky, s.skipUnproven, s.skipHeld, s.minPoolUsd, s.maxMovePct, s.slippageBps, s.staleMin];
-    if (had) {
-      await this.db.query(`UPDATE copy_rules SET active = true, mode = $3, what = $4, amount_usd = $5, daily_usd = $6, max_open = $7, copy_sells = $8, networks = $9, skip_risky = $10, skip_unproven = $11, skip_held = $12,
-        min_pool_usd = $13, max_move_pct = $14, slippage_bps = $15, stale_min = $16 WHERE id = $1 AND user_id = $2`, [had.id, uid, ...v]);
-      // An offer made under the old settings isn't what was just agreed to.
-      await this.cancel(uid, had.id, "Your settings changed");
-    } else {
-      const { rows } = await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM copy_rules WHERE user_id = $1", [uid]);
-      if (rows[0]!.n >= MAX_RULES) throw new CopyError(`You can copy up to ${MAX_RULES} callers`);
-      await this.db.query(`INSERT INTO copy_rules (user_id, conversation_id, caller_user, caller_pn, caller_lid, caller_name, mode, what, amount_usd, daily_usd, max_open, copy_sells, networks, skip_risky, skip_unproven, skip_held, min_pool_usd, max_move_pct, slippage_bps, stale_min)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`, [uid, chat, who.userId, who.pn, who.lid, cleanTokenText(name, 64), ...v]);
-    }
+    if (had) { await this.write(uid, had.id, s, true); return (await this.ruleFor(uid, chat, who))!; }
+    const { rows } = await this.db.query<{ n: number }>("SELECT count(*)::int AS n FROM copy_rules WHERE user_id = $1", [uid]);
+    if (rows[0]!.n >= MAX_RULES) throw new CopyError(`You can copy up to ${MAX_RULES} callers`);
+    await this.db.query(`INSERT INTO copy_rules (user_id, conversation_id, caller_user, caller_pn, caller_lid, caller_name, mode, what, amount_usd, daily_usd, max_open, copy_sells, networks, skip_risky, skip_unproven, skip_held, min_pool_usd, max_move_pct, slippage_bps, stale_min)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`, [uid, chat, who.userId, who.pn, who.lid, cleanTokenText(name, 64), ...v]);
     return (await this.ruleFor(uid, chat, who))!;
+  }
+  private async write(uid: number, id: number, s: CopySettings, on: boolean) {
+    await this.db.query(`UPDATE copy_rules SET active = active OR $3, mode = $4, what = $5, amount_usd = $6, daily_usd = $7, max_open = $8, copy_sells = $9, networks = $10, skip_risky = $11, skip_unproven = $12, skip_held = $13,
+      min_pool_usd = $14, max_move_pct = $15, slippage_bps = $16, stale_min = $17 WHERE id = $1 AND user_id = $2`,
+      [id, uid, on, s.mode, s.what, s.amountUsd, s.dailyUsd, s.maxOpen, s.copySells, s.networks, s.skipRisky, s.skipUnproven, s.skipHeld, s.minPoolUsd, s.maxMovePct, s.slippageBps, s.staleMin]);
+    // An offer made under the old settings isn't what was just agreed to.
+    await this.cancel(uid, id, "Your settings changed");
+  }
+  /** New settings for someone already copied. Copying buys may stay chosen while sharing is off, but can't be chosen then. */
+  async change(uid: number, id: number, s: CopySettings): Promise<boolean> {
+    const r = (await this.db.query<Rule>(`SELECT ${RULE} FROM copy_rules r WHERE r.id = $1 AND r.user_id = $2`, [id, uid])).rows[0];
+    if (!r) return false;
+    if (s.what !== "calls" && s.what !== r.what && !(await this.d.social.canSeeTrades(uid, r.userId ?? (await this.userOf(r)), r.chat))) throw new CopyError("They don't share trades with you in this chat, so only their calls can be copied", 403);
+    await this.write(uid, id, s, false);
+    return true;
   }
   /** Stops new offers at once, and takes back the ones still waiting. */
   private cancel(uid: number, ruleId: number | null, reason: string) {

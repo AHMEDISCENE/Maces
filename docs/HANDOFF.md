@@ -52,6 +52,14 @@ Use a dedicated throwaway database, separate from development and production.
 ## Recent work
 
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
+- Phase 4, copy a caller (migration 050). Server: `src/copy/service.ts`, routes in `src/routes/copy.ts`, tests in `src/copy.test.ts`. App: the "Copy a caller" block in `src/web/app.js` (`openCaller`, `openCopySettings`, `openCopyLimits`, `openOffer`, `openSale`, `openCopying`). Links `/?copy=<id>` and `/?sale=<id>` open an offer or a sale.
+  - Only Practice and Review & sign exist. Automatic copying is a later phase the owner must approve first. Maces never signs and never holds a key.
+  - Every limit is checked in `judge` when an offer is made, when it is opened and again when it is signed. Limits are claimed under a lock per person, so two signatures at once can't pass them.
+  - A swap made for a copy is held in `src/swap/orders.ts` with a tag, and can't be sent through the plain swap route.
+  - Sales only cover what was copied. Coins the person bought themselves are shown and never touched.
+  - Unknown outcomes are marked `unread` and never offered again, so nothing is bought twice.
+  - Callers see only how many people copy them. Never return names.
+  - Not tested with real money: the owner has no funds for it yet.
 - Phase 3, social intelligence (migration 049). Server: `src/social/service.ts`, routes in `src/routes/social.ts`, tests in `src/social.test.ts`. App: `openBoardBig` (bell and caller rules), `awayCard`, `openRecap`, and the "Your chats" tab in Explore.
   - `SocialService.onCall` and `onTrade` send every call and trade notification, one per person, with hourly limits. Trade alerts obey the trader's sharing rules and never show amounts.
   - Callers are named to the browser only by `ref` (a call id). Never send `who` from `scoreboard()`; it can hold a phone id.

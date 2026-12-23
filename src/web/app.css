@@ -4384,3 +4384,47 @@ button.so-row { cursor: pointer; }
 .so-sw b button { vertical-align: middle; }
 @media (max-width: 380px) { .xb-head { gap: 8px; } .xb-head .board-who :is(b, .small) { white-space: normal; overflow: visible; overflow-wrap: anywhere; } }
 @media (min-width: 761px) { .tm-chats .tm-tok-t .muted { max-width: 260px; } }
+
+/* ---- Copy a caller ---- */
+.cp-name { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The whole row, up to the bell, opens the caller's record. */
+.board-row, .xb-head { position: relative; }
+.cp-name::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.cp-name:focus-visible { outline: none; } .cp-name:focus-visible::after { outline: 2px solid var(--navy); outline-offset: 2px; }
+.xb-head .so-bell { position: relative; z-index: 1; }
+.xc-copy .xc-body { display: block; }
+.xc-copy .so-card .so-row { min-height: 52px; }
+.xc-copy .so-t b { font-size: 14px; }
+.xc-copy .so-t b .ch-logo, .xc-copy .so-t small svg { vertical-align: -2px; }
+.xc-copy .so-t small { line-height: 1.4; }
+.cp-st { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 8px; margin: 4px 0 8px; }
+.cp-st b { font-size: 22px; }
+.cp-note { margin: 4px 0 12px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.cp-note:empty { display: none; }
+.cp-l { margin: 14px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.cp-seg.cp-seg { display: flex; margin: 4px 0 10px; }
+.cp-seg .cf-tab { flex: 1; justify-content: center; text-align: center; min-height: 40px; padding: 0 6px; }
+.cp-seg .cf-tab:disabled { opacity: .45; cursor: not-allowed; }
+.cp-in.cp-in { width: 98px; min-height: 44px; flex: none; margin: 0; text-align: right; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cp-in[aria-invalid] { border-color: var(--danger-text, #a32d28); }
+.cp-w.cp-w { width: auto; max-width: 180px; min-height: 44px; margin: 0; }
+.cp-go { flex: none; transform: rotate(-90deg); color: var(--muted); }
+.cp-chains { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.cp-chain { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.cp-chain.on { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); color: var(--ink); }
+.cp-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 12px; font-variant-numeric: tabular-nums; }
+.cp-tags .so-tag { padding: 5px 10px; }
+.cp-stop { display: flex; gap: 8px; margin: 0 0 12px; padding: 11px 13px; border-radius: 12px; background: var(--caution-bg); color: var(--caution-text); font-size: 13.5px; line-height: 1.4; }
+.cp-stop svg { flex: none; margin-top: 1px; }
+.cp-ok { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 16px; }
+.cp-use { padding: 0 0 10px; } .cp-use small, p.cp-use { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+p.cp-use { margin: 0; }
+.cp-bar { height: 6px; margin-top: 4px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+.cp-bar i { display: block; height: 100%; border-radius: 9px; background: var(--navy); }
+.cp-acts { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid var(--divider, var(--border)); }
+.cp-acts .link { min-height: 44px; }
+.xc-copy .link[hidden], .cp-open[hidden] { display: none; }
+.so-open:has(+ .cp-open:not([hidden])) { margin-right: 18px; }
+.rk-p { white-space: pre-line; }
+[data-theme="night"] .xc-copy .mk-link { color: var(--ink); text-decoration: underline; }

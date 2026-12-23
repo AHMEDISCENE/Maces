@@ -93,6 +93,15 @@ const url = process.env.TEST_DATABASE_URL;
   });
   afterAll(async () => { await app?.close(); await db?.end(); });
 
+  it("changes someone's settings from the list, only for the person who set them", async () => {
+    expect((await set()).statusCode).toBe(200);
+    const r = (await page()).rules[0], send = { ...COPY_DEFAULTS, amountUsd: 7, dailyUsd: 20 };
+    expect((await req("Kunle", "PUT", `/api/copy/rules/${r.id}`, send)).statusCode).toBe(404);
+    expect((await req("Tobi", "PUT", `/api/copy/rules/${r.id}`, { ...send, dailyUsd: 2 })).statusCode).toBe(400);
+    await req("Tobi", "PUT", `/api/copy/rules/${r.id}`, { active: false });
+    expect((await req("Tobi", "PUT", `/api/copy/rules/${r.id}`, send)).statusCode).toBe(200);
+    expect((await page()).rules[0]).toMatchObject({ amountUsd: 7, dailyUsd: 20, active: false });
+  });
   it("saves settings only for a real caller, inside sane limits, and never for trades that aren't shared", async () => {
     expect((await set()).json()).toMatchObject({ mode: "practice", what: "buys", active: true });
     expect((await set({ amountUsd: 7 })).statusCode).toBe(200); // the same rule again, not a second one

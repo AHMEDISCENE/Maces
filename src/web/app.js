@@ -796,7 +796,7 @@ function notifySection(sec, row) {
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "Every new call in chats you follow."], ["callers", "Callers you follow", "Set up with the bell in Top callers."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "Every new call in chats you follow."], ["callers", "Callers you follow", "Set up with the bell in Top callers."], ["copies", "Copying", "A trade to review, or a sale to decide on."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
@@ -840,9 +840,17 @@ function notifAction(qs) {
   if (qs.get("reply")) { if (phone.matches) setMView("chat"); $("composer")?.querySelector("textarea, input, [contenteditable]")?.focus(); }
   const buy = qs.get("buy"); if (buy && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(buy)) openTokenSheet(buy, "buy");
 }
+// "?copy=12" is an offer to review, "?sale=12" a question about selling.
+function openCopyLink(qs) {
+  const id = (k) => { const v = qs.get(k); return v && /^\d{1,15}$/.test(v) ? Number(v) : null; }, buy = id("copy"), sale = id("sale");
+  if (buy == null && sale == null) return false;
+  if (buy != null) openOffer(buy); else openSale(sale);
+  return true;
+}
 // Tapping a notification while Maces is open: jump to that chat.
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if (e.data?.type !== "open") return;
+  if (openCopyLink(new URL(e.data.url, location.origin).searchParams)) return;
   const id = Number(new URL(e.data.url, location.origin).searchParams.get("chat"));
   if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); setTimeout(() => notifAction(new URL(e.data.url, location.origin).searchParams), 400); }
 });
@@ -1106,6 +1114,7 @@ function showWorkspace() {
     document.body.dataset.ov = resumeChat ? "chat" : "all";
     setMe(!resumeChat);
   }
+  if (qs.has("copy") || qs.has("sale")) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openCopyLink(qs), 500); }
   const coin = /^(ethereum|base|bsc):(0x[0-9a-f]{40})$/i.exec(qs.get("coin") || "");
   if (coin) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openMarket(null, coin[2].toLowerCase(), "swap", { network: coin[1].toLowerCase() }), 400); }
   const widget = qs.get("widget");
@@ -1178,7 +1187,7 @@ async function slowPoll() {
   if(mc.on&&ovAll())loadNetworkCalls(null);
   loadSol();
   if (S.convoId) { loadConvo(); loadActivity(); loadCalls(); loadPriceAlerts(); }
-  loadPerps();
+  loadPerps(); void loadCopy();
   S.wa = await api("GET", "/api/whatsapp/status").catch(() => S.wa); await loadTg(); renderWaWarn();
   await refreshList();
 }
@@ -4154,7 +4163,7 @@ function openBoardBig() {
       const pc = (v) => `${Number(v) > 0 ? "+" : ""}${v}%`;
       list.append(el("li", { class: "xb-row" + (c.isYou ? " you" : "") },
         el("div", { class: "xb-head" }, el("span", { class: "board-n", text: String(i + 1) }), avatar(c.name || "Member", "sm", false, c.pic),
-          el("span", { class: "board-who" }, el("b", { text: c.isYou ? `${c.name || "You"} (you)` : c.name || "A member" }),
+          el("span", { class: "board-who" }, cpName(c, convo),
             el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.wins} won · ${losses} lost` })),
           el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : "") }, pc(c.avgPct), el("small", { text: "avg" })),
           c.isYou || !c.ref ? "" : el("button", { type: "button", class: "so-bell" + (c.follow ? " on" : ""), "data-ref": c.ref, "aria-expanded": String(open === c.ref), "aria-label": c.follow ? `Alerts for ${c.name || "this caller"}` : `Follow ${c.name || "this caller"}`, title: c.follow ? "Alerts" : "Follow", onclick: (ev) => bell(c, ev.currentTarget) }, icon("bell", 17))),
@@ -4174,6 +4183,233 @@ function openBoardBig() {
   drawTabs(); drawList(); drawRules(); pushHint();
   body.append(bar, rulesCard);
   body.append(out);
+}
+// ---- Copy a caller ----
+const cpName = (c, convo) => { const t = c.isYou ? `${c.name || "You"} (you)` : c.name || "A member"; return c.ref ? el("button", { type: "button", class: "cp-name", "aria-label": `${t}, see their record`, onclick: () => openCaller(c, convo) }, t) : el("b", { text: t }); };
+// Maces only prepares: practice uses no money, and a real copy waits for your own signature. The
+// server checks every limit when an offer is made, when you open it, and again when you sign.
+S.copy = null; let copyAt = 0, copySeen = null;
+const COPY_START = { mode: "practice", what: "buys", amountUsd: 5, dailyUsd: 25, maxOpen: 3, copySells: true, networks: ["solana", "base"], skipRisky: true, skipUnproven: true, skipHeld: true, minPoolUsd: 50000, maxMovePct: 5, slippageBps: 100, staleMin: 10 };
+const COPY_INFO = "Practice uses no money: Maces takes a real price quote each time and keeps score. Review & sign prepares the same trade for you, and nothing happens until you sign it in your own wallet.\nMaces never holds your keys and never signs for you. You usually pay a little more than the caller did, because you buy after them.";
+const cpUsd = (v) => (v == null ? "No price" : `${v > 0.004 ? "+" : v < -0.004 ? "−" : ""}${usd(Math.abs(v))}`), signedPct = (v, d = 1) => (v == null ? "No price" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%`);
+const cpVal = (v, cls = "") => (v?.nodeType ? v : el("span", { class: "so-n" + cls, text: v }));
+const cpRow = (t, d, v, cls, lead) => el("div", { class: "so-row" }, lead || "", el("span", { class: "so-t" }, el("b", {}, ...[].concat(t)), d ? el("small", {}, ...[].concat(d)) : ""), v == null ? "" : cpVal(v, cls));
+const cpBox = (...k) => el("div", { class: "so-card so-list" }, ...k), cpNote = (t) => el("p", { class: "cp-note", text: t }), cpFoot = (...b) => el("div", { class: "so-foot" }, ...b);
+const cpBtn = (t, fn, main) => el("button", { type: "button", class: "btn" + (main ? " primary" : ""), onclick: (ev) => fn(ev.currentTarget) }, t);
+const cpTag = (t, i) => el("span", { class: "so-tag" }, i ? icon(i, 13) : "", el("span", { text: t }));
+const cpCard = (title, sub, info) => bigCard("xc-social xc-copy", title, sub || " ", () => {}, info ? infoDot(title, info) : undefined);
+const cpHead = (body, title, sub) => { const top = body.parentElement; top.setAttribute("aria-label", title); top.querySelector("h2").textContent = title; top.querySelector(".xc-top p").textContent = sub; };
+const coinAmt = (v, sym) => `${fmtNum(Number(v))} ${sym || ""}`.trim();
+const coinWord = (x) => `${x.symbol || "a coin"}${evmNet(x) ? " on " + networks[x.network] : ""}`;
+const soldWord = (x) => (x.why === "call" ? "called a sell on " : `sold ${!x.exact ? "" : x.share >= .95 ? "all of " : x.share > .45 && x.share < .55 ? "half of " : Math.max(1, Math.round(x.share * 100)) + "% of "}`);
+function cpSeg(label, options, value, pickOne) {
+  const box = el("div", { class: "cf-tabs set-app-tabs cp-seg", role: "radiogroup", "aria-label": label });
+  const draw = () => box.replaceChildren(...options.map(([v, t, off]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (v === value ? " on" : ""), "aria-checked": String(v === value), disabled: !!off, onclick: () => { value = v; draw(); pickOne(v); box.querySelector(".on")?.focus({ preventScroll: true }); } }, t)));
+  draw(); return box;
+}
+function cpSwitch(t, d, on, fn) { const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: on, onchange: () => fn(sw.checked, sw) }); return cpRow(t, d, sw); }
+/** A number with its unit, shown as "$5.00", "5%" or "10 min" until you tap it. */
+function cpNumber(t, d, obj, key, { pre = "", post = "", min, max, dec = 0, scale = 1 }) {
+  const show = () => pre + (obj[key] / scale).toLocaleString("en-US", { minimumFractionDigits: pre && dec ? 2 : 0, maximumFractionDigits: dec }) + post;
+  const inp = el("input", { class: "field cp-in", inputmode: dec ? "decimal" : "numeric", value: show(), "aria-label": t, autocomplete: "off" });
+  inp.addEventListener("focus", () => { inp.value = String(obj[key] / scale); inp.select(); });
+  const read = () => { const v = Number(inp.value.replace(/[^0-9.]/g, "")); return inp.value.trim() && Number.isFinite(v) && v >= min && v <= max ? Math.round(Number(v.toFixed(dec)) * scale * 100) / 100 : null; };
+  inp.addEventListener("input", () => { const v = read(); inp.toggleAttribute("aria-invalid", v == null); if (v != null) obj[key] = v; });
+  inp.addEventListener("blur", () => { if (read() == null) toast(`${t}: ${pre}${min.toLocaleString("en-US")}${post} to ${pre}${max.toLocaleString("en-US")}${post}`); inp.removeAttribute("aria-invalid"); inp.value = show(); });
+  return cpRow(t, d, inp);
+}
+
+// 1. Who they are as a caller: the average, and what it hides.
+async function openCaller(c, convo = S.convoId) {
+  const title = S.convos.find((x) => x.id === convo)?.title || "This chat", sub = `${title} · last 30 days`;
+  const body = cpCard(c.name || "A member", sub, "Results count from each call to its price now, or to when it was unpinned. Typical call is the middle result, so one lucky call can't move it.\nBought it too counts their own confirmed trades within a day of a call. It only shows if they share trades with this chat. On Ethereum, Base and BNB Chain, Maces only sees trades made inside Maces.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let p; try { p = await api("GET", `/api/conversations/${convo}/caller/profile?ref=${c.ref}`); } catch (e) { return body.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => openCaller(c, convo)))); }
+  const st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t })), coin = (x) => (x ? [manyChains() ? chainLogo(x.network) : "", x.symbol || "A coin"] : null);
+  if (!p.calls) { body.replaceChildren(cpNote("No priced calls in the last 30 days, so there's nothing to judge them by yet.")); }
+  else {
+    // Says so when one call makes the average: without it the average would fall by more than half.
+    const without = p.calls > 2 ? (p.avgPct * p.calls - p.best.pct) / (p.calls - 1) : p.avgPct, lifted = p.avgPct > 0 && p.calls > 2 && without < p.avgPct * .85;
+    const few = p.calls < 10 ? `Only ${nOf(p.calls, "call")}, too few to say much. ` : "";
+    body.replaceChildren(el("div", { class: "so-stats cp-st" }, st(signedPct(p.avgPct), "average", pctCls(p.avgPct)), st(p.wonPct + "%", "won"), st(String(p.calls), p.calls === 1 ? "call" : "calls")),
+      cpNote(few + (lifted ? `One ${signedPct(p.best.pct, 0)} call lifts that average. ` : "") + (p.calls > 2 ? `Half of the calls did better than ${signedPct(p.medianPct)}.` : "")),
+      cpBox(cpRow("Typical call", "The middle result", signedPct(p.medianPct), pctCls(p.medianPct)), cpRow("Best call", coin(p.best), signedPct(p.best?.pct), pctCls(p.best?.pct)),
+        p.worst ? cpRow("Worst call", coin(p.worst), signedPct(p.worst.pct), pctCls(p.worst.pct)) : "", cpRow("Longest losing run", "Calls lost in a row", String(p.losingRun))),
+      p.shares ? cpBox(cpRow("Calls to buy", "What was said in the chat", String(p.buyCalls)), cpRow("Bought it too", "Real buys, confirmed on the chain", `${p.bought} of ${p.buyCalls}`), cpRow("Sold within an hour of calling", "Worth knowing before you copy", String(p.soldQuick)))
+        : p.isYou ? "" : cpBox(cpRow("Real buys", `${c.name || "They"} doesn't share trades with you here, so you can only copy their calls`, "Not shared")));
+  }
+  if (p.isYou) return body.append(cpBox(cpRow(p.copiers === 1 ? "1 person copies you" : `${p.copiers} people copy you`, "Only you see this, and never who")));
+  if (S.me?.judge) return;
+  const on = !!c.follow, follow = cpBtn(on ? "Following" : "Follow", async (b) => {
+    b.disabled = true;
+    try { c.follow = (await api("PUT", `/api/conversations/${convo}/caller`, { ref: c.ref, calls: !c.follow, trades: false, everywhere: false })).follow; boardAt = 0; const row = S.board?.callers?.find((x) => x.ref === c.ref); if (row) row.follow = c.follow; b.textContent = c.follow ? "Following" : "Follow"; b.setAttribute("aria-pressed", String(!!c.follow)); }
+    catch (e) { toast(errText(e)); } b.disabled = false; });
+  follow.setAttribute("aria-pressed", String(on));
+  body.append(cpFoot(cpBtn(p.copy ? "Copy settings" : "Copy caller", () => openCopySettings({ c, convo, title, shares: p.shares, draft: { ...COPY_START, ...(p.shares ? {} : { what: "calls" }), ...p.copy }, saved: p.copy }), true), follow));
+}
+
+// 2. How to copy them. 3. What Maces must refuse.
+const limitWords = (s) => [s.skipRisky ? "High risk skipped" : "High risk allowed", s.minPoolUsd ? `${usd(s.minPoolUsd, { whole: true })} pool` : "Any pool", `${s.maxMovePct}% price move`].join(" · ");
+function openCopySettings(x) {
+  const s = x.draft, name = x.c.name || "this caller", body = cpCard(`Copy ${name}`, "Nothing is bought without your signature", COPY_INFO), say = cpNote("");
+  const words = () => { say.textContent = s.mode === "practice" ? "No money moves. Maces keeps score of what would have happened, fees included." : "Maces prepares each trade. You check it and sign it in your wallet."; };
+  const err = el("p", { class: "err small", role: "alert" }); words();
+  const net = el("button", { type: "button", class: "so-row", onclick: () => openCopyLimits(x) }, el("span", { class: "so-t" }, el("b", { text: "Safety limits" }), el("small", { text: limitWords(s) })), icon("chev", 18));
+  net.lastChild.classList.add("cp-go");
+  body.append(cpSeg("How to copy", [["practice", "Practice"], ["review", "Review & sign"]], s.mode, (v) => { s.mode = v; words(); }), say,
+    el("h3", { class: "cp-l", text: "What to copy" }), cpSeg("What to copy", [["buys", "Their buys", !x.shares], ["calls", "Their calls"], ["both", "Both", !x.shares]], s.what, (v) => { s.what = v; }),
+    x.shares ? "" : cpNote(`${name} doesn't share trades with you in this chat.`),
+    cpBox(cpNumber("Amount per trade", null, s, "amountUsd", { pre: "$", min: 1, max: 10000, dec: 2 }), cpNumber("Most in one day", "Over the last 24 hours", s, "dailyUsd", { pre: "$", min: 1, max: 100000, dec: 2 }), cpNumber("Most open at once", null, s, "maxOpen", { min: 1, max: 20 }),
+      cpSwitch("Copy sells too", s.mode === "practice" ? "Sells the same share" : "Offers you the same sale", s.copySells, (v) => { s.copySells = v; })),
+    cpBox(net), err, cpFoot(cpBtn(x.saved ? "Save" : "Start copying", async (b) => {
+      err.textContent = ""; if (s.dailyUsd < s.amountUsd) { err.textContent = "Most in one day must cover at least one trade."; return; }
+      b.disabled = true;
+      try { const { id: _i, active: _a, ...send } = s; await (x.rule ? api("PUT", `/api/copy/rules/${x.rule.id}`, send) : api("PUT", `/api/conversations/${x.convo}/copy`, { ref: x.c.ref, ...send })); toast(x.saved ? "Saved" : s.mode === "practice" ? `Practising with ${name}` : `Copying ${name}`); copyAt = 0; openCopying(); }
+      catch (e) { err.textContent = errText(e); b.disabled = false; }
+    }, true)));
+}
+function openCopyLimits(x) {
+  const s = x.draft, body = cpCard("Safety limits", `Copying ${x.c.name || "this caller"}`, "Maces checks these when the offer is made, again when you open it, and once more when you sign. If one fails, nothing is sent and the reason is shown under Copying.\nEthereum starts off because its network fee can be larger than a small trade.");
+  const chains = el("div", { class: "cp-chains", role: "group", "aria-label": "Chains" });
+  const draw = () => chains.replaceChildren(...["solana", ...(mc.on ? ["base", "ethereum", "bsc"] : [])].map((n) => { const on = s.networks.includes(n);
+    return el("button", { type: "button", class: "cp-chain" + (on ? " on" : ""), "aria-pressed": String(on), "data-n": n, onclick: () => { if (on && s.networks.length === 1) return toast("Keep at least one chain on"); s.networks = on ? s.networks.filter((k) => k !== n) : [...s.networks, n]; draw(); chains.querySelector(`[data-n="${n}"]`)?.focus({ preventScroll: true }); } }, chainLogo(n), networks[n]); }));
+  draw();
+  body.append(el("h3", { class: "cp-l", text: "Chains" }), chains,
+    cpBox(cpSwitch("Skip high-risk coins", "Checked again before you sign", s.skipRisky, (v) => { s.skipRisky = v; }), cpSwitch("Skip if selling isn't proven", "Coins you may not be able to sell", s.skipUnproven, (v) => { s.skipUnproven = v; }), cpSwitch("Skip coins I already hold", "So you never double up", s.skipHeld, (v) => { s.skipHeld = v; })),
+    cpBox(cpNumber("Smallest pool", "Less than this is hard to sell", s, "minPoolUsd", { pre: "$", min: 0, max: 1e9 }), cpNumber("Price moved since", "Skip if it already ran", s, "maxMovePct", { post: "%", min: .5, max: 50, dec: 1 }), cpNumber("Slippage", "Worst price you accept", s, "slippageBps", { post: "%", min: .1, max: 10, dec: 1, scale: 100 }), cpNumber("Too old after", "Then it's skipped", s, "staleMin", { post: " min", min: 1, max: 60 })),
+    cpFoot(cpBtn("Done", () => openCopySettings(x), true)));
+}
+
+// 4. They bought, or called: you review. 5. They sold: you're asked.
+const cpWallet = (w) => { const all = S.me?.wallets || [], i = all.findIndex((y) => y.id === w?.id); return w ? w.label || walletName(all[i] || w, Math.max(0, i)) : ""; };
+function cpClock(until) { const t = el("span"), tag = el("span", { class: "so-tag" }, icon("clock", 13), t); const run = () => { const s = Math.max(0, Math.round((new Date(until) - Date.now()) / 1000)); t.textContent = s ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left to copy` : "Too late to copy"; if (s && (tag.isConnected || !run.n++)) setTimeout(run, 1000); }; run.n = 0; run(); return tag; }
+const cpFees = (q, usdIn) => q.fees + (usdIn * q.swapFeePct) / 100;
+const feeWord = (v) => (v < .01 ? "Under $0.01" : usd(v));
+async function openOffer(id, walletId, sign = false, held = null) {
+  const body = held || cpCard("Copy this buy?", "Checking it now…");
+  body.replaceChildren(el("p", { class: "muted small", role: "status", text: sign ? "Checking everything once more…" : "Loading…" }));
+  let q; try { q = await api("POST", `/api/copy/offers/${id}/review`, walletId ? { walletId } : {}); } catch (e) { copyAt = 0; return body.isConnected && body.replaceChildren(cpNote(errText(e)), cpFoot(cpBtn("See Copying", () => openCopying()))); }
+  if (!body.isConnected) return;
+  const real = q.source === "buy", w = q.wallets.find((x) => x.id === q.walletId);
+  cpHead(body, `${q.name} ${real ? "bought" : "called"} ${coinWord(q)}`, `${q.chat} · ${ago(q.at)}`);
+  const tags = el("div", { class: "cp-tags" }, real ? cpTag("Real buy", "check") : cpTag("Call only, not a confirmed buy"), cpClock(q.expiresAt));
+  const no = cpBtn("Skip", async (b) => { b.disabled = true; await api("POST", `/api/copy/offers/${id}/no`).catch(() => {}); copyAt = 0; closeBig(); loadCopy(); });
+  const stop = q.blocked ? el("p", { class: "cp-stop", role: "alert" }, icon("warn", 16), el("span", { text: q.blocked + ". Nothing will be sent." })) : "";
+  const get = q.quote && q.decimals != null ? fromBase(q.quote.out, q.decimals) : null;
+  if (sign && q.quote && !q.blocked) {
+    return body.replaceChildren(tags, cpBox(cpRow("You pay", `${coinAmt(q.pay.amount, q.pay.symbol)} from ${cpWallet(w)}`, usd(q.amountUsd)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.decimals), q.symbol), "", chainLogo(q.network)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))),
+      q.quote.deposit >= .01 ? cpRow("Coin account deposit", "Solana keeps it while you hold the coin", usd(q.quote.deposit)) : ""), ...cpSign({ body, kind: "offers", id, q, w, coin: q, again: () => openOffer(id, walletId, true, body), no, done: (r) => `You got ${coinAmt(r, q.symbol)}` }));
+  }
+  const checks = q.risk?.checks || [], good = checks.filter((k) => k.level === "ok").length, unknown = checks.filter((k) => k.level === "not_checked").length;
+  const from = q.wallets.length > 1 ? el("select", { class: "field small cp-w", "aria-label": "Wallet that pays", onchange: (ev) => openOffer(id, Number(ev.target.value), false, body) }, ...q.wallets.map((x) => { const o = el("option", { value: String(x.id), text: cpWallet(x) }); o.selected = x.id === q.walletId; return o; })) : null;
+  body.replaceChildren(tags, stop,
+    cpBox(cpRow(real ? "Their price" : "Price at the call", null, price(q.theirPrice)), cpRow("Price now", null, q.priceNow ? price(q.priceNow) : "No price"), cpRow("Moved since", `Your limit is ${q.limitPct}%`, q.movedPct == null ? "Unknown" : signedPct(q.movedPct, 2))),
+    cpBox(cpRow("You pay", from ? null : w ? `From ${cpWallet(w)}` : null, usd(q.amountUsd)), from ? cpRow("From", null, from) : "", cpRow("You get about", null, get ? coinAmt(get, q.symbol) : "Not quoted", "", chainLogo(q.network)), q.quote ? cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.amountUsd))) : ""),
+    cpBox(cpRow("Risk checks", checks.length ? `${good} of ${checks.length} passed just now${unknown ? `, ${unknown} unknown` : ""}` : "Couldn't be checked", badge(q.risk?.level || "not_checked", { ok: "Low risk", caution: "Caution", danger: "High risk" }[q.risk?.level] || "Not checked")), cpRow("Last 24 hours", `${usd(q.today.spent)} of ${usd(q.today.daily)} used · ${q.today.open} of ${q.today.maxOpen} open`)),
+    q.blocked ? cpFoot(cpBtn("Check again", () => openOffer(id, walletId, false, body), true), no) : cpFoot(cpBtn("Review swap", () => openOffer(id, walletId || q.walletId, true, body), true), no));
+}
+async function openSale(id, sign = false, held = null) {
+  const body = held || cpCard("Sell this copy?", "Checking it now…");
+  body.replaceChildren(el("p", { class: "muted small", role: "status", text: sign ? "Getting a fresh price…" : "Loading…" }));
+  let q; try { q = await api("POST", `/api/copy/sales/${id}/review`, {}); } catch (e) { copyAt = 0; return body.isConnected && body.replaceChildren(cpNote(errText(e)), cpFoot(cpBtn("See Copying", () => openCopying()))); }
+  if (!body.isConnected) return;
+  const share = q.share >= .95 ? "All of it" : q.share > .45 && q.share < .55 ? "Half" : `${Math.round(q.share * 100)}%`;
+  cpHead(body, `${q.name} ${soldWord(q)}${coinWord(q)}`, `${q.chat} · ${ago(q.soldAt)}`);
+  const no = cpBtn("Keep it", async (b) => { b.disabled = true; await api("POST", `/api/copy/sales/${id}/no`).catch(() => {}); copyAt = 0; closeBig(); loadCopy(); });
+  const own = q.own != null && Number(q.own) > Number(q.copied) * .001 ? cpBox(cpRow(`The ${coinAmt(q.own, q.symbol)} you hold besides`, "Not part of this, never touched", icon("lock", 18))) : "";
+  const stop = q.blocked ? el("p", { class: "cp-stop", role: "alert" }, icon("warn", 16), el("span", { text: q.blocked + ". Nothing will be sent." })) : "";
+  if (sign && q.quote && !q.blocked) return body.replaceChildren(cpBox(cpRow("You sell", `From ${cpWallet(q.wallet)}`, coinAmt(q.sell, q.symbol), "", chainLogo(q.network)), cpRow("You get at least", `The price can slip ${q.slippageBps / 100}%, no more`, coinAmt(fromBase(q.quote.minOut || q.quote.out, q.payDecimals), q.paySymbol)), cpRow("Fees", "Estimated", feeWord(cpFees(q.quote, q.backUsd || 0)))), own,
+    ...cpSign({ body, kind: "sales", id, q, w: q.wallet, coin: q, again: () => openSale(id, true, body), no, done: () => `Sold ${coinAmt(q.sell, q.symbol)}` }));
+  body.replaceChildren(cpNote(`You copied this buy ${ago(q.copiedAt)}. ${q.why === "sold" && !q.exact ? "Maces can't tell how much they sold, so this is all of your copy." : "Sell the same share?"}`), stop,
+    cpBox(cpRow("You copied", `Bought at ${price(q.entry)}`, coinAmt(q.copied, q.symbol), "", chainLogo(q.network)), cpRow("Sell now", q.exact && q.why === "sold" ? `${share}, like ${q.name}` : share, coinAmt(q.sell, q.symbol)), cpRow("You get about", q.priceNow ? `At ${price(q.priceNow)}` : null, q.backUsd != null ? usd(q.backUsd) : "Not quoted"), cpRow("Result on this copy", "Before network fees", signedPct(q.resultPct), pctCls(q.resultPct))),
+    own, q.blocked ? cpFoot(cpBtn("Check again", () => openSale(id, false, body), true), no) : cpFoot(cpBtn("Review sale", () => openSale(id, true, body), true), no));
+}
+/** The last step, the same for a buy and a sale: your wallet signs, Maces checks again and sends. */
+function cpSign({ body, kind, id, q, w, coin, again, no, done }) {
+  const at = Date.now(), n = evmNet(q), err = el("p", { class: "err small", role: "alert" }), say = el("p", { class: "cp-note", role: "status", "aria-live": "polite", text: n && q.quote.steps === 2 ? "Your wallet will ask twice: once to allow this exact amount, once to swap. Cancel there and nothing is swapped." : "Cancel in your wallet and nothing is sent." });
+  const finish = (text, link) => { copyAt = 0; myCoinsP = null; loadCopy(); body.replaceChildren(el("p", { class: "cp-ok", role: "status" }, successCheck(18), el("b", { text })), link || "", cpFoot(cpBtn("See Copying", () => openCopying(), true), cpBtn("Done", () => closeBig()))); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), path = `/api/copy/${kind}/${id}`;
+  // A phone's normal browser can't reach an Ethereum wallet app: open this same offer inside it.
+  if (n && handset && !evmFound().length && localStorage.getItem("maces.evm." + w.address) !== "walletconnect")
+    return [cpNote("Your wallet lives in its own app. Open this offer there and sign in with it."), el("div", { class: "aw-list" }, ...WALLET_APPS.filter((a) => a.open).map((a) => el("a", { class: "aw-row", href: a.open(`${location.origin}/?${kind === "sales" ? "sale" : "copy"}=${id}`) }, el("img", { src: a.img, alt: "", width: 36, height: 36 }), el("span", { class: "grow" }, el("b", { text: `Open in ${a.name}` }))))), cpFoot(no)];
+  let spent = false; // after a try that may have reached the network, look again before signing again
+  const go = cpBtn("Sign in wallet", async (b) => {
+    if (spent) return again();
+    if (Date.now() - at > 45_000) { toast("Price refreshed. Check it and tap again."); return again(); }
+    err.textContent = ""; b.disabled = no.disabled = true; b.textContent = "Check your wallet…"; let gone = false;
+    try {
+      if (!n) {
+        const signed = await signWithWallet(q.quote.transaction, w.address); b.textContent = "Sending…"; gone = true;
+        const r = await api("POST", path + "/execute", { requestId: q.quote.requestId, signedTransaction: signed });
+        return finish(done(r.amount), r.signature ? txLink(r.signature) : "");
+      }
+      for (let tries = 0; ;) {
+        const s = await api("POST", path + "/next", { quoteId: q.quote.quoteId }), signer = await evmSender(w.address, n), hash = await signer.send(s.tx);
+        if (!/^0x[0-9a-f]{64}$/i.test(String(hash))) throw new Error("Your wallet didn't return a transaction. Check its activity before trying again.");
+        const link = el("a", { href: `${EVM_INFO[n].scan}/tx/${hash}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "See it on the explorer", icon("out", 12));
+        if (s.step !== "swap") {
+          if (++tries > 3) throw new Error("Your wallet allowed less than the full amount. Try again and keep the amount it suggests.");
+          say.replaceChildren(`Waiting for ${networks[n]}. `, link);
+          for (let i = 0; ; i++) { const t = await api("GET", `/api/evm/${n}/tx/${hash}`).catch(() => ({ done: false })); if (t.done) { if (!t.ok) throw new Error("That step failed on the network. Nothing was swapped."); break; } if (i > 80) throw new Error("Still waiting for the network. Check your wallet, then try again."); await wait(i < 20 ? 2000 : 5000); }
+          await wait(1500); say.textContent = "Allowed. One more signature to swap."; continue;
+        }
+        gone = true; b.textContent = "Sent"; say.replaceChildren(`Sent. Waiting for ${networks[n]}. `, link);
+        for (let i = 0; i < 5; i++) { try { await api("POST", path + "/sent", { swapId: s.swapId, hash }); break; } catch (e) { if (e.status === 409 || i === 4) break; await wait(1500); } }
+        let r = { status: "sent" };
+        for (let i = 0; i < 100 && r.status === "sent" && body.isConnected; i++) { await wait(i < 20 ? 2000 : 5000); r = await api("GET", `/api/evm/swaps/${s.swapId}`).then((x) => x.swap).catch(() => r); }
+        if (!body.isConnected) return;
+        if (r.status === "failed") { say.replaceChildren(`${networks[n]} turned it down, so your coins stayed in your wallet. Only the network fee was spent. `, link); b.parentElement.replaceChildren(cpBtn("Close", () => closeBig(), true)); return; }
+        return finish(r.status === "success" ? done(kind === "offers" ? fromBase(r.out, coin.decimals) : null) : "Sent. It shows under Copying once it lands.", link);
+      }
+    } catch (e) {
+      err.textContent = walletErr(e); b.disabled = no.disabled = false; b.textContent = "Sign in wallet";
+      if (gone || e.status === 409) { spent = true; b.textContent = "Check again"; } say.textContent = "";
+    }
+  }, true);
+  return [say, err, cpFoot(go, no)];
+}
+
+// 6. Everyone you copy, what came of it, and what was skipped.
+async function loadCopy(force = false) {
+  if (!S.me || S.me.judge) return null;
+  if (!force && S.copy && Date.now() - copyAt < 40_000) return S.copy;
+  copyAt = Date.now();
+  try { S.copy = await api("GET", "/api/copy"); } catch { return S.copy; }
+  // Say so once when something new waits, for people without notifications on this device.
+  const waiting = [...S.copy.offers.map((o) => ["c" + o.id, `${o.name} ${o.source === "buy" ? "bought" : "called"} ${coinWord(o)}`, () => openOffer(o.id)]), ...S.copy.sales.map((o) => ["s" + o.id, `${o.name} ${soldWord(o)}${coinWord(o)}`, () => openSale(o.id)])];
+  const fresh = waiting.find(([k]) => copySeen && !copySeen.has(k)); copySeen = new Set(waiting.map(([k]) => k));
+  if (fresh) toast(fresh[1], { label: "Review", onClick: fresh[2] });
+  document.querySelectorAll(".cp-open").forEach((b) => b.replaceWith(copyLink()));
+  return S.copy;
+}
+function copyLink() {
+  const n = (S.copy?.offers.length || 0) + (S.copy?.sales.length || 0);
+  return el("button", { type: "button", class: "link small so-open cp-open", hidden: !S.copy?.rules.length, onclick: () => openCopying() }, icon("users", 14), n ? `Copying · ${n} to review` : "Copying");
+}
+async function openCopying() {
+  const body = cpCard("Copying", "Loading…", COPY_INFO + "\nYour result adds up every copy in that mode, at today's prices, after fees. Switching someone off, or pausing, stops new copies at once. You are still asked when they sell something you copied.");
+  const d = await loadCopy(true); if (!body.isConnected) return;
+  if (!d) { cpHead(body, "Copying", " "); return body.append(el("p", { class: "err small", text: "Couldn't load this." }), cpFoot(cpBtn("Try again", () => openCopying()))); }
+  cpHead(body, "Copying", d.paused ? "Paused" : nOf(d.rules.length, "caller"));
+  if (!d.rules.length) return body.append(cpNote("You aren't copying anyone. Open Top callers in a chat and tap someone's name to see their record first."));
+  const ask = (o, title, open) => el("button", { type: "button", class: "so-row", onclick: open }, chainLogo(o.network), el("span", { class: "so-t" }, el("b", { text: title }), el("small", { text: o.expiresAt ? `${Math.max(1, Math.round((new Date(o.expiresAt) - Date.now()) / 60000))} min left` : ago(o.at) })), el("span", { class: "so-n", text: "Review" }));
+  if (d.offers.length || d.sales.length) body.append(el("h3", { class: "cp-l", text: "Waiting for you" }), cpBox(...d.sales.map((o) => ask(o, `${o.name} ${soldWord(o)}${coinWord(o)}`, () => openSale(o.id))), ...d.offers.map((o) => ask(o, `${o.name} ${o.source === "buy" ? "bought" : "called"} ${coinWord(o)}`, () => openOffer(o.id)))));
+  for (const r of d.rules) {
+    const real = r.mode === "review", used = Math.min(100, (r.spent / r.dailyUsd) * 100);
+    const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `Copy ${r.name}`, checked: r.active, onchange: async () => { sw.disabled = true; try { await api("PUT", `/api/copy/rules/${r.id}`, { active: sw.checked }); r.active = sw.checked; if (!sw.checked) { copyAt = 0; loadCopy(); } } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } sw.disabled = false; } });
+    body.append(cpBox(cpRow(r.name, real ? `Review & sign · ${r.open} of ${r.maxOpen} open` : "Practice · no real money", sw, "", avatar(r.name, "sm")),
+      real ? el("div", { class: "cp-use" }, el("small", { text: `${usd(r.spent)} of ${usd(r.dailyUsd)} used in 24 hours` }), el("div", { class: "cp-bar", role: "img", "aria-label": `${Math.round(used)}% of your daily limit used` }, el("i", { style: `width:${used}%` }))) : "",
+      r.shares || r.what === "calls" ? "" : el("p", { class: "cp-use small muted", text: "They stopped sharing trades here, so their buys can't be copied now." }),
+      cpRow(real ? "Your result" : "If you had copied", r.copies ? `${r.copies === 1 ? "1 copy" : r.copies + " copies"}${real ? "" : ` at ${usd(r.amountUsd)} each`}, after fees` : "Nothing copied yet", r.copies ? cpUsd(r.result) : "", r.copies ? pctCls(r.result) : ""),
+      el("div", { class: "cp-acts" }, el("button", { type: "button", class: "link small", onclick: () => openCopySettings({ c: { ref: null, name: r.name }, rule: r, convo: r.chat, title: r.title, shares: r.shares, draft: Object.fromEntries(Object.keys(COPY_START).map((k) => [k, r[k]])), saved: true }) }, "Settings"),
+        el("button", { type: "button", class: "link small", onclick: async () => {
+          const ok = await confirmBox({ title: `Stop copying ${r.name}?`, body: "This removes the settings and the score Maces kept. Coins you bought stay in your wallet, but you won't be asked when they sell. To only take a break, use the switch.", ok: "Stop copying", cancel: "Keep it" });
+          if (ok) try { await api("DELETE", `/api/copy/rules/${r.id}`); toast(`Stopped copying ${r.name}`); } catch (e) { toast(errText(e)); }
+          openCopying();
+        } }, "Stop copying"))));
+  }
+  if (d.skipped.length) body.append(el("h3", { class: "cp-l", text: "Skipped in the last 24 hours" }), cpBox(...d.skipped.map((k) => cpRow(k.symbol || "A coin", k.reason, null, "", chainLogo(k.network)))));
+  body.append(cpFoot(cpBtn(d.paused ? "Resume copying" : "Pause all copying", async (b) => { b.disabled = true; try { await api("PUT", "/api/copy/pause", { paused: !d.paused }); toast(d.paused ? "Copying again" : "Paused. Nothing new will be copied."); openCopying(); } catch (e) { toast(errText(e)); b.disabled = false; } }, d.paused)));
 }
 let alertsBig = null;
 function openAlertsBig() {
@@ -4210,11 +4446,12 @@ function renderBoard() {
     list.append(el("li", { class: "board-row" + (c.isYou ? " you" : "") },
       el("span", { class: "board-n", text: String(i + 1) }),
       avatar(c.name || "Member", "sm", false, c.pic),
-      el("span", { class: "board-who" }, el("b", { text: c.isYou ? `${c.name || "You"} (you)` : c.name || "A member" }),
+      el("span", { class: "board-who" }, cpName(c, S.convoId),
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` }), c.best ? el("span", { class: "muted small", text: `Best: ${c.best.symbol || "?"} ${Number(c.best.pct) > 0 ? "+" : ""}${c.best.pct}%` }) : ""),
       el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : ""), title: "Average result per call" }, `${avg > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" }))));
   });
-  box.append(list, el("button", { type: "button", class: "link small so-open", onclick: openRecap }, icon("calendar", 14), "Weekly recap"));
+  box.append(list, el("button", { type: "button", class: "link small so-open", onclick: openRecap }, icon("calendar", 14), "Weekly recap"), copyLink());
+  void loadCopy();
 }
 
 // ---- Price alerts ----
@@ -7865,7 +8102,8 @@ function renderRecord() {
         el("span", { class: "muted small", text: `${c.calls} call${c.calls === 1 ? "" : "s"} · ${c.winRatePct}% wins` })),
       el("span", { class: "board-avg " + (a > 0 ? "win" : a < 0 ? "loss" : "") }, `${a > 0 ? "+" : ""}${c.avgPct}%`, el("small", { text: "avg" })))));
   });
-  box.append(list);
+  box.append(list, copyLink());
+  void loadCopy();
 }
 // Notes card in General: your newest notes from every chat.
 function renderNotesAll() {
@@ -8653,7 +8891,6 @@ const ROADMAP = [
   ["NFTs", "NFT cards in chat with floor price and volume, NFTs in your portfolio, and floor alerts."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Prediction odds", "Polymarket odds beside calls about the same event."],
-  ["Copy a caller", "Follow a top caller's trades with your own limits, signed by your wallet."],
   ["Tax export", "Your swaps and trades as a file for your accountant."],
 ];
 function openRoadmap() {
