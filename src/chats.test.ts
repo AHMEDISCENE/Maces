@@ -127,7 +127,7 @@ run("chats and sharing end to end", () => {
     expect(ada.summary.totalValueUsd).toBe("1000.00");
     const full = (await get("Kunle", `/api/conversations/${convoId}/members/${uids.Ada}/portfolio`)).json();
     expect(full.walletAddress).toBe("");
-    expect(full.attribution).toBe("Data by CoinGecko");
+    expect(full.attribution).toBe("Data by Jupiter, DEX Screener and others");
   });
 
   it("hidden tokens leave the friend's view and its totals, but not the owner's", async () => {

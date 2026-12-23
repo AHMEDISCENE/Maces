@@ -51,8 +51,8 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
-- CoinGecko is optional (23 Dec 2026). `FreeMarket` (`src/market/free.ts`) extends `CoinGecko` and answers every method in the same shape from Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal and Solana RPC. `MarketSource` (`src/market/source.ts`) uses the paid key first and moves to free per call; a refused key, a spent plan or five failures in a row rest CoinGecko for ten minutes. `MARKET_SOURCE=free` forces the free path. New market calls must be added to all three classes.
-  - Credits: never write "Data by CoinGecko" in new code. Server: `credit()`; app: `credit` and `dataSrc()`.
+- Nothing is based on CoinGecko (the owner's decision, 23 Dec 2026, judging is over). `FreeMarket` (`src/market/free.ts`) answers every market call, in the `CoinGecko` client's shape, from Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal and Solana RPC. `MarketSource` (`src/market/source.ts`) asks it first and CoinGecko only when it fails. `MARKET_SOURCE=free` never asks CoinGecko. Build new features on the free path; add new market calls to `FreeMarket` and `MarketSource`.
+  - Credits: never write "Data by CoinGecko" in new code. Server: `credit()`; app: `credit` and `dataSrc()`. The page template uses `%CREDIT%`.
   - Unknown stays unknown: `sellBlock` says "no" only when GoPlus answered every field.
   - GeckoTerminal allows only a few calls a minute, so Explore lists are saved in `market_cache`, and a chain that is late is named by `missingNote`.
   - Trades need Helius on the free path (`WalletSync.history`). Without its key, new swaps are not found.

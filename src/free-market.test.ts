@@ -3,7 +3,6 @@ import { CoinGecko, CoinGeckoError } from "./coingecko/client.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { BudgetError } from "./lib/usage.js";
-import { FREE_CREDIT, PAID_CREDIT } from "./market/credit.js";
 import { FreeMarket, sellBlock, text } from "./market/free.js";
 import { MarketSource } from "./market/source.js";
 import { KNOWN_TOKENS, NATIVE_SOL } from "./risk/rules.js";
@@ -119,47 +118,66 @@ describe("free market data", () => {
   });
 });
 
-describe("the switch between CoinGecko and the free sources", () => {
-  const free = { tokenPrices: async () => ({ prices: { x: "free" }, reserves: {} }) } as unknown as FreeMarket;
-  const setup = (fail: () => Error | null) => {
+describe("CoinGecko as the spare", () => {
+  const setup = (freeAnswer: () => unknown, spareFails: () => Error | null = () => null, readsTrades = true) => {
     let asked = 0, now = 0;
-    const paid = new CoinGecko({ apiKey: "" });
-    paid.tokenPrices = async () => { asked++; const e = fail(); if (e) throw e; return { prices: { x: "paid" }, reserves: {} }; };
-    const s = new MarketSource(paid, free, () => {}, () => now);
-    return { s, asked: () => asked, wait: (ms: number) => { now += ms; }, price: async (from: CoinGecko = s) => (await from.tokenPrices([])).prices.x };
+    const answer = async () => { const a = freeAnswer(); if (a instanceof Error) throw a; return a as never; };
+    const free = { tokenPrices: answer, poolMinuteClose: answer, walletTrades: async () => ({ data: [] }),
+      megafilter: async (_: unknown, gaps: string[]) => { gaps.push("eth"); return ["free"]; } } as unknown as FreeMarket;
+    const spare = new CoinGecko({ apiKey: "" });
+    const paid = async () => { asked++; const e = spareFails(); if (e) throw e; return "spare" as never; };
+    Object.assign(spare, { tokenPrices: paid, poolMinuteClose: paid, walletTrades: paid, megafilter: paid });
+    const s = new MarketSource(free, spare, readsTrades, () => {}, () => now);
+    return { s, asked: () => asked, wait: (ms: number) => { now += ms; }, price: (from: CoinGecko = s) => from.tokenPrices([]) as Promise<unknown> };
   };
+  const down = new CoinGeckoError("free is down", 503, "x");
 
-  it("moves over by itself when the key is refused, and tries again later", async () => {
-    let ended = false;
-    const t = setup(() => (ended ? new CoinGeckoError("no", 401, "x") : null));
-    expect([await t.price(), t.s.credit()]).toEqual(["paid", PAID_CREDIT]);
-    ended = true;
-    expect([await t.price(), await t.price(), t.s.credit(), t.s.listsTrades]).toEqual(["free", "free", FREE_CREDIT, false]);
-    expect(t.asked()).toBe(2); // the refused key isn't asked again
-    ended = false; t.wait(11 * 60_000);
-    expect([await t.price(), t.s.credit()]).toEqual(["paid", PAID_CREDIT]);
-  });
-
-  it("covers a single failure without giving up on the plan", async () => {
-    const t = setup(() => new CoinGeckoError("busy", 500, "x"));
+  it("is never asked while the free sources answer", async () => {
+    const t = setup(() => "free");
     expect(await t.price()).toBe("free");
-    expect(t.s.resting).toBe(false);
-    for (let i = 0; i < 4; i++) await t.price();
-    expect(t.s.resting).toBe(true);
+    await t.s.walletTrades("w");
+    expect([t.asked(), t.s.listsTrades]).toEqual([0, false]);
   });
 
-  it("an unknown coin is not a fault", async () => {
-    const t = setup(() => new CoinGeckoError("none", 404, "x"));
-    for (let i = 0; i < 9; i++) await t.price();
-    expect(t.s.resting).toBe(false);
+  it("steps in when a free source fails or has no price for a swap", async () => {
+    expect(await setup(() => down).price()).toBe("spare");
+    expect(await setup(() => null).s.poolMinuteClose("p", 1, "base")).toBe("spare");
+    expect(await setup(() => null, () => down).s.poolMinuteClose("p", 1, "base")).toBeNull();
   });
 
-  it("background work over the day's budget goes free while people keep the plan", async () => {
-    const t = setup(() => new BudgetError("used up"));
-    expect(await t.price(t.s.background())).toBe("free");
+  it("is left alone once its key is refused, then tried again", async () => {
+    let ended = true;
+    const t = setup(() => down, () => (ended ? new CoinGeckoError("no", 401, "x") : null));
+    await expect(t.price()).rejects.toBe(down);
+    await expect(t.price()).rejects.toBe(down);
+    expect(t.asked()).toBe(1);
+    ended = false; t.wait(11 * 60_000);
+    expect(await t.price()).toBe("spare");
+  });
+
+  it("unknown coins and the background budget don't rest it; a spent plan does", async () => {
+    const t = setup(() => down, () => new CoinGeckoError("none", 404, "x"));
+    for (let i = 0; i < 9; i++) await t.price().catch(() => {});
     expect(t.s.resting).toBe(false);
-    expect(await t.price()).toBe("free"); // for a person, it means the whole plan is spent
-    expect(t.s.resting).toBe(true);
+    const b = setup(() => down, () => new BudgetError("used up"));
+    await b.price(b.s.background()).catch(() => {});
+    expect(b.s.resting).toBe(false);
+    await b.price().catch(() => {});
+    expect(b.s.resting).toBe(true);
+  });
+
+  it("fills chains missing from Explore, or keeps the partial list", async () => {
+    const full: string[] = [], partial: string[] = [];
+    expect(await setup(() => 0).s.megafilter({}, full)).toBe("spare");
+    expect(full).toEqual([]);
+    expect(await setup(() => 0, () => down).s.megafilter({}, partial)).toEqual(["free"]);
+    expect(partial).toEqual(["eth"]);
+  });
+
+  it("lists trades only when there is no Helius key to read them with", async () => {
+    const t = setup(() => 0, () => null, false);
+    expect(t.s.listsTrades).toBe(true);
+    expect(await t.s.walletTrades("w")).toBe("spare");
   });
 });
 

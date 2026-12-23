@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-credit="Data by CoinGecko">
+<html lang="en" data-credit="%CREDIT%">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
@@ -35,7 +35,7 @@
 <!-- Judge bar: shown only in the read-only judge view -->
 <div id="judge-bar" class="judge-bar" hidden>
   <span><b class="ic-row"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg> Judge view · read only</b></span>
-  <span class="jb-text">Team-owned demo wallets on Solana mainnet. Prices and risk from CoinGecko.</span>
+  <span class="jb-text">Team-owned demo wallets on Solana mainnet. %CREDIT%.</span>
   <span class="grow"></span>
   <a id="judge-solscan" class="jb-btn" target="_blank" rel="noopener noreferrer" hidden>Demo wallets on Solscan <img class="i" src="/assets/img/icon-ext.svg" alt=""></a>
   <button id="judge-out" class="jb-out">Sign out</button>
@@ -59,7 +59,7 @@
       <li>Every trade links to Solscan so you can check the numbers</li>
     </ul>
   </form>
-  <p class="foot muted small">Data by CoinGecko · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+  <p class="foot muted small">%CREDIT% · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
 </section>
 
 <!-- Onboarding: wallet, WhatsApp or Telegram, chats -->
@@ -142,7 +142,7 @@
       <div class="ob-act"><div class="err" id="ob-3-err"></div><div class="row"><button class="btn primary" id="ob-continue" disabled>Continue</button> <button class="btn" id="ob-skip" hidden>Back to workspace</button></div></div>
     </div>
   </div>
-  <p class="foot muted small">Maces never posts into your chats unless you turn it on. Data by CoinGecko. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
+  <p class="foot muted small">Maces never posts into your chats unless you turn it on. %CREDIT%. <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></p>
 </section>
 
 <!-- Workspace -->
@@ -240,7 +240,7 @@
     <section class="card perp-card" id="perps" data-sec="trades" aria-label="Leveraged trades" hidden></section>
     <section class="card alert-card al-list hist-card" id="alert-history" data-sec="alerts" aria-label="History" hidden></section>
     <section class="card note-card" data-sec="notes" id="note" aria-labelledby="note-h"></section>
-    <div class="data-foot"><span id="fetched" class="muted small">Data by CoinGecko</span><span class="muted small caps">Not financial advice</span></div>
+    <div class="data-foot"><span id="fetched" class="muted small">%CREDIT%</span><span class="muted small caps">Not financial advice</span></div>
   </section>
 </section>
 

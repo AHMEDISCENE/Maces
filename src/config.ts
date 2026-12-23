@@ -4,9 +4,9 @@ import { z } from "zod";
 // All configuration comes from environment variables. Secrets are never hard-coded.
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
-  /** Optional. Paid CoinGecko key. Without it, or once it stops working, Maces uses free sources. */
+  /** Optional. Paid CoinGecko key, a spare for when a free source fails. Nothing depends on it. */
   COINGECKO_API_KEY: z.string().default(""),
-  /** "free" ignores the paid key, to run Maces as it will be when the plan ends. */
+  /** "free" never asks CoinGecko, even with a key set. */
   MARKET_SOURCE: z.enum(["auto", "free"]).default("auto"),
   /** Optional. A free CoinGecko Demo key: a bigger limit for Explore on Ethereum, Base and BNB Chain. */
   COINGECKO_DEMO_KEY: z.string().default(""),

@@ -23,7 +23,7 @@ describe("alert rules", () => {
 
   it("messages are plain text, with no wallet address", () => {
     const m = priceMoveMessage({ symbol: "WIF", pct: new Decimal(-20), from: "2", to: "1.6", since: at, now: new Date(at.getTime() + 3 * 3600_000), amount: "40" });
-    expect(m).toBe("Maces alert: WIF is down 20.0% in 3 h ($2.00 → $1.60).\nYou hold 40 WIF, now about $64.00.\nData by CoinGecko. Not financial advice.");
+    expect(m).toBe("Maces alert: WIF is down 20.0% in 3 h ($2.00 → $1.60).\nYou hold 40 WIF, now about $64.00.\nData by Jupiter, DEX Screener and others. Not financial advice.");
     expect(riskWorseMessage({ symbol: "WIF", from: "ok", to: "danger", reasons: ["Creator can freeze tokens"] })).toContain("from OK to Danger");
   });
 });

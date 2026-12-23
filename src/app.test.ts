@@ -250,7 +250,7 @@ run("API end to end", () => {
     expect(trades.json().trades[0].tx_hash).toBe(TX);
 
     const p = (await app.inject({ method: "GET", url: `/api/wallets/${walletId}/portfolio`, headers: { cookie } })).json();
-    expect(p.attribution).toBe("Data by CoinGecko");
+    expect(p.attribution).toBe("Data by Jupiter, DEX Screener and others");
     expect(p.totalValueUsd).toBe("880.00");
     const rug = p.holdings.find((h: any) => h.symbol === "RUG");
     expect(rug.risk.level).toBe("danger");

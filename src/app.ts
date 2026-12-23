@@ -157,7 +157,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         .header("x-content-type-options", "nosniff")
         .header("cache-control", (req.query as { v?: string } | undefined)?.v ? "public, max-age=31536000, immutable" : "no-cache")
         .header("content-security-policy", csp)
-        .send(file.endsWith(".html") ? body.replaceAll("Data by CoinGecko", credit()).replace("Prices and risk from CoinGecko", credit()) : body);
+        .send(file.endsWith(".html") ? body.replaceAll("%CREDIT%", credit()) : body);
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.

@@ -27,7 +27,7 @@ The full write-up is in [docs/WRITEUP.md](docs/WRITEUP.md).
 | ![Recording of a switch from Chat to Overview showing pinned HAMI and WEN calls](docs/chat-overview.gif) | ![Ahmed’s profile ring with individual token returns and separate Calls and Portfolio tabs](docs/profile-ring.png) | ![Charts widget preview with phone pairing, balance visibility and pinned chart controls](docs/widget-settings.png) |
 | Switch to **Overview** to review calls pinned in the conversation. | Tap a profile picture to see individual calls or a portfolio shared with you. | Preview a widget, pair an Android phone and choose which charts to pin. |
 
-The profile ring and widget previews use sample data. The GIF shows the mobile app in use. Market data is [powered by CoinGecko API](https://www.coingecko.com/en/api).
+The profile ring and widget previews use sample data. The GIF shows the mobile app in use. Market data comes from the [free sources below](#where-market-data-comes-from).
 
 [Shared portfolios](docs/shared-portfolios.png) · [Portfolio performance](docs/portfolio-performance.png) · [Original Figma concept](docs/workspace-design.png)
 
@@ -225,9 +225,9 @@ Sale monitoring rotates through up to four tokens per check. It sends at most on
 
 At most 3 alerts per user per check, through the same slow, capped send queue as everything else (20 messages a day). Alerts never include a wallet address. The code is in `src/alerts/`.
 
-## Running without CoinGecko
+## Where market data comes from
 
-CoinGecko is optional. With a working `COINGECKO_API_KEY`, Maces uses it first. Without one, or as soon as the key is refused or keeps failing, the same screens run on free sources, and the app credits whoever supplied the data. After a failure CoinGecko is tried again every ten minutes.
+Maces runs on free sources. CoinGecko is optional: with a `COINGECKO_API_KEY` it is a spare, asked only when a free source fails. If the key is refused or keeps failing it is left alone for ten minutes.
 
 | Data | Free source | Backup |
 |---|---|---|
@@ -239,9 +239,11 @@ CoinGecko is optional. With a working `COINGECKO_API_KEY`, Maces uses it first. 
 | Wallet balances | Solana RPC, priced by Jupiter | the last saved balances |
 | Trades and P&L | the wallet's own transactions (Helius) | trades already saved |
 
-Set `MARKET_SOURCE=free` to run this way on purpose. The code is in `src/market/free.ts` and `src/market/source.ts`.
+Without `HELIUS_API_KEY`, new swaps come from CoinGecko's trade list instead. Set `MARKET_SOURCE=free` to never ask CoinGecko. The code is in `src/market/free.ts` and `src/market/source.ts`.
 
-## How CoinGecko API is used
+## How CoinGecko API was used in the hackathon build
+
+The judged build used CoinGecko first for all of this. It is now the spare source for the same calls.
 
 | Endpoint | Use |
 |---|---|
@@ -267,7 +269,6 @@ The server counts calls by day and endpoint internally.
 - **Webhook savings:** a transaction Helius labels as not a swap (transfer, airdrop, staking) skips the trade-list polling and only refreshes balances; signals that arrive while a refresh is waiting join it.
 - **Caching:** token risk 30 minutes, call prices 1 minute, watched tokens priced in batches of up to 100, nothing fetched for spam tokens.
 
-Data by CoinGecko.
 
 ## How Solana is used
 

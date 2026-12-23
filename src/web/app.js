@@ -17,7 +17,7 @@ function el(tag, props = {}, ...kids) {
 }
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 // Who the market data comes from. The server says so with every answer, so the credit stays true.
-let credit = document.documentElement.dataset.credit || "Data by CoinGecko";
+let credit = document.documentElement.dataset.credit || "Data by Jupiter, DEX Screener and others";
 const dataSrc = () => credit.replace("Data by ", "");
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
@@ -5807,7 +5807,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
   if (evm) {
     const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
     const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn swap", onclick: () => shareCoin(tk) }, icon("share", 16), swapChat ? "Share in chat" : "Share");
-    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `${credit}${credit.includes("CoinGecko") ? " and GoPlus" : ""}  ·  Fetched ${ago(tk.fetchedAt)}`,
+    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
       infoDot("Trading on " + networks[evm], "Swapping on this chain isn't in Maces yet. Share the coin in a chat to start a call: it's scored from the first price after you send it.")),
       el("div", { class: "mk-btns two" }, share, copy)));
     return;
@@ -8660,7 +8660,7 @@ async function openSettings(goTo = null) {
   body.append(sec("about", "About",
     row("Coming next", "What we're building after the hackathon.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
-    row("Data", null, el("span", { class: "set-val", text: credit.includes("CoinGecko") ? "CoinGecko" : "Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal" })),
+    row("Data", null, el("span", { class: "set-val", text: "Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal, CoinGecko" })),
     row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
     row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: "Phoenix · Jupiter Perps" })),
     row("Privacy", "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show.", ""),
