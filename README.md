@@ -60,7 +60,7 @@ In **Settings → Chains**, choose Solana, Ethereum, Base and BNB Chain. All fou
 - Paste a contract in Maces and choose its network above the composer, or include the network in the message, for example `BNB 0x…`. Put different contracts on separate lines. Maces checks up to three EVM mentions per message.
 - For an ambiguous address, the sender can use **Confirm chain**. This posts a confirmation to the chat. In WhatsApp or Telegram the original sender can also reply directly to a single pending contract with the network name. An unresolved mention earns no performance credit.
 - EVM calls use DEX Screener prices and sampled charts. Entry starts at the first available observation after confirmation. **EVM callers** averages price changes on priced calls over the last 30 days within the latest 100 visible records. These are separate from directional Solana scores. Quotes can be delayed or missing.
-- Open an EVM call for on-demand GoPlus checks or a one-time movement alert. Unknown checks cannot establish safety. Explore supports EVM ticker and contract search. Wallet linking, swaps and leveraged trading remain Solana features.
+- Open an EVM call for on-demand GoPlus checks or a one-time movement alert. Unknown checks cannot establish safety. Explore supports EVM ticker and contract search. You can swap on these chains from Maces. Trade plans, repeat buys, payments, price alerts and leverage remain Solana features.
 
 ### Explore the market
 
@@ -74,7 +74,7 @@ Select **Check developer and top 10 sales** to look for sales in a 24-hour sampl
 
 ### Manage wallets and share performance
 
-- **Accounts.** Add and rename Solana wallets, review combined holdings and choose where to receive payments. Send or request tokens by name in chat.
+- **Accounts.** Add and rename Solana and Ethereum-style wallets (Phantom, Zerion, Base app, MetaMask, WalletConnect and other browser wallets), review combined holdings and choose where to receive payments. Send or request tokens by name in chat.
 - **Portfolio.** Review realized and unrealized P&L, average entry, streaks and a personalized share card. Missing prices or cost data appear as unknown.
 - **Sharing.** Choose who can see your portfolio by chat, hide individual tokens or pause sharing. Approved viewers can see dollar values and percentages for visible holdings. A viewer’s ring preference cannot grant access.
 
@@ -281,7 +281,7 @@ The server counts calls by day and endpoint internally.
 
 ## Roadmap
 
-**Settings → About → Coming next** lists planned work, including EVM wallets, Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
+**Settings → About → Coming next** lists planned work, including Discord, NFTs, caller alerts and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
 
 ## Media & Resources
 

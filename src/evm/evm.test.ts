@@ -135,7 +135,7 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
   });
   it("a one-time link adds a wallet without signing that browser in, once", async () => {
     expect((await hit("POST", "/api/auth/evm/link", {}, "")).code).toBe(401);
-    const token = new URL((await hit("POST", "/api/auth/evm/link", {})).body.url).searchParams.get("add")!;
+    const token = new URL((await hit("POST", "/api/auth/evm/link", {})).body.url).pathname.split("/").pop()!;
     expect((await hit("GET", "/api/auth/evm/link/" + token, undefined, "")).body.account).toContain(SOLADDR.slice(0, 4));
     const { r } = await evmSign(stranger, { link: token }, "");
     expect(r.body).toEqual({ userId: null, added: true });

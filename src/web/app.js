@@ -256,7 +256,7 @@ async function boot() {
   if (!S.me) return showOnboarding(1);
   if (S.me.judge) {
     document.body.classList.add("judge"); $("judge-bar").hidden = false;
-    const w = S.me.wallets?.[0]; if (w) { $("judge-solscan").href = "https://solscan.io/account/" + encodeURIComponent(w.address); $("judge-solscan").hidden = false; }
+    const w = solWallets()[0]; if (w) { $("judge-solscan").href = "https://solscan.io/account/" + encodeURIComponent(w.address); $("judge-solscan").hidden = false; }
   }
   [S.wa, , { conversations: S.convos }] = await Promise.all([waP, tgP, cvP]);
   S.convos ||= [];
@@ -367,11 +367,14 @@ function renderObWallet() {
   } else if (list.length) {
     box.append(el("div", { class: "wl-grid" }, ...list.map((w) => tile(w.name, w.icon || null, { onclick: () => signIn(w), "aria-label": "Connect " + w.name }))));
   } else {
+    // Inside an Ethereum-style wallet's own browser: that wallet comes first.
+    const here = handset ? evmFound() : [];
+    if (here.length) box.append(el("p", { class: "muted small wl-lead", text: "Sign in with a wallet you added" }),
+      el("div", { class: "wl-grid ob-here" }, ...here.map((w) => tile(w.name, w.icon || WALLET_APPS.find((a) => a.name === w.name)?.img || null, { onclick: () => evmEnter(w), "aria-label": "Sign in with " + w.name }))));
     // Phones have no browser extensions. Phantom and Solflare: hand over to the app to connect and sign,
     // then it comes back to this browser. Other wallets: open Maces inside the wallet app's own browser.
     const url = encodeURIComponent(location.href), ref = encodeURIComponent(location.origin);
     const copy = (app) => ({ onclick: () => copyForWallet(`In ${app}, open its browser and paste the link.`) });
-    const handset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     const fresh = handset && mobileWalletReady(mwLinks);
     if (handset && !fresh && !mwLinksFailed) prepareMobileWalletLinks();
     const mobileTile = (wallet, fallback) => ({
@@ -383,7 +386,7 @@ function renderObWallet() {
         $("wallet-how").textContent = "Getting a fresh wallet link. Tap your wallet again when it’s ready.";
       },
     });
-    box.append(el("p", { class: "muted small wl-lead", text: "Pick your wallet app" }),
+    box.append(el("p", { class: "muted small wl-lead", text: here.length ? "New here? Start with a Solana wallet" : "Pick your wallet app" }),
       el("div", { class: "wl-grid" },
         tile("Phantom", "/assets/img/wallet-phantom.svg", mobileTile("phantom", "https://phantom.com/ul/browse/" + url + "?ref=" + ref)),
         tile("Solflare", "/assets/img/wallet-solflare.svg", mobileTile("solflare", "https://solflare.com/ul/v1/browse/" + url + "?ref=" + ref)),
@@ -394,6 +397,17 @@ function renderObWallet() {
       el("p", { class: "muted small", id: "wallet-how", "aria-live": "polite",
         text: handset && !fresh && !mwLinksFailed ? "Getting wallet links…" : null }));
   }
+  if (!mobileWalletReady(mwBack)) box.append(evmSignIn());
+}
+// A wallet added earlier can sign in too. New here: start with a Solana wallet.
+async function evmEnter(w) {
+  $("ob-1-err").textContent = "";
+  try { await linkEvm(w); await boot(); } catch (e) { $("ob-1-err").textContent = errText(e); }
+}
+function evmSignIn() {
+  const found = $("ob-wallet").querySelector(".ob-here") ? [] : evmFound();
+  if (!found.length) return "";
+  return el("p", { class: "muted small ob-evm" }, "Added an Ethereum wallet before? Sign in with ", ...found.flatMap((w, i) => [i ? " or " : "", el("button", { type: "button", class: "link small", text: w.name, onclick: () => evmEnter(w) })]));
 }
 async function copyForWallet(how) {
   try { await navigator.clipboard.writeText(location.href); $("wallet-how").replaceChildren(successCheck(), " Link copied. " + how); }
@@ -845,6 +859,9 @@ const tokenUrl=(x,rest="",qs="")=>"/api/market/tokens/"+x.address+rest+(evmNet(x
 // What Explore and search ask for: the picked chain, else every chain switched on in Settings.
 const askChains=()=>mc.on?"&chains="+(EXP.chain||mc.enabled.join(",")):"";
 const manyChains=()=>mc.on&&mc.enabled.length>1;
+// Where Maces can swap: Solana always, the other chains when the server has them on.
+const canSwapOn=x=>!evmNet(x)||!!S.me?.evmSwaps;
+const buyCoin=x=>openMarket(null,x.address,"swap",{network:x.network});
 function chainLogo(n){
   const logo=svgEl("svg",{viewBox:"0 0 20 20",width:16,height:16,"aria-label":networks[n],role:"img"});
   const paths={
@@ -1089,6 +1106,8 @@ function showWorkspace() {
     document.body.dataset.ov = resumeChat ? "chat" : "all";
     setMe(!resumeChat);
   }
+  const coin = /^(ethereum|base|bsc):(0x[0-9a-f]{40})$/i.exec(qs.get("coin") || "");
+  if (coin) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openMarket(null, coin[2].toLowerCase(), "swap", { network: coin[1].toLowerCase() }), 400); }
   const widget = qs.get("widget");
   if (widget) {
     if(asked&&hasSelectedChat)setApp(appOf(S.convos.find(c=>c.id===asked)));
@@ -2115,7 +2134,7 @@ function renderMessages(messages, latest = true) {
       const a = m.notice;
       box.append(el("div", { class: "msg notice " + a.risk.level }, el("div", { class: "who" }, el("span", { class: "mark", "aria-hidden": "true", text: "m." }), "Maces · only visible to you", el("time", { text: hhmm(a.at) })),
         el("div", { class: "body", text: `${LEVEL[a.risk.level]} · ${a.who || "Someone"} ${a.side} ${a.token.symbol}. ${riskWhy(a.risk.level, a.risk.reasons.slice(0, 1))}` }),
-        el("button", { type: "button", class: "link small notice-act", onclick: () => openMarket(null, a.token.address) }, icon("chart", 14), `Check ${a.token.symbol || "this token"} in Market`)));
+        el("button", { type: "button", class: "link small notice-act", onclick: () => openMarket(null, a.token.address, null, { network: a.token.network }) }, icon("chart", 14), `Check ${a.token.symbol || "this token"} in Market`)));
       continue;
     }
     if (m.id === chatUnread.first) box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` })));
@@ -2310,6 +2329,7 @@ function payCard(p) {
 // Token logos: holdings don't carry one, so ask Market once per token and remember it.
 const PAY_LOGOS = new Map(), PAY_LOGO_REQUESTS = new Map();
 function payIcon(x) {
+  if (x.network && x.network !== "solana") return tokenIcon(x);
   const address = x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address;
   const tk = { ...x, address: address || "", imageUrl: x.imageUrl || PAY_LOGOS.get(address) };
   const ic = tokenIcon(tk);
@@ -2326,7 +2346,7 @@ function payIcon(x) {
 
 async function payNow(p, walletId) {
   const conversation = S.convoId;
-  const ws = S.me?.wallets || [];
+  const ws = solWallets();
   const w = walletId ? ws.find((x) => x.id === walletId) : swapWallet();
   let b;
   try { b = await api("POST", `/api/pay/${p.id}/build`, { walletId: w?.id }); }
@@ -2350,7 +2370,7 @@ function paymentSent(p) {
 }
 // Jupiter covers the shortfall. The recipient gets the amount the payer reviews and signs.
 function openRequestFunding(p, funding) {
-  const modal = $("modal"), wallet = (S.me?.wallets || []).find((w) => w.id === funding.walletId);
+  const modal = $("modal"), wallet = solWallets().find((w) => w.id === funding.walletId);
   if (!wallet) return toast("Link the wallet that will pay this request.");
   const conversation = S.convoId, token = p.symbol || short(funding.mint);
   const sources = BASES.filter((b) => b.mint !== funding.mint);
@@ -2528,12 +2548,12 @@ function openPay(mode = "send") {
   ]).then(([recipients, pf]) => {
     people = recipients;
     if (paymentChatUnavailable(people?.error)) void refreshList();
-    held = (pf?.portfolio?.holdings || []).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
+    held = (pf?.portfolio?.holdings || []).filter((x) => !evmNet(x)).map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, risk: x.risk?.level }))
       .sort((p, q) => (num(q.amount) * num(q.priceUsd) || 0) - (num(p.amount) * num(p.priceUsd) || 0));
     for (const b of base) if (!held.some((h) => h.address === b.address)) held.push({ ...b, amount: "0" });
     picks.send = held[0];
   });
-  const ws = S.me?.wallets || [];
+  const ws = solWallets();
   let who = null, q = "";
   const err = el("p", { class: "err small", role: "alert" });
   const draw = () => {
@@ -3474,7 +3494,7 @@ function stripCard(a) {
     el("div", { class: "why" + (a.major ? " muted" : "") , text: why }),
     el("div", { class: "meta" },
       flagged ? el("span", { class: "meta-t" }, "Contract ", el("span", { class: "ca", text: short(a.token.address) }), " · names can be copied, check it") : null,
-      el("button", { type: "button", class: "link small meta-go", onclick: () => openMarket(null, a.token.address) }, "Open in Market", icon("out", 12))));
+      el("button", { type: "button", class: "link small meta-go", onclick: () => openMarket(null, a.token.address, null, { network: a.token.network }) }, "Open in Market", icon("out", 12))));
 }
 
 // More than one trade: the card opens larger with every recent trade and its risk.
@@ -3487,7 +3507,7 @@ function openTradesBig(list) {
     body.append(el("ul", { class: "xt-list", "aria-label": "Recent trades" }, ...list.map((a) => {
       const sym = a.token.symbol || short(a.token.address); const val = num(a.valueUsd);
       const amt = val && Math.abs(num(a.amount) / val - 1) < 0.02 ? null : `${compact(a.amount)} ${sym}`;
-      return el("li", {}, el("button", { type: "button", class: "xt-row", onclick: () => { closeBig(); openMarket(null, a.token.address); } },
+      return el("li", {}, el("button", { type: "button", class: "xt-row", onclick: () => { closeBig(); openMarket(null, a.token.address, null, { network: a.token.network }); } },
         payIcon({ symbol: sym, address: a.token.address }),
         el("span", { class: "xt-t" }, el("b", { text: `${a.isYou ? "You" : a.who || "A member"} ${a.side} ${sym}` }),
           el("span", { class: "muted small", text: [ago(a.at), amt].filter(Boolean).join(" · ") })),
@@ -4687,23 +4707,23 @@ async function openHoldings(m) {
     const list = el("ul", { class: "hl" });
     const total = num(p.totalValueUsd) || 1;
     for (const x of p.holdings) {
-      const addr = x.isNative ? SOL_MINT : x.address;
+      const addr = addrOf(x), net = { network: x.network };
       const share = Math.max(0, Math.min(100, (num(x.valueUsd) / total) * 100));
       const pnlPct = x.unrealizedPnlPct;
       const xm = x.avgBuyUsd && x.priceUsd ? Number(x.priceUsd) / Number(x.avgBuyUsd) : null;
       list.append(el("li", { class: "hl-row" },
-        el("button", { type: "button", class: "hl-tok", "aria-label": `Open ${x.symbol} in Market`, onclick: () => openMarket(null, addr) },
-          el("b", { text: x.symbol }),
+        el("button", { type: "button", class: "hl-tok", "aria-label": `Open ${x.symbol} in Market`, onclick: () => openMarket(null, addr, null, net) },
+          el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol),
           el("span", { class: "muted small", text: `${compact(x.amount)} · ${share.toFixed(0)}% of portfolio` }),
           el("i", { class: "hl-bar", "aria-hidden": "true" }, el("i", { style: `width:${share.toFixed(1)}%` }))),
-        sparkSlot({ token: { address: addr }, calledAt: since() }),
+        evmNet(x) ? el("span", { class: "mpin-spark" }) : sparkSlot({ token: { address: addr }, calledAt: since() }),
         el("div", { class: "hl-fig" }, el("b", { text: usd(x.valueUsd, { whole: num(x.valueUsd) >= 100 }) }),
           xm != null ? el("span", { class: "hl-pnl " + (Number(pnlPct) >= 0 ? "win" : "loss"), text: `${mult(xm)} · ${Number(pnlPct) > 0 ? "+" : ""}${Number(pnlPct).toFixed(1)}%` })
             : el("span", { class: "muted small", title: "Received without a recorded buy, so there is no entry price to measure from", text: "No buy recorded" }),
           x.avgBuyUsd ? el("span", { class: "muted small", text: `Entry ${price(x.avgBuyUsd)}${x.entrySource === "maces" ? " · from transactions" : ""}` }) : ""),
         el("span", { class: "hl-risk", title: riskWhy(x.risk.level, x.risk.reasons) }, badge(x.risk.level)),
         el("button", { type: "button", class: "mpin-q hl-q", "aria-label": `Quote ${x.symbol} in the chat`, title: "Quote in chat", onclick: () => quoteHolding(m, x, share) }, icon("quote", 14)),
-        el("button", { type: "button", class: "mpin-q mpin-sw hl-sw", "aria-label": `Swap ${x.symbol}`, onclick: () => openMarket(null, addr, "swap") }, icon("swap", 15))));
+        el("button", { type: "button", class: "mpin-q mpin-sw hl-sw", "aria-label": `Swap ${x.symbol}`, onclick: () => openMarket(null, addr, "swap", net) }, icon("swap", 15))));
     }
     hold.append(list);
     // Leveraged trades: market, side, leverage and percent only. Dollar sizes stay private.
@@ -4726,13 +4746,13 @@ async function openHoldings(m) {
     body.append(el("h3", { class: "pnl-h3", text: "Recent activity" }), list);
   }
   const row = el("div", { class: "row pnl-actions" },
-    el("button", { class: "btn", text: "Watch a position in price alerts", onclick: () => openMarket(null, p.holdings[0]?.address || SOL_MINT, "alert") }));
+    el("button", { class: "btn", text: "Watch a position in price alerts", onclick: () => openMarket(null, p.holdings.find((x) => !evmNet(x) && !x.isNative)?.address || SOL_MINT, "alert") }));
   if (m.isYou && S.me?.wallets?.length) {
     const ids = S.me.wallets.filter((w) => w.enabled !== false).map((w) => w.id);
     row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { for (const w of ids) await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
       el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { let n = 0; for (const w of ids) n += (await api("POST", `/api/wallets/${w}/backfill`)).added; toast(n + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
   }
-  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked Solana wallet · prices and risk by ${dataSrc()}, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
+  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked wallets · prices and risk by ${dataSrc()}, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
 }
 
 // Only the linked WhatsApp nickname is eligible. Account labels can contain phone numbers.
@@ -5022,7 +5042,8 @@ function drawTerm() {
       el("td", { class: "tm-num muted" }, x.createdAt ? ago(x.createdAt).replace(" ago", "") : "—"),
       el("td", {}, tag),
       el("td", { class: "tm-acts" }, el("div", { class: "tm-acts-in" },
-        ...(evmNet(x) ? [el("button", { type: "button", class: "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", 13), el("span", { class: "tm-buy-t", text: "Share" }))] : [
+        ...(evmNet(x) ? [canSwapOn(x) ? el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => buyCoin(x) }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })) : "",
+          el("button", { type: "button", class: canSwapOn(x) ? "nt-tool" : "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", canSwapOn(x) ? 15 : 13), canSwapOn(x) ? "" : el("span", { class: "tm-buy-t", text: "Share" }))] : [
         el("button", { type: "button", class: "btn small primary ex-buy", "aria-label": `Buy ${x.symbol || "this token"}`, title: "Buy", onclick: () => openMarket(null, x.address, "swap") }, icon("swap", 13), el("span", { class: "tm-buy-t", text: "Buy" })),
         el("button", { type: "button", class: "nt-tool", title: "Pin call", "aria-label": `Pin a call on ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "pin") }, icon("pin", 15)),
         el("button", { type: "button", class: "nt-tool", title: "Price alert", "aria-label": `Price alert for ${x.symbol || "this token"}`, onclick: () => openMarket(null, x.address, "alert") }, icon("bell", 15))]),
@@ -5053,11 +5074,12 @@ function termSheet(x) {
   const sheet = el("div", { class: "tm-sheet", role: "dialog", "aria-modal": "true", "aria-label": `${sym} actions` },
     el("div", { class: "tm-sheet-head" }, tokenIcon(x), el("span", { class: "tm-tok-t" }, el("b", { text: x.symbol || "?" }), el("span", { class: "muted small", text: x.name || "" })),
       el("span", { class: "tm-sheet-px" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.ch24h != null ? el("span", { class: "small" }, pctEl(x.ch24h), " 24h") : "")),
-    evmNet(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); shareCoin(x); } }, icon("share", 16), `Share ${sym} in chat`)
+    evmNet(x) && canSwapOn(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); buyCoin(x); } }, icon("swap", 16), `Buy ${sym}`)
+      : evmNet(x) ? el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); shareCoin(x); } }, icon("share", 16), `Share ${sym} in chat`)
       : el("button", { type: "button", class: "btn primary tm-sheet-buy", onclick: () => { close(); openMarket(null, x.address, "swap"); } }, icon("swap", 16), `Buy ${sym}`),
     el("div", { class: "tm-sheet-grid" },
       act("chart", "Open", () => openMarket(null, x.address, null, { explore: true, network: x.network })),
-      ...(evmNet(x) ? [] : [act("pin", "Pin call", () => openMarket(null, x.address, "pin")), act("bell", "Alert", () => openMarket(null, x.address, "alert"))]),
+      ...(evmNet(x) ? (canSwapOn(x) ? [act("share", "Share", () => shareCoin(x))] : []) : [act("pin", "Pin call", () => openMarket(null, x.address, "pin")), act("bell", "Alert", () => openMarket(null, x.address, "alert"))]),
       act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
       act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(coinKey(x)); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
       act(picked ? "x" : "plus", picked ? "Uncompare" : "Compare", () => {
@@ -5109,7 +5131,7 @@ async function openCompare() {
         details.get(coinKey(x)).then(t => { value.textContent = coinAge(t); });
         return value;
       }),
-      stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (evmNet(x) ? shareCoin(x) : openMarket(null, x.address, "swap")) }, icon(evmNet(x) ? "share" : "swap", 13), evmNet(x) ? "Share" : "Buy"))));
+      stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (canSwapOn(x) ? buyCoin(x) : shareCoin(x)) }, icon(canSwapOn(x) ? "swap" : "share", 13), canSwapOn(x) ? "Buy" : "Share"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
     el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
     chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. " + credit + "." }));
@@ -5322,16 +5344,26 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     // Swap: the swap itself comes first, with your coins under it, one tap to pay with any of them.
     const sw = focus === "swap" ? swapForm(null, ovAll() ? null : S.convos.find((c) => c.id === S.convoId)) : null;
     if (sw) { sw.form.hidden = false; sw.form.classList.add("ps-solo"); }
+    // One Swap screen for every chain: Solana first, the others a tap away.
+    let swNow = sw, swNet = "solana";
+    const swBox = el("div", { class: "sw-any" }), chainRow = el("div", { class: "sw-chains", role: "radiogroup", "aria-label": "Swap on" });
+    const swapOn = (n) => {
+      if (n !== swNet || !swBox.childElementCount) { swNow = n === "solana" ? sw : evmSwapForm(null, n); swNow.form.hidden = false; swNow.form.classList.add("ps-solo"); swNet = n; }
+      chainRow.replaceChildren(...["solana", ...EVM_CHAINS].filter(enabledChain).map((c) => el("button", { type: "button", role: "radio", class: "sw-chain" + (c === n ? " on" : ""), "aria-checked": String(c === n), onclick: () => swapOn(c) }, chainLogo(c), c === "bsc" ? "BNB" : networks[c])));
+      swBox.replaceChildren(manyChains() && S.me?.evmSwaps ? chainRow : "", swNow.form);
+      return swNow;
+    };
+    if (sw) swapOn("solana");
     const open = (x) => { input.value = x.symbol || short(x.address); body.querySelector(".mk-clear").hidden = false; results.textContent = ""; showToken(detail, x.address, focus); };
     const mine = el("div", { class: "ps-mine", role: "listbox", "aria-label": "Your coins" });
     const mineSec = [el("h3", { text: "Your coins" }), mine];
-    myCoins().then((cs) => {
+    (sw && S.me?.evmSwaps ? allCoins() : myCoins()).then((cs) => {
       if (!cs.length) { mine.replaceChildren(el("p", { class: "muted small", text: "No coins in your wallet yet. Search any coin above." })); return; }
-      mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, sw ? (c) => { sw.setPay(c); sw.form.scrollIntoView({ block: "nearest", behavior: "smooth" }); } : open)));
+      mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, sw ? (c) => { const f = swapOn(c.network || "solana"); f.setPay(c); f.form.scrollIntoView({ block: "nearest", behavior: "smooth" }); } : open)));
     });
     const popular = MAJOR_PICKS.filter(([, a]) => a !== SOL_MINT && a !== USDC_MINT).map(([sym, a]) => ({ address: a, symbol: sym }));
     const shortcuts = (el("div", { class: "mk-quick" + (focus === "trade" ? " lv-first" : "") },
-      sw ? sw.form : "",
+      sw ? swBox : "",
       ...(focus === "trade" ? [...levSec, ...mineSec] : [...mineSec, ...levSec]),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
@@ -5377,7 +5409,8 @@ async function openMarket(query, address, focus, { explore = false, network = nu
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
           el("span", { class: "ex-acts" },
-            ...(evmNet(x) ? [el("button", { type: "button", class: "btn small ex-buy", onclick: () => shareCoin(x) }, icon("share", 14), "Share")] : [
+            ...(evmNet(x) ? [canSwapOn(x) ? el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy") : "",
+              el("button", { type: "button", class: canSwapOn(x) ? "nt-tool" : "btn small ex-buy", "aria-label": `Share ${x.symbol || "this token"} in a chat`, title: "Share in a chat", onclick: () => shareCoin(x) }, icon("share", 15), canSwapOn(x) ? "" : "Share")] : [
             el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15))]),
@@ -5803,13 +5836,18 @@ async function showToken(box, address, focus, { explore = false, network = null 
   if (evm) netRiskRows(risk, tk); else riskRows(risk, tk);
   risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
-  // Reading only on this chain for now, so the bar offers what works today and nothing that doesn't.
+  // Other chains: swap, share and copy. Plans, leverage and price alerts run on Solana.
   if (evm) {
     const copy = el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy");
-    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn swap", onclick: () => shareCoin(tk) }, icon("share", 16), swapChat ? "Share in chat" : "Share");
-    box.append(el("footer", { class: "mk-actions" }, el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
-      infoDot("Trading on " + networks[evm], "Swapping on this chain isn't in Maces yet. Share the coin in a chat to start a call: it's scored from the first price after you send it.")),
-      el("div", { class: "mk-btns two" }, share, copy)));
+    const share = S.me?.judge ? "" : el("button", { type: "button", class: "mk-btn" + (canSwapOn(tk) ? "" : " swap"), onclick: () => shareCoin(tk) }, icon("share", 16), "Share");
+    const sw = S.me?.evmSwaps && !S.me.judge ? evmSwapForm(tk, evm) : null;
+    const swapBtn = sw ? el("button", { type: "button", class: "mk-btn swap", "aria-expanded": "false", onclick: () => show(sw.form.hidden) }, icon("swap", 16), "Swap") : "";
+    const show = (open) => { sw.form.hidden = !open; swapBtn.setAttribute("aria-expanded", String(open)); swapBtn.classList.toggle("on", open); if (open) sw.amount.focus({ preventScroll: true }); };
+    if (sw) sw.form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(false) }, icon("x", 18)));
+    box.append(el("footer", { class: "mk-actions" }, sw ? sw.form : "", el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
+      infoDot("Trading on " + networks[evm], "Swaps here go through KyberSwap and your own wallet signs them. Trade plans, leverage and price alerts work on Solana coins for now. Share the coin in a chat to start a call.")),
+      el("div", { class: "mk-btns " + (sw && share ? "three" : "two") }, swapBtn, share, copy)));
+    if (sw && focus === "swap") show(true);
     return;
   }
 
@@ -6050,7 +6088,7 @@ async function signWithWallet(txB64, want = swapWallet()?.address) {
 // wallet cannot be removed because it is how you sign in.
 function walletList() {
   const ws = S.me?.wallets || [];
-  const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Solana wallets" }),
+  const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Your wallets" }),
     el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address." })));
   const reload = async () => { S.me = await api("GET", "/api/me"); openSettings("accounts"); };
   ws.forEach((w, i) => {
@@ -6058,7 +6096,7 @@ function walletList() {
     sw.addEventListener("change", async () => { try { await api("PUT", `/api/wallets/${w.id}`, { enabled: sw.checked }); await reload(); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
     box.append(el("div", { class: "wl-row" },
       el("span", { class: "wl-ic" }, icon("wallet", 16)),
-      el("div", { class: "wl-t" }, el("b", { text: walletName(w, i) }), el("span", { class: "muted small ca", text: short(w.address) + (w.enabled === false ? " · left out of portfolio" : "") })),
+      el("div", { class: "wl-t" }, el("b", { text: walletName(w, i) }), el("span", { class: "muted small ca", text: short(w.address) + (w.enabled === false ? " · left out of portfolio" : "") })), chainLogos(walletChains(w)),
       ws.length > 1 ? el("label", { class: "wl-sw", title: "Count in my portfolio" }, sw) : "",
       el("button", { type: "button", class: "nt-tool", "aria-label": `Rename ${walletName(w, i)}`, title: "Rename", onclick: (ev) => {
         const t = ev.currentTarget.parentElement.querySelector(".wl-t b");
@@ -6070,8 +6108,8 @@ function walletList() {
       el("button", { type: "button", class: "nt-tool", "aria-label": `Remove ${walletName(w, i)}`, title: "Remove", onclick: async () => {
         if (!(await requireRecentWallet())) return;
         // Your only wallet is how you sign in: add the new one first, then remove this one.
-        if (ws.length < 2) {
-          if (await confirmBox({ title: "Add a wallet first", body: "This is your only wallet, and it's how you sign in to Maces. Add your new wallet, then come back and remove this one. Your calls, notes and settings stay.", ok: "Add a wallet" })) openAddWallet();
+        if (w.network !== "evm" && solWallets().length < 2) {
+          if (await confirmBox({ title: "Add a Solana wallet first", body: "This is your only Solana wallet, and plans, payments and leverage need one. Add your new wallet, then come back and remove this one. Your calls, notes and settings stay.", ok: "Add a wallet" })) openAddWallet();
           return;
         }
         if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later. Your wallet app still lists Maces as connected: to remove it there too, open your wallet app's settings, then Connected apps (in Phantom: Settings, Connected apps).", ok: "Remove" }))) return;
@@ -6080,14 +6118,14 @@ function walletList() {
   box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet()) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
-    el("span", { class: "muted small", text: ws.length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
+    el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
   const put = async (w, body) => { try { if (!(await requireRecentWallet())) { await reload(); return; } await api("PUT", "/api/pay/receiving", { walletId: w.id, ...body }); await reload(); } catch (e) { toast(errText(e)); await reload(); } };
-  ws.forEach((w, i) => {
+  solWallets().forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `${walletName(w, i)} can receive payments`, checked: w.canReceive !== false, disabled: !!S.me?.judge,
       onchange: () => put(w, { canReceive: sw.checked }) });
     rc.append(el("div", { class: "wl-row" }, el("span", { class: "wl-ic" }, icon("wallet", 16)),
       el("div", { class: "wl-t" }, el("b", { text: walletName(w, i) }), el("span", { class: "muted small", text: w.canReceive === false ? "Can't receive" : w.isDefault ? "Default for payments" : "Can receive" })),
-      ws.length > 1 && w.canReceive !== false ? el("button", { type: "button", class: "btn small" + (w.isDefault ? " on" : ""), "aria-pressed": String(!!w.isDefault), disabled: !!S.me?.judge,
+      solWallets().length > 1 && w.canReceive !== false ? el("button", { type: "button", class: "btn small" + (w.isDefault ? " on" : ""), "aria-pressed": String(!!w.isDefault), disabled: !!S.me?.judge,
         text: w.isDefault ? "Default" : "Make default", onclick: () => put(w, { isDefault: !w.isDefault }) }) : "",
       el("label", { class: "wl-sw", title: "Can receive payments" }, sw)));
   });
@@ -6102,42 +6140,456 @@ async function requireRecentWallet() {
   } catch (e) { toast(errText(e)); }
   return false;
 }
+// ---- Ethereum-style wallets: one address covers Ethereum, Base and BNB Chain ----
+const EVM_CHAINS = ["ethereum", "base", "bsc"];
+const EVM_INFO = {
+  ethereum: { id: 1, coin: "ETH", wrapped: "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", rpc: "https://ethereum-rpc.publicnode.com", scan: "https://etherscan.io" },
+  base: { id: 8453, coin: "ETH", wrapped: "0x4200000000000000000000000000000000000006", rpc: "https://mainnet.base.org", scan: "https://basescan.org" },
+  bsc: { id: 56, coin: "BNB", wrapped: "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", rpc: "https://bsc-dataseed.bnbchain.org", scan: "https://bscscan.com" },
+};
+const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+const solWallets = () => (S.me?.wallets || []).filter((w) => w.network !== "evm");
+const evmWallets = () => (S.me?.wallets || []).filter((w) => w.network === "evm");
+const walletChains = (w) => w.network === "evm" ? EVM_CHAINS : ["solana"];
+const chainLogos = (ns) => el("span", { class: "lg" }, ...ns.map(chainLogo));
+// The wallets offered by name, in this order. Any other wallet in the browser is listed after them.
+const encU = encodeURIComponent;
+const WALLET_APPS = [
+  { id: "app.phantom", name: "Phantom", img: "/assets/img/wallet-phantom.svg", get: "https://phantom.com/download", open: (u) => `https://phantom.com/ul/browse/${encU(u)}?ref=${encU(location.origin)}` },
+  { id: "io.zerion.wallet", name: "Zerion", img: "/assets/img/wallet-zerion.png", get: "https://zerion.io/download", wc: (uri) => `zerion://wc?uri=${encU(uri)}` },
+  { id: "com.coinbase.wallet", name: "Base app", img: "/assets/img/wallet-base.svg", get: "https://www.coinbase.com/wallet/downloads", open: (u) => `https://go.cb-w.com/dapp?cb_url=${encU(u)}` },
+  { id: "io.metamask", name: "MetaMask", img: "/assets/img/wallet-metamask.svg", get: "https://metamask.io/download", open: (u) => `https://link.metamask.io/dapp/${u.replace(/^https?:\/\//, "")}` },
+];
+const handset = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+// Wallets in this browser announce themselves (EIP-6963), so none of them has to be the "main" one.
+const EVMW = new Map();
+window.addEventListener("eip6963:announceProvider", (ev) => {
+  const { info, provider } = ev.detail || {};
+  if (!info?.rdns || typeof provider?.request !== "function" || EVMW.has(info.rdns)) return;
+  EVMW.set(info.rdns, { id: info.rdns, name: String(info.name || "Wallet").slice(0, 24), icon: /^data:image\//.test(info.icon || "") ? info.icon : null, provider });
+  if (!S.me && !$("onboarding").hidden) renderObWallet();
+});
+const askEvmWallets = () => window.dispatchEvent(new Event("eip6963:requestProvider"));
+askEvmWallets();
+function evmFound() {
+  askEvmWallets();
+  const list = [...EVMW.values()];
+  // Some wallets' own browsers only offer the older single slot.
+  if (!list.length && typeof window.ethereum?.request === "function") list.push({ id: "browser", name: window.ethereum.isPhantom ? "Phantom" : window.ethereum.isMetaMask ? "MetaMask" : "Browser wallet", icon: null, provider: window.ethereum });
+  const rank = (w) => { const i = WALLET_APPS.findIndex((a) => a.id === w.id || a.name === w.name); return i < 0 ? 99 : i; };
+  return list.sort((a, b) => rank(a) - rank(b));
+}
+async function evmAsk(provider, method, params) {
+  try { return await provider.request({ method, ...(params ? { params } : {}) }); }
+  catch (e) {
+    if (e?.code === 4001 || e?.code === 5000 || /reject|denied|cancel/i.test(e?.message || "")) throw Object.assign(new Error("You cancelled in your wallet."), { cancelled: true });
+    throw Object.assign(new Error(String(e?.message || "Your wallet couldn't do that.").slice(0, 160)), { code: e?.code });
+  }
+}
+// Connect a wallet and sign one message. Signed in, this adds it to your account; signed out, it signs in with one you already added.
+async function linkEvm(w, { link, verifyOnly = false } = {}) {
+  const accounts = await evmAsk(w.provider, "eth_requestAccounts"), address = String(accounts?.[0] || "").toLowerCase();
+  if (!/^0x[0-9a-f]{40}$/.test(address)) throw new Error("The wallet did not share an account");
+  if (verifyOnly && !evmWallets().some((x) => x.address === address)) throw new Error("Choose a wallet already linked to this account.");
+  const { nonce, message } = await api("POST", "/api/auth/evm/nonce", { address, ...(link ? { link } : {}) });
+  const hex = "0x" + [...new TextEncoder().encode(message)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const signature = await evmAsk(w.provider, "personal_sign", [hex, address]);
+  const r = await api("POST", "/api/auth/evm/verify", { address, nonce, signature, name: w.name });
+  localStorage.setItem("maces.evm." + address, w.id);
+  return { address, ...r };
+}
+// WalletConnect: for wallets on another device, and for phone wallets without a browser of their own.
+let wcModule = null;
+const loadWc = () => (wcModule ??= import("/assets/walletconnect.js?v=%WCV%").catch(() => { wcModule = null; throw new Error("Couldn't load WalletConnect. Check your connection and try again."); }));
+const wcId = () => S.me?.walletConnect || null;
+const wcWallet = (provider) => ({ id: "walletconnect", name: String(provider.name || "WalletConnect").slice(0, 24), provider });
+async function connectWc(box, app, onWallet, onError) {
+  box.replaceChildren(el("p", { class: "muted small", text: "Getting a code…" }));
+  try {
+    const wc = await loadWc();
+    const provider = await wc.connect(wcId(), async (uri) => {
+      if (!box.isConnected) return;
+      const copy = el("button", { type: "button", class: "btn small", onclick: () => navigator.clipboard.writeText(uri).then(() => toast("Code copied. Paste it in your wallet's WalletConnect screen."), () => toast("Couldn't copy the code")) }, icon("copy", 14), "Copy code");
+      if (handset) box.replaceChildren(el("p", { class: "small", text: app ? `Approve Maces in ${app.name}, then come back here.` : "Approve Maces in your wallet, then come back here." }),
+        el("div", { class: "row" }, el("a", { class: "btn primary", href: app ? app.wc(uri) : uri }, app ? `Open ${app.name}` : "Open my wallet"), copy));
+      else box.replaceChildren(el("img", { class: "aw-qr", src: await wc.qr(uri), alt: "WalletConnect code", width: 220, height: 220 }), el("p", { class: "small", text: "Scan this with your phone wallet, then approve Maces there." }), copy);
+    });
+    if (!box.isConnected) return;
+    box.replaceChildren(el("p", { class: "small", text: "Connected. Now approve the message in your wallet." }));
+    await onWallet(wcWallet(provider));
+  } catch (e) { if (box.isConnected) { box.replaceChildren(); onError(e); } }
+}
+
 function openAddWallet(mode) {
-  const verifyOnly = mode === true;
-  const md = $("modal"); md.textContent = "";
-  const err = el("p", { class: "err small", role: "alert" });
-  const list = [...WALLETS.values()];
-  const legacy = !list.length && (window.phantom?.solana || window.solana);
-  if (legacy) list.push({ name: "Solana wallet", legacy });
-  const pick = async (w, btn) => {
-    err.textContent = ""; btn.disabled = true;
-    try {
-      const r = await linkWallet(w, verifyOnly);
-      if (!r.added && liveSrc) {
-        liveSrc.close();
-        liveSrc = null;
-        startLive();
-      }
-      S.me = await api("GET", "/api/me"); closeModal();
-      if (verifyOnly) { toast("Wallet verified. Repeat your change within five minutes."); openSettings("accounts"); return; }
-      toast(r.added ? `Added ${short(r.address)}. Its coins join your portfolio after the first sync.` : `${short(r.address)} is already linked. Switch to another account in your wallet app to add a different one.`);
-      openSettings("accounts");
-    } catch (e) { err.textContent = errText(e); btn.disabled = false; }
+  const verifyOnly = mode === true, md = $("modal"), before = new Set((S.me?.wallets || []).map((w) => w.id));
+  md.textContent = "";
+  const err = el("p", { class: "err small", role: "alert" }), wcBox = el("div", { class: "aw-wc", "aria-live": "polite" });
+  const finish = async (r) => {
+    // Signing in again as yourself refreshes this browser's session, so the live feed reconnects.
+    if (!r.added && liveSrc) { liveSrc.close(); liveSrc = null; startLive(); }
+    S.me = await api("GET", "/api/me"); closeModal();
+    if (verifyOnly) toast("Wallet verified. Repeat your change within five minutes.");
+    else if (r.added) { myCoinsP = null; toast(`Added ${short(r.address)}. Its coins join your portfolio in a minute.`); setTimeout(() => { myCoinsP = null; if (isMe()) loadMeFull(); }, 20_000); }
+    else toast(`${short(r.address)} is already linked. Switch to another account in your wallet app to add a different one.`);
+    openSettings("accounts");
   };
-  md.append(el("div", { class: "card aw" }, el("h2", { text: verifyOnly ? "Verify your wallet" : "Add a wallet" }),
-    el("ol", { class: "aw-steps" },
-      el("li", { text: verifyOnly ? "Use a wallet already linked to this account. After verification, repeat your change." : "In your wallet app, switch to the account you want to add." }),
-      el("li", { text: "Pick the wallet below and approve the sign-in message. It costs nothing and sends no transaction." })),
-    list.length ? el("div", { class: "aw-list" }, ...list.map((w) => { const b = el("button", { type: "button", class: "btn wallet-btn", onclick: () => pick(w, b) }, w.icon ? el("img", { src: w.icon, alt: "" }) : icon("wallet", 18), w.name); return b; }))
+  const pick = (btn, link) => async () => {
+    err.textContent = ""; btn.disabled = true;
+    try { await finish(await link()); } catch (e) { err.textContent = errText(e); btn.disabled = false; }
+  };
+  const inside = (img, name, sub, chains) => [img ? el("img", { src: img, alt: "", width: 36, height: 36 }) : el("span", { class: "wl-ic" }, icon("wallet", 18)),
+    el("span", { class: "grow" }, el("b", { text: name }), el("small", { class: "muted", text: sub })), chainLogos(chains)];
+  const row = (img, name, sub, chains, link) => { const b = el("button", { type: "button", class: "aw-row" }, ...inside(img, name, sub, chains)); b.onclick = pick(b, link); return b; };
+  const sol = [...WALLETS.values()], evm = S.me?.evm ? evmFound() : [];
+  const legacy = !sol.length && (window.phantom?.solana || window.solana);
+  if (legacy) sol.push({ name: "Solana wallet", legacy });
+  const HERE = "Found in this browser", rows = [];
+  const appOf2 = (w) => WALLET_APPS.find((a) => a.id === w.id || a.name === w.name);
+  const solRow = (w) => row(w.icon || appOf2(w)?.img, w.name, HERE, ["solana"], () => linkWallet(w, verifyOnly));
+  const evmRow = (w) => row(w.icon || appOf2(w)?.img, w.name, HERE, EVM_CHAINS, () => linkEvm(w, { verifyOnly }));
+  const usedSol = new Set(), usedEvm = new Set(), waiting = [];
+  for (const app of WALLET_APPS) {
+    for (const w of sol) if (w.name === app.name) { rows.push(solRow(w)); usedSol.add(w); }
+    const mine = evm.find((w) => appOf2(w) === app);
+    if (mine) { rows.push(evmRow(mine)); usedEvm.add(mine); continue; }
+    if (verifyOnly || !S.me?.evm) continue;
+    if (handset && app.open) {
+      // The one-time link opens Maces inside that app, where its wallet can sign.
+      const a = el("a", { class: "aw-row", "aria-disabled": "true" }, ...inside(app.img, app.name, "Opens Maces in the app", EVM_CHAINS));
+      a.addEventListener("click", (ev) => { if (!a.href) { ev.preventDefault(); err.textContent = "One moment, getting your link. Tap again."; } });
+      waiting.push([a, app]); rows.push(a);
+    } else if (handset && app.wc) {
+      const b = el("button", { type: "button", class: "aw-row" }, ...inside(app.img, app.name, wcId() ? "Connects to the app" : "Copies a link for its browser", EVM_CHAINS));
+      b.onclick = () => { err.textContent = ""; if (wcId()) return connectWc(wcBox, app, async (w) => finish(await linkEvm(w)), (e) => { err.textContent = errText(e); });
+        if (!oneTime) return void (err.textContent = "One moment, getting your link. Tap again.");
+        navigator.clipboard.writeText(oneTime).then(() => { wcBox.replaceChildren(el("p", { class: "small", text: `Link copied. In ${app.name}, open its browser, paste the link and approve. It works once, for 10 minutes.` })); }, () => { err.textContent = "Couldn't copy the link."; }); };
+      rows.push(b);
+    } else if (!handset) rows.push(el("a", { class: "aw-row off", href: app.get, target: "_blank", rel: "noopener noreferrer" }, ...inside(app.img, app.name, "Not in this browser. Get it", EVM_CHAINS)));
+  }
+  rows.push(...sol.filter((w) => !usedSol.has(w)).map(solRow), ...evm.filter((w) => !usedEvm.has(w)).map(evmRow));
+  if (wcId()) {
+    const b = el("button", { type: "button", class: "aw-row" }, ...inside("/assets/img/wallet-walletconnect.svg", "WalletConnect", "Any other phone wallet", EVM_CHAINS));
+    b.onclick = () => { err.textContent = ""; void connectWc(wcBox, null, async (w) => finish(await linkEvm(w, { verifyOnly })), (e) => { err.textContent = errText(e); }); };
+    rows.push(b);
+  }
+  let oneTime = null;
+  if (waiting.length || (handset && !verifyOnly && S.me?.evm)) {
+    api("POST", "/api/auth/evm/link", {}).then((r) => { oneTime = r.url; for (const [a, app] of waiting) { a.href = app.open(r.url); a.removeAttribute("aria-disabled"); } }).catch((e) => { err.textContent = errText(e); });
+    // The wallet is added in the other app: notice it here when you come back.
+    const look = async () => {
+      if (md.hidden || !md.contains(err)) return document.removeEventListener("visibilitychange", look);
+      if (document.visibilityState !== "visible") return;
+      const me = await api("GET", "/api/me").catch(() => null), made = me?.wallets.find((w) => !before.has(w.id));
+      if (made) { document.removeEventListener("visibilitychange", look); await finish({ added: true, address: made.address }); }
+    };
+    document.addEventListener("visibilitychange", look);
+  }
+  const ws = verifyOnly ? [] : S.me?.wallets || [];
+  const mine = ws.map((w, i) => { const v = el("b", { class: "aw-v" }); api("GET", `/api/wallets/${w.id}/portfolio`).then((p) => { v.textContent = usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }); }).catch(() => {});
+    return el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: walletName(w, i) }), el("small", { class: "muted", text: short(w.address) })), chainLogos(walletChains(w)), v); });
+  md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "Verify your wallet" : "Add a wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+    el("p", { class: "muted aw-lead", text: verifyOnly ? "Use a wallet already linked to this account and sign one message. Then repeat your change." : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
+    rows.length ? el("div", { class: "aw-list" }, ...rows)
       : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
         try { await api("POST", "/api/auth/logout"); location.replace("/"); } catch (e) { err.textContent = errText(e); }
-      } }) : el("p", { class: "muted small", text: "No Solana wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
-    err, el("div", { class: "row", style: "margin-top:12px" }, el("button", { class: "btn", text: "Close", onclick: () => closeModal() }))));
+      } }) : el("p", { class: "muted small", text: "No wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
+    wcBox, err,
+    mine.length ? el("h3", { class: "aw-sub", text: "Your wallets" }) : "", mine.length ? el("div", { class: "aw-card" }, ...mine) : ""));
+  showDialog(md);
+}
+// ?add=<one-time link>: this browser is a wallet app's own. It adds that wallet to the account that made the link, nothing else.
+async function addHere(token) {
+  history.replaceState(null, "", location.pathname);
+  $("workspace").hidden = true; $("onboarding").hidden = true;
+  const card = el("div", { class: "card aw" }), page = el("main", { class: "aw-page" }, card);
+  document.body.append(page);
+  const show = (title, ...kids) => card.replaceChildren(el("div", { class: "aw-h" }, el("h2", { text: title })), ...kids);
+  const err = el("p", { class: "err small", role: "alert" });
+  let who;
+  try { who = (await api("GET", "/api/auth/evm/link/" + encU(token))).account; } catch (e) { return show("Link expired", el("p", { class: "muted", text: errText(e) })); }
+  const go = el("button", { type: "button", class: "btn primary aw-go", onclick: async () => {
+    err.textContent = ""; go.disabled = true;
+    const w = evmFound()[0];
+    try {
+      if (!w) throw new Error("This browser has no wallet. Open the link inside your wallet app's browser.");
+      const r = await linkEvm(w, { link: token });
+      show(r.added ? "Wallet added" : "Already linked", el("p", {}, icon("check", 16), ` ${short(r.address)} is in your Maces portfolio.`),
+        el("p", { class: "muted small", text: "Go back to the browser you came from. To swap with this wallet on your phone, use Maces here." }),
+        el("button", { type: "button", class: "btn aw-go", text: "Use Maces here", onclick: async () => { try { await linkEvm(w); page.remove(); await boot(); } catch (e) { toast(errText(e)); } } }));
+    } catch (e) { err.textContent = errText(e); go.disabled = false; }
+  } }, "Add this wallet");
+  show("Add this wallet", el("p", { class: "muted aw-lead", text: "Sign one message to add it. It can't move money." }), el("div", { class: "aw-card" }, el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("small", { class: "muted", text: "Maces account" }), el("b", { text: who })))),
+    el("p", { class: "muted small", text: "Not your account? Close this page and don't sign." }), err, go);
+}
+// The provider that holds this address, on the right chain, ready to send.
+async function evmSender(address, n) {
+  const found = evmFound(), used = localStorage.getItem("maces.evm." + address);
+  if (wcId() && (used === "walletconnect" || !found.length)) { const p = await (await loadWc()).current(wcId()).catch(() => null); if (p) found.unshift(wcWallet(p)); }
+  const holds = async (w, ask) => ((await evmAsk(w.provider, ask ? "eth_requestAccounts" : "eth_accounts").catch((e) => { if (ask) throw e; return []; })) || []).some((a) => String(a).toLowerCase() === address);
+  // The wallet you added this address with goes first: two wallets can hold the same address.
+  found.sort((a, b) => (b.id === used) - (a.id === used));
+  let w = null;
+  for (const x of found) if (await holds(x)) { w = x; break; }
+  if (!w) { const x = found.find((f) => f.id === used) || (found.length === 1 ? found[0] : null); if (x && (await holds(x, true))) w = x; }
+  if (!w) throw new Error(`Open your wallet and switch to ${short(address)}, then try again.`);
+  const info = EVM_INFO[n], chainId = "0x" + info.id.toString(16);
+  const on = async () => Number(await evmAsk(w.provider, "eth_chainId")) === info.id;
+  if (!(await on())) {
+    try { await evmAsk(w.provider, "wallet_switchEthereumChain", [{ chainId }]); }
+    catch (e) {
+      if (e.cancelled || (e.code !== 4902 && e.code !== -32603)) throw e;
+      await evmAsk(w.provider, "wallet_addEthereumChain", [{ chainId, chainName: networks[n], nativeCurrency: { name: info.coin, symbol: info.coin, decimals: 18 }, rpcUrls: [info.rpc], blockExplorerUrls: [info.scan] }]);
+    }
+    if (!(await on())) throw new Error(`Switch your wallet to ${networks[n]}, then try again.`);
+  }
+  return { send: (tx) => evmAsk(w.provider, "eth_sendTransaction", [{ from: address, to: tx.to, data: tx.data, value: tx.value, chainId, ...(tx.gas ? { gas: tx.gas } : {}) }]) };
+}
+const evmSwapWallet = () => { const ws = evmWallets(), id = Number(localStorage.getItem("maces.evmWallet")); return ws.find((w) => w.id === id) || ws[0] || null; };
+const evmCoinInfo = (n, address) => api("GET", `/api/evm/${n}/coins/${address}`).then((r) => r.coin);
+
+// ---- Swap on Ethereum, Base or BNB Chain, through KyberSwap. Same box as the Solana one. ----
+function evmSwapForm(tk, n) {
+  const wrapped = EVM_INFO[n].wrapped, isMajor = (a) => a === EVM_NATIVE || majors.some((m) => m.address === a);
+  let majors = [], coins = [], quote = null, quotedAt = 0, seq = 0, timer = null, busy = false, slippage = 100, touched = false;
+  const native = { address: EVM_NATIVE, isNative: true, symbol: EVM_INFO[n].coin, decimals: 18 };
+  // ETH's own page is its wrapped contract; what you buy there is ETH.
+  let pay = native, get = tk && tk.address.toLowerCase() !== wrapped ? { address: tk.address.toLowerCase(), symbol: tk.symbol, name: tk.name, imageUrl: tk.imageUrl, priceUsd: tk.priceUsd, risk: tk.risk } : null;
+  let want = tk && !get ? "native" : null;
+  const amount = el("input", { class: "ps-amt", inputmode: "decimal", placeholder: "0", autocomplete: "off", "aria-label": "Amount you pay" });
+  const outAmt = el("output", { class: "ps-amt ps-out", "aria-live": "polite" });
+  const payUsd = el("span", { class: "ps-usd" }), getUsd = el("span", { class: "ps-usd" }), payBal = el("span", { class: "ps-bal" }), getBal = el("span", { class: "ps-bal" });
+  const payTok = el("button", { type: "button", class: "ps-tok", onclick: () => openPick("pay") }), getTok = el("button", { type: "button", class: "ps-tok", onclick: () => openPick("get") });
+  const half = el("button", { type: "button", class: "ps-mini", text: "Half", onclick: () => fill(2n) }), max = el("button", { type: "button", class: "ps-mini", text: "Max", onclick: () => fill(1n) });
+  const flip = el("button", { type: "button", class: "ps-flip", "aria-label": "Flip: swap what you pay and what you receive", title: "Flip", onclick: () => {
+    if (!get) return;
+    const next = quote && get.decimals != null ? fromBase(quote.amountOut, get.decimals) : "";
+    [pay, get] = [get, pay]; amount.value = next; riskOk.checked = false;
+    flip.classList.remove("is-flipping"); void flip.offsetWidth; flip.classList.add("is-flipping"); requote();
+  } }, icon("flip", 18));
+  const details = el("div", { class: "ps-details ev-card" }), status = el("div", { class: "ps-status", role: "status", "aria-live": "polite" });
+  const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand the risk", onchange: () => sync() }), riskBox = el("div", { class: "ps-risk" });
+  const go = el("button", { class: "btn primary sw-go ps-go", disabled: true, onclick: () => (evmSwapWallet() ? openReview() : addOne()) }, "Review swap");
+  const addOne = async () => { if (await requireRecentWallet()) openAddWallet(); };
+  const ws = evmWallets();
+  const from = ws.length ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }), el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.evmWallet", ev.target.value); loadCoins(); requote(); } },
+    ...ws.map((w) => { const o = el("option", { value: String(w.id), text: `${walletName(w, S.me.wallets.indexOf(w))} · ${short(w.address)}` }); o.selected = w.id === evmSwapWallet()?.id; return o; }))) : "";
+  const main = el("div", { class: "ps-main" },
+    el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)), el("div", { class: "ps-line" }, amount, payTok), payUsd), flip,
+    el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)), el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
+    status, details, riskBox, go, el("p", { class: "mk-sub", text: `Both coins are on ${networks[n]}. Your wallet signs; Maces never holds your funds. Not financial advice.` }));
+  const pick = el("div", { class: "ps-pick", hidden: true }), review = el("div", { class: "ev-review", hidden: true });
+  const heading = el("h3", { text: "Swap" }), top = el("div", { class: "sw-top" }, heading, from);
+  const form = el("section", { class: "mk-form sw ps ev", hidden: true }, top, main, pick, review);
+  amount.addEventListener("input", () => { amount.classList.toggle("ps-long", amount.value.length > 9); requote(); });
+
+  // What this wallet holds on this chain, from its own last reading.
+  function loadCoins() {
+    const w = evmSwapWallet();
+    if (!w) return Promise.resolve();
+    return api("GET", `/api/wallets/${w.id}/portfolio`).then((v) => {
+      if (evmSwapWallet()?.id !== w.id) return;
+      coins = [...(v.holdings || []), ...(v.spam || [])].filter((x) => x.network === n && num(x.amount) > 0).map((x) => ({ address: x.address, isNative: x.isNative, network: n, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, valueUsd: x.valueUsd, risk: x.risk }));
+      draw();
+    }).catch(() => { coins = []; draw(); });
+  }
+  loadCoins();
+  api("GET", `/api/evm/${n}/coins`).then((r) => {
+    majors = r.coins;
+    const eth = majors.find((c) => c.address === EVM_NATIVE), usd1 = majors.find((c) => c.symbol === "USDC") || majors[1];
+    if (eth) Object.assign(native, eth);
+    if (want && !touched) { pay = usd1; get = native; } else if (!get && !touched) get = usd1;
+    want = null; draw(); requote();
+  }).catch((e) => { status.replaceChildren(el("span", { class: "err small", text: errText(e) })); });
+  if (get) evmCoinInfo(n, get.address).then((c) => { const known = [pay, get].find((t) => t?.address === c.address); if (known) Object.assign(known, { decimals: c.decimals, priceUsd: known.priceUsd ?? c.priceUsd, imageUrl: known.imageUrl || c.imageUrl }); draw(); requote(); }).catch((e) => { status.replaceChildren(el("span", { class: "err small", text: errText(e) })); });
+
+  const heldOf = (t) => t && coins.find((c) => c.address === t.address);
+  function fill(part) {
+    const h = heldOf(pay), whole = h && toBase(h.amount, pay.decimals); if (!whole) return;
+    let v = BigInt(whole) / part;
+    // Keep enough ETH or BNB to pay the network fee, more on Ethereum where fees are higher.
+    if (pay.isNative && part === 1n) { const keep = n === "ethereum" ? 3000000000000000n : n === "bsc" ? 1000000000000000n : 200000000000000n; v = v > keep ? v - keep : 0n; }
+    amount.value = v ? fromBase(String(v), pay.decimals) : ""; amount.classList.toggle("ps-long", amount.value.length > 9); requote();
+  }
+  function tokBtn(b, t) { b.replaceChildren(...(t ? [payIcon({ ...t, network: n }), chainLogo(n), el("b", { text: t.symbol || short(t.address) })] : [el("b", { text: "Pick a coin" })]), icon("chev", 16)); b.setAttribute("aria-label", `${b === payTok ? "Pay with" : "Receive"} ${t?.symbol || "a coin"}, change`); }
+  function draw() {
+    tokBtn(payTok, pay); tokBtn(getTok, get);
+    const hp = heldOf(pay), hg = heldOf(get), v = num(amount.value);
+    payBal.textContent = hp ? `${compact(hp.amount)} ${pay.symbol || ""}` : coins.length ? `0 ${pay.symbol || ""}` : "";
+    getBal.textContent = hg ? `${compact(hg.amount)} ${get.symbol || ""}` : "";
+    half.hidden = max.hidden = !hp || pay.decimals == null;
+    payUsd.textContent = v && num(pay.priceUsd) ? usd(v * num(pay.priceUsd)) : "";
+    const lvl = !get || isMajor(get.address) ? "ok" : get.risk?.level;
+    riskBox.replaceChildren(lvl === "danger" ? el("label", { class: "sw-risk danger" }, riskOk, el("span", {}, el("b", { text: `Maces rates ${get.symbol || "this token"} Danger. ` }), riskWhy(lvl, riskList(get)) + ". I understand and still want to buy."))
+      : lvl === "caution" ? el("p", { class: "sw-risk caution" }, icon("warn", 14), el("span", {}, el("b", { text: `${get.symbol || "This token"}, caution: ` }), riskWhy(lvl, riskList(get)))) : "");
+    sync();
+  }
+  const gated = () => get && !isMajor(get.address) && get.risk?.level === "danger" && !riskOk.checked;
+  function sync() {
+    if (!evmSwapWallet()) { go.disabled = !!S.me?.judge; go.textContent = `Add a wallet for ${networks[n]}`; return; }
+    go.disabled = busy || !quote || quote.enough === false || quote.enoughGas === false || gated();
+    go.textContent = quote ? "Review swap" : amount.value.trim() ? "Swap" : "Type an amount";
+  }
+  function requote() {
+    const my = ++seq; clearTimeout(timer); quote = null; details.replaceChildren(); details.hidden = true; outAmt.textContent = ""; getUsd.textContent = ""; status.textContent = ""; draw();
+    if (!get || pay.decimals == null || get.decimals == null) return;
+    const amt = toBase(amount.value, pay.decimals);
+    if (!amt) { if (amount.value.trim()) status.textContent = "Type an amount, like 0.5"; return; }
+    outAmt.textContent = "…";
+    timer = setTimeout(async () => {
+      try {
+        const w = evmSwapWallet(), r = await api("GET", `/api/evm/quote?network=${n}&tokenIn=${pay.address}&tokenOut=${get.address}&amount=${amt}&slippage=${slippage}` + (w ? `&walletId=${w.id}` : ""));
+        if (my !== seq) return;
+        quote = r.quote; quotedAt = Date.now(); drawQuote();
+      } catch (e) { if (my === seq) { outAmt.textContent = ""; status.replaceChildren(el("span", { class: "err small", text: errText(e) })); } }
+      sync();
+    }, 450);
+  }
+  const feeText = () => quote.gasUsd == null ? "Shown in your wallet" : quote.gasUsd < 0.01 ? `under $0.01 in ${quote.gasCoin}` : `about ${usd(quote.gasUsd)} in ${quote.gasCoin}`;
+  const least = () => `${fmtAmt(quote.minOut, get.decimals)} ${get.symbol || ""}`;
+  function drawQuote() {
+    const nIn = Number(fromBase(quote.amountIn, pay.decimals)), nOut = Number(fromBase(quote.amountOut, get.decimals));
+    outAmt.textContent = fmtAmt(quote.amountOut, get.decimals); outAmt.classList.toggle("ps-long", outAmt.textContent.length > 9);
+    const vOut = num(get.priceUsd) ? nOut * num(get.priceUsd) : quote.outUsd, vIn = num(pay.priceUsd) ? nIn * num(pay.priceUsd) : quote.inUsd;
+    getUsd.textContent = vOut ? usd(vOut) : "";
+    const row = (k, v, cls) => el("div", { class: "ps-d" + (cls ? " " + cls : "") }, el("span", { text: k }), v?.nodeType ? v : el("b", { text: v }));
+    const rows = [row("Chain", el("b", {}, chainLogo(n), networks[n]))];
+    if (vIn && vOut) { const gap = (vOut / vIn - 1) * 100; rows.push(row("Price vs market", Math.abs(gap) < 0.05 ? "At market" : `${Math.abs(gap).toFixed(gap > -10 ? 1 : 0)}% ${gap > 0 ? "better" : "worse"}`, gap < -5 ? "warn" : "")); }
+    rows.push(row("Network fee", feeText()), row("Least you get", least()),
+      row("Price can move", el("select", { class: "ev-slip", "aria-label": "How much the price can move before the swap stops", onchange: (ev) => { slippage = Number(ev.target.value); requote(); } },
+        ...[[50, "0.5%"], [100, "1%"], [300, "3%"]].map(([v, t]) => { const o = el("option", { value: String(v), text: t }); o.selected = v === slippage; return o; }))),
+      row("Route", "KyberSwap" + (quote.venues.length ? ` · ${quote.venues[0][0].toUpperCase() + quote.venues[0].slice(1)}${quote.venues.length > 1 ? ` +${quote.venues.length - 1}` : ""}` : "")));
+    details.replaceChildren(...rows); details.hidden = false;
+    const low = quote.enough === false ? `This wallet has ${fmtAmt(quote.balance, pay.decimals)} ${pay.symbol || ""} on ${networks[n]}.` : quote.enoughGas === false ? `Not enough ${quote.gasCoin} on ${networks[n]} for the network fee. Add a little ${quote.gasCoin} first.` : "";
+    status.replaceChildren(low ? el("span", { class: "err small", text: low }) : "");
+    draw();
+  }
+  function openPick(side) {
+    const q = el("input", { type: "search", class: "field ps-q", placeholder: "Search name, ticker or address", autocomplete: "off", "aria-label": "Search coins" });
+    const list = el("div", { class: "ps-list", role: "listbox", "aria-label": side === "pay" ? "Coin to pay with" : "Coin to receive" }), cur = side === "pay" ? pay : get;
+    const note = (t, cls = "muted") => el("p", { class: cls + " small ps-empty", text: t });
+    const choose = async (x) => {
+      list.replaceChildren(note("Loading…"));
+      let t;
+      try {
+        const [c, m] = await Promise.all([x.decimals != null ? x : evmCoinInfo(n, x.address), x.address === EVM_NATIVE || isMajor(x.address) ? null : api("GET", tokenUrl({ network: n, address: x.address })).then((r) => r.token).catch(() => null)]);
+        t = { ...c, symbol: c.symbol || x.symbol, name: c.name || x.name, imageUrl: c.imageUrl || x.imageUrl, risk: m?.risk || (x.risk?.level ? x.risk : { level: isMajor(x.address) ? "ok" : "not_checked", checks: [] }) };
+      } catch (e) { list.replaceChildren(note(errText(e), "err")); return; }
+      touched = true; riskOk.checked = false;
+      const other = side === "pay" ? get : pay;
+      if (t.address === other?.address) [pay, get] = [get, pay]; else if (side === "pay") pay = t; else get = t;
+      closePick(); amount.focus({ preventScroll: true }); requote();
+    };
+    const fillList = (found = null) => {
+      const ql = q.value.trim().toLowerCase(), m = (x) => !ql || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === ql;
+      const row = (x) => coinRow({ ...x, network: n, risk: x.risk?.level }, () => choose(x), x.address === cur?.address);
+      const mine = coins.filter(m), pop = majors.filter((x) => m(x) && !coins.some((c) => c.address === x.address)), extra = (found || []).filter((x) => evmNet(x) === n && !mine.some((c) => c.address === x.address) && !pop.some((c) => c.address === x.address)), parts = [];
+      if (mine.length) parts.push(el("h4", { class: "ps-h", text: "Your coins" }), ...mine.map(row));
+      if (pop.length) parts.push(el("h4", { class: "ps-h", text: "Popular" }), ...pop.map(row));
+      if (extra.length) parts.push(el("h4", { class: "ps-h", text: "Results" }), ...extra.map((x) => coinRow({ ...x, risk: num(x.liquidityUsd) < 10000 ? "danger" : num(x.liquidityUsd) < 50000 ? "caution" : null }, () => choose(x), x.address === cur?.address)));
+      list.replaceChildren(...(parts.length ? parts : [note(found ? `Nothing found on ${networks[n]}. Try the contract address.` : ql.length < 2 ? `Type to search any coin on ${networks[n]}.` : "Searching…")]));
+    };
+    let t2 = null;
+    q.addEventListener("input", () => { fillList(); clearTimeout(t2); const v = q.value.trim(); if (v.length < 2) return;
+      t2 = setTimeout(async () => { try { const r = await api("GET", `/api/market/search?q=${encU(v)}&chains=${n}`); if (q.value.trim() === v) fillList(r.results); } catch (e) { list.replaceChildren(note(errText(e), "err")); } }, 350); });
+    q.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closePick(); } });
+    pick.replaceChildren(el("div", { class: "ps-pick-h" }, el("button", { type: "button", class: "icon-btn ps-back", "aria-label": "Back to the swap", onclick: () => closePick() }, icon("back", 18)), el("b", { text: side === "pay" ? "You pay with" : "You receive" })), q, list);
+    fillList(); main.hidden = true; pick.hidden = false; q.focus({ preventScroll: true });
+  }
+  function closePick() { pick.hidden = true; main.hidden = false; draw(); }
+
+  // Review: what you pay, the least you get, the risk, and exactly what your wallet will ask.
+  function closeReview(again) { review.hidden = true; top.hidden = main.hidden = false; if (again) requote(); }
+  function openReview() {
+    if (!quote?.id) return;
+    if (Date.now() - quotedAt > 60_000) { status.textContent = "Refreshing the price…"; return requote(); }
+    const q = quote, p = pay, g = get, w = evmSwapWallet(), sum = `${fmtAmt(q.amountIn, p.decimals)} ${p.symbol || ""}`;
+    const phoneOnly = handset && !evmFound().length && localStorage.getItem("maces.evm." + w.address) !== "walletconnect";
+    let at = q.steps === 2 ? "allow" : "swap", retried = 0;
+    const err = el("p", { class: "err small", role: "alert" }), say = el("p", { class: "small muted", role: "status", "aria-live": "polite", text: "Cancel in your wallet at any step and nothing is swapped." });
+    const lvl = isMajor(g.address) ? "ok" : g.risk?.level || "not_checked";
+    const line = (k, v) => el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("small", { class: "muted", text: k }), el("b", { text: v })), chainLogos([n]));
+    const steps = el("div", { class: "aw-card" }), title = el("h4", { class: "aw-sub" }), btn = el("button", { type: "button", class: "btn primary ps-go", onclick: () => next() });
+    const step = (i, state, a, b) => el("div", { class: "aw-mine" }, el("span", { class: "ev-n " + state }, state === "done" ? icon("check", 14) : String(i)), el("span", { class: "grow" }, el("b", { text: a }), el("small", { class: "muted", text: b })));
+    const drawSteps = () => {
+      const two = q.steps === 2, order = ["allow", "swap", "sent"], state = (s) => order.indexOf(at === "clear" ? "allow" : at) > order.indexOf(s) ? "done" : (at === "clear" ? "allow" : at) === s ? "on" : "";
+      title.textContent = at === "sent" ? "Sent" : two ? "Your wallet will ask you twice" : "Your wallet will ask you once";
+      steps.replaceChildren(...(two ? [step(1, state("allow"), at === "clear" ? `Clear the old ${p.symbol} permission` : `Allow ${sum}`, at === "clear" ? `${p.symbol} on Ethereum needs this first, so there is one extra step` : "Only this amount, never unlimited")] : []),
+        step(two ? 2 : 1, state("swap"), "Swap", "Then it shows in your portfolio"));
+      btn.textContent = busy ? "Check your wallet…" : at === "clear" ? "Clear old permission" : at === "allow" ? `Allow ${sum}` : "Swap";
+      btn.disabled = busy;
+    };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    async function next() {
+      err.textContent = ""; busy = true; drawSteps(); back.disabled = true;
+      try {
+        let s = await api("POST", "/api/evm/next", { quoteId: q.id });
+        // An approval that just confirmed can take a moment to show everywhere.
+        while (at === "swap" && s.step === "allow" && q.steps === 2 && retried++ < 5) { await wait(1500); s = await api("POST", "/api/evm/next", { quoteId: q.id }); }
+        if (s.step === "clear" && at !== "clear") { at = "clear"; busy = false; back.disabled = false; return drawSteps(); }
+        if (s.step !== at && s.step === "allow") { at = "allow"; retried = 0; throw new Error(`Your wallet allowed less than ${sum}. Allow the full amount to swap.`); }
+        at = s.step; drawSteps();
+        const signer = await evmSender(w.address, n), hash = await signer.send(s.tx);
+        if (!/^0x[0-9a-f]{64}$/i.test(String(hash))) throw new Error("Your wallet didn't return a transaction. Check its activity before trying again.");
+        const link = el("a", { href: `${EVM_INFO[n].scan}/tx/${hash}`, target: "_blank", rel: "noopener noreferrer", class: "mk-link" }, "See it on the explorer", icon("out", 12));
+        if (s.step !== "swap") {
+          btn.textContent = "Confirming…"; say.replaceChildren(`Waiting for ${networks[n]}. `, link);
+          for (let i = 0; ; i++) {
+            const t = await api("GET", `/api/evm/${n}/tx/${hash}`).catch(() => ({ done: false }));
+            if (t.done) { if (!t.ok) throw new Error("That step failed on the network. Nothing was swapped."); break; }
+            if (i > 100) throw new Error("Still waiting for the network. Check your wallet, then tap again.");
+            await wait(i < 20 ? 2000 : 5000);
+          }
+          at = s.step === "clear" ? "allow" : "swap"; retried = 0; say.textContent = at === "swap" ? "Allowed. One more signature to swap." : "Cleared. Now allow the exact amount.";
+          return;
+        }
+        at = "sent"; drawSteps(); btn.hidden = true; say.replaceChildren(`Sent. Waiting for ${networks[n]}. `, link);
+        for (let i = 0; i < 5; i++) { try { await api("POST", "/api/evm/sent", { swapId: s.swapId, hash }); break; } catch (e) { if (e.status === 409 || i === 4) break; await wait(1500); } }
+        let r = { status: "sent" };
+        for (let i = 0; i < 150 && r.status === "sent"; i++) { await wait(i < 20 ? 2000 : 5000); r = await api("GET", `/api/evm/swaps/${s.swapId}`).then((x) => x.swap).catch(() => r); }
+        myCoinsP = null; loadCoins(); if (isMe()) loadMeFull();
+        title.textContent = { success: "Done", failed: "The swap failed", unread: "Finished" }[r.status] || "Still waiting";
+        say.replaceChildren(...(r.status === "success" ? [successCheck(), ` You got ${fmtAmt(r.out, g.decimals)} ${g.symbol || ""}. `] : r.status === "failed" ? [`${networks[n]} turned it down, so your ${p.symbol || "coins"} stayed in your wallet. Only the network fee was spent. `]
+          : r.status === "unread" ? ["Your wallet sent this in its own way, so Maces couldn't read the exact amounts. Your balance is up to date; this trade isn't in your history. "] : ["It's taking longer than usual. Maces keeps checking and adds it to your portfolio when it lands. "]), link);
+        if (r.status === "failed") steps.lastChild.querySelector(".ev-n").className = "ev-n";
+        amount.value = ""; back.hidden = true; review.append(el("button", { type: "button", class: "btn ps-go", text: "New swap", onclick: () => closeReview(true) }));
+      } catch (e) {
+        err.textContent = errText(e); say.textContent = "Nothing was swapped.";
+        if (e.status === 409) { review.append(el("button", { type: "button", class: "btn ps-go", text: "Get a new price", onclick: () => closeReview(true) })); btn.hidden = true; }
+      } finally { busy = false; back.disabled = false; if (at !== "sent") drawSteps(); }
+    }
+    const back = el("button", { type: "button", class: "icon-btn ps-back", "aria-label": "Back to the swap", onclick: () => closeReview(true) }, icon("back", 18));
+    drawSteps();
+    // A phone's normal browser can't reach a wallet app: open Maces inside it, on this coin.
+    const target = `${location.origin}/?coin=${n}:${(isMajor(g.address) && !isMajor(p.address) ? p : g).isNative ? EVM_INFO[n].wrapped : (isMajor(g.address) && !isMajor(p.address) ? p : g).address}`;
+    const inApp = phoneOnly ? [el("p", { class: "small", text: "Your wallet lives in its own app. Open Maces there, sign in with it, and finish the swap." }),
+      el("div", { class: "aw-list" }, ...WALLET_APPS.filter((a) => a.open).sort((a, b) => (b.name === w.label) - (a.name === w.label)).map((a) => el("a", { class: "aw-row", href: a.open(target) }, el("img", { src: a.img, alt: "", width: 36, height: 36 }), el("span", { class: "grow" }, el("b", { text: `Open in ${a.name}` }))))) ,
+      wcId() ? el("button", { type: "button", class: "link small", text: "Use WalletConnect here instead", onclick: (ev) => { const box = el("div", { class: "aw-wc" }); ev.currentTarget.replaceWith(box); void connectWc(box, null, async () => { localStorage.setItem("maces.evm." + w.address, "walletconnect"); openReview(); }, (e) => { err.textContent = errText(e); }); } }) : ""] : [btn, say];
+    review.replaceChildren(el("div", { class: "ps-pick-h" }, back, el("b", { text: "Review swap" })),
+      el("div", { class: "aw-card" }, line("You pay", sum), line("You receive at least", least())),
+      el("div", { class: "aw-card" }, el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: "Risk" }), el("small", { class: "muted", text: isMajor(g.address) ? "A major coin on this chain" : lvl === "ok" ? "No warnings from the checks" : riskWhy(lvl, riskList(g)) })), badge(lvl))),
+      ...(phoneOnly ? [] : [title, steps]), err, ...inApp);
+    top.hidden = main.hidden = true; review.hidden = false; review.scrollIntoView({ block: "nearest" });
+  }
+  draw();
+  const setPay = async (x) => { try { const c = await evmCoinInfo(n, x.address); touched = true; want = null; if (get?.address === c.address) get = pay; pay = { ...c, imageUrl: c.imageUrl || x.imageUrl, risk: x.risk }; if (!get || get.address === pay.address) get = pay.isNative ? majors.find((m) => m.symbol === "USDC") || null : native; amount.value = ""; requote(); amount.focus({ preventScroll: true }); } catch (e) { toast(errText(e)); } };
+  return { form, amount, setPay };
+}
+// A coin that isn't in the public lists: name its contract and Maces looks for it in your wallets.
+function openAddCoin() {
+  const md = $("modal"), err = el("p", { class: "err small", role: "alert" });
+  const net = el("select", { class: "field", "aria-label": "Chain" }, ...EVM_CHAINS.map((n) => el("option", { value: n, text: networks[n] }))), at = el("input", { class: "field", placeholder: "Contract address, 0x…", autocomplete: "off", spellcheck: "false", "aria-label": "Contract address" });
+  const go = el("button", { type: "button", class: "btn primary aw-go", onclick: async () => {
+    err.textContent = ""; go.disabled = true;
+    try { const r = await api("POST", "/api/evm/coins", { network: net.value, address: at.value.trim() }); closeModal(); myCoinsP = null; toast(r.coin.priceUsd ? `Added ${compact(r.amount)} ${r.coin.symbol || "coins"}` : `Found ${compact(r.amount)} ${r.coin.symbol || "coins"}. There's no price for it yet, so it isn't in your total.`); loadMeFull(); }
+    catch (e) { err.textContent = errText(e); go.disabled = false; }
+  } }, "Find it");
+  md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: "Missing a coin?" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+    el("p", { class: "muted aw-lead", text: "New coins on Ethereum, Base and BNB Chain may not be listed yet. Paste the contract and Maces checks your wallets for it." }), net, at, err, go));
   showDialog(md);
 }
 // The wallet that pays for swaps: the last one picked, else the first linked.
 function swapWallet() {
-  const ws = S.me?.wallets || []; const id = Number(localStorage.getItem("maces.swapWallet"));
+  const ws = solWallets(); const id = Number(localStorage.getItem("maces.swapWallet"));
   return ws.find((w) => w.id === id) || ws[0] || null;
 }
 const walletName = (w, i) => w.label || (i === 0 ? "Main wallet" : `Wallet ${i + 1}`);
@@ -6169,17 +6621,18 @@ function swapTok(address) {
 }
 // What the user holds, biggest first. Spam airdrops are left out. Cached for a minute.
 let myCoinsAt = 0, myCoinsP = null;
-function myCoins() {
+const myCoins = () => allCoins().then((cs) => cs.filter((x) => !evmNet(x)));
+function allCoins() {
   if (!myCoinsP || Date.now() - myCoinsAt > 60_000) {
     myCoinsAt = Date.now();
     myCoinsP = api("GET", "/api/me/portfolio").then((r) => (r?.portfolio?.holdings || []).filter((x) => !x.likelySpam && num(x.amount) > 0)
-      .map((x) => ({ address: x.isNative ? SOL_MINT : x.address, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, valueUsd: x.valueUsd, risk: x.risk?.level || x.risk }))
+      .map((x) => ({ network: x.network, address: x.isNative && !evmNet(x) ? SOL_MINT : x.address, isNative: x.isNative, symbol: x.symbol, name: x.name, imageUrl: x.imageUrl, amount: x.amount, priceUsd: x.priceUsd, valueUsd: x.valueUsd, risk: x.risk?.level || x.risk }))
       .sort((p, q) => (num(q.valueUsd) || 0) - (num(p.valueUsd) || 0))).catch(() => { myCoinsP = null; return []; });
   }
   return myCoinsP;
 }
 // Coins that Phoenix also trades with leverage get a small tag.
-const levTag = (x) => { const m = phxFor(x); return m ? el("span", { class: "lev-tag", title: `Can be traded with leverage on Phoenix${m.maxLeverage ? `, up to ${m.maxLeverage}x` : ""}` }, "Leverage") : ""; };
+const levTag = (x) => { const m = evmNet(x) ? null : phxFor(x); return m ? el("span", { class: "lev-tag", title: `Can be traded with leverage on Phoenix${m.maxLeverage ? `, up to ${m.maxLeverage}x` : ""}` }, "Leverage") : ""; };
 const POP_NAMES = { SOL: "Solana", cbBTC: "Coinbase Wrapped BTC", ETH: "Ether (Wormhole)", USDC: "USD Coin", USDT: "Tether USD", JUP: "Jupiter", BONK: "Bonk", WIF: "dogwifhat" };
 const riskList = (t) => t?.risk?.reasons || (t?.risk?.checks || []).filter((c) => c.level !== "ok").map((c) => c.reason);
 // One coin as a list row: logo, ticker and name, then what you hold (or the price).
@@ -6187,7 +6640,7 @@ function coinRow(x, onPick, on) {
   const held = x.amount != null;
   return el("button", { type: "button", class: "ps-coin" + (on ? " on" : ""), role: "option", "aria-selected": String(!!on), onclick: () => onPick(x) },
     payIcon(x),
-    el("span", { class: "ps-coin-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("small", { text: x.name || short(x.address) })),
+    el("span", { class: "ps-coin-t" }, el("b", {}, evmNet(x) ? chainLogo(x.network) : "", x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : "", levTag(x)), el("small", { text: x.name || short(x.address) })),
     el("span", { class: "ps-coin-v" }, held ? el("b", { text: compact(x.amount) }) : el("b", { text: x.priceUsd != null ? price(x.priceUsd) : "" }),
       held ? el("small", { text: x.valueUsd != null ? usd(x.valueUsd) : "" }) : x.risk === "danger" || x.risk === "caution" ? badge(x.risk) : el("small", { text: "" })));
 }
@@ -6515,7 +6968,7 @@ function swapForm(tk, chat, opts = {}) {
     planWarn.hidden = !iss;
     if (iss) planWarn.textContent = `This plan makes ${iss.count} orders; the smallest would be ${usd(iss.small)}. Jupiter needs $10 or more per order: put in about ${usd(iss.need)}, or use fewer steps.`;
   }
-  const ws = S.me?.wallets || [];
+  const ws = solWallets();
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "From" }),
     el("select", { class: "field small", "aria-label": "Wallet that pays", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
       ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
@@ -6984,7 +7437,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   const out = el("div", { class: "pf-quote", role: "status", "aria-live": "polite" });
   const go = el("button", { class: "btn primary sw-go pf-go", disabled: true, onclick: () => (needsSetup ? doSetup() : doOpen()) });
   const done = el("div", { class: "sw-done", hidden: true });
-  const ws = S.me?.wallets || [];
+  const ws = solWallets();
   const payFrom = ws.length > 1 ? el("label", { class: "sw-wallet" }, el("span", { class: "muted small", text: "Trade from" }),
     el("select", { class: "field small", "aria-label": "Wallet that trades", onchange: (ev) => { localStorage.setItem("maces.swapWallet", ev.target.value); requote(); } },
       ...ws.map((w, i) => { const o = el("option", { value: String(w.id), text: `${walletName(w, i)} · ${short(w.address)}` }); o.selected = w.id === swapWallet()?.id; return o; }))) : "";
@@ -7253,7 +7706,7 @@ function renderMyTrades() {
   if (!a.length) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from your wallets in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
   box.append(withTradesBig(stripCard(a[0]), a));
   if (a.length > 1) box.append(el("ul", { class: "card tr-list", "aria-label": "Your earlier trades" }, ...a.slice(1, 6).map((t) => el("li", {},
-    el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
+    el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address, null, { network: t.token.network }) },
       el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
       el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
       el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
@@ -7314,9 +7767,9 @@ async function loadMyPortfolio() {
     el("div", { class: "pf-total" }, el("span", { class: "pf-big", text: usd(total) }),
       p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""),
     top.length ? el("ul", { class: "pf-list" }, ...top.map((x) => el("li", {},
-      el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, x.address) },
+      el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, addrOf(x), null, { network: x.network }) },
         payIcon(x),
-        el("span", { class: "pf-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
+        el("span", { class: "pf-sym" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol), el("small", { class: "muted", text: total ? `${Math.round((num(x.valueUsd) / total) * 100)}% of portfolio` : "" })),
         el("span", { class: "pf-val" }, el("b", { text: money(x.valueUsd) }), x.change24hPct != null ? el("small", {}, pctEl(x.change24hPct), " 24h") : ""))))) :
       el("p", { class: "muted small", text: "Nothing with a price in your wallets yet." }));
 }
@@ -7329,7 +7782,7 @@ S.mePnl = { range: "30d", from: "", to: "" };
 S.meCoins = { show: "all", sort: "value" };
 S.meCalls = { who: "all", range: "30d", from: "", to: "" };
 S.meActs = { side: "all", range: "30d", from: "", to: "" };
-const addrOf = (x) => (x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address);
+const addrOf = (x) => evmNet(x) ? (x.isNative ? EVM_INFO[x.network].wrapped : x.address) : (x.isNative || x.address === "11111111111111111111111111111111" ? SOL_MINT : x.address);
 async function loadMeFull() {
   const box = $("me-full");
   if (!box.childElementCount) box.replaceChildren(el("p", { class: "muted small me-load", text: "Loading your portfolio…" }));
@@ -7410,11 +7863,21 @@ function meJump(parts) {
   return jump;
 }
 const streakHighs = new Map();
-function meSections(p, perW) {
+// One chain of your portfolio, or all of them. The numbers are added up again from that chain's coins.
+let meChain = "";
+function onChain(p, n) {
+  if (!n) return p;
+  const holdings = p.holdings.filter((x) => (x.network || "solana") === n), sum = (k) => holdings.reduce((t, x) => t + (num(x[k]) || 0), 0);
+  const gain = holdings.some((x) => x.unrealizedPnlUsd != null) ? sum("unrealizedPnlUsd") : null, cost = holdings.reduce((t, x) => t + (x.unrealizedPnlUsd != null ? num(x.valueUsd) - num(x.unrealizedPnlUsd) : 0), 0);
+  return { ...p, holdings, totalValueUsd: String(sum("valueUsd")), unrealizedPnlUsd: gain, unrealizedPnlPct: gain != null && cost > 0 ? String((gain / cost) * 100) : null, realizedPnlUsd: null, oneChain: n };
+}
+function meSections(all, perW) {
+  const p = all && onChain(all, meChain);
   if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
     el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
   const coins = p.holdings.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
-  const total = num(p.totalValueUsd) || 0;
+  // Wallets and friends compare your whole portfolio, whichever chain is shown.
+  const total = num(p.totalValueUsd) || 0, everything = num(all.totalValueUsd) || 0;
   const share = (x) => (total ? (num(x.valueUsd) / total) * 100 : 0);
   // 24h: what each coin was worth a day ago, from its own 24h change.
   let before = 0, known = 0;
@@ -7427,6 +7890,7 @@ function meSections(p, perW) {
   const signed = (v) => `${v < 0 ? "−" : "+"}${usd(Math.abs(v))}`;
 
   // 1. The total
+  const onWs = (S.me?.wallets || []).filter((w) => w.enabled !== false).length;
   const hero = el("section", { class: "card me-hero" },
     el("div", { class: "me-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "note-priv" }, icon("lock", 12), "Only you see this")),
     el("div", { class: "me-total" }, el("span", { class: "me-big", text: usd(total) }),
@@ -7434,11 +7898,13 @@ function meSections(p, perW) {
         d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: signed(d24) }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today" })) : "",
         p.unrealizedPnlPct != null ? el("span", { class: "me-chg" }, el("b", { class: num(p.unrealizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.unrealizedPnlUsd)) }), " ", pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : "",
         p.realizedPnlUsd != null && num(p.realizedPnlUsd) ? el("span", { class: "me-chg" }, el("b", { class: num(p.realizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.realizedPnlUsd)) }), el("small", { class: "muted", text: " taken as profit" })) : "")),
-    el("p", { class: "small me-risk lvl-" + p.level, text: `${LEVEL[p.level] || p.level} · ${p.summary}` }));
+    manyChains() && S.me?.evm ? el("div", { class: "mc-bar" }, el("span", { class: "muted small", text: `${meChain ? `1 of ${mc.enabled.length}` : mc.enabled.length} chains · ${onWs} wallet${onWs === 1 ? "" : "s"}` }), chainMenu(meChain, (n) => { meChain = n; $("me-full").replaceChildren(...meSections(all, perW)); })) : "",
+    p.missing?.length ? el("p", { class: "small muted", text: `Couldn't read ${p.missing.map((n) => networks[n]).join(" or ")} just now, so its coins are from the last time it answered.` }) : "",
+    p.oneChain ? "" : el("p", { class: "small me-risk lvl-" + p.level, text: `${LEVEL[p.level] || p.level} · ${p.summary}` }));
 
   // 2. P&L over a quick range or picked dates
   const pnlBox = el("div", { class: "me-pnl" });
-  const pnl = meCard("Profit and loss", "Your wallets' value over time, rebuilt from your swaps and past prices. Transfers in or out are not counted, so a deposit doesn't look like a gain. Pick a range or your own dates (up to a year back).", pnlBox);
+  const pnl = meCard("Profit and loss", "Your wallets' value over time, on every chain, rebuilt from your swaps and past prices. Transfers in or out are not counted, so a deposit doesn't look like a gain. Pick a range or your own dates (up to a year back).", pnlBox);
   const drawPnl = async () => {
     const st = S.mePnl;
     const bar = rangeBar(st, (n) => { S.mePnl = n; drawPnl(); });
@@ -7518,7 +7984,7 @@ function meSections(p, perW) {
     const st = S.meCoins;
     if ((st.sort === "vol" || st.sort === "liq") && !mktAsked) {
       mktAsked = true;
-      api("GET", "/api/market/watch?a=" + coins.slice(0, 30).map(addrOf).join(",")).then((r) => { mkt = new Map(r.rows.map((x) => [x.address, x])); drawCoins(); }).catch(() => { mkt = new Map(); drawCoins(); });
+      api("GET", "/api/market/watch?a=" + coins.filter((x) => !evmNet(x)).slice(0, 30).map(addrOf).join(",")).then((r) => { mkt = new Map(r.rows.map((x) => [x.address, x])); drawCoins(); }).catch(() => { mkt = new Map(); drawCoins(); });
     }
     const pass = (x) => {
       const c = num(x.change24hPct), g = num(x.unrealizedPnlPct), v = num(x.valueUsd);
@@ -7527,15 +7993,15 @@ function meSections(p, perW) {
         : st.show === "up" ? c > 0 : st.show === "down" ? c < 0 : st.show === "profit" ? g > 0 : st.show === "loss" ? g < 0
         : x.risk?.level === "danger" || x.risk?.level === "caution";
     };
-    const mv = (x, k) => num(mkt?.get(addrOf(x))?.[k]);
+    const mv = (x, k) => evmNet(x) ? (k === "liquidityUsd" ? num(x.totalReserveUsd) : null) : num(mkt?.get(addrOf(x))?.[k]);
     const key = { value: (x) => num(x.valueUsd), d24: (x) => num(x.change24hPct), pnl: (x) => num(x.unrealizedPnlPct), vol: (x) => mv(x, "volumeUsd"), liq: (x) => mv(x, "liquidityUsd") }[st.sort];
     const list = coins.filter(pass).sort((a, b) => st.sort === "name" ? a.symbol.localeCompare(b.symbol) : (key(b) ?? -Infinity) - (key(a) ?? -Infinity));
     const third = (x) => st.sort === "vol" || st.sort === "liq"
       ? el("span", { class: "me-num me-24" }, el("span", { text: mkt ? (mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd") != null ? "$" + compact(mv(x, st.sort === "vol" ? "volumeUsd" : "liquidityUsd")) : "—") : "…" }), el("small", { class: "muted", text: st.sort === "vol" ? "24h vol" : "liquidity" }))
       : el("span", { class: "me-num me-24" }, x.change24hPct != null ? pctEl(x.change24hPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "24h" }));
-    const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-holding-row", onclick: () => openMarket(null, addrOf(x)) },
+    const rows = el("div", { class: "me-rows", role: "list" }, ...list.map((x) => el("button", { type: "button", role: "listitem", class: "me-holding-row", onclick: () => openMarket(null, addrOf(x), null, { network: x.network }) },
       payIcon(x),
-      el("span", { class: "me-sym" }, el("b", { text: x.symbol }), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
+      el("span", { class: "me-sym" }, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol), el("small", { class: "muted", text: `${compact(x.amount)} · ${x.priceUsd != null ? price(x.priceUsd) : "no price"}` })),
       el("span", { class: "me-num" }, el("b", { text: money(x.valueUsd) }), el("small", { class: "muted", text: `${share(x) < 1 ? share(x).toFixed(1) : Math.round(share(x))}%` })),
       third(x),
       el("span", { class: "me-num me-pnl" }, x.unrealizedPnlPct != null ? pctEl(x.unrealizedPnlPct) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: x.unrealizedPnlPct != null ? "since entry" : "no entry" })),
@@ -7547,7 +8013,7 @@ function meSections(p, perW) {
     results.replaceChildren(list.length ? rows : el("p", { class: "muted small me-none", text: "No coins match this filter." }));
   };
   drawCoins();
-  const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from " + dataSrc() + ". Spam tokens are hidden.", coinsBox)
+  const holdings = coins.length ? meCard(`Your coins · ${coins.length}`, "Tap a coin to open it. Since entry uses your average buy price; coins received by transfer have no entry. Volume and liquidity are from " + dataSrc() + ". Spam tokens are hidden. On Ethereum, Base and BNB Chain, entry is known for swaps made in Maces.", coinsBox, S.me?.evm && evmWallets().length ? el("button", { type: "button", class: "link small", onclick: openAddCoin }, icon("plus", 13), "Missing a coin?") : "")
     : meCard("Your coins", "", el("p", { class: "muted", text: "Nothing with a price in your wallets yet." }));
 
   // 6. Each wallet
@@ -7555,15 +8021,15 @@ function meSections(p, perW) {
     el("ul", { class: "me-wallets" }, ...perW.map(({ w, v }) => {
       const val = num(v?.totalValueUsd) || 0, topC = v?.holdings?.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd))[0];
       return el("li", {}, el("span", { class: "wl-ic" }, icon("wallet", 16)),
-        el("span", { class: "me-sym" }, el("b", { text: walletName(w, (S.me?.wallets || []).indexOf(w)) }), el("small", { class: "muted", text: `${short(w.address)}${topC ? ` · mostly ${topC.symbol}` : ""}` })),
-        el("span", { class: "me-num" }, el("b", { text: v ? usd(val) : "—" }), el("small", { class: "muted", text: v ? (total ? `${Math.round((val / total) * 100)}%` : "") : "not synced yet" })));
+        el("span", { class: "me-sym" }, el("b", { text: walletName(w, (S.me?.wallets || []).indexOf(w)) }), el("small", { class: "muted" }, S.me?.evm ? chainLogos(walletChains(w)) : "", `${S.me?.evm ? " " : ""}${short(w.address)}${topC ? ` · mostly ${topC.symbol}` : ""}`)),
+        el("span", { class: "me-num" }, el("b", { text: v ? usd(val) : "—" }), el("small", { class: "muted", text: v ? (everything ? `${Math.round((val / everything) * 100)}%` : "") : "not synced yet" })));
     }))) : "";
 
   // 7. You and your friends (loads on its own: it reads several chats)
   const boardBox = el("div", {}, el("p", { class: "muted small", text: "Loading friends…" }));
   const compare = meCard("You and your friends", "Friends who share their portfolio with you in a chat, ranked by gain since entry. Tap a friend to open that chat.", boardBox);
   meFriends().then((friends) => {
-    const board = [{ you: true, name: "You", pic: S.me?.pic, value: total, pnl: p.unrealizedPnlPct, level: p.level }, ...friends.map((f) => ({ name: f.name || "Friend", pic: f.pic, value: num(f.summary.totalValueUsd), pnl: f.summary.unrealizedPnlPct, level: f.summary.level, chatId: f.chatId, chat: f.chat }))]
+    const board = [{ you: true, name: "You", pic: S.me?.pic, value: everything, pnl: all.unrealizedPnlPct, level: all.level }, ...friends.map((f) => ({ name: f.name || "Friend", pic: f.pic, value: num(f.summary.totalValueUsd), pnl: f.summary.unrealizedPnlPct, level: f.summary.level, chatId: f.chatId, chat: f.chat }))]
       .sort((a, b) => (num(b.pnl) ?? -1e9) - (num(a.pnl) ?? -1e9));
     boardBox.replaceChildren(friends.length ? el("ol", { class: "me-board" }, ...board.map((b, i) => el("li", { class: b.you ? "you" : "" },
       el(b.you ? "div" : "button", { type: b.you ? undefined : "button", class: "me-brow", onclick: b.you ? undefined : () => pickChat(b.chatId) },
@@ -7633,7 +8099,7 @@ function meSections(p, perW) {
     const more = el("button", { type: "button", class: "link small", text: "Show more", onclick: () => { shown += 20; fill(); } });
     const fill = () => {
       ul.replaceChildren(...list.slice(0, shown).map((t) => el("li", {},
-        el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address) },
+        el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address, null, { network: t.token.network }) },
           el("i", { class: "ldot lvl-" + t.risk.level, "aria-hidden": "true" }),
           el("span", { class: "tr-what", text: `You ${t.side} ${compact(t.amount)} ${t.token.symbol}` }),
           el("span", { class: "tr-val", text: usd(t.valueUsd, { whole: num(t.valueUsd) >= 100 }) }),
@@ -8051,9 +8517,7 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["EVM trading", "Trade Ethereum, Base and BNB Chain tokens from calls."],
   ["Hyperliquid", "Hyperliquid perps prices and funding beside your calls, and HyperEVM tokens."],
-  ["EVM wallets", "Link MetaMask or Rabby and see every chain in one portfolio."],
   ["Trending vs your chats", "What's trending on the market next to what your groups are calling."],
   ["Caller alerts", "A ping when a top caller in your chat posts a new call."],
   ["Weekly recap", "Each group's best and worst calls of the week, posted to the chat."],
@@ -8465,23 +8929,24 @@ async function openSettings(goTo = null) {
       toggle("shareWithAll", "Share with every chat I follow", "No need to say yes in each chat.", "Every chat you follow will see your portfolio, including chats you follow later."),
       limit);
   } else privacy.append(el("p", { class: "muted small", text: "Couldn't load your sharing settings." }));
+  const kOf = (x) => x.key || x.address;
   // Coins you keep to yourself: pick from what you hold; hidden coins never show to others.
   const hidden = new Set((sh?.hiddenTokens || []).filter((h) => h.conversationId == null).map((h) => h.tokenAddress));
   const held = (pf?.portfolio?.holdings || []).filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
   const coins = el("div", { class: "set-chats", role: "list", "aria-label": "Portfolio coins others can see" });
-  const sumText = () => held.length ? `${held.filter((x) => !hidden.has(x.address)).length} of ${held.length} coins show in chats you share with` : "Coins in your wallets show here";
+  const sumText = () => held.length ? `${held.filter((x) => !hidden.has(kOf(x))).length} of ${held.length} coins show in chats you share with` : "Coins in your wallets show here";
   for (const x of held) {
     const r = el("div", { class: "setting set-chat", role: "listitem" }, payIcon(x),
-      el("div", {}, el("b", { text: x.symbol || short(x.address) }), el("div", { class: "d", text: hidden.has(x.address) ? "Hidden from everyone" : "Shown in chats you share with" })));
-    const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(x.address), disabled: judge, onchange: async () => {
+      el("div", {}, el("b", {}, manyChains() ? chainLogo(x.network || "solana") : "", x.symbol || short(x.address)), el("div", { class: "d", text: hidden.has(kOf(x)) ? "Hidden from everyone" : "Shown in chats you share with" })));
+    const box = el("input", { type: "checkbox", role: "switch", "aria-label": `Show ${x.symbol || "this coin"} to others`, checked: !hidden.has(kOf(x)), disabled: judge, onchange: async () => {
       box.disabled = true;
-      try { await api(box.checked ? "DELETE" : "POST", "/api/sharing/hidden", { tokenAddress: x.address }); if (box.checked) hidden.delete(x.address); else hidden.add(x.address);
+      try { await api(box.checked ? "DELETE" : "POST", "/api/sharing/hidden", { tokenAddress: kOf(x) }); if (box.checked) hidden.delete(kOf(x)); else hidden.add(kOf(x));
         r.querySelector(".d").textContent = box.checked ? "Shown in chats you share with" : "Hidden from everyone"; sum.textContent = sumText(); savedTick(r); }
       catch (e) { box.checked = !box.checked; toast(errText(e)); } box.disabled = false; } });
     r.append(box); coins.append(r);
   }
-  for (const h of sh?.hiddenTokens || []) if (!held.some((x) => x.address === h.tokenAddress)) coins.append(el("div", { class: "setting set-chat", role: "listitem" },
-    el("div", {}, el("b", { class: "ca", text: short(h.tokenAddress) }), el("div", { class: "d", text: h.conversationId ? "Hidden in one chat" : "Hidden from everyone · not in your wallets now" })),
+  for (const h of sh?.hiddenTokens || []) if (!held.some((x) => kOf(x) === h.tokenAddress)) coins.append(el("div", { class: "setting set-chat", role: "listitem" },
+    el("div", {}, el("b", { class: "ca", text: short(h.tokenAddress.split(":").pop()) }), el("div", { class: "d", text: h.conversationId ? "Hidden in one chat" : "Hidden from everyone · not in your wallets now" })),
     el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
   if (!coins.childElementCount) coins.append(el("p", { class: "muted small", text: "Coins in your wallets show here. Switch one off to keep it to yourself." }));
   // Your portfolio's coins open in their own window, so a long list never pushes the rest of Settings down.
@@ -8714,7 +9179,10 @@ async function openSettings(goTo = null) {
   if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jumpBar.offsetHeight - 8;
 }
 
-boot();
+{
+  const add = new URLSearchParams(location.search).get("add");
+  if (add) void addHere(add); else boot();
+}
 
 // Keep "how old is this price" honest while the page sits open.
 setInterval(() => { if (S.convo && !document.hidden) renderMarketRow(); }, 60_000);

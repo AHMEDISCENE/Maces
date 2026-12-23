@@ -182,6 +182,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     .header("x-content-type-options", "nosniff")
     .type("text/javascript; charset=utf-8")
     .send(signingBundle));
+  // A one-time wallet link, as a plain path: some wallet apps drop everything after a question mark.
+  app.get<{ Params: { token: string } }>("/add/:token", (req, reply) => reply.redirect("/?add=" + encodeURIComponent(req.params.token)));
   app.get("/assets/walletconnect.js", (req, reply) => wcBundle ? reply
     .header("cache-control", (req.query as { v?: string }).v === wcv ? "public, max-age=31536000, immutable" : "no-cache")
     .header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8").send(wcBundle) : reply.code(404).send());

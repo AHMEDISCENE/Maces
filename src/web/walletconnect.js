@@ -1,4 +1,5 @@
 import { UniversalProvider } from "@walletconnect/universal-provider";
+import QRCode from "qrcode";
 
 // Loaded only when someone picks Zerion on a phone, or WalletConnect.
 const CHAINS = [1, 8453, 56];
@@ -40,3 +41,5 @@ function wrap() {
     disconnect: () => p.disconnect(),
   };
 }
+/** The connection code as a picture, drawn here so it never leaves the browser. */
+export const qr = (uri) => QRCode.toDataURL(uri, { margin: 1, width: 440 });

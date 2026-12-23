@@ -4266,3 +4266,76 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 #mc-prompt { margin: 0 14px; max-height: 160px; overflow: auto; flex: none; }
 .mc-inline .link { text-align: left; }
 .modal .mc-stack.card { max-height: 85dvh; overflow: auto; }
+
+/* Wallets on any chain, one portfolio, and swaps outside Solana. */
+.lg { display: inline-flex; gap: 3px; flex: none; }
+.lg .mc-logo { margin: 0; }
+.aw .grow, .ev-review .grow { flex: 1; min-width: 0; }
+.aw-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.aw-h h2 { margin: 0; }
+.aw-lead { margin: 8px 0 16px; font-size: 14px; line-height: 1.45; }
+.aw-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--r-s); background: var(--card); color: var(--ink); font: inherit; font-size: 15px; text-align: left; text-decoration: none; cursor: pointer; transition: border-color .2s var(--ease-out, ease-out), background-color .2s var(--ease-out, ease-out); }
+.aw-row:hover, .aw-row:focus-visible { border-color: var(--ink); }
+.aw-row:disabled { opacity: .6; cursor: default; }
+.aw-row img { width: 36px; height: 36px; border-radius: 9px; flex: none; }
+.aw-row b, .aw-row small, .aw-mine .grow b, .aw-mine .grow small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.aw-row small, .aw-mine small { font-size: 12.5px; }
+.aw-sub { margin: 18px 0 8px; font-size: 14px; font-weight: 700; }
+.aw-card { border-radius: 14px; background: var(--panel); padding: 2px 14px; }
+.aw-mine { display: flex; align-items: center; gap: 12px; padding: 11px 0; font-size: 14px; }
+.aw-v { font-variant-numeric: tabular-nums; }
+.aw-wc:not(:empty) { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 14px; text-align: center; }
+.aw-wc p { margin: 0; }
+.aw-qr { padding: 8px; border-radius: 14px; background: #fff; }
+.aw-go { width: 100%; justify-content: center; min-height: 48px; margin-top: 12px; }
+.aw .field { width: 100%; margin-bottom: 8px; }
+.aw-page { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; overflow: auto; }
+.ob-evm { margin: 12px 0 0; }
+.wl-row .lg { margin-right: 4px; }
+.sw-chains { display: flex; gap: 6px; margin-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
+.sw-chains::-webkit-scrollbar { display: none; }
+.sw-chain { flex: none; display: inline-flex; align-items: center; height: 36px; padding: 0 12px; border: 1px solid var(--mk-line, var(--border)); border-radius: 999px; background: none; color: var(--mk-ink, var(--ink)); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sw-chain.on { border-color: var(--mk-ink, var(--ink)); box-shadow: inset 0 0 0 1px var(--mk-ink, var(--ink)); }
+.ev .ps-tok .mc-logo { margin: 0 -2px 0 0; }
+.ps-details.ev-card { gap: 10px; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--mk-surface, #fff); box-shadow: inset 0 0 0 1px var(--mk-line, #e5edf1); }
+.ps-details.ev-card[hidden] { display: none; }
+.ps-solo .ev-card, .ps-solo .aw-card { background: var(--mk-soft, #f2f5f7); box-shadow: none; }
+.ev-slip { border: 0; background: none; color: var(--mk-ink, var(--ink)); font: inherit; font-weight: 600; text-align: right; cursor: pointer; padding: 0; }
+.ev-review { display: flex; flex-direction: column; gap: 12px; }
+.ev-review[hidden], .ev .sw-top[hidden] { display: none; }
+.ev-review > p { margin: 0; }
+.ev-review .aw-card { background: var(--mk-surface, #fff); color: var(--mk-ink, var(--ink)); }
+.ps-solo .ev-review .aw-card { background: var(--mk-soft, #f2f5f7); }
+.ev-review .aw-sub { margin: 4px 0 -4px; }
+.ev-review .ps-go { margin: 0; }
+.ev-n { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--mk-soft, #e8eef3); font-size: 13px; font-weight: 700; }
+.ps-solo .ev-n { background: var(--mk-surface, #fff); }
+.ev-n.on, .ev-n.done, .ps-solo .ev-n.on, .ps-solo .ev-n.done { background: var(--mk-ink, var(--ink)); color: var(--mk-surface, #fff); }
+.mk-btns.three { grid-template-columns: 1.2fr 1fr 1fr; }
+.aw-row .wl-ic { width: 36px; height: 36px; }
+.ev-review .ps-pick-h { min-height: 40px; padding-right: 44px; }
+.ps-solo.ev .ps-pick-h { padding-right: 0; }
+.ps-solo.ev .sw-top h3 { display: none; }
+.ps-solo.ev .sw-wallet { width: 100%; justify-content: space-between; }
+.ps-main .ev-card + .ps-risk:not(:empty) { margin-top: 10px; }
+.wl-grid.ob-here { margin-bottom: 14px; }
+@media (max-width: 699px) {
+  .modal:has(.card.aw) { place-items: end stretch; padding: 0; }
+  .modal .card.aw { width: 100%; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; border-radius: 22px 22px 0 0; padding: 26px 20px calc(20px + env(safe-area-inset-bottom)); position: relative; }
+  .modal .card.aw::before { content: ""; position: absolute; top: 9px; left: 50%; width: 44px; height: 4px; margin-left: -22px; border-radius: 4px; background: var(--border); }
+  .sw-chain { padding: 0 10px; }
+}
+@media (max-width: 350px) {
+  .ev .ps-amt { font-size: 24px; }
+  .ev .ps-tok .mc-logo, .ev .ps-lbl > span:first-child { flex: none; }
+  .ev .ps-lbl { white-space: nowrap; }
+  .ev .ps-bal { overflow: hidden; text-overflow: ellipsis; }
+  .ov-scope { max-width: 150px; min-width: 0; }
+}
+@media (max-width: 350px) {
+  .mk-title, .mk-id { flex-wrap: wrap; min-width: 0; }
+  #workspace:not([hidden]) ~ .m-dock { max-width: calc(100vw - 16px); gap: 4px; }
+  .m-dock .m-nav, #m-nav { min-width: 0; flex-shrink: 1; }
+}
+.me-sym small .lg { vertical-align: -2px; }
+.me-sym small .lg svg { width: 12px; height: 12px; }

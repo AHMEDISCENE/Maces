@@ -51,6 +51,14 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Phase 2, wallets and swaps on Ethereum, Base and BNB Chain (migration 048). Server: `src/evm/` and `src/auth/evm-wallet.ts`, routes in `src/routes/evm.ts`. App: the "Ethereum-style wallets" block in `src/web/app.js` (`evmFound`, `linkEvm`, `openAddWallet`, `addHere`, `evmSwapForm`).
+  - One EVM address covers all three chains and is stored once, with `network = 'evm'`. Use `solWallets()` for anything that signs on Solana. A coin outside Solana is identified by `chain:address` (`coinKey`, `key` on holdings).
+  - Balances come from public nodes through Multicall3; override with `ETHEREUM_RPC_URL`, `BASE_RPC_URL`, `BSC_RPC_URL`. A brand-new coin is unknown until Maces meets it or the user adds its contract ("Missing a coin?").
+  - Swaps use KyberSwap without a key. The server checks every built transaction (router, coins, amount, receiver, least received, no fee) before the wallet sees it. Allowances are for the exact amount.
+  - Phones: `/add/<one-time token>` opens in the wallet's own browser and only adds that wallet; it does not sign in.
+  - WalletConnect is hidden until `WALLETCONNECT_PROJECT_ID` is set (32 characters, public).
+  - Not tested with real wallets or real money yet: Phantom, Zerion, Base app, MetaMask, WalletConnect.
+
 - Nothing is based on CoinGecko (the owner's decision, 23 Dec 2026, judging is over). `FreeMarket` (`src/market/free.ts`) answers every market call, in the `CoinGecko` client's shape, from Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal and Solana RPC. `MarketSource` (`src/market/source.ts`) asks it first and CoinGecko only when it fails. `MARKET_SOURCE=free` never asks CoinGecko. Build new features on the free path; add new market calls to `FreeMarket` and `MarketSource`.
   - Credits: never write "Data by CoinGecko" in new code. Server: `credit()`; app: `credit` and `dataSrc()`. The page template uses `%CREDIT%`.
   - Unknown stays unknown: `sellBlock` says "no" only when GoPlus answered every field.

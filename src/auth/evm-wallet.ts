@@ -35,7 +35,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     for (const [k, t] of forLink) if (!links.has(t)) forLink.delete(k);
     const token = randomBytes(24).toString("base64url");
     links.set(token, { uid, until: Date.now() + LINK_TTL_MS });
-    return { url: `${origin.origin}/?add=${token}`, validForMs: LINK_TTL_MS };
+    return { url: `${origin.origin}/add/${token}`, validForMs: LINK_TTL_MS };
   });
   app.get<{ Params: { token: string } }>("/api/auth/evm/link/:token", async (req, reply) => {
     const l = link(req.params.token);
@@ -59,7 +59,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
 
   app.post("/api/auth/evm/verify", async (req: FastifyRequest, reply) => {
     if (!ctx.on) return off(reply);
-    const b = z.object({ address: ADDRESS, nonce: z.string().max(200), signature: z.string().max(2000) }).safeParse(req.body);
+    const b = z.object({ address: ADDRESS, nonce: z.string().max(200), signature: z.string().max(2000), name: z.string().max(40).optional() }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Missing address, nonce or signature" });
     const { address, nonce, signature } = b.data;
     // Single use, like the Solana sign-in: gone whether or not the signature is right.
@@ -76,7 +76,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
       if (me == null) return reply.code(404).send({ error: "This wallet isn't linked to Maces yet. Sign in with your Solana wallet first, then add this one in Settings." });
       if (!l && !devices.recent(req)) return reply.code(403).send({ error: ctx.verifyAgain, verifyWallet: true });
       const made = await db.query<WalletRef>(
-        "INSERT INTO wallets (user_id, network, address, signed_message, signature, can_receive) VALUES ($1, 'evm', $2, $3, $4, false) ON CONFLICT DO NOTHING RETURNING id::int AS id, address, network", [me, address, row.message, signature]);
+        "INSERT INTO wallets (user_id, network, address, signed_message, signature, can_receive, label) VALUES ($1, 'evm', $2, $3, $4, false, $5) ON CONFLICT DO NOTHING RETURNING id::int AS id, address, network", [me, address, row.message, signature, b.data.name?.trim().slice(0, 24) || null]);
       if (!made.rows[0]) return reply.code(409).send({ error: "This wallet was just linked. Refresh the page." });
       ctx.linked(made.rows[0]);
     }
