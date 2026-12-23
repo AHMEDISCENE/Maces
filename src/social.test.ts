@@ -134,6 +134,8 @@ const url = process.env.TEST_DATABASE_URL;
     expect(Math.round(group.pct)).toBe(53);
     expect(Math.round((await ring(`&member=${uid.Ada}`)).ring.calls)).toBe(53); // and in Ada's own ring
     expect((await ring(`&member=${uid.Tobi}`)).ring).toBeNull();
+    expect(Math.round((await calls.liveAverages([chat, other])).get(chat)!)).toBe(53); // the ring in the chat list agrees
+    expect((await calls.liveAverages([other])).has(other)).toBe(false);
     await db.query("DELETE FROM perp_calls; DELETE FROM perp_marks; DELETE FROM evm_quotes");
   });
 

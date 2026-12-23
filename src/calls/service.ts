@@ -113,6 +113,8 @@ export const ALL_CALLS = `(
   WHERE p.ended_by IS DISTINCT FROM 'missed'
 )`;
 /** Only the calls with a price to score from: an unknown result is left out, never guessed. */
+/** Calls on the other chains and Hyperliquid that are still running (`c` is a row of ALL_CALLS). */
+const ELSEWHERE_LIVE = `c.network <> 'solana' AND NOT EXISTS (SELECT 1 FROM perp_calls p WHERE c.ref = 'p' || p.id AND p.ended_at IS NOT NULL)`;
 const SCORED = `(SELECT * FROM ${ALL_CALLS} x WHERE x.price::numeric > 0)`;
 
 /** Whether perp call `c` was made by user $1. */
@@ -280,8 +282,7 @@ export class CallService extends EventEmitter {
        FROM ${ALL_CALLS} c
        LEFT JOIN LATERAL (SELECT user_id FROM chat_identities i WHERE (i.pn_jid IS NOT NULL AND i.pn_jid = c.caller_pn)
          OR (i.lid_jid IS NOT NULL AND i.lid_jid = c.caller_lid) LIMIT 1) ci ON true
-       WHERE c.conversation_id = $1 AND c.network <> 'solana'
-         AND NOT EXISTS (SELECT 1 FROM perp_calls p WHERE c.ref = 'p' || p.id AND p.ended_at IS NOT NULL)
+       WHERE c.conversation_id = $1 AND ${ELSEWHERE_LIVE}
        ORDER BY c.called_at DESC LIMIT $2`, [conversationId, limit])]);
     return [...solana, ...rows.map((r): LiveCall => ({ tokenAddress: r.network + ":" + r.token_address, symbol: r.symbol, direction: r.direction,
       priceAtCallUsd: r.price, now: r.end_price, callerUserId: r.user_id, calledAt: new Date(r.called_at) }))]
@@ -434,16 +435,18 @@ export class CallService extends EventEmitter {
   async liveAverages(conversationIds: number[]): Promise<Map<number, number>> {
     const out = new Map<number, number>();
     if (!conversationIds.length) return out;
-    const { rows } = await this.db.query<{ cid: number; token_address: string; direction: string | null; price: string }>(
-      `SELECT conversation_id::int AS cid, token_address, direction, price_at_call_usd::text AS price FROM calls
-       WHERE conversation_id = ANY($1::bigint[]) AND unpinned_at IS NULL AND (expires_at IS NULL OR expires_at > now()) AND price_at_call_usd > 0`,
+    const { rows } = await this.db.query<{ cid: number; token_address: string; direction: string | null; price: string; now: string | null; solana: boolean }>(
+      `SELECT conversation_id::int AS cid, token_address, direction, price_at_call_usd::text AS price, NULL AS now, true AS solana FROM calls
+       WHERE conversation_id = ANY($1::bigint[]) AND unpinned_at IS NULL AND (expires_at IS NULL OR expires_at > now()) AND price_at_call_usd > 0
+       UNION ALL SELECT c.conversation_id::int, c.token_address, c.direction, c.price, c.end_price, false FROM ${ALL_CALLS} c
+       WHERE c.conversation_id = ANY($1::bigint[]) AND ${ELSEWHERE_LIVE} AND c.price::numeric > 0`,
       [conversationIds],
     );
     if (!rows.length) return out;
-    const now = await this.currentPrices(rows.map((r) => r.token_address)).catch(() => new Map<string, string | null>());
+    const now = await this.currentPrices(rows.filter((r) => r.solana).map((r) => r.token_address)).catch(() => new Map<string, string | null>());
     const sums = new Map<number, { t: number; n: number }>();
     for (const r of rows) {
-      const move = changePct(r.price, now.get(r.token_address) ?? null);
+      const move = changePct(r.price, (r.solana ? now.get(r.token_address) : r.now) ?? null);
       if (move == null || !Number.isFinite(Number(move))) continue;
       const pct = bearish(r.direction) ? -Number(move) : Number(move);
       const g = sums.get(r.cid) ?? { t: 0, n: 0 }; g.t += pct; g.n++; sums.set(r.cid, g);
