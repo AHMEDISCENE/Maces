@@ -1,4 +1,8 @@
-import { ingest, refreshEvm } from "./calls/evm.js";
+import { chainOn, ingest, refreshEvm } from "./calls/evm.js";
+import { Chains } from "./evm/chain.js";
+import { Kyber } from "./evm/kyber.js";
+import { EvmSwaps } from "./evm/swaps.js";
+import { EvmWallets } from "./evm/wallets.js";
 import { serviceLogger as logger } from "./lib/service-log.js";
 import { AlertService } from "./alerts/service.js";
 import { buildApp } from "./app.js";
@@ -81,12 +85,18 @@ const helius = config.HELIUS_API_KEY ? new HeliusApi(config.HELIUS_API_KEY) : nu
 sync.history = helius;
 if (!helius) console.warn("Wallet history backfill is off");
 const alerts = new AlertService(db, cg.background(), sync, wa, logger, undefined, tg);
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, market: new MarketService(db, cg, sync) });
+// Wallets on Ethereum, Base and BNB Chain: read straight from the chains, swapped through KyberSwap.
+const evmWallets = chainOn() ? new EvmWallets(db, new Chains({ ethereum: config.ETHEREUM_RPC_URL, base: config.BASE_RPC_URL, bsc: config.BSC_RPC_URL }), free) : null;
+const evmSwaps = evmWallets && config.SWAPS !== "off" ? new EvmSwaps(db, evmWallets, new Kyber(), sync,
+  async (network, unix, token) => (await cg.poolMinuteClose("", unix, token, network))?.price ?? null, logger) : null;
+sync.evm = evmWallets;
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market: new MarketService(db, cg, sync) });
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 await tg?.restoreAll();
 const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
+void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
 free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
@@ -96,7 +106,7 @@ if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
 if (helius) {
   void (async () => {
     const { rows } = await db.query<{ id: number; address: string; network: string }>(
-      "SELECT id::int AS id, address, network FROM wallets WHERE backfilled_at IS NULL ORDER BY id",
+      "SELECT id::int AS id, address, network FROM wallets WHERE backfilled_at IS NULL AND network = 'solana' ORDER BY id",
     );
     for (const w of rows) await sync.backfill(w, helius).catch((e) => logger.warn({ err: String(e), walletId: w.id }, "history backfill failed"));
   })();

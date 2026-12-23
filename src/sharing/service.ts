@@ -1,4 +1,5 @@
 import { picFor } from "../lib/pics.js";
+import { splitKey } from "../evm/chain.js";
 import type { Db } from "../db/pool.js";
 import type { PortfolioView } from "../portfolio/engine.js";
 import type { WalletSync, WalletRef } from "../trades/sync.js";
@@ -79,9 +80,9 @@ export class SharingService {
 
   async hideToken(userId: number, tokenAddress: string, conversationId: number | null): Promise<void> {
     await this.db.query(
-      `INSERT INTO hidden_tokens (user_id, network, token_address, conversation_id) VALUES ($1,'solana',$2,$3)
+      `INSERT INTO hidden_tokens (user_id, network, token_address, conversation_id) VALUES ($1,$4,$2,$3)
        ON CONFLICT (user_id, network, token_address, COALESCE(conversation_id, 0)) DO NOTHING`,
-      [userId, tokenAddress, conversationId],
+      [userId, tokenAddress, conversationId, splitKey(tokenAddress)?.network ?? "solana"],
     );
   }
 

@@ -1,3 +1,4 @@
+import { splitKey } from "../evm/chain.js";
 import { credit } from "../market/credit.js";
 import { NETWORKS } from "../market/networks.js";
 import { pushTo } from "../lib/push.js";
@@ -848,7 +849,7 @@ export async function registerChatRoutes(app: FastifyInstance, ctx: Ctx) {
     return { ok: true };
   });
 
-  const hiddenBody = z.object({ tokenAddress: z.string().min(32).max(44), conversationId: z.number().int().positive().nullable().default(null) });
+  const hiddenBody = z.object({ tokenAddress: z.string().refine((a) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a) || splitKey(a) != null), conversationId: z.number().int().positive().nullable().default(null) });
   app.post("/api/sharing/hidden", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;

@@ -136,6 +136,8 @@ export interface TokenRiskInput {
   now?: Date;
   /** On other chains: that chain's own well-known contracts. Solana's list applies when left out. */
   known?: Record<string, string>;
+  /** The chain's own coin (ETH, BNB), which has no contract to check. */
+  native?: string;
 }
 
 /** Risk of the token itself, the same for everyone who holds it. */
@@ -143,7 +145,7 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
   const checks: Check[] = [];
   const now = input.now ?? new Date();
   const known = input.known ?? KNOWN_TOKENS;
-  const isNative = input.address === NATIVE_SOL || input.address === KNOWN_TOKENS.SOL;
+  const isNative = !!input.native || input.address === NATIVE_SOL || input.address === KNOWN_TOKENS.SOL;
 
   // Hidden characters in the name or symbol are a deliberate disguise.
   if (hasHiddenCharacters(input.symbol) || hasHiddenCharacters(input.name)) {
@@ -160,7 +162,7 @@ export function tokenChecks(input: TokenRiskInput): Check[] {
 
   if (isNative) {
     // Native SOL has no mint, freeze or honeypot risk; it is the chain's own coin.
-    checks.push({ id: "honeypot", level: "ok", reason: "Native SOL" });
+    checks.push({ id: "honeypot", level: "ok", reason: `Native ${input.native ?? "SOL"}` });
   } else if (!input.info) {
     checks.push({ id: "honeypot", level: "not_checked", reason: "No security data yet" });
   } else {

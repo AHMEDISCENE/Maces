@@ -16,7 +16,9 @@ import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { EXPLORE_TABS, EXPLORE_WINDOWS, MarketService, RateLimited, type ExploreTab, type ExploreWindow, type Timeframe } from "../market/service.js";
 import { PnlHistory, type PnlRange, type Span } from "../portfolio/history.js";
-import { combine, CONCENTRATION_EXEMPT, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, type RiskResult } from "../risk/rules.js";
+import { combine, cleanTokenText, KNOWN_TOKENS, NATIVE_SOL, type RiskResult } from "../risk/rules.js";
+import { coinChecks, isMajor, riskInfo } from "../risk/coins.js";
+import { CHAINS, splitKey } from "../evm/chain.js";
 import { hiddenFor, visibility } from "../sharing/permissions.js";
 import type { SharingService } from "../sharing/service.js";
 import type { WhatsAppManager } from "../whatsapp/manager.js";
@@ -443,21 +445,21 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
         const sell = r.kind === "sell";
         let token = sell ? r.from_token : r.to_token;
         // A swap between SOL and a stablecoin: the token that matters is the non-SOL one.
-        if (CONCENTRATION_EXEMPT.has(token) && !CONCENTRATION_EXEMPT.has(sell ? r.to_token : r.from_token)) token = sell ? r.to_token : r.from_token;
+        if (isMajor(token) && !isMajor(sell ? r.to_token : r.from_token)) token = sell ? r.to_token : r.from_token;
         return { r, token, amount: token === r.to_token ? r.to_amount : r.from_amount, side: token === r.to_token ? "bought" : "sold" };
       })
       .filter((x) => !visible.get(x.r.user_id)!.hidden.has(x.token))
       .slice(0, span ? 200 : 20);
 
     const tokens = [...new Set(items.map((i) => i.token))];
-    const info = await latestInfo(tokens);
+    const info = await riskInfo(db, tokens);
     const reserves = await reservesFor(tokens);
     const now = new Date();
     const risks = new Map<string, RiskResult>();
     for (const t of tokens) {
       const i = info.get(t) ?? null;
       // Price age is about live prices, not about a past trade, so it is left out here.
-      const checks = tokenChecks({ address: t, symbol: i?.symbol ?? null, name: i?.name ?? null, info: i, totalReserveUsd: reserves.get(t) ?? null,
+      const checks = coinChecks(t, { symbol: i?.symbol ?? null, name: i?.name ?? null, info: i, totalReserveUsd: reserves.get(t) ?? null,
         priceUsd: null, priceFetchedAt: null, now }).filter((c) => c.id !== "price_age");
       risks.set(t, combine(checks));
     }
@@ -469,12 +471,12 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
           who: x.r.user_id === uid ? null : visible.get(x.r.user_id)!.name,
           isYou: x.r.user_id === uid,
           side: x.side,
-          token: { address: x.token, symbol: symbolOf(x.token, info.get(x.token)) },
+          token: { ...(splitKey(x.token) ?? { address: x.token }), symbol: symbolOf(x.token, info.get(x.token)) },
           amount: x.amount,
           valueUsd: x.r.volume_usd,
           at: x.r.block_time,
           // SOL and the main stablecoins: the card says so instead of running a coin risk check on them.
-          major: CONCENTRATION_EXEMPT.has(x.token),
+          major: isMajor(x.token),
           risk: { level: risk.level, reasons: risk.reasons, liquidityUsd: reserves.get(x.token) ?? null,
             passed: risk.checks.filter((c) => c.level === "ok").length, checked: risk.checks.filter((c) => c.level !== "not_checked").length },
         };
@@ -483,15 +485,6 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     };
   }
 
-  async function latestInfo(addresses: string[]): Promise<Map<string, CgTokenInfo>> {
-    if (!addresses.length) return new Map();
-    const { rows } = await db.query<{ token_address: string; payload: CgTokenInfo }>(
-      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
-       WHERE network = 'solana' AND token_address = ANY($1) ORDER BY token_address, fetched_at DESC`,
-      [addresses],
-    );
-    return new Map(rows.map((r) => [r.token_address, r.payload]));
-  }
   /** Liquidity from stored balance snapshots first (free), then one cached price call for the rest. */
   async function reservesFor(addresses: string[]): Promise<Map<string, string>> {
     const out = new Map<string, string>();
@@ -504,7 +497,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
       [addresses],
     );
     for (const r of rows) if (r.reserve != null) out.set(r.address, r.reserve);
-    const missing = addresses.filter((a) => !out.has(a) && a !== NATIVE_SOL);
+    const missing = addresses.filter((a) => !out.has(a) && a !== NATIVE_SOL && !splitKey(a));
     if (missing.length && ctx.calls) {
       const res = await ctx.calls.currentReserves(missing).catch(() => new Map<string, string | null>());
       for (const [a, v] of res) if (v != null) out.set(a, v);
@@ -512,9 +505,11 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     return out;
   }
   function symbolOf(address: string, i: CgTokenInfo | undefined): string {
+    const evm = splitKey(address);
+    if (evm && CHAINS[evm.network].wrapped === evm.address) return CHAINS[evm.network].coin;
     const known = Object.entries(KNOWN_TOKENS).find(([, a]) => a === address)?.[0];
     if (address === NATIVE_SOL) return "SOL";
-    return cleanTokenText(i?.symbol ?? null, 16) || known || address.slice(0, 4) + "…" + address.slice(-4);
+    return cleanTokenText(i?.symbol ?? null, 16) || known || (evm?.address ?? address).slice(0, evm ? 6 : 4) + "…" + address.slice(-4);
   }
 
   // ---- Pin a call from the market drawer ----

@@ -37,6 +37,10 @@ import type { WalletRef, WalletSync } from "./trades/sync.js";
 import type { WhatsAppManager } from "./whatsapp/manager.js";
 import type { TelegramManager } from "./telegram/manager.js";
 import { Trigger } from "./plans/trigger.js";
+import type { EvmSwaps } from "./evm/swaps.js";
+import type { EvmWallets } from "./evm/wallets.js";
+import { registerEvmRoutes } from "./routes/evm.js";
+import { installEvmSignIn } from "./auth/evm-wallet.js";
 import { registerPlanRoutes } from "./routes/plans.js";
 import { BudgetError } from "./lib/usage.js";
 import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
@@ -63,9 +67,11 @@ export interface AppDeps {
   transfers?: Transfers | null;
   /** Trade plans through Jupiter trigger orders. Omitted: built when JUPITER_API_KEY is set. */
   trigger?: Trigger | null;
+  /** Wallets and swaps on Ethereum, Base and BNB Chain. */
+  evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -144,10 +150,16 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     entryPoints: [join(webDir, "mobile-signing.js")], bundle: true, format: "esm",
     platform: "browser", target: "chrome110", minify: true, write: false,
   }).outputFiles[0]!.text;
+  // WalletConnect is large, so it is its own file, and only built when it is switched on.
+  const wcBundle = config.WALLETCONNECT_PROJECT_ID ? buildSync({
+    entryPoints: [join(webDir, "walletconnect.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false,
+    define: { "process.env.NODE_ENV": '"production"', global: "globalThis" },
+  }).outputFiles[0]!.text : null;
+  const wcv = wcBundle ? createHash("sha256").update(wcBundle).digest("hex").slice(0, 12) : "";
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
-  const build = { js: createHash("sha256").update(stamp("app.js") + mwa).digest("hex").slice(0, 12), css: stamp("app.css") };
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply
@@ -156,12 +168,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
         .header("referrer-policy", "no-referrer")
         .header("x-content-type-options", "nosniff")
         .header("cache-control", (req.query as { v?: string } | undefined)?.v ? "public, max-age=31536000, immutable" : "no-cache")
-        .header("content-security-policy", csp)
+        .header("content-security-policy", csp.replace("%WC%", wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : ""))
         .send(file.endsWith(".html") ? body.replaceAll("%CREDIT%", credit()) : body);
   };
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
-  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*%WC%; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
@@ -170,6 +182,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     .header("x-content-type-options", "nosniff")
     .type("text/javascript; charset=utf-8")
     .send(signingBundle));
+  app.get("/assets/walletconnect.js", (req, reply) => wcBundle ? reply
+    .header("cache-control", (req.query as { v?: string }).v === wcv ? "public, max-age=31536000, immutable" : "no-cache")
+    .header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8").send(wcBundle) : reply.code(404).send());
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
   app.get("/assets/emoji.json", page("emoji.json", "application/json; charset=utf-8", "default-src 'none'"));
   // Design assets: the illustrated avatars and icons from the Figma file, and the Inter font.
@@ -285,6 +300,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     return { status: 200, body: { userId: uid, added: existing.rows.length === 0 && signedIn != null } };
   }
 
+  installEvmSignIn(app, { db, devices, origin, verifyAgain, on: !!evm, linked: (w) => { void sync.refreshSnapshots(w, true).catch(() => app.log.warn({ macesEvent: "first wallet read failed" })); } });
+
   // ---- Sign in from a phone browser with the Phantom or Solflare app, then come back ----
   // 1. The page asks for the two connect links. 2. The wallet returns to /connected with the account;
   // the page then shows one "Sign" button. 3. The wallet returns to /signed with the signature.
@@ -361,6 +378,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
+      evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -433,8 +451,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!(await ownWallet(uid, id.data))) return reply.code(404).send({ error: "Wallet not found" });
     if (!devices.recent(req)) return reply.code(403).send({ error: verifyAgain, verifyWallet: true });
     // Your wallet is how you sign in, so the last one stays.
-    const others = await db.query<{ enabled: boolean }>("SELECT enabled FROM wallets WHERE user_id = $1 AND id <> $2", [uid, id.data]);
+    const others = await db.query<{ enabled: boolean; network: string }>("SELECT enabled, network FROM wallets WHERE user_id = $1 AND id <> $2", [uid, id.data]);
     if (!others.rows.length) return reply.code(409).send({ error: "This is your only wallet. Link another one before removing it." });
+    if (!others.rows.some((r) => r.network === "solana")) return reply.code(409).send({ error: "This is your only Solana wallet, which plans, payments and leverage need. Link another Solana wallet before removing it." });
     await db.query("DELETE FROM wallets WHERE id = $1 AND user_id = $2", [id.data, uid]);
     if (!others.rows.some((r) => r.enabled)) await db.query("UPDATE wallets SET enabled = true WHERE id = (SELECT min(id) FROM wallets WHERE user_id = $1)", [uid]);
     return { ok: true };
@@ -474,6 +493,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!helius) return reply.code(503).send({ error: "History backfill needs HELIUS_API_KEY on the server" });
     const w = await ownWallet(uid, Number(req.params.id));
     if (!w) return reply.code(404).send({ error: "Wallet not found" });
+    if (w.network !== "solana") return { added: 0 };
     const { rows } = await db.query<{ backfilled_at: Date | null }>("SELECT backfilled_at FROM wallets WHERE id = $1", [w.id]);
     const last = rows[0]?.backfilled_at;
     if (last && Date.now() - last.getTime() < 60 * 60_000) return reply.code(429).send({ error: "History was read less than an hour ago" });
@@ -617,6 +637,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });
+  await registerEvmRoutes(app, { db, sync, wallets: evm?.wallets ?? null, swaps: evm?.swaps ?? null, requireUser });
   if (market && config.NODE_ENV !== "test") market.mintRpc = rpc;
   if (market && jup) market.jupiter = jup;
   if (alerts && jup) alerts.developer = mint => jup.developer(mint);

@@ -2,6 +2,7 @@ import type { CgPnlTokenStat } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { KNOWN_TOKENS, NATIVE_SOL } from "../risk/rules.js";
 import type { PortfolioView } from "./engine.js";
+import { coinKey, isStable, splitKey, wrappedOf } from "../evm/chain.js";
 
 /**
  * P&L over time, rebuilt from the wallet's own swaps.
@@ -23,14 +24,15 @@ export const RANGES: Record<PnlRange, { ms: number; frame: HistoryFrame }> = {
 };
 
 const SOL = KNOWN_TOKENS.SOL!;
-const STABLE = new Set([KNOWN_TOKENS.USDC!, KNOWN_TOKENS.USDT!]);
+const SOLANA_STABLE = new Set([KNOWN_TOKENS.USDC!, KNOWN_TOKENS.USDT!]);
+const STABLE = { has: (key: string) => { const c = splitKey(key); return c ? isStable(c.network, c.address) : SOLANA_STABLE.has(key); } };
 /** Native SOL and wrapped SOL are the same money: one line, priced as SOL. */
 /** A custom span: from a start day to an end day, at most a year back (candles reach a year). */
 export interface Span { from: number; to: number }
 export function frameFor(spanMs: number): HistoryFrame {
   return spanMs <= 86400_000 ? "1d" : spanMs <= 7 * 86400_000 ? "1w" : spanMs <= 30 * 86400_000 ? "1m" : spanMs <= 90 * 86400_000 ? "3m" : "1y";
 }
-export const mintOf = (a: string) => (a === NATIVE_SOL ? SOL : a);
+export const mintOf = (a: string) => { const c = splitKey(a); return c ? coinKey(c.network, wrappedOf(c.network, c.address)) : a === NATIVE_SOL ? SOL : a; };
 
 export interface Candle { t: number; c: number }
 export interface SwapRow { at: number; from: string; to: string; fromAmt: number; toAmt: number }
@@ -91,7 +93,7 @@ export function dayStreaks(points: Point[]): { current: number; best: number; gr
 export interface CoinStat { symbol: string; multiple: string; pnlUsd: string | null }
 /** Best and worst coin by multiple (now over average buy, or average sell over buy once sold), win rate on sold coins, biggest win. */
 export function coinStats(stats: CgPnlTokenStat[], portfolio: PortfolioView) {
-  const held = new Map(portfolio.holdings.filter((h) => !h.likelySpam).map((h) => [mintOf(h.address), h]));
+  const held = new Map(portfolio.holdings.filter((h) => !h.likelySpam).map((h) => [mintOf(h.key), h]));
   const coins: { symbol: string; multiple: number; pnl: number | null }[] = [];
   let wins = 0, closed = 0;
   for (const s of stats) {
@@ -129,14 +131,14 @@ export class PnlHistory {
     // Candles always run up to now, so the frame follows the distance from the start to now.
     const frame = custom ? frameFor(this.now() - start) : RANGES[range].frame;
     const holdings = new Map<string, number>();
-    for (const h of portfolio.holdings) if (!h.likelySpam) holdings.set(mintOf(h.address), (holdings.get(mintOf(h.address)) ?? 0) + Number(h.amount));
+    for (const h of portfolio.holdings) if (!h.likelySpam) holdings.set(mintOf(h.key), (holdings.get(mintOf(h.key)) ?? 0) + Number(h.amount));
     const { rows } = await this.db.query<{ at: Date; from_token: string; to_token: string; from_amount: string; to_amount: string }>(
       `SELECT block_time AS at, from_token, to_token, from_amount::text, to_amount::text FROM trades
        WHERE wallet_id = ANY($1) AND block_time > $2 AND NOT is_anomalous ORDER BY block_time`, [walletIds, new Date(start)]);
     const swaps = rows.map((r) => ({ at: r.at.getTime(), from: mintOf(r.from_token), to: mintOf(r.to_token), fromAmt: Number(r.from_amount), toAmt: Number(r.to_amount) }))
       .filter((s) => !exclude.has(s.from) && !exclude.has(s.to) && Number.isFinite(s.fromAmt) && Number.isFinite(s.toAmt));
     // Price the biggest holdings and the tokens swapped in the range: at most 10 lookups.
-    const byValue = portfolio.holdings.filter((h) => !h.likelySpam).sort((x, y) => Number(y.valueUsd ?? 0) - Number(x.valueUsd ?? 0)).map((h) => mintOf(h.address));
+    const byValue = portfolio.holdings.filter((h) => !h.likelySpam).sort((x, y) => Number(y.valueUsd ?? 0) - Number(x.valueUsd ?? 0)).map((h) => mintOf(h.key));
     const want = [...new Set([...byValue, ...swaps.flatMap((s) => [s.to, s.from])])].filter((a) => !STABLE.has(a)).slice(0, 10);
     const prices = new Map<string, Candle[]>();
     await Promise.all(want.map(async (a) => {

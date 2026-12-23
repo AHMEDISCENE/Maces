@@ -40,6 +40,12 @@ const schema = z.object({
   PERPS_API_URL: z.string().default(""),
   /** Solana RPC for sending payments. Empty: Helius when HELIUS_API_KEY is set, else the public endpoint. */
   SOLANA_RPC_URL: z.string().default(""),
+  /** Optional. Your own RPC for a chain, tried before the free public ones. */
+  ETHEREUM_RPC_URL: z.string().default(""),
+  BASE_RPC_URL: z.string().default(""),
+  BSC_RPC_URL: z.string().default(""),
+  /** Optional. A free WalletConnect project id (dashboard.walletconnect.com): turns on Zerion and other phone wallets. Public by design, not a secret. */
+  WALLETCONNECT_PROJECT_ID: z.string().regex(/^([0-9a-f]{32})?$/).default(""),
   /** PAYMENTS=off turns sending and requesting tokens off. */
   PAYMENTS: z.enum(["on", "off"]).default("on"),
   /** From my.telegram.org (API development tools). Both set turns Telegram linking on. */

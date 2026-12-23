@@ -409,7 +409,7 @@ export async function registerPayRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     const b = z.object({ walletId: z.number().int().positive(), canReceive: z.boolean().optional(), isDefault: z.boolean().optional() }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Bad request" });
-    const own = await db.query("SELECT 1 FROM wallets WHERE id = $1 AND user_id = $2", [b.data.walletId, uid]);
+    const own = await db.query("SELECT 1 FROM wallets WHERE id = $1 AND user_id = $2 AND network = 'solana'", [b.data.walletId, uid]);
     if (!own.rows.length) return reply.code(404).send({ error: "Wallet not found" });
     if (b.data.canReceive !== undefined) {
       await db.query("UPDATE wallets SET can_receive = $3 WHERE id = $1 AND user_id = $2", [b.data.walletId, uid, b.data.canReceive]);

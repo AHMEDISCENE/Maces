@@ -1,0 +1,120 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { Db } from "../db/pool.js";
+import { call, ChainError, CHAINS, EVM_NETWORKS, NATIVE, units, wrappedOf } from "../evm/chain.js";
+import { SwapError } from "../evm/kyber.js";
+import type { EvmSwaps } from "../evm/swaps.js";
+import type { EvmWallets } from "../evm/wallets.js";
+import { EVM_MAJORS, type EvmNetwork } from "../market/networks.js";
+import type { WalletRef, WalletSync } from "../trades/sync.js";
+
+const ADDRESS = z.string().transform((a) => a.toLowerCase()).pipe(z.string().regex(/^0x[0-9a-f]{40}$/));
+const HASH = z.string().transform((a) => a.toLowerCase()).pipe(z.string().regex(/^0x[0-9a-f]{64}$/));
+const NET = z.enum(EVM_NETWORKS);
+const PER_MINUTE = 40;
+
+/** Coins, quotes and swaps on Ethereum, Base and BNB Chain. */
+export async function registerEvmRoutes(app: FastifyInstance, ctx: { db: Db; sync: WalletSync; wallets: EvmWallets | null; swaps: EvmSwaps | null; requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null }) {
+  const { db, sync, wallets, swaps } = ctx, asked = new Map<number, number[]>();
+  function user(req: FastifyRequest, reply: FastifyReply, limited = true): number | null {
+    const uid = ctx.requireUser(req, reply);
+    if (uid == null) return null;
+    if (!wallets) { void reply.code(503).send({ error: "Ethereum, Base and BNB Chain are not set up on this server" }); return null; }
+    if (!limited) return uid;
+    const recent = (asked.get(uid) ?? []).filter((t) => t > Date.now() - 60_000);
+    if (recent.length >= PER_MINUTE) { void reply.code(429).send({ error: "Too many requests, wait a few seconds" }); return null; }
+    recent.push(Date.now()); asked.set(uid, recent);
+    return uid;
+  }
+  const own = async (uid: number, id: number): Promise<WalletRef | null> =>
+    (await db.query<WalletRef>("SELECT id::int AS id, address, network FROM wallets WHERE id = $1 AND user_id = $2 AND network = 'evm'", [id, uid])).rows[0] ?? null;
+  const refuse = (reply: FastifyReply, e: unknown) => {
+    if (e instanceof SwapError) return reply.code(e.status).send({ error: e.message });
+    if (e instanceof ChainError) return reply.code(502).send({ error: e.message + ". Try again in a moment." });
+    throw e;
+  };
+
+  /** One coin as the swap box needs it. */
+  async function coin(n: EvmNetwork, address: string) {
+    const at = wrappedOf(n, address);
+    const [facts, priced] = await Promise.all([wallets!.facts(n, [address]), wallets!.market.evmCoins(n, [at]).catch(() => null)]);
+    const f = facts.get(address), p = priced?.get(at);
+    return f ? { network: n, address, isNative: address === NATIVE, symbol: f.symbol ?? p?.symbol ?? null, name: f.name ?? p?.name ?? null, decimals: f.decimals, priceUsd: p?.price ?? null, imageUrl: p?.image ?? null } : null;
+  }
+
+  // The coins a swap usually starts from on a chain: its own coin and the big stablecoins.
+  app.get<{ Params: { net: string } }>("/api/evm/:net/coins", async (req, reply) => {
+    if (user(req, reply) == null) return;
+    const n = NET.safeParse(req.params.net);
+    if (!n.success) return reply.code(400).send({ error: "Pick a chain" });
+    try { return { coins: (await Promise.all([NATIVE, ...EVM_MAJORS.filter((m) => m.network === n.data).map((m) => m.address)].map((a) => coin(n.data, a)))).filter(Boolean) }; }
+    catch (e) { return refuse(reply, e); }
+  });
+  app.get<{ Params: { net: string; address: string } }>("/api/evm/:net/coins/:address", async (req, reply) => {
+    if (user(req, reply) == null) return;
+    const n = NET.safeParse(req.params.net), a = ADDRESS.safeParse(req.params.address);
+    if (!n.success || !a.success) return reply.code(400).send({ error: "Not a contract address" });
+    try { const c = await coin(n.data, a.data); return c ? { coin: c } : reply.code(404).send({ error: `No coin at that address on ${CHAINS[n.data].name}` }); }
+    catch (e) { return refuse(reply, e); }
+  });
+
+  // A coin missing from your portfolio: checked in your own wallets, on the chain you name, then kept.
+  app.post("/api/evm/coins", async (req, reply) => {
+    const uid = user(req, reply);
+    if (uid == null) return;
+    const b = z.object({ network: NET, address: ADDRESS }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Paste the coin's contract address, 0x and 40 characters" });
+    const { network: n, address } = b.data;
+    const { rows } = await db.query<WalletRef>("SELECT id::int AS id, address, network FROM wallets WHERE user_id = $1 AND network = 'evm' ORDER BY id", [uid]);
+    if (!rows.length) return reply.code(409).send({ error: "Add a wallet for this chain first" });
+    try {
+      const held = await wallets!.chains.read(n, rows.map((w) => ({ to: address, data: call.balanceOf(w.address) })));
+      if (!held.some((v) => v && v > 0n)) return reply.code(404).send({ error: `None of your wallets hold that coin on ${CHAINS[n].name}` });
+      const c = await coin(n, address);
+      if (!c) return reply.code(404).send({ error: `No coin at that address on ${CHAINS[n].name}` });
+      await db.query("INSERT INTO evm_tokens (network, address, symbol, name, decimals) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (network, address) DO UPDATE SET seen_at = now()", [n, address, c.symbol?.slice(0, 64) ?? null, c.name?.slice(0, 128) ?? null, c.decimals]);
+      for (const [i, w] of rows.entries()) if (held[i]) await sync.refreshSnapshots(w);
+      return { coin: c, amount: units(held.reduce<bigint>((s, v) => s + (v ?? 0n), 0n), c.decimals) };
+    } catch (e) { return refuse(reply, e); }
+  });
+
+  app.get<{ Querystring: Record<string, string | undefined> }>("/api/evm/quote", async (req, reply) => {
+    const uid = user(req, reply);
+    if (uid == null) return;
+    if (!swaps) return reply.code(503).send({ error: "Swaps are not set up on this server" });
+    const q = z.object({ network: NET, tokenIn: ADDRESS, tokenOut: ADDRESS, amount: z.string().regex(/^[1-9]\d{0,59}$/), walletId: z.coerce.number().int().positive().optional(), slippage: z.coerce.number().int().min(10).max(1000).default(100) }).safeParse(req.query);
+    if (!q.success || q.data.tokenIn === q.data.tokenOut) return reply.code(400).send({ error: "Pick two different coins and an amount above zero" });
+    const { network, tokenIn, tokenOut, amount, walletId, slippage } = q.data, wallet = walletId ? await own(uid, walletId) : null;
+    if (walletId && !wallet) return reply.code(404).send({ error: "Wallet not found" });
+    try { return { quote: await swaps.quote(uid, wallet, { network, tokenIn, tokenOut, amountIn: BigInt(amount), slippageBps: slippage }), via: "KyberSwap" }; }
+    catch (e) { return refuse(reply, e); }
+  });
+  app.post("/api/evm/next", async (req, reply) => {
+    const uid = user(req, reply);
+    if (uid == null) return;
+    if (!swaps) return reply.code(503).send({ error: "Swaps are not set up on this server" });
+    const b = z.object({ quoteId: z.uuid() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Get a quote first" });
+    try { return await swaps.next(uid, b.data.quoteId); } catch (e) { return refuse(reply, e); }
+  });
+  app.post("/api/evm/sent", async (req, reply) => {
+    const uid = user(req, reply, false);
+    if (uid == null) return;
+    const b = z.object({ swapId: z.uuid(), hash: HASH }).strict().safeParse(req.body);
+    if (!b.success || !swaps) return reply.code(400).send({ error: "Missing the transaction" });
+    return (await swaps.sent(uid, b.data.swapId, b.data.hash)) ? { ok: true } : reply.code(409).send({ error: "That swap was already recorded" });
+  });
+  app.get<{ Params: { id: string } }>("/api/evm/swaps/:id", async (req, reply) => {
+    const uid = user(req, reply, false);
+    if (uid == null) return;
+    const s = z.uuid().safeParse(req.params.id).success && swaps ? await swaps.status(uid, req.params.id) : null;
+    return s ? { swap: s } : reply.code(404).send({ error: "Swap not found" });
+  });
+  // Has an approval gone through? Asked every few seconds while the person waits.
+  app.get<{ Params: { net: string; hash: string } }>("/api/evm/:net/tx/:hash", async (req, reply) => {
+    if (user(req, reply, false) == null) return;
+    const n = NET.safeParse(req.params.net), h = HASH.safeParse(req.params.hash);
+    if (!n.success || !h.success) return reply.code(400).send({ error: "Bad transaction" });
+    try { const r = await wallets!.chains.receipt(n.data, h.data); return { done: !!r, ok: r?.ok ?? null }; } catch (e) { return refuse(reply, e); }
+  });
+}

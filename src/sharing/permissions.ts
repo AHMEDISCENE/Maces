@@ -1,3 +1,4 @@
+import { CHAINS, coinKey, NATIVE, splitKey } from "../evm/chain.js";
 /**
  * Who can see whose portfolio. This is the privacy core of Maces, kept as plain rules so it can be
  * tested exhaustively. Decisions (docs/PLAN.md):
@@ -65,5 +66,7 @@ export function needsApprovalPrompt(owner: OwnerFacts, convo: ConversationFacts)
 
 /** Token addresses to leave out for viewers in a given chat: hidden from everyone, or from this chat. */
 export function hiddenFor(hidden: { tokenAddress: string; conversationId: number | null }[], conversationId: number): Set<string> {
-  return new Set(hidden.filter((h) => h.conversationId === null || h.conversationId === conversationId).map((h) => h.tokenAddress));
+  const keys = hidden.filter((h) => h.conversationId === null || h.conversationId === conversationId).map((h) => h.tokenAddress);
+  // A chain's own coin is traded in its wrapped form: hiding ETH hides those trades too.
+  return new Set(keys.flatMap((k) => { const c = splitKey(k); return c?.address === NATIVE ? [k, coinKey(c.network, CHAINS[c.network].wrapped)] : [k]; }));
 }

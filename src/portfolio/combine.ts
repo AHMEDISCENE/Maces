@@ -21,6 +21,8 @@ export function combineBalances(lists: CgBalance[][]): CgBalance[] {
     cur.balance_raw = (BigInt(cur.balance_raw || "0") + BigInt(b.balance_raw || "0")).toString();
     cur.value_usd = add(cur.value_usd, b.value_usd);
     cur.price_usd ??= b.price_usd;
+    const old = (b as { read_at?: string }).read_at; // as old as its oldest part
+    if (old) (cur as { read_at?: string }).read_at = old;
   }
   return [...out.values()];
 }

@@ -1,11 +1,15 @@
 import { BudgetError } from "../lib/usage.js";
 import { EventEmitter } from "node:events";
 import type { CoinGecko } from "../coingecko/client.js";
-import type { CgBalance, CgPnlTokenStat, CgTokenInfo, CgTrade } from "../coingecko/types.js";
+import type { CgBalance, CgPnlTokenStat, CgTrade } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { mergeStats, statsFromTrades, type TradeRow } from "../portfolio/costbasis.js";
 import { buildPortfolio, isLikelySpam, type PortfolioView } from "../portfolio/engine.js";
 import { CONCENTRATION_EXEMPT, NATIVE_SOL } from "../risk/rules.js";
+import { riskInfo } from "../risk/coins.js";
+import { NATIVE, splitKey } from "../evm/chain.js";
+import type { EvmBalances, EvmWallets } from "../evm/wallets.js";
+import { CG_ID, NETWORKS, type Network } from "../market/networks.js";
 import type { HeliusApi } from "./helius-api.js";
 import { swapFromEnhancedTx } from "./onchain.js";
 import { priceSwap } from "./pricing.js";
@@ -53,6 +57,7 @@ export class WalletSync extends EventEmitter {
 
   /** Fetch new trades since the last one stored. Returns trades that were not stored before. */
   async syncTrades(w: WalletRef): Promise<CgTrade[]> {
+    if (w.network === "evm") return []; // no free service lists these; swaps made in Maces are recorded as they finish
     const { rows } = await this.db.query<{ last: Date | null }>(
       "SELECT max(block_time) AS last FROM trades WHERE wallet_id = $1 AND source = 'coingecko'",
       [w.id],
@@ -90,6 +95,19 @@ export class WalletSync extends EventEmitter {
     return fresh;
   }
 
+  /** Reads Ethereum, Base and BNB Chain wallets; set at start. */
+  evm: EvmWallets | null = null;
+  private readonly fullScan = new Map<number, number>();
+  private async evmBalances(w: WalletRef, full: boolean): Promise<EvmBalances> {
+    if (!this.evm) throw new Error("Ethereum wallets are not set up");
+    const { rows } = await this.db.query<{ payload: EvmBalances }>("SELECT payload FROM wallet_snapshots WHERE wallet_id = $1 AND kind = 'balances' ORDER BY fetched_at DESC LIMIT 1", [w.id]);
+    // Every listed coin when asked and every six hours; in between, only coins it holds or Maces has met.
+    const all = full || !rows[0] || Date.now() - (this.fullScan.get(w.id) ?? 0) > 6 * 3600_000;
+    const r = await this.evm.balances(w.address, rows[0]?.payload ?? null, all);
+    if (all && !r.missing) this.fullScan.set(w.id, Date.now());
+    return r;
+  }
+
   /** The wallet's history API, set at start when there is a key. */
   history: HeliusApi | null = null;
   /** With no trade list to ask, new swaps are read from the wallet's latest transactions. */
@@ -109,8 +127,10 @@ export class WalletSync extends EventEmitter {
   }
 
   /** Balances and PnL, stored raw so every number can be traced back to CoinGecko. */
-  async refreshSnapshots(w: WalletRef): Promise<void> {
-    const [balances, pnl] = await Promise.all([this.cg.walletBalances(w.address, w.network), this.cg.walletPnl(w.address, w.network)]);
+  async refreshSnapshots(w: WalletRef, full = false): Promise<void> {
+    const [balances, pnl] = w.network === "evm"
+      ? [await this.evmBalances(w, full), { data: { id: w.address, type: "wallet_pnl", attributes: { source: "free" as const, token_stats: [] as CgPnlTokenStat[] } } }]
+      : await Promise.all([this.cg.walletBalances(w.address, w.network), this.cg.walletPnl(w.address, w.network)]);
     // The free sources have no P&L of their own. Entry prices CoinGecko worked out earlier are kept,
     // for coins bought before Maces started recording this wallet's swaps.
     if (pnl.data.attributes.source === "free") {
@@ -126,10 +146,13 @@ export class WalletSync extends EventEmitter {
     for (const b of list) {
       await this.db.query(
         "INSERT INTO price_snapshots (network, token_address, price_usd, total_reserve_usd, source) VALUES ($1,$2,$3,$4,'wallet_balances')",
-        [b.network, b.address, b.price_usd, b.total_reserve_in_usd],
+        [b.network, splitKey(b.address)?.address ?? b.address, b.price_usd, b.total_reserve_in_usd],
       );
     }
-    await this.ensureRisk(list.filter((b) => b.address !== NATIVE_SOL && !isLikelySpam(b)).map((b) => b.address), w.network);
+    for (const network of NETWORKS) {
+      const coins = list.filter((b) => b.address !== NATIVE_SOL && !isLikelySpam(b) && (splitKey(b.address)?.network ?? "solana") === network).map((b) => splitKey(b.address)?.address ?? b.address).filter((a) => a !== NATIVE);
+      await this.ensureRisk(coins, network);
+    }
     await this.db.query("UPDATE wallets SET last_synced_at = now() WHERE id = $1", [w.id]);
   }
 
@@ -158,7 +181,7 @@ export class WalletSync extends EventEmitter {
       );
       if (rows[0] && Date.now() - rows[0].fetched_at.getTime() < RISK_TTL_MS) continue;
       try {
-        const info = (await cg.tokenInfo(address, network)).data.attributes;
+        const info = (await cg.tokenInfo(address, CG_ID[network as Network] ?? network)).data.attributes;
         await this.db.query(
           `INSERT INTO risk_snapshots (network, token_address, is_honeypot, mint_authority, freeze_authority, top10_holders_pct, gt_score, payload)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -188,17 +211,14 @@ export class WalletSync extends EventEmitter {
     const ex = opts.exclude ?? new Set<string>();
     const balances: CgBalance[] = (bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address));
     const stats = await this.pnlStats(w, ex, pnl?.payload);
-    const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
-      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
-       WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,
-      [w.network, balances.map((b) => b.address)],
-    );
+    const risk = await riskInfo(this.db, balances.map((b) => b.address));
     return buildPortfolio({
       walletAddress: w.address,
       balances,
       pnl: stats,
-      tokenInfo: new Map(risk.rows.map((r) => [r.token_address, r.payload])),
+      tokenInfo: risk,
       fetchedAt: bal.fetched_at,
+      missing: bal.payload.missing,
     });
   }
 
@@ -209,24 +229,21 @@ export class WalletSync extends EventEmitter {
   async portfolioMany(ws: WalletRef[], opts: { exclude?: Set<string> } = {}): Promise<PortfolioView | null> {
     if (ws.length <= 1) return ws[0] ? this.portfolio(ws[0], opts) : null;
     const ex = opts.exclude ?? new Set<string>();
-    const lists: CgBalance[][] = []; const statLists: CgPnlTokenStat[][] = []; let fetchedAt: Date | null = null;
+    const lists: CgBalance[][] = []; const statLists: CgPnlTokenStat[][] = []; let fetchedAt: Date | null = null; const missing = new Set<string>();
     for (const w of ws) {
       const snap = await this.db.query<{ kind: string; payload: any; fetched_at: Date }>(
         `SELECT DISTINCT ON (kind) kind, payload, fetched_at FROM wallet_snapshots WHERE wallet_id = $1 ORDER BY kind, fetched_at DESC`, [w.id]);
       const bal = snap.rows.find((r) => r.kind === "balances");
       if (!bal) continue;
+      for (const n of (bal.payload.missing ?? []) as string[]) missing.add(n);
       lists.push((bal.payload.data.attributes.balances as CgBalance[]).filter((b) => !ex.has(b.address)));
       statLists.push(await this.pnlStats(w, ex, snap.rows.find((r) => r.kind === "pnl")?.payload));
       if (!fetchedAt || bal.fetched_at < fetchedAt) fetchedAt = bal.fetched_at;
     }
     if (!fetchedAt) return null;
     const balances = combineBalances(lists);
-    const risk = await this.db.query<{ token_address: string; payload: CgTokenInfo }>(
-      `SELECT DISTINCT ON (token_address) token_address, payload FROM risk_snapshots
-       WHERE network = $1 AND token_address = ANY($2) ORDER BY token_address, fetched_at DESC`,
-      [ws[0]!.network, balances.map((b) => b.address)],
-    );
-    return buildPortfolio({ walletAddress: "", balances, pnl: combineStats(statLists), tokenInfo: new Map(risk.rows.map((r) => [r.token_address, r.payload])), fetchedAt });
+    const risk = await riskInfo(this.db, balances.map((b) => b.address));
+    return buildPortfolio({ walletAddress: "", balances, pnl: combineStats(statLists), tokenInfo: risk, fetchedAt, missing: [...missing] });
   }
 
   async pnlStatsMany(ws: WalletRef[], ex: Set<string> = new Set()): Promise<CgPnlTokenStat[]> {
@@ -255,7 +272,7 @@ export class WalletSync extends EventEmitter {
   /** Full refresh: trades, then balances, PnL and risk. */
   async syncNow(w: WalletRef): Promise<CgTrade[]> {
     const fresh = await this.syncTrades(w);
-    await this.refreshSnapshots(w);
+    await this.refreshSnapshots(w, true);
     for (const trade of fresh) this.emit("trade", { walletId: w.id, trade } satisfies NewTradeEvent);
     return fresh;
   }

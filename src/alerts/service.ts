@@ -1,3 +1,4 @@
+import { splitKey } from "../evm/chain.js";
 import { credit } from "../market/credit.js";
 import { observe } from "../market/observations.js";
 import { recentSales } from "../market/sales.js";
@@ -546,7 +547,7 @@ export class AlertService {
     for (const r of rows) {
       const balances = (r.payload?.data?.attributes?.balances ?? []) as CgBalance[];
       for (const b of balances) {
-        if (isLikelySpam(b)) continue;
+        if (isLikelySpam(b) || splitKey(b.address)) continue; // price alerts cover Solana coins for now
         if (seen.has(r.user_id + ":" + b.address)) continue;
         seen.add(r.user_id + ":" + b.address);
         out.push({

@@ -1,7 +1,6 @@
 import { Decimal } from "decimal.js";
 import type { CgBalance, CgPnlTokenStat, CgTokenInfo } from "../coingecko/types.js";
 import {
-  CONCENTRATION_EXEMPT,
   KNOWN_TOKENS,
   NATIVE_SOL,
   THRESHOLDS,
@@ -9,10 +8,11 @@ import {
   combine,
   concentrationCheck,
   exitRiskCheck,
-  tokenChecks,
   type Level,
   type RiskResult,
 } from "../risk/rules.js";
+import { coinChecks, isMajor } from "../risk/coins.js";
+import { coinKey, splitKey, wrappedOf } from "../evm/chain.js";
 
 /**
  * Builds a portfolio from CoinGecko wallet data.
@@ -25,6 +25,10 @@ import {
 
 export interface HoldingView {
   address: string;
+  /** The coin's chain. `key` names it across chains: the address on Solana, "base:0x..." elsewhere. */
+  network: string;
+  key: string;
+  imageUrl?: string | null;
   symbol: string;
   name: string | null;
   isNative: boolean;
@@ -59,6 +63,8 @@ export interface PortfolioView {
   summary: string;
   holdings: HoldingView[];
   spam: HoldingView[];
+  /** Chains whose newest read failed: their coins are from an earlier one, or not there at all. */
+  missing?: string[];
 }
 
 export interface BuildInput {
@@ -69,6 +75,7 @@ export interface BuildInput {
   tokenInfo: Map<string, CgTokenInfo>;
   fetchedAt: Date;
   now?: Date;
+  missing?: string[];
 }
 
 const d = (v: string | null | undefined): Decimal | null => (v == null || v === "" ? null : new Decimal(v));
@@ -92,7 +99,8 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
   const rows = input.balances.map((b) => {
     const isNative = b.token_type === "native" || b.address === NATIVE_SOL;
     // Swaps are recorded against wrapped SOL, so native SOL takes wSOL's buy history.
-    const stat = pnlByAddress.get(isNative ? KNOWN_TOKENS.SOL! : b.address) ?? pnlByAddress.get(b.address);
+    const evm = splitKey(b.address);
+    const stat = pnlByAddress.get(evm ? coinKey(evm.network, wrappedOf(evm.network, evm.address)) : isNative ? KNOWN_TOKENS.SOL! : b.address) ?? pnlByAddress.get(b.address);
     const amount = new Decimal(b.balance);
     const price = d(b.price_usd);
     const value = d(b.value_usd) ?? (price ? amount.mul(price) : null);
@@ -100,8 +108,8 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
     const entryKnown = !!avgBuy && avgBuy.gt(0) && (stat?.total_buy_count ?? 0) > 0;
     const unrealized = entryKnown && price ? amount.mul(price.minus(avgBuy!)) : null;
     const unrealizedPct = entryKnown && price ? price.div(avgBuy!).minus(1).mul(100) : null;
-    const symbol = cleanTokenText(b.symbol) || (isNative ? "SOL" : cleanTokenText(b.name) || b.address.slice(0, 4));
-    return { b, isNative, stat, amount, price, value, avgBuy: entryKnown ? avgBuy : null, unrealized, unrealizedPct, symbol };
+    const symbol = cleanTokenText(b.symbol) || (isNative ? "SOL" : cleanTokenText(b.name) || (evm ? evm.address.slice(0, 6) : b.address.slice(0, 4)));
+    return { b, evm, isNative, stat, amount, price, value, avgBuy: entryKnown ? avgBuy : null, unrealized, unrealizedPct, symbol };
   });
 
   const spamFlags = rows.map((r) => isLikelySpam(r.b));
@@ -114,20 +122,20 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
   let worstConcentration: { level: Level; reason: string } | null = null;
 
   rows.forEach((r, i) => {
-    const checks = tokenChecks({
-      address: r.b.address,
+    const major = r.isNative || isMajor(r.b.address), readAt = (r.b as { read_at?: string }).read_at;
+    const checks = coinChecks(r.b.address, {
       symbol: r.b.symbol ?? r.symbol,
       name: r.b.name,
       info: input.tokenInfo.get(r.b.address) ?? null,
       totalReserveUsd: r.b.total_reserve_in_usd,
       priceUsd: r.b.price_usd,
-      priceFetchedAt: input.fetchedAt,
+      priceFetchedAt: readAt ? new Date(readAt) : input.fetchedAt,
       now,
     });
     if (r.value) {
-      const exit = r.isNative ? null : exitRiskCheck(r.value, d(r.b.total_reserve_in_usd));
+      const exit = r.isNative || (r.evm && major) ? null : exitRiskCheck(r.value, d(r.b.total_reserve_in_usd));
       if (exit) checks.push(exit);
-      if (!spamFlags[i] && !CONCENTRATION_EXEMPT.has(r.b.address) && !r.isNative) {
+      if (!spamFlags[i] && !major) {
         const conc = concentrationCheck(r.value, total, r.symbol);
         if (conc) {
           checks.push(conc);
@@ -139,7 +147,10 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
     }
     const risk = combine(checks);
     const view: HoldingView = {
-      address: r.b.address,
+      address: r.evm?.address ?? r.b.address,
+      network: r.evm?.network ?? "solana",
+      key: r.b.address,
+      ...((r.b as { image_url?: string }).image_url ? { imageUrl: (r.b as { image_url?: string }).image_url } : {}),
       symbol: r.symbol,
       name: cleanTokenText(r.b.name, 48),
       isNative: r.isNative,
@@ -204,6 +215,7 @@ export function buildPortfolio(input: BuildInput): PortfolioView {
     summary,
     holdings,
     spam,
+    ...(input.missing?.length ? { missing: input.missing } : {}),
   };
 }
 

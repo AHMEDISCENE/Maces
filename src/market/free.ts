@@ -1,6 +1,7 @@
 import { CoinGecko, CoinGeckoError } from "../coingecko/client.js";
 import type { CgBalance, CgBalancesResponse, CgPnlResponse, CgTokenInfoResponse, CgTradesResponse, TriState } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
+import type { EvmCoin } from "../evm/wallets.js";
 import { KNOWN_TOKENS, NATIVE_SOL } from "../risk/rules.js";
 import { EVM_KEY, EVM_MAJORS, splitId, type EvmNetwork, type Network } from "./networks.js";
 
@@ -255,14 +256,29 @@ export class FreeMarket extends CoinGecko {
   }
 
   /** Listed coins on a chain: contract to logo. Fetched once a day and kept for good. */
-  private listed(n: EvmNetwork): Promise<Record<string, string>> {
-    return this.keep("list|" + n, 24 * HOUR, async () => {
+  private async listed(n: EvmNetwork): Promise<Record<string, string>> {
+    return Object.fromEntries(Object.entries(await this.coinList(n)).map(([a, c]) => [a, c.logo]));
+  }
+  coinList(n: EvmNetwork): Promise<Record<string, { logo: string; decimals: number; symbol: string; name: string }>> {
+    return this.keep("coins|" + n, 24 * HOUR, async () => {
       const r = await this.ask("gecko", `https://tokens.coingecko.com/${LISTS[n]}/all.json`);
-      const out: Record<string, string> = {};
-      for (const t of r?.tokens ?? []) if (t?.chainId === CHAIN_NO[n] && EVM_KEY.test(String(t.address).toLowerCase())) out[String(t.address).toLowerCase()] = String(t.logoURI ?? "").replace("/thumb/", "/small/");
+      const out: Record<string, { logo: string; decimals: number; symbol: string; name: string }> = {};
+      for (const t of r?.tokens ?? []) if (t?.chainId === CHAIN_NO[n] && EVM_KEY.test(String(t.address).toLowerCase())) out[String(t.address).toLowerCase()] = { logo: String(t.logoURI ?? "").replace("/thumb/", "/small/"), decimals: num(t.decimals) ?? 18, symbol: String(t.symbol ?? ""), name: String(t.name ?? "") };
       if (!Object.keys(out).length) throw unavailable("list");
       return out;
     }, { stale: 365 * 24 * HOUR, save: true });
+  }
+  coinsSeen(n: EvmNetwork) { return this.seen(n); }
+  /** Prices for a wallet's coins: DEX Screener, with DefiLlama for the majors and for anything it doesn't have. */
+  async evmCoins(n: EvmNetwork, addresses: string[]): Promise<Map<string, EvmCoin>> {
+    const all = [...new Set(addresses)], major = (a: string) => EVM_MAJORS.some((m) => m.network === n && m.address === a);
+    const [pairs, list] = await Promise.all([this.pairsFor(n, all).catch(() => [] as Coin[]), this.listed(n).catch(() => ({}) as Record<string, string>)]);
+    const by = new Map(pairs.map((c) => [c.address, c])), ask = all.filter((a) => major(a) || !by.get(a)?.price).slice(0, 200), live = new Map<string, number>();
+    for (let i = 0; i < ask.length; i += 50) {
+      const r = await this.ask("llama", `${LLAMA}/prices/current/${ask.slice(i, i + 50).map((a) => LLAMA_ID[n] + ":" + a).join(",")}`).catch(() => null);
+      for (const a of ask) { const p = num(r?.coins?.[LLAMA_ID[n] + ":" + a]?.price); if (p && p > 0) live.set(a, p); }
+    }
+    return new Map(all.map((a) => { const c = by.get(a); return [a, { address: a, symbol: c?.symbol ?? null, name: c?.name ?? null, image: list[a] || c?.image || null, price: text(live.get(a) ?? c?.price), liquidity: text(c?.liquidity), change24h: text(c?.change.h24) }]; }));
   }
   private async listing(n: Network, address: string): Promise<{ id: string | null; image: string | null }> {
     if (n === "solana") return { id: null, image: null }; // Jupiter's own verified flag is asked separately

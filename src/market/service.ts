@@ -11,6 +11,7 @@ import type { Db } from "../db/pool.js";
 import { cleanTokenText, combine, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
 import { contractChecks } from "../calls/evm.js";
+import { splitKey } from "../evm/chain.js";
 import { CG_ID, EVM_KEY, EVM_MAJORS, evmMajorsFor, isEvmQuote, knownOn, type EvmNetwork, type Network } from "./networks.js";
 
 /**
@@ -673,9 +674,10 @@ export class MarketService {
 
   /** Closes with times (ms) for P&L history; empty when the token has no pool. */
   async history(address: string, frame: Timeframe): Promise<{ t: number; c: number }[]> {
-    const tk = await this.token(address);
+    const evm = splitKey(address);
+    const tk = evm ? await this.tokenOn(evm.network, evm.address) : await this.token(address);
     if (!tk.chartPool) return [];
-    return (await this.candles(address, tk.chartPool, frame)).map((c) => ({ t: c.t * 1000, c: c.c }));
+    return (await this.candles(tk.address, tk.chartPool, frame, evm?.network)).map((c) => ({ t: c.t * 1000, c: c.c }));
   }
 
   private limit(userId: number) {

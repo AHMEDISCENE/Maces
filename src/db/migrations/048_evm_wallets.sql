@@ -20,7 +20,7 @@ CREATE TABLE evm_swaps (
   amount_in  numeric(78,0) NOT NULL,
   min_out    numeric(78,0) NOT NULL,
   amount_out numeric(78,0),
-  status     text NOT NULL DEFAULT 'built' CHECK (status IN ('built','sent','success','failed')),
+  status     text NOT NULL DEFAULT 'built' CHECK (status IN ('built','sent','success','failed','unread')),
   tx_hash    text,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (network, tx_hash)
