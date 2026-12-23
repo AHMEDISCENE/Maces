@@ -317,7 +317,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
   });
 
   // A small price line for a pinned call, from `since` (ISO time) to now.
-  app.get<{ Params: { address: string }; Querystring: { since?: string } }>("/api/market/tokens/:address/spark", async (req, reply) => {
+  app.get<{ Params: { address: string }; Querystring: { since?: string; card?: string } }>("/api/market/tokens/:address/spark", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const m = marketOr503(reply);
@@ -326,6 +326,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const since = Date.parse(String(req.query.since ?? ""));
     if (!a.success || !Number.isFinite(since)) return reply.code(400).send({ error: "Bad request" });
     try {
+      if (req.query.card === "1") return { ...(await m.sinceCall(a.data, since)), attribution: credit() };
       return { closes: await m.spark(a.data, since), attribution: credit() };
     } catch (e) {
       if ((e as { status?: number }).status === 404) return { closes: [] };

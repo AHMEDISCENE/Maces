@@ -670,15 +670,21 @@ export class MarketService {
    * timeframe that covers it. Reuses the cached token detail and candles, so a card of five
    * calls costs at most one candle request per token every five minutes.
    */
-  async spark(address: string, sinceMs: number): Promise<number[]> {
+  async spark(address: string, sinceMs: number, exact = false): Promise<number[]> {
     const tk = await this.token(address);
     if (!tk.chartPool) return [];
-    const age = this.now() - sinceMs;
-    const frame: Timeframe = age <= 3600_000 ? "1h" : age <= 4 * 3600_000 ? "4h" : age <= 86400_000 ? "1d" : "1w";
+    const DAY = 86400_000, age = this.now() - sinceMs;
+    const frame: Timeframe = age <= 3600_000 ? "1h" : age <= 4 * 3600_000 ? "4h" : age <= DAY ? "1d" : age <= 7 * DAY ? "1w" : age <= 30 * DAY ? "1m" : age <= 90 * DAY ? "3m" : "1y";
     const candles = await this.candles(address, tk.chartPool, frame);
     const after = candles.filter((c) => c.t * 1000 >= sinceMs);
-    const use = after.length >= 2 ? after : candles.slice(-Math.min(candles.length, 12));
+    const use = exact || after.length >= 2 ? after : candles.slice(-Math.min(candles.length, 12));
     return [...use].sort((a, b) => a.t - b.t).map((c) => c.c).filter((n) => Number.isFinite(n) && n > 0);
+  }
+
+  /** For a call card in a chat: the price now, and the path since the call. Nothing from before it. */
+  async sinceCall(address: string, sinceMs: number): Promise<{ price: string | null; closes: number[] }> {
+    const { priceUsd } = await this.token(address);
+    return { price: priceUsd, closes: await this.spark(address, sinceMs, true).catch(() => []) };
   }
 
   /** Closes with times (ms) for P&L history; empty when the token has no pool. */

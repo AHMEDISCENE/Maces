@@ -27,6 +27,43 @@ async function api(method, url, body) {
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
+// ---- Motion: one set of rules for everything that opens and closes ----
+// Things grow from where you tapped and leave the same way, a little quicker. It never blocks a tap,
+// and it's off when the device asks for less motion. Most of it is CSS ("Motion" in app.css).
+const EASE = "cubic-bezier(.32,.72,0,1)";
+const motionOk = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tapAt = { x: 0, y: 0, t: -1e9, box: null };
+addEventListener("pointerdown", (ev) => { tapAt.x = ev.clientX; tapAt.y = ev.clientY; tapAt.t = performance.now(); tapAt.box = ev.target.closest?.("button, a, label, [role=button]")?.getBoundingClientRect() || null; }, true);
+/** Makes a panel grow from the last tap, or from its middle when it wasn't a tap that opened it. */
+function growFrom(node) {
+  if (performance.now() - tapAt.t > 1500) return node.style.removeProperty("--from");
+  const w = node.offsetWidth, h = node.offsetHeight; let x = 0, y = 0;
+  for (let n = node; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+  node.style.setProperty("--from", `${Math.max(0, Math.min(w, tapAt.x - x))}px ${Math.max(0, Math.min(h, tapAt.y - y))}px`);
+}
+/** A big panel unfolds out of the button that opened it, solid all the way, and folds back into it. */
+function unfold(node) {
+  if (!motionOk()) return;
+  const r = node.getBoundingClientRect(), fresh = performance.now() - tapAt.t < 1500, b = (fresh && tapAt.box) || { left: r.right - 60, top: r.top + 10, width: 44, height: 44 };
+  const w = Math.min(b.width, r.width), h = Math.min(b.height, 120), x = Math.max(0, Math.min(r.width - w, b.left - r.left)), y = Math.max(0, Math.min(r.height - h, b.top - r.top));
+  node._fold = `inset(${y}px ${r.width - x - w}px ${r.height - y - h}px ${x}px round 18px)`;
+  node.animate([{ clipPath: node._fold, opacity: 0 }, { opacity: 1, offset: .16 }, { clipPath: "inset(0px 0px 0px 0px round 0px)", opacity: 1 }], { duration: 360, easing: EASE });
+}
+const foldBack = (node) => [{ clipPath: "inset(0px 0px 0px 0px round 18px)", opacity: 1 }, { opacity: 1, offset: .7 }, { clipPath: node._fold || "inset(0px 0px 100% 0px round 18px)", opacity: 0 }];
+/** Plays a short way out, then removes the node. It stops reacting at once, so nothing waits for it. */
+function leave(node, frames, duration = 170, easing = "ease-out") {
+  if (!node.animate || !motionOk()) return node.remove();
+  node.inert = true; node.style.pointerEvents = "none"; node.classList.add("leaving");
+  const a = node.animate(frames, { duration, easing, fill: "forwards" }); a.onfinish = a.oncancel = () => node.remove();
+  setTimeout(() => node.remove(), duration + 120);
+}
+/** Cards of a page rise in one after another. Only the ones you can see, and only when the page changes. */
+function riseIn(panel) {
+  if (!motionOk()) return;
+  let i = 0;
+  for (const c of panel.children) { const r = c.getBoundingClientRect(); if (!r.height || r.top > innerHeight) continue; if (i > 5) break;
+    c.animate([{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: 24 * i++, easing: EASE, fill: "backwards" }); }
+}
 // Feedback never delays an action or changes its outcome.
 function feedback(node, frames, duration = 220) {
   if (!node?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1033,7 +1070,8 @@ function networkCards(row,mid){
       card.append(el("span",{class:"small muted",text:short(c.address)+" · Awaiting sender confirmation"}));
       if(c.reference&&!S.me?.judge)card.append(chainButton("Confirm chain",()=>confirmNetwork(c)));
     }else{
-      card.append(el("div",{class:"mc-line"},tokenIcon(c,30),el("b",{text:c.symbol||short(c.address)}),c.entry?price(c.entry)+" at entry":"Price unavailable"),
+      const g=el("span",{class:"ca-move",role:"img"});drawMove(g,c.entry,(c.history||[]).slice(1,-1),c.price);
+      card.append(el("div",{class:"mc-line"},tokenIcon(c,30),el("b",{text:c.symbol||short(c.address)}),el("span",{class:"ca-px",text:c.price?price(c.price):""}),g),
         el("button",{type:"button",class:"link small",text:"See the call and its risk",onclick:()=>networkDetail(c,S.convoId)}));
     }
     row.append(card);
@@ -1608,7 +1646,12 @@ function setMView(v, scope) {
   if (v === "overview") document.body.dataset.ov = scope || "chat";
   const general = v === "overview" && document.body.dataset.ov === "all";
   if (v !== "list" && !S.convoId && !general) v = "list";
-  document.body.dataset.mview = v;
+  const was = document.body.dataset.mview; document.body.dataset.mview = v;
+  // Pages sit side by side: chats, chat, overview. Moving right brings the next one in from the right.
+  if (was && was !== v && phone.matches && motionOk()) {
+    const at = ["list", "chat", "overview"], pane = document.querySelector({ list: ".left", chat: ".chat", overview: ".data" }[v]), dx = at.indexOf(v) > at.indexOf(was) ? 26 : -26;
+    pane?.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: "none" }], { duration: 280, easing: EASE });
+  }
   if (v === "overview") { if (general) scrollTo(0, 0); applyScope(); }
   const btns = [...$("m-nav").querySelectorAll("button")];
   btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
@@ -2274,6 +2317,7 @@ function renderMessages(messages, latest = true) {
     row.addEventListener("click", (ev) => { if (ev.target.closest("button,a") || matchMedia("(pointer: coarse)").matches) return; const on = row.classList.contains("act-on"); box.querySelectorAll(".msg.act-on").forEach((x) => x.classList.remove("act-on")); row.classList.toggle("act-on", !on); });
     box.append(row);
   }
+  if (firstRender && !phone.matches && motionOk()) box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-out" });
   const divider = box.querySelector(".unread-divider");
   if (firstRender && divider) box.scrollTop += divider.getBoundingClientRect().top - box.getBoundingClientRect().top - 24;
   else if (atBottom || firstRender) box.scrollTop = box.scrollHeight;
@@ -3035,7 +3079,7 @@ function tokenOfMsg(m) {
     if (parsed.kind !== "token" || !parsed.address) return null;
     const k = KNOWN_MINTS[parsed.address], t = (m.tokens || []).find((x) => x.address === parsed.address);
     return { card: true, address: parsed.address, symbol: parsed.title || t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null,
-      line: parsed.sub, call: !!t, rest: lines.join("\n").trim() };
+      line: parsed.sub, call: !!t, entry: t?.priceUsd ?? null, since: m.sentAt, rest: lines.join("\n").trim() };
   }
   return tokenInText(m);
 }
@@ -3046,7 +3090,7 @@ function tokenInText(m) {
     if (!k && !t) continue;
     const p = k ? k.price() : t.priceUsd ?? null;
     return { card: true, address: a, symbol: t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null, call: !!t,
-      line: p != null ? price(p) : null, then: !k, rest: text.replace(a, " ").replace(/[ \t]{2,}/g, " ").trim() };
+      line: p != null ? price(p) : null, entry: k ? null : t.priceUsd ?? null, since: m.sentAt, rest: text.replace(a, " ").replace(/[ \t]{2,}/g, " ").trim() };
   }
   return null;
 }
@@ -3058,6 +3102,45 @@ function copyContract(address) {
     catch { toast("Couldn't copy"); }
   };
 }
+// How a called coin has done since the call: the price now, and its real path from that moment.
+// Green when it's up, red when it's down, flat and grey when nobody knows or nothing has moved.
+const MOVES = new Map();
+const moveSeen = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { moveSeen.unobserve(e.target); loadMove(e.target); } }, { rootMargin: "120px" });
+function moveSlots(t) {
+  const px = el("span", { class: "ca-px" }), g = el("span", { class: "ca-move", role: "img", "data-a": t.address, "data-e": t.entry, "data-s": t.since });
+  const had = MOVES.get(t.address + "|" + t.since);
+  drawMove(g, t.entry, had?.closes, had?.price); if (had?.price) px.textContent = price(had.price);
+  moveSeen.observe(g);
+  return [px, g];
+}
+async function loadMove(g) {
+  const { a, e, s } = g.dataset, k = a + "|" + s; let had = MOVES.get(k);
+  if (!had || (!had.wait && Date.now() - had.at > 60_000)) {
+    const wait = api("GET", `/api/market/tokens/${a}/spark?card=1&since=${encodeURIComponent(s)}`).catch(() => null);
+    MOVES.set(k, had = { ...had, wait, at: Date.now() });
+    const r = await wait; had.wait = null; if (r) { had.closes = r.closes; had.price = r.price; }
+    if (MOVES.size > 300) MOVES.delete(MOVES.keys().next().value);
+  } else if (had.wait) await had.wait;
+  if (!g.isConnected) return;
+  const px = g.parentElement.querySelector(".ca-px"); if (px && had.price) px.textContent = price(had.price);
+  drawMove(g, e, had.closes, had.price, !had.shown); had.shown = true;
+}
+function drawMove(g, entry, closes, now, first) {
+  const from = Number(entry), to = Number(now), known = from > 0 && to > 0, by = known ? to / from - 1 : 0, dir = !known || Math.abs(by) < .0005 ? "" : by > 0 ? "up" : "down";
+  let v = known ? [from, ...(closes || []), to] : [1, 1];
+  if (v.length > 42) v = v.filter((_, i) => i === 0 || i === v.length - 1 || i % Math.ceil(v.length / 40) === 0);
+  const W = 84, H = 40, lo = Math.min(...v), hi = Math.max(...v), y = (n) => (dir ? 5 + (1 - (n - lo) / (hi - lo)) * (H - 10) : H / 2);
+  const line = "M" + v.map((n, i) => `${(2 + i * (W - 8) / (v.length - 1)).toFixed(1)} ${y(n).toFixed(1)}`).join("L");
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H }), path = svgEl("path", { d: line, class: "mv-line", pathLength: 1 }), dot = svgEl("circle", { cx: W - 6, cy: y(v.at(-1)), r: 3, class: "mv-dot" });
+  if (dir) svg.append(svgEl("path", { d: `${line}L${W - 6} ${H}L2 ${H}Z`, class: "mv-area" }));
+  svg.append(path, dot);
+  g.className = "ca-move " + dir; g.setAttribute("aria-label", !known ? "No price for this coin right now" : dir ? `${dir === "up" ? "Up" : "Down"} ${Math.abs(by * 100).toFixed(1)}% since the call` : "Unchanged since the call");
+  g.replaceChildren(svg);
+  // The line draws itself once, the first time you see it.
+  if (first && dir && motionOk()) { path.animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 520, easing: EASE }); dot.animate([{ opacity: 0 }, { opacity: 0, offset: .8 }, { opacity: 1 }], { duration: 560 }); }
+}
+// Cards on screen stay fresh while the chat is open.
+setInterval(() => { if (document.visibilityState === "visible") for (const g of $("messages").querySelectorAll(".ca-move[data-a]")) moveSeen.observe(g); }, 60_000);
 function caBody(t) {
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
     ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); copiedIcon(copy); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
@@ -3065,8 +3148,8 @@ function caBody(t) {
     el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
       el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
         tokenIcon({ symbol: t.symbol, address: t.address }, 38), el("span", { class: "ca-tag", text: t.call ? "Call" : "Token" }),
-        el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol }), t.name ? el("span", { class: "ca-name", text: t.name }) : ""),
-        t.line ? el("span", { class: "ca-px" }, t.line, t.then ? el("span", { class: "ca-then", text: " when posted" }) : "") : ""),
+        el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol })),
+        ...(t.entry ? moveSlots(t) : [t.line ? el("span", { class: "ca-px", text: t.line }) : ""])),
       el("div", { class: "ca-line" }, el("span", { class: "ca-lbl", text: "CA" }), el("span", { class: "ca-v", text: t.address }), copy),
       tokActions(t)));
 }
@@ -4112,8 +4195,10 @@ function xTitle(box, label, open, text) {
 // Desktop: the larger card floats over the Overview column only, so the chat beside it stays as it is.
 // Phones: it slides up as a sheet over the screen.
 let bigLayer = null;
+let bigGone = null; // the card that just closed, in case another takes its place
 function closeBig() {
-  if (bigLayer) { const { layer, opener, onKey, onSize } = bigLayer; bigLayer = null; layer.remove(); removeEventListener("keydown", onKey, true); removeEventListener("resize", onSize); opener?.focus?.(); return; }
+  if (bigLayer) { const { layer, opener, onKey, onSize } = bigLayer; bigLayer = null; bigGone = { layer, at: performance.now() };
+    layer.querySelector(".xcard")?.animate?.([{ transform: "none" }, { transform: "scale(.975)" }], { duration: 170, easing: "ease-out", fill: "forwards" }); leave(layer, [{ opacity: 1 }, { opacity: 0 }]); removeEventListener("keydown", onKey, true); removeEventListener("resize", onSize); opener?.focus?.(); return; }
   closeModal();
 }
 function bigCard(cls, title, sub, fill, action) {
@@ -4126,9 +4211,10 @@ function bigCard(cls, title, sub, fill, action) {
   fill(body);
   const panel = $("data-panel"); const r = panel?.getBoundingClientRect();
   if (innerWidth > 640 && r && r.width > 0) {
-    const layer = el("div", { class: "xc-layer" }, el("div", { class: "xc-scrim", onclick: closeBig }), card);
+    const swap = bigGone && performance.now() - bigGone.at < 60; if (swap) bigGone.layer.remove();
+    const layer = el("div", { class: "xc-layer" + (swap ? " swap" : "") }, el("div", { class: "xc-scrim", onclick: closeBig }), card);
     const place = () => { const q = panel.getBoundingClientRect(); Object.assign(layer.style, { left: q.left + "px", top: q.top + "px", width: q.width + "px", height: q.height + "px" }); };
-    place(); document.body.append(layer);
+    place(); document.body.append(layer); if (!swap) growFrom(card);
     const onKey = (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); closeBig(); } };
     const onSize = () => (innerWidth <= 640 ? closeBig() : place());
     bigLayer = { layer, opener: document.activeElement, onKey, onSize };
@@ -4137,7 +4223,10 @@ function bigCard(cls, title, sub, fill, action) {
     return body;
   }
   const m = $("modal"); m.textContent = ""; card.setAttribute("aria-modal", "true");
-  m.append(card); showDialog(m); return body;
+  m.append(card); showDialog(m);
+  // A sheet that gets taller when its content arrives glides up instead of jumping.
+  let tall = 0; new ResizeObserver(() => { const h = card.offsetHeight, by = h - tall; if (tall && by > 40 && innerWidth <= 640 && !m.hidden && motionOk()) card.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 300, easing: EASE, composite: "add" }); if (h) tall = h; }).observe(card);
+  return body;
 }
 // The big Top callers card: last 30 days, or any calendar month this chat has calls in.
 const MONTH_FMT = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
@@ -5364,6 +5453,8 @@ function setInert() {
 }
 function showDialog(d) {
   if (d.hidden && !dialogOpener.has(d)) dialogOpener.set(d, document.activeElement);
+  // One card taking the place of another only changes what's inside: it doesn't come in again.
+  if (d.id === "modal") { const card = d.firstElementChild; if (!d.hidden || performance.now() - (d._shut || -1e9) < 60) card?.classList.add("swap"); else { d.hidden = false; if (card) growFrom(card); } }
   d.hidden = false; setInert();
   // Content often renders a moment later: name the dialog by its heading, then focus inside it.
   setTimeout(() => {
@@ -5378,19 +5469,22 @@ function showDialog(d) {
 }
 function hideDialog(d) {
   if (d.hidden) return;
-  d.hidden = true; d.removeAttribute("aria-labelledby"); setInert();
+  d.hidden = true; d._shut = performance.now(); d.removeAttribute("aria-labelledby"); setInert();
   const back = dialogOpener.get(d); dialogOpener.delete(d);
   if (back && back.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true });
 }
 function closeModal() { const m = $("modal"); const cb = m._onClose; m._onClose = null; hideDialog(m); cb?.(); }
 // ---- Market in the right column (wide screens): it takes the place of the group data ----
 const wide = matchMedia("(min-width: 1101px)");
+let drawerNew = false;
 function dockDrawer() {
   const d = $("drawer"), r = $("data-panel").getBoundingClientRect();
   d.classList.add("docked"); d.setAttribute("aria-modal", "false"); $("dim").hidden = true;
   $("workspace").classList.add("mk-docked");
   Object.assign(d.style, { left: r.left + "px", top: "0px", width: r.width + "px", height: innerHeight + "px", right: "auto", bottom: "auto" });
   setInert();
+  if (drawerNew) unfold(d);
+  drawerNew = false;
 }
 function undockDrawer() {
   const d = $("drawer"); if (!d.classList.contains("docked")) return;
@@ -5411,8 +5505,13 @@ function openDrawer() {
   if (fromSettings) body.append(el("button", { type: "button", class: "set-back", onclick: () => openSettings("about") }, icon("back", 18), "Settings"));
   return body;
 }
-function openDrawerRaw() { undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; showDialog($("drawer")); return $("drawer-body"); }
-function closeDrawer() { undockDrawer(); $("drawer").classList.remove("settings"); giveBack(); clearTimeout(timers.wa); clearTimeout(timers.tg); clearInterval(timers.tgTick); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog($("drawer")); drawerToken = null; }
+function openDrawerRaw() { $("drawer")._out?.cancel(); undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; drawerNew = $("drawer").hidden; showDialog($("drawer")); return $("drawer-body"); }
+// Market keeps its place in the column while it fades, with the overview already back underneath.
+function closeDrawer() {
+  const d = $("drawer"), tidy = () => { undockDrawer(); d.classList.remove("settings"); giveBack(); };
+  if (d.hidden || !motionOk()) tidy(); else { if (d.classList.contains("docked")) d._out = d.animate(foldBack(d), { duration: 260, easing: EASE }); $("workspace").classList.remove("mk-docked"); setTimeout(() => { if (d.hidden) tidy(); }, 300); }
+  clearTimeout(timers.wa); clearTimeout(timers.tg); clearInterval(timers.tgTick); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog(d); drawerToken = null;
+}
 // ---- Phone sheets: pull down to close ----
 // Drag from the handle area, or pull down when the sheet is already scrolled to the top. The
 // sheet follows your finger and the dim fades with it. Let go past a quarter of its height, or
@@ -5845,7 +5944,7 @@ function openTerminal() {
     el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
       el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true, text: "Odds from Polymarket. Predictions here use no money." }));
   TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
-  document.body.append(root); document.body.classList.add("term-on");
+  document.body.append(root); document.body.classList.add("term-on"); unfold(root);
   TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else closeTerminal(); } };
   addEventListener("keydown", TERM.onKey);
   TERM.onVis = () => { if (document.visibilityState === "visible" && Date.now() - TERM.at > 30_000) loadTerm(); };
@@ -5858,7 +5957,7 @@ function closeTerminal() {
   if (!TERM.open) return;
   TERM.open = false; clearInterval(TERM.timer); clearInterval(TERM.tick);
   removeEventListener("keydown", TERM.onKey); document.removeEventListener("visibilitychange", TERM.onVis);
-  TERM.el?.root.remove(); TERM.el = null; document.body.classList.remove("term-on");
+  if (TERM.el) leave(TERM.el.root, foldBack(TERM.el.root), 260, EASE); TERM.el = null; document.body.classList.remove("term-on");
 }
 function drawLive() {
   if (!TERM.el) return;
@@ -8582,6 +8681,7 @@ function applyScope() {
   scopeLabels();
   const all = ovAll(), was = S.scopeShown;
   S.scopeShown = all ? (isMe() ? "me" : "all") : "chat";
+  if (was && was !== S.scopeShown) requestAnimationFrame(() => riseIn($("data-panel")));
   if (all && isMe()) return loadMeFull();
   if (all) return loadGeneral();
   if (was === "all") { renderMarketRow(); renderStrip(); renderBoard(); loadPriceAlerts(); loadNote(); }
@@ -9797,7 +9897,7 @@ async function openSettings(goTo = null) {
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
   const [sh, al, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null),
     api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null), loadTg()]);
-  if (!$("drawer").classList.contains("settings")) return; // closed while loading
+  if ($("drawer").hidden || !$("drawer").classList.contains("settings")) return; // closed while loading
   if (prefs) S.prefs = prefs;
   const judge = !!S.me?.judge;
   // Lean rows: the name, and its explanation behind an "i". A [state, explanation] pair keeps the state visible.
@@ -10138,7 +10238,7 @@ async function openSettings(goTo = null) {
   const ends = () => { const max = jump.scrollWidth - jump.clientWidth; jump.classList.toggle("fade-l", jump.scrollLeft > 2); jump.classList.toggle("fade-r", jump.scrollLeft < max - 2); };
   jump.addEventListener("scroll", ends, { passive: true }); requestAnimationFrame(ends);
   const onScroll = () => {
-    if (!$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
+    if ($("drawer").hidden || !$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
     const y = scroller.scrollTop + jumpBar.offsetHeight + 24;
     let curId = SETTINGS_SECTIONS[0][0];
     for (const [id] of sections) if ($("set-" + id).offsetTop <= y) curId = id;

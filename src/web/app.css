@@ -2052,19 +2052,14 @@ button.quote.qc { cursor: pointer; }
   .drawer:not(.market) { top: 16px; width: 100vw; border-radius: var(--r-m) var(--r-m) 0 0; box-shadow: 0 -8px 32px rgba(12,24,38,.18); }
   .drawer:not(.market) { padding-top: 26px; }
   .drawer:not(.market)::before { content: ""; position: absolute; top: 9px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: #c9d3da; z-index: 5; }
-  .drawer:not([hidden]) { animation: drawer-up .42s cubic-bezier(.32, .72, 0, 1); }
   /* pull down to close: follows the finger while dragging, glides when let go */
-  .drawer { transition: transform .28s cubic-bezier(.32, .72, 0, 1); overscroll-behavior-y: contain; }
-  .drawer.dragging { transition: none; }
-  .dim { transition: opacity .28s ease; }
-  .dim.dragging { transition: none; }
+  .drawer { overscroll-behavior-y: contain; }
+  .drawer.dragging, .dim.dragging { transition: none !important; }
   .drawer.settings > .x { display: none; }
   .drawer.settings .set-head { margin: 0 0 6px; }
   .drawer.settings .set-head .set-x { display: grid; box-shadow: 0 1px 3px rgba(20,36,59,.12); }
   .drawer.settings .set-head h2 { font-size: 26px; }
 }
-@keyframes drawer-up { from { transform: translateY(100%); } to { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .drawer:not([hidden]) { animation: none; } }
 
 /* ---- Leveraged trading (Jupiter Perps) ---- */
 .mk-btns.four { grid-template-columns: 1.1fr 1.1fr 1fr 1fr; }
@@ -3034,13 +3029,10 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 @media (max-width: 640px) { .mpins-h .c-main { display: inline-flex; align-items: center; gap: 12px; } .rk-m { display: inline-flex; align-items: center; gap: 4px; } }
 /* Desktop: the larger card floats over the Overview column only. */
 .xc-layer { position: fixed; z-index: 15; display: grid; place-items: center; padding: 16px; }
-.xc-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg, #e8eef3) 70%, transparent); animation: xc-fade .2s var(--ease-out, ease-out); }
+.xc-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg, #e8eef3) 70%, transparent); }
 .xc-layer .card.xcard { position: relative; width: min(640px, 100%); max-height: 100%; display: flex; flex-direction: column; padding: 24px; border-radius: var(--mr-panel, 18px);
-  border: 1px solid var(--border); box-shadow: 0 18px 40px -12px rgba(20,36,59,.28), 0 4px 10px rgba(20,36,59,.08); animation: xc-in .25s var(--ease-out, ease-out); }
+  border: 1px solid var(--border); box-shadow: 0 18px 40px -12px rgba(20,36,59,.28), 0 4px 10px rgba(20,36,59,.08); }
 [data-theme="night"] .xc-layer .card.xcard { box-shadow: 0 18px 44px -10px rgba(0,0,0,.6); }
-@keyframes xc-fade { from { opacity: 0; } }
-@keyframes xc-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
-@media (prefers-reduced-motion: reduce) { .xc-scrim, .xc-layer .card.xcard { animation: none; } }
 .xc-layer .card.xcard:focus { outline: none; }
 .al-top h4 { white-space: nowrap; }
 .rk-p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
@@ -3389,15 +3381,13 @@ body.judge #market-acts button { opacity: .45; pointer-events: none; }
 .msg .ca-rest { margin-bottom: 8px; white-space: pre-wrap; }
 .msg .ca-card { display: flex; flex-direction: column; min-width: min(280px, 100%); margin: 2px 0; border-radius: var(--r-s); background: var(--mk-soft, #f2f5f7); border: 1px solid var(--mk-line, #e5edf1); overflow: hidden; }
 .msg .ca-card .quote.qc { display: flex; width: 100%; margin: 0; background: transparent; border: 0; color: inherit; font: inherit; text-align: left; }
-.ca-head { display: grid; grid-template-columns: 38px minmax(0, 1fr); grid-template-areas: "pic tag" "pic id" "pic px"; align-items: center; gap: 3px 12px; width: 100%; padding: 10px 12px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ca-head { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; grid-template-areas: "pic tag move" "pic id move" "pic px move"; align-items: center; gap: 3px 12px; width: 100%; padding: 10px 12px 6px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .ca-tag { grid-area: tag; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--mk-muted, var(--muted)); }
 .ca-card.is-call .ca-tag { color: #06756d; }
 [data-theme="night"] .ca-card.is-call .ca-tag { color: #7fd6c8; }
 .ca-id { grid-area: id; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.ca-sym { font-size: 16px; white-space: nowrap; }
-.ca-name { font-size: 13px; color: var(--mk-muted, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ca-px { grid-area: px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.ca-px .ca-then { font-weight: 400; color: var(--mk-muted, var(--muted)); }
+.ca-sym { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ca-px { grid-area: px; white-space: nowrap; min-height: 1.35em; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ca-line { display: flex; align-items: center; gap: 8px; padding: 0 4px 8px 12px; }
 .ca-lbl { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--mk-muted, var(--muted)); }
 .ca-v { flex: 1; min-width: 0; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--mk-muted, var(--muted)); overflow-wrap: anywhere; user-select: all; }
@@ -4627,3 +4617,68 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 @media (max-width: 360px) { .ex-views .cf-tab, .p6-tabs .cf-tab { padding-inline: 7px; font-size: 12px; } }
 .mk-search input { text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .so-row[aria-expanded] > svg:last-child { transition: none; } }
+
+/* ---- A called coin since the call: green up, red down, grey when unknown ---- */
+.ca-move { grid-area: move; align-self: center; display: block; width: 84px; height: 40px; color: var(--mk-muted, var(--muted)); }
+.ca-move.up { color: var(--mk-up); } .ca-move.down { color: var(--mk-down); }
+.ca-move svg { display: block; overflow: visible; width: 100%; height: 100%; }
+@media (max-width: 360px) { .ca-move { width: 56px; height: 27px; } .ca-act { gap: 4px; font-size: 12px; white-space: nowrap; } }
+.mv-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.mv-area { fill: currentColor; opacity: .1; }
+.mv-dot { fill: currentColor; }
+.ca-move:not(.up, .down) { opacity: .55; }
+.mc-inline .mc-line .ca-px { min-height: 0; } .mc-inline .mc-line .ca-move { margin-left: auto; }
+
+/* ---- Motion ----
+   Opening grows from the tap (--from, set by growFrom in app.js) or slides up on a phone. Closing plays
+   the same thing back, quicker. Nothing waits for it: a closing panel ignores taps from the first frame. */
+@media (max-width: 640px) {
+  .m-tabs { position: relative; isolation: isolate; }
+  .m-tabs::before { content: ""; position: absolute; z-index: -1; top: 3px; bottom: 3px; left: 4px; width: calc(50% - 6px); border-radius: var(--r-m); background: var(--t-accent); }
+  .m-tabs:has(#m-tab-ov[aria-selected="true"])::before { transform: translateX(calc(100% + 4px)); }
+  .m-tabs button, .m-tabs button[aria-selected="true"] { background: transparent; }
+}
+.drawer[hidden], .modal[hidden], .dim[hidden] { pointer-events: none; }
+/* Chrome skips painting what's behind a fully solid sheet, rounded corners included, and they turn black. */
+@media (max-width: 640px) { .drawer:not([hidden]) { opacity: .999; } }
+@media (prefers-reduced-motion: no-preference) {
+  .m-tabs::before { transition: transform .3s var(--ease-out); }
+  .m-tabs button { transition: color .2s ease-out; }
+
+  .dim { transition: opacity .26s ease-out, display .26s allow-discrete; }
+  .dim[hidden] { opacity: 0; }
+  .drawer { transition: transform .32s var(--ease-out), opacity .2s ease-out, display .32s allow-discrete; }
+  .drawer[hidden] { opacity: 0; transform: translateX(28px); transition-duration: .2s, .14s, .2s; }
+  .drawer.docked { transition: display .26s allow-discrete; }
+  .drawer.docked[hidden] { opacity: 1; transform: none; }
+  .ws .data { transition: visibility 0s; }
+  .ws.mk-docked .data { transition-delay: .34s; }
+
+  .modal { transition: background-color .22s ease-out, display .24s allow-discrete; }
+  .modal[hidden] { background-color: transparent; }
+  .modal > .card, .xc-layer > .xcard { transform-origin: var(--from, 50% 50%); transition: transform .3s var(--ease-out), opacity .12s ease-out; }
+  .modal[hidden] > .card { opacity: 0; transform: scale(.975); transition-duration: .2s; }
+  .xc-scrim { transition: opacity .2s ease-out; }
+  .ci-menu:not(.sheet), .rx-under { transition: transform .2s var(--ease-out), opacity .14s ease-out; }
+
+  @starting-style {
+    .dim:not([hidden]), .xc-scrim { opacity: 0; }
+    .modal:not([hidden]) { background-color: transparent; }
+    .drawer:not([hidden]) { opacity: 0; transform: translateX(28px); }
+    .modal:not([hidden]) > .card, .xc-layer > .xcard { opacity: 0; transform: scale(.94); }
+    .ci-menu:not(.sheet) { opacity: 0; transform: translateY(-6px) scale(.97); }
+    .xc-layer.swap > .xc-scrim { opacity: 1; }
+    .modal:not([hidden]) > .card.swap, .xc-layer.swap > .xcard { opacity: .35; transform: none; }
+  }
+  @media (max-width: 640px) {
+    .drawer { transition: transform .36s var(--ease-out), display .36s allow-discrete; }
+    .drawer[hidden] { opacity: 1; transform: translateY(100%); transition-duration: .26s; }
+    .modal:has(.xcard, .card.tks, .card.aw) > .card { transition: transform .36s var(--ease-out), opacity .18s ease-out; }
+    .modal[hidden]:has(.xcard, .card.tks, .card.aw) { transition-duration: .26s; }
+    .modal[hidden]:has(.xcard, .card.tks, .card.aw) > .card { opacity: 1; transform: translateY(100%); transition-duration: .26s; }
+    @starting-style {
+      .drawer:not([hidden]) { opacity: 1; transform: translateY(100%); }
+      .modal:not([hidden]):has(.xcard, .card.tks, .card.aw) > .card:not(.swap) { opacity: 1; transform: translateY(100%); }
+    }
+  }
+}

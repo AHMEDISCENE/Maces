@@ -161,6 +161,17 @@ run("workspace", () => {
     await store.follow(db, uids.Ada!, convoId);
     await store.follow(db, uids.Tobi!, convoId);
   });
+  it("draws a called coin from the call only, with the price now, and only when signed in", async () => {
+    const path = (since: number, extra = "&card=1") => `/api/market/tokens/${BONK}/spark?since=${encodeURIComponent(new Date(since).toISOString())}${extra}`;
+    const now = Date.now(), fresh = await req("Ada", "GET", path(now - 60_000));
+    expect(fresh.statusCode).toBe(200);
+    expect(Number(fresh.json().price)).toBeGreaterThan(0);
+    // The sample candles are not from after the call, or are whole and in order: never padded from before it.
+    const all = (await req("Ada", "GET", path(now - 60_000, ""))).json().closes;
+    expect(fresh.json().closes.length).toBeLessThanOrEqual(all.length);
+    expect((await req("Ada", "GET", `/api/market/tokens/${BONK}/spark?card=1&since=never`)).statusCode).toBe(400);
+    expect((await app.inject({ method: "GET", url: path(now) })).statusCode).toBe(401);
+  });
   it("restricts confirmation, separates prices and settings, never backdates or sends EVM calls to Solana",async()=>{
     const {ingest,refreshEvm}=await import("./calls/evm.js");
     const a="0x"+"a".repeat(40);
