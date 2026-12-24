@@ -53,6 +53,9 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Trade opens Leverage on All enabled exchanges. Spot remembers a chosen network on this device. Hyperliquid stays gated by HYPERLIQUID_TRADES. On a shared market the Hyperliquid ticket suggests the lower estimated opening cost for comparable, funded market orders. Change exchanges explicitly. Network and ongoing fees are separate. GET /api/phoenix/comparison reads the linked Solana wallet and Phoenix book without building a transaction. Add funds opens a separate transfer review and checks the fee again before sending. Sample phone and desktop checks only. Real deposits, orders, stops, withdrawals and physical wallets still need the restricted pilot in docs/HYPERLIQUID_PLAN.md.
+
+
 - Trade opens on Spot across enabled swap networks. Leverage uses Phoenix on Solana. The funding wallet is static for one EVM address and uses the shared picker for multiple addresses. Free predictions belong to a Maces account. Polymarket shows open positions for the linked trading wallet. Checked the UI at 390 and 1280 with sample accounts. Live signatures and real orders remain untested.
 
 - Paying for a prediction (23 Dec):

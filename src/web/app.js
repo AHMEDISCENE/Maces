@@ -4873,7 +4873,7 @@ function hlRow(c) {
 
 // 1. Perps in Market.
 async function perpMarkets(fresh) {
-  if (fresh || !HL.markets || Date.now() - HL.at > 60_000) { const [r] = await Promise.all([api("GET", "/api/hl/markets"), S.phxM ? null : phxMarkets()]); HL.markets = r.markets; HL.at = Date.now(); }
+  if (fresh || !HL.markets || Date.now() - HL.at > 60_000) { const [r] = await Promise.all([api("GET", "/api/hl/markets"), S.phxM || !enabledChain("solana") ? null : phxMarkets()]); HL.markets = r.markets; HL.at = Date.now(); }
   return HL.markets;
 }
 const HL_TABS = { volume: ["Volume", (a, b) => b.volumeUsd - a.volumeUsd], chats: ["Your chats", (a, b) => b.calls - a.calls || b.volumeUsd - a.volumeUsd], up: ["Gainers", (a, b) => (b.change24hPct ?? -1e9) - (a.change24hPct ?? -1e9)],
@@ -4886,11 +4886,12 @@ const perpItem = (m) => el("div", { class: "x-item", "data-g": m.coin }, el("but
   perpActs(m));
 const perpActs = (m) => (S.me?.judge ? "" : rowActs((htOn() || phxPerp(m)) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`], !htOn() && !phxPerp(m) && ["out", "Hyperliquid", () => window.open("https://app.hyperliquid.xyz/trade/" + encodeURIComponent(m.coin), "_blank", "noopener,noreferrer"), `Open ${m.coin} on Hyperliquid`]));
 /** The same coin at the same price on Phoenix. Trade opens it when trading on Hyperliquid isn't on for this person, and offers it when it is. */
-const phxPerp = (m) => { const x = (S.phxM || []).find((k) => k.assetClass === "crypto" && k.symbol === m.coin); return x && Math.abs(num(x.price) / m.price - 1) < .03 ? x : null; };
+const phxPerp = (m) => { if (!enabledChain("solana")) return null; const x = (S.phxM || []).find((k) => k.assetClass === "crypto" && k.symbol === m.coin); return x && Math.abs(num(x.price) / m.price - 1) < .03 ? x : null; };
 const openPerpTrade = (m, back) => (htWide() ? htFull(m.coin) : htOn() ? openHlTrade({ coin: m.coin, back }) : openPhxTrade(m, back));
-function openPhxTrade(m, back, hl) {
-  const body = cpCard(`Trade ${m.coin}`, "On Phoenix, Solana", "Maces shows Hyperliquid’s prices, and opens the trade on Phoenix, a Solana exchange for the same coin. Prices, funding and the highest leverage can differ a little between the two.\nIt uses USDC from your Solana wallet.");
-  headCoin(body, phxIcon(phxPerp(m) || { symbol: m.coin })); const f = phxForm(m.coin, ovAll() ? null : S.convos.find((c) => c.id === S.convoId), null); f.form.hidden = false; f.form.classList.add("ps-solo");
+function openPhxTrade(m, back, hl, draft = {}) {
+  if (!enabledChain("solana")) return;
+  const body = cpCard(`Trade ${m.coin}`, "On Phoenix, Solana", m.direct ? "Phoenix uses USDC on Solana." : "Maces shows Hyperliquid’s prices, and opens the trade on Phoenix, a Solana exchange for the same coin. Prices, funding and the highest leverage can differ a little between the two.\nIt uses USDC from your Solana wallet.");
+  headCoin(body, phxIcon(phxPerp(m) || { symbol: m.coin })); const f = phxForm(m.coin, ovAll() ? null : S.convos.find((c) => c.id === S.convoId), null, null, draft); f.form.hidden = false; f.form.classList.add("ps-solo");
   if (hl) body.append(cpSeg("Where", [["hl", "Hyperliquid"], ["phx", "Phoenix, Solana"]], "phx", hl));
   body.append(f.form, back ? cpFoot(cpBtn("Back", back)) : "");
 }
@@ -5167,7 +5168,9 @@ async function openHlOn(back, opening = true) {
     opening ? el("p", { class: "cp-note" }, "You also accept ", el("a", { href: "https://app.hyperliquid.xyz/terms", target: "_blank", rel: "noopener noreferrer", class: "link", text: "Hyperliquid’s terms" }), ": not for people who live in, or are citizens of, the US, Ontario or places under sanctions, and no VPN to hide where you are.") : "",
     cpNote(has ? "Your wallet asks you once. Every order still needs your tap on a review page." : "Next: add money. Your Hyperliquid account opens with it, then your wallet approves the key."), err, cpFoot(go, cpBtn("Not now", closeBig)));
 }
-const htPick = (then) => el("select", { class: "field p5-pick", "aria-label": "Your wallet", onchange: (ev) => { localStorage.setItem("maces.hlWallet", ev.target.value); HT.acct = null; then(); } }, ...evmWallets().map((w) => el("option", { value: w.address.toLowerCase(), text: w.label || short(w.address), selected: w.address.toLowerCase() === htAddr() })));
+const htPick = (then) => pickMenu({ label:"Your wallet", menu:"Choose a wallet", value:htAddr(),
+  items:evmWallets().map(w => [w.address.toLowerCase(), (w.label || "Wallet") + " · " + short(w.address)]),
+  change:address => { localStorage.setItem("maces.hlWallet", address); HT.acct = null; then(); } });
 
 // ---- Money in ----
 const htNets = { base: ["Base", "ETH"], ethereum: ["Ethereum", "ETH"], hyperevm: ["HyperEVM", "HYPE"] };
@@ -5180,10 +5183,11 @@ function htAmount(usd, chips, fn) {
   return [el("label", { class: "pt-amt" }, el("i", { text: "$" }), inp), el("div", { class: "mk-chips hq-ch" }, ...chips.map(([t, v]) => el("button", { type: "button", class: "mk-chip", text: t, onclick: () => set(v()) })))];
 }
 async function openHlAdd(back) {
-  const a = htAddr(); if (!a) return openHlOn(back);
-  const body = cpCard("Add money", "To your own Hyperliquid account", "Hyperliquid uses USDC. Circle, the company behind USDC, moves it there and takes a small part, shown before you send.\nIt lands in the account that belongs to your wallet. Maces never holds it.\nThe first time money leaves a new account, Hyperliquid keeps $1, once.");
+  if (!htOn()) return;
+  const a = htAddr(); if (!a || !HT.trade?.agreed || HT.trade.closed) return openHlOn(back);
+  const body = cpCard("Add funds", "To your own Hyperliquid account", "Hyperliquid uses USDC. Circle, the company behind USDC, moves it there and takes a small part, shown before you send.\nIt lands in the account that belongs to your wallet. Maces never holds it.\nThe first time money leaves a new account, Hyperliquid keeps $1, once.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
-  let lib, funds; try { [lib, { funds }] = await Promise.all([htLib(), api("GET", `/api/hl/funds?address=${a}`)]); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlAdd(back)); }
+  let lib, funds, available; try { [lib, { funds }, available] = await Promise.all([htLib(), api("GET", `/api/hl/funds?address=${a}`), htAcct(true).catch(() => null)]); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlAdd(back)); }
   if (!body.isConnected) return;
   const has = (n) => (funds[n] ? Number(funds[n].usdc) / 1e6 : null), order = Object.keys(htNets), err = el("p", { class: "err small", role: "alert" });
   let net = order.find((n) => has(n) >= HT_MIN_ADD) || "base", usd = Math.min(50, Math.floor(has(net) || 0)) || 50, cost = null, seq = 0, timer;
@@ -5193,17 +5197,45 @@ async function openHlAdd(back) {
   const words = () => {
     const n = ++seq; cost = null; clearTimeout(timer); err.textContent = ""; gas.querySelector("small").textContent = `Paid in ${htNets[net][1]}, on ${htNets[net][0]}`; set(out, "—"); set(fee, "—");
     const why = usd < HT_MIN_ADD ? `Add at least $${HT_MIN_ADD}` : has(net) == null ? `${htNets[net][0]} didn’t answer. Try another, or later.` : usd > has(net) + 1e-9 ? `You have ${usd2(has(net))} USDC on ${htNets[net][0]}` : !funds[net].gas ? `You need a little ${htNets[net][1]} on ${htNets[net][0]} for the network fee` : "";
-    go.textContent = usd ? `Add ${usd2(usd)}` : "Add money"; go.disabled = true; if (why) { if (usd) err.textContent = why; return; }
-    timer = setTimeout(async () => { try { const c = await lib.depositCost(net, usd); if (n !== seq || !body.isConnected) return; cost = c; set(fee, c.fee ? usd2(c.fee + .0049) : "None"); set(out, (c.fee ? "about " : "") + usd2(usd - c.fee)); go.disabled = false; } catch (e) { if (n === seq) err.textContent = errText(e); } }, 250);
+    go.textContent = "Review transfer"; go.disabled = true; if (why) { if (usd) err.textContent = why; return; }
+    timer = setTimeout(async () => { try { const c = await lib.depositCost(net, usd); if (n !== seq || !body.isConnected) return; if (c.max >= lib.units(usd)) throw new Error("The fee could use the whole amount. Choose another network."); cost = c; set(fee, c.fee ? usd2(c.fee + .0049) : "None"); set(out, (c.fee ? "about " : "") + usd2(usd - c.fee)); go.disabled = false; } catch (e) { if (n === seq) err.textContent = errText(e); } }, 250);
   };
   const seen = async (hash, what) => { for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, i < 10 ? 2000 : 4000)); const r = await api("GET", `/api/evm/${net}/tx/${hash}`).catch(() => null); if (r?.done) { if (!r.ok) throw new Error(`${what} failed on ${htNets[net][0]}. Your USDC is still in your wallet.`); return; } } throw new Error(`${htNets[net][0]} is slow. Look in your wallet before you try again.`); };
-  const go = cpBtn("Add money", async (b) => {
-    const from = net, amount = lib.units(usd); let sent = false; err.textContent = ""; body.inert = true; ptBusy(b, "Open your wallet…");
+  const editor = el("div"), review = el("div", { hidden:true });
+  const edit = () => {
+    review.hidden = true; editor.hidden = false; editor.append(err);
+    cpHead(body, "Add funds", "To your own Hyperliquid account"); words();
+  };
+  const go = cpBtn("Review transfer", async () => {
+    if (!cost || htAddr() !== a || !htOn()) return;
+    const quoted = cost, source = net, value = usd;
+    editor.hidden = true; review.hidden = false;
+    cpHead(body, "Review transfer", htNets[net][0] + " to Hyperliquid");
+    review.replaceChildren(cpBox(cpRow("Your wallet", short(a), htNets[net][0]), cpRow("You send", null, usd.toFixed(2) + " USDC"),
+      cpRow("Transfer fee", "Taken from what you send", usd2(cost.fee + .0049)),
+      cpRow("Maximum fee", null, usd2(Number(cost.max) / 1e6 + .0049)),
+      cpRow("Network fee", "Shown in your wallet", "Paid in " + htNets[net][1]),
+      cpRow("Estimated arrival", "Hyperliquid", (Math.floor((usd - cost.fee) * 100 + 1e-8)/100).toFixed(2) + " USDC")),
+      available?.address === a ? cpBox(cpRow("Estimated trading balance", "After arrival", usd2(available.free + usd - cost.fee) + " USDC")) : "",
+      cpNote("You may need two wallet approvals. Adding funds won’t open a trade."), err,
+      cpFoot(cpBtn("Continue to wallet", async b => {
+        if (cost !== quoted || source !== net || value !== usd || htAddr() !== a || !htOn()) return openHlAdd(back);
+        await send(b,quoted);
+      }, true), cpBtn("Edit", edit)));
+  }, true);
+  const send = async (b,quoted) => {
+    const from = net, amount = lib.units(usd); let sent = false, sending = false; err.textContent = ""; body.inert = true; ptBusy(b, "Open your wallet…");
     try {
+      if (!(await htHere()) || !body.isConnected) return;
       const w = await evmSender(a, from), before = await lib.account(a).then((x) => x.free).catch(() => null);
+      if (!body.isConnected || htAddr() !== a || !htOn()) throw new Error("Wallet changed. Review again.");
       if (BigInt(funds[from].allowed) < amount) { b.textContent = "Allow it in your wallet…"; const h = await w.send(lib.approveTx(from, amount)); b.textContent = "One moment…"; await seen(h, "The approval"); funds[from].allowed = String(amount); }
       const [now, one] = await Promise.all([lib.depositCost(from, usd), lib.account(a).then((x) => x.one)]);
-      b.textContent = "Now send it in your wallet…"; const hash = await w.send(lib.depositTx(from, a, amount, now.max, one)); sent = true; myCoinsP = null;
+      if (!body.isConnected || htAddr() !== a || !htOn()) throw new Error("Wallet changed. Review again.");
+      if (now.max > quoted.max || now.fee > quoted.fee) {
+        body.inert = false; edit(); err.textContent = "The fee changed. Review the transfer again."; return;
+      }
+      b.textContent = "Now send it in your wallet…"; sending = true; const hash = await w.send(lib.depositTx(from, a, amount, now.max, one)); sent = true; myCoinsP = null;
       if (!body.isConnected) return toast("Your money is on its way to Hyperliquid");
       body.inert = false; const line = cpNote(`Leaving ${htNets[from][0]}. This takes a minute or two.`), end = el("div");
       cpHead(body, "On its way", `${usd2(usd)} from ${htNets[from][0]}`);
@@ -5211,17 +5243,20 @@ async function openHlAdd(back) {
       await seen(hash, "Sending"); line.textContent = "It left your wallet. Waiting for Hyperliquid…";
       for (let i = 0; i < 90 && body.isConnected; i++) {
         const x = await lib.account(a).catch(() => null);
-        if (x && x.free > (before ?? 0) + (usd - now.fee) * .5) { HT.acct = null; cpHead(body, "Your money is here", "Hyperliquid"); body.replaceChildren(el("p", { class: "cp-ok", role: "status" }, successCheck(18), el("b", { text: `${usd2(x.free)} free to use` })), cpFoot(cpBtn("Continue", () => (back ? back() : openHlAccount()), true), cpBtn("Close", closeBig))); return; }
+        if (x && before != null && x.free >= before + usd - Number(now.max)/1e6 - .000001) { HT.acct = null; cpHead(body, "Your money is here", "Hyperliquid"); body.replaceChildren(el("p", { class: "cp-ok", role: "status" }, successCheck(18), el("b", { text: `${usd2(x.free)} free to use` })), cpFoot(cpBtn("Continue", () => (back ? back() : openHlAccount()), true), cpBtn("Close", closeBig))); return; }
         await new Promise((r) => setTimeout(r, 5000));
       }
       line.textContent = "It’s taking longer than usual. It’s safe to close this: the money shows in your Hyperliquid account when it lands.";
     } catch (e) {
       if (!body.isConnected) return toast(htErr(e)); body.inert = false;
+      if (sending && !sent && !e?.cancelled) return body.replaceChildren(cpNote("Check your wallet activity before trying again. We couldn’t confirm whether the transfer went through."), cpFoot(cpBtn("Close", closeBig)));
       if (sent) return body.replaceChildren(el("p", { class: "err small", role: "alert", text: errText(e) }), cpFoot(cpBtn("Close", closeBig)));
-      err.textContent = htErr(e); b.disabled = false; b.textContent = `Add ${usd2(usd)}`;
+      err.textContent = htErr(e); b.disabled = false; b.textContent = "Continue to wallet";
     }
-  }, true);
-  draw(); body.replaceChildren(...htAmount(usd, [["$10", () => 10], ["$25", () => 25], ["$50", () => 50], ["Max", () => has(net) || 0]], (v) => { usd = v; words(); }), el("h3", { class: "cp-l", text: "Pay with" }), ways, cpBox(out, fee, gas),
+  };
+  body.replaceChildren(editor, review);
+  draw(); editor.replaceChildren(cpBox(cpRow("Wallet", null, evmWallets().length > 1 ? htPick(() => openHlAdd(back)) : short(a))),
+    el("h3", { class:"cp-l", text:"Send USDC from" }), ways, ...htAmount(usd, [["$10", () => 10], ["$25", () => 25], ["$50", () => 50], ["Max", () => has(net) || 0]], (v) => { usd = v; words(); }), cpBox(out, fee, gas),
     cpNote("One or two approvals in your wallet: one to allow this amount, one to send it."), err, cpFoot(go, cpBtn(back ? "Back" : "Cancel", back || closeBig))); words();
 }
 
@@ -5234,7 +5269,7 @@ async function htTicket(box, o, side) {
   const again = () => openHlTrade({ ...d }), d = { side: "long", lev: 5, usd: null, limit: null, tp: null, sl: null, ...o }, foot = (...k) => cpFoot(...k, !side && o.back ? cpBtn("Back", o.back) : "");
   box.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   let lib, m, book, acct, off = null; const read = async () => { ({ m, book } = await lib.market(d.coin)); };
-  try { lib = await htLib(); [, acct] = await Promise.all([read(), htAcct(true), htState(), phxMarkets().catch(() => null)]); } catch (e) { return box.isConnected && hlFail(box, e, () => htTicket(box, o, side)); }
+  try { lib = await htLib(); [, acct] = await Promise.all([read(), htAcct(true), htState(), enabledChain("solana") ? phxMarkets().catch(() => null) : null]); } catch (e) { return box.isConnected && hlFail(box, e, () => htTicket(box, o, side)); }
   if (!box.isConnected) return;
   const open = acct?.trades.find((t) => t.coin === d.coin), wait = acct?.waiting.find((w) => w.coin === d.coin);
   if (open || wait) return box.replaceChildren(cpBox(cpRow(open ? [hlSide(open.long ? "long" : "short", open.lev), " " + d.coin] : `Waiting to ${wait.long ? "buy" : "sell"} at ${px5(wait.price)}`, open ? `${usd2(htPut(open))} in` : d.coin, open ? cpUsd(open.pnl) : "", open ? htPnl(open.pnl) : "")),
@@ -5244,10 +5279,14 @@ async function htTicket(box, o, side) {
   const err = el("p", { class: "err small", role: "alert" }), amt = el("input", { inputmode: "decimal", value: String(d.usd), "aria-label": "You put in, in dollars", autocomplete: "off", maxlength: "9", oninput: () => { amt.value = amt.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d)\d+/, "$1"); d.usd = Number(amt.value) || 0; words(); } });
   const put = (v) => { d.usd = Math.max(0, Math.floor(v * 100 + 1e-6) / 100); amt.value = String(d.usd); words(); }, lv = el("b"), range = el("input", { type: "range", class: "pf-slider", min: "1", max: String(m.max), step: "1", value: String(d.lev), "aria-label": "Leverage", oninput: () => { d.lev = Number(range.value); words(); } });
   const size = cpRow("Position size", null, "—"), liq = cpRow("Liquidation", " ", "—"), at = cpRow("Your price", " ", hlInput("Your price", htPlain(d.limit) || null, htPlain(m.mark), (v, ok) => { d.limit = v; off = ok ? null : "Check your price"; words(); })), note = cpNote(" ");
-  const kind = el("select", { class: "field p5-pick", "aria-label": "Order", onchange: () => { at.hidden = kind.value === "m"; if (at.hidden) { d.limit = null; at.querySelector("input").value = ""; } else at.querySelector("input").focus(); words(); } }, el("option", { value: "m", text: "Market" }), el("option", { value: "l", text: "Limit", selected: d.limit != null })), how = cpRow("Order", " ", kind); at.hidden = d.limit == null;
+  const kind = { value:d.limit == null ? "m" : "l" };
+  const orderPicker = () => pickMenu({label:"Order", menu:"Order type", items:[["m","Market"],["l","Limit"]], value:kind.value, change:value => {
+    kind.value=value; how.lastChild.replaceWith(orderPicker()); at.hidden = kind.value === "m"; if (at.hidden) { d.limit = null; at.querySelector("input").value = ""; } else at.querySelector("input").focus(); words(); } });
+  const how = cpRow("Order", " ", orderPicker()); at.hidden = d.limit == null;
   const bad = {}, exit = (k, t) => cpRow(t, " ", hlInput(t, htPlain(d[k]) || null, "None", (v, ok) => { d[k] = v; bad[k] = !ok; words(); })), tp = exit("tp", "Take profit"), sl = exit("sl", "Stop loss"), more = cpRow("Take profit and stop loss", "None set", cpBtn("Add", () => { more.hidden = true; tp.hidden = sl.hidden = false; tp.querySelector("input").focus(); })); more.querySelector(".btn").classList.add("small"); tp.hidden = sl.hidden = d.tp == null && d.sl == null; more.hidden = !tp.hidden;
   const make = () => lib.plan({ m, book, long: d.side === "long", usd: d.usd, lev: d.lev, limit: kind.value === "l" ? d.limit : null, tp: d.tp, sl: d.sl, cap: htCap(), rate: acct?.rate }), set = (r, v, s) => { roll(r.querySelector(".so-n"), `ht|${d.coin}|${r.querySelector("b").textContent}`, v); if (s != null) r.querySelector("small").textContent = s; };
   const words = () => {
+    compare();
     const long = d.side === "long", ref = d.limit || m.mark, notional = d.usd * d.lev, l = lib.liqAt(ref, long, d.lev, m.max), s = long ? 1 : -1;
     lv.textContent = d.lev + "×"; range.style.setProperty("--p", `${((d.lev - 1) / Math.max(1, m.max - 1)) * 100}%`); range.setAttribute("aria-valuetext", d.lev + "×");
     how.querySelector("small").textContent = kind.value === "m" ? `${long ? "Buys" : "Sells"} right away, at the best price` : "Waits until the price gets there"; at.querySelector("small").textContent = long ? "Below the price now" : "Above the price now";
@@ -5263,10 +5302,72 @@ async function htTicket(box, o, side) {
     if (b.dataset.need === "Turn on Hyperliquid") return openHlOn(back); if (b.dataset.need) return openHlAdd(back);
     b.disabled = true; err.textContent = ""; try { await read(); const p = make(); if (!(await htKey(back, true))) return; openHlReview(p, { ...d, limit: p.limit }, make, read, back, () => m); } catch (e) { err.textContent = htErr(e); } b.disabled = false;
   }, true);
-  const px = phxPerp({ coin: d.coin, price: m.mark }) && !side;
-  box.replaceChildren(px ? cpSeg("Where", [["hl", "Hyperliquid"], ["phx", "Phoenix, Solana"]], "hl", () => openPhxTrade({ coin: d.coin, price: m.mark }, o.back, again)) : "",
+  const px = !o.onlyHl && phxPerp({ coin:d.coin, price:m.mark });
+  const resume = side ? () => { closeBig(); if (TERM.el) htFull(d.coin,d); } : again;
+  const venue = el("div"), summary = el("span"), details = el("div", { hidden:true });
+  const change = cpBtn("Change", () => { details.hidden = !details.hidden; change.textContent = details.hidden ? "Change" : "Done"; });
+  const current = cpRow("Hyperliquid", summary, change, "", chainLogo("hyperliquid"));
+  const add = cpBtn("Add funds", () => {
+    if (!acct || HT.trade?.closed || !HT.trade?.agreed) return openHlOn(resume);
+    openHlAdd(resume);
+  }, true);
+  add.prepend(icon("plus", 14));
+  const balance = cpRow("Available to trade", acct ? acct.free.toFixed(2) + " USDC" : "Connect a wallet", add);
+  venue.className = "hq-funding";
+  venue.append(cpBox(...(px ? [current] : []), balance), details);
+  let request = 0, timer, snapshot, expires, checking, locationCheck;
+  const compare = () => {
+    if (!px) return;
+    const id = ++request, wallet = swapWallet(), amount = d.usd, lev = d.lev, long = d.side === "long";
+    clearTimeout(timer); clearTimeout(expires);
+    const render = (prices, p, text) => {
+      if (request !== id) return;
+      const best = prices?.best;
+      summary.textContent = best === "hl" ? "Lowest opening cost · " + usd2(prices.hl.total) :
+        best === "phx" ? "Phoenix costs less · " + usd2(prices.phx.total) : text;
+      const phx = cpBtn(best === "phx" ? "Use Phoenix" : "Phoenix", () => {
+        if (!enabledChain("solana")) return;
+        openPhxTrade({ coin:d.coin, price:m.mark }, o.back, resume, { side:d.side, usd:d.usd, lev:d.lev });
+      });
+      const label = (x, fallback) => x ? usd2(x.total) + " to open" : fallback;
+      details.replaceChildren(cpBox(
+        cpRow("Hyperliquid", label(prices?.hl, "Cost unavailable"), "Selected", "", chainLogo("hyperliquid")),
+        cpRow("Phoenix", label(prices?.phx, !wallet ? "Needs a Solana wallet" : p && !p.registered ? "Setup required" : p && p.free < amount ? "Insufficient USDC" : "Cost unavailable"), phx, "", chainLogo("solana"))),
+        cpNote("Estimates include trading fees and price impact. Network fees and ongoing payments are separate."),
+        ...(d.limit || d.sl || d.tp ? [cpNote("Switching opens a market order. Set any exits again on Phoenix.")] : []));
+      change.textContent = details.hidden ? (best === "phx" ? "Compare" : "Change") : "Done";
+    };
+    const canCheck = wallet && acct && HT.trade?.agreed && !HT.trade.closed && amount >= 1 && kind.value === "m" && !d.sl && !d.tp && !bad.sl && !bad.tp;
+    render(null,null,canCheck ? "Comparing opening costs…" : "Selected exchange");
+    if (!canCheck) return;
+    timer = setTimeout(async () => {
+      try {
+        if (!box.isConnected || !box.contains(go) || document.hidden) return;
+        const key = wallet.id + ":" + d.coin;
+        if (snapshot?.key !== key || Date.now() - snapshot.time > 10000) {
+          if (checking?.key !== key) {
+            const time = Date.now();
+            const pending = Promise.all([api("GET", `/api/phoenix/comparison?symbol=${encodeURIComponent(d.coin)}&walletId=${wallet.id}`),
+              (locationCheck ??= lib.where()), lib.market(d.coin), htAcct(true)]).then(([p,at,quote,a]) => ({ key,time,p,at,quote,a }));
+            checking = { key, pending };
+            pending.finally(() => { if (checking?.pending === pending) checking = null; }).catch(() => {});
+          }
+          snapshot = await checking.pending;
+        }
+        if (id !== request || !box.contains(go) || !box.isConnected) return;
+        const { p,at,quote,a,time } = snapshot;
+        if (Date.now()-time >= 12000 || at.closed || !a || a.address !== htAddr() || wallet.id !== swapWallet()?.id ||
+            !htOn() || !enabledChain("solana") || [...a.trades,...a.waiting].some(t => t.coin === d.coin)) throw Error();
+        const plan = lib.plan({ ...quote, usd:amount, long, lev, cap:htCap(), rate:a.rate });
+        const prices = lib.openingCosts({ phoenix:p, plan, book:quote.book, mark:quote.m.mark, usd:amount, lev, long, free:a.free });
+        render(prices,p,prices.hl && prices.phx ? "Similar opening costs" : "No comparable quote");
+        expires = setTimeout(() => render(null,null,"Refresh to compare"), 12000 - (Date.now()-time));
+      } catch { render(null,null,"No comparable quote"); }
+    },400);
+  };
+  box.replaceChildren(venue,
     cpSeg("Side", [["long", "Long"], ["short", "Short"]], d.side, (v) => { d.side = v; words(); }),
-    el("div", { class: "hq-in" }, el("label", {}, el("small", { text: "You put in" }), el("span", { class: "hq-am" }, el("i", { text: "$" }), amt)), el("span", { class: "hq-av" }, el("small", { text: "Available" }), el("b", { text: acct ? usd2(acct.free) : "—" }))),
+    el("div", { class: "hq-in" }, el("label", {}, el("small", { text: "You put in" }), el("span", { class: "hq-am" }, el("i", { text: "$" }), amt)), el("span", { class: "hq-av" }, el("small", { text: "Margin" }), el("b", { text: "USDC" }))),
     el("div", { class: "mk-chips hq-ch" }, ...[["$10", () => 10], ["25%", () => most() * .25], ["50%", () => most() * .5], ["Max", most]].map(([t, v]) => el("button", { type: "button", class: "mk-chip", text: t, disabled: t !== "$10" && !(most() > 0), onclick: () => put(v()) }))),
     el("div", { class: "hq-lv" }, el("span", { text: "Leverage" }), lv), range, cpBox(how, at, size, liq, more, tp, sl), note, err, foot(go));
   words(); if (!side) cpHead(box, `Trade ${d.coin}`, `${px5(m.mark)} · Hyperliquid`), headCoin(box, perpIcon(d.coin, 32));
@@ -5394,7 +5495,7 @@ async function openHlAccount() {
     const cap = { usd: htCap() }, days = key && Math.max(1, Math.round((key.until - Date.now()) / 864e5)), swap = key ? cpBtn("Turn off", async () => { await lib.dropKey(htId(a)); toast("The trading key is deleted from this device"); load().catch(() => {}); }) : cpBtn("Turn on", () => openHlOn(() => openHlAccount())); swap.classList.add("small");
     const capRow = cpNumber("Biggest position", "New trades can’t be bigger", cap, "usd", { pre: "$", min: 10, max: 100000 }); capRow.querySelector("input").addEventListener("blur", () => cap.usd !== htCap() && htSetCap(cap.usd).catch((e) => toast(errText(e))));
     cpHead(body, "Hyperliquid", ts.length ? nOf(ts.length, "open trade") : "No open trades");
-    body.replaceChildren(ws.length > 1 ? cpBox(cpRow("Wallet", null, htPick(() => openHlAccount()))) : "", el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: acct.value == null ? "Free to use" : "Account value" }), roll(el("b", { class: "pt-t" }), "hacct|" + a, usd2(acct.value ?? acct.free), acct.value ?? acct.free), acct.value == null ? "" : el("small", { text: `${usd2(acct.free)} free to use` })), cpBtn("Add", () => openHlAdd(() => openHlAccount()), true), acct.free >= 1 ? cpBtn("Withdraw", () => openHlOut()) : ""),
+    body.replaceChildren(ws.length > 1 ? cpBox(cpRow("Wallet", null, htPick(() => openHlAccount()))) : "", el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: acct.value == null ? "Free to use" : "Account value" }), roll(el("b", { class: "pt-t" }), "hacct|" + a, usd2(acct.value ?? acct.free), acct.value ?? acct.free), acct.value == null ? "" : el("small", { text: `${usd2(acct.free)} free to use` })), cpBtn("Add funds", () => openHlAdd(() => openHlAccount()), true), acct.free >= 1 ? cpBtn("Withdraw", () => openHlOut()) : ""),
       acct.spot >= 1 ? cpNote(`You also have ${usd2(acct.spot)} USDC in Spot on Hyperliquid. Move it to Perps there to trade with it here.`) : "", ts.length ? open : cpNote("Pick a coin in Market, Perps, and tap Trade."), acct.waiting.length ? cpBox(...acct.waiting.map(wait)) : "", err,
       d ? cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Never dollars or your address", d.prefs.share, pref("share"))) : "",
       cpBox(cpRow("Trading on this device", key ? `Ends in ${nOf(days, "day")}` : "Off", swap), capRow));
@@ -7771,9 +7872,9 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
-  const spotChains = ["solana", ...EVM_CHAINS].filter(n => enabledChain(n) && canSwapOn({network:n}));
-  const tabs = [["spot","Spot"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
-  let tab = "spot", levOn = "phx", activeChain = spotChains[0], searchChain = "";
+  const spotChains = mc.enabled.filter(n => (n === "solana" || EVM_CHAINS.includes(n)) && canSwapOn({network:n}));
+  const tabs = [["spot","Spot"], ...(enabledChain("solana") || perpsOn() ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  let tab = "spot", levOn = "all", activeChain = spotChains.find(n => n === localStorage.getItem("maces.spotNetwork")) || (spotChains.length === 1 ? spotChains[0] : null), searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
@@ -7800,18 +7901,12 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       input.placeholder=tab==="pred"?"Search prediction markets":"Search by name, ticker or contract";
       if(tab==="lev"){
         const pane=el("div",{},cpNote("Loading markets…"));
-        if(perpsOn())results.append(cpSeg("Where to trade",[["phx","Solana"],["hl","Hyperliquid"]],levOn,v=>{levOn=v;results.replaceChildren();quick()}));
-        if(perpsOn()&&levOn==="hl"){
-          results.append(cpNote(htOn()?"Pick a coin and tap Trade. It’s paid in USDC, from your own Hyperliquid balance.":"Live prices, calls and alerts for every Hyperliquid market. Trade opens on Phoenix when the coin is there too. The arrow opens Hyperliquid itself."),pane);
-          pane.replaceChildren(); return drawPerpList(pane);
-        }
-        results.append(el("div",{class:"trade-venue"},chainLogo("solana"),"Phoenix · paid in USDC on Solana"),pane);
-        return phxMarkets().then(markets=>{
-          if(!pane.isConnected)return;
-          const f=phxForm(markets.some(m=>m.symbol==="SOL")?"SOL":null,ovAll()?null:S.convos.find(c=>c.id===S.convoId),null);
-          f.form.hidden=false; f.form.classList.add("ps-solo");
-          pane.replaceChildren(f.form);
-        });
+        const sol = enabledChain("solana"), hl = perpsOn();
+        if (sol && hl) results.append(cpSeg("Where to trade", [["all","All"],["hl","Hyperliquid"],["phx","Phoenix"]], levOn, v => {
+          levOn = v; results.replaceChildren(); quick();
+        }));
+        results.append(pane);
+        return leverageMarkets(pane, sol && levOn !== "hl", hl && levOn !== "phx");
       }
       if(tab==="pred"){
         const pane=el("div",{class:"pt-pane"});
@@ -7821,19 +7916,20 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       }
     }
     if(spot()){
-      if(!activeChain)return results.append(cpNote("Swaps are unavailable on your enabled networks."));
+      if(!spotChains.length)return results.append(cpNote("Swaps are unavailable on your enabled networks."));
       const formBox=el("div",{class:"sw-any"}), mine=el("div",{class:"ps-mine",role:"listbox","aria-label":"Your coins"});
       let form;
       const swapOn=n=>{
         if(!spotChains.includes(n))return;
-        activeChain=n;
+        activeChain=n; localStorage.setItem("maces.spotNetwork",n);
         form=n==="solana"?swapForm(null,ovAll()?null:S.convos.find(c=>c.id===S.convoId)):evmSwapForm(null,n);
         form.form.hidden=false;form.form.classList.add("ps-solo");
-        const row=el("div",{class:"sw-chains",role:"radiogroup","aria-label":"Swap on"},...spotChains.map(c=>
-          el("button",{type:"button",role:"radio",class:"sw-chain"+(c===n?" on":""),"aria-checked":String(c===n),onclick:()=>{if(c!==activeChain)swapOn(c)}},chainLogo(c),c==="bsc"?"BNB":networks[c])));
-        formBox.replaceChildren(row,form.form);
+        formBox.replaceChildren(networksRow(),form.form);
       };
-      swapOn(activeChain);
+      const networksRow=()=>el("div",{class:"sw-chains",role:"radiogroup","aria-label":"Swap on"},...spotChains.map(c=>
+          el("button",{type:"button",role:"radio",class:"sw-chain"+(c===activeChain?" on":""),"aria-checked":String(c===activeChain),onclick:()=>{if(c!==activeChain)swapOn(c)}},chainLogo(c),c==="bsc"?"BNB":networks[c])));
+      if (activeChain) swapOn(activeChain);
+      else formBox.replaceChildren(networksRow(), cpNote("Choose a network or pick a coin below."));
       results.append(el("div",{class:"mk-quick"},formBox,el("h3",{text:"Your coins"}),mine));
       allCoins().then(cs=>{
         const coins=cs.filter(x=>spotChains.includes(x.network||"solana"));
@@ -7872,7 +7968,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       mine.replaceChildren(...cs.slice(0, 8).map((x) => coinRow(x, open)));
     });
     const popular = MAJOR_PICKS.filter(([, a]) => a !== SOL_MINT && a !== USDC_MINT).map(([sym, a]) => ({ address: a, symbol: sym }));
-    const shortcuts = (el("div", { class: "mk-quick" }, ...mineSec, ...levSec,
+    const shortcuts = (el("div", { class: "mk-quick" }, ...mineSec, ...(enabledChain("solana") ? levSec : []),
       called.length ? el("h3", { text: "Called in this chat" }) : "",
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
       el("h3", { text: "Popular" }),
@@ -10075,6 +10171,44 @@ async function phxAct(path, body, btn, out, okText) {
 }
 
 // Every market, searchable, grouped. Calls onPick(market).
+// One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
+async function leverageMarkets(pane, sol, hl) {
+  const [ps, hs] = await Promise.all([sol ? phxMarkets() : [], hl ? perpMarkets().catch(() => []) : []]);
+  if (!pane.isConnected) return;
+  const combined = new Set(), rows = hs.map(h => {
+    const p = sol && phxPerp(h);
+    if (p) combined.add(p);
+    return { symbol: h.coin, name: p?.name || h.coin, price: h.price, change24hPct: h.change24hPct, h, p };
+  });
+  for (const p of ps) if (!combined.has(p)) rows.push({ ...p, p });
+  const q = el("input", { type:"search", class:"field px-q", placeholder:"Search markets", "aria-label":"Search markets" });
+  const list = el("div", { class:"ps-list px-list" });
+  const choose = ({ h, p }) => {
+    if (h && htOn() && !S.me?.judge) return openHlTrade({ coin:h.coin, onlyHl:!sol });
+    if (p && !S.me?.judge) return openPhxTrade({ coin:p.symbol, price:p.price, direct:true });
+    if (h) return openPerp(h.coin);
+  };
+  const draw = () => {
+    const term = q.value.trim().toLowerCase();
+    const hits = rows.filter(x => [x.symbol,x.name].some(t => t?.toLowerCase().includes(term)))
+      .sort((a,b) => Number(b.symbol.toLowerCase() === term) - Number(a.symbol.toLowerCase() === term) || a.symbol.localeCompare(b.symbol));
+    list.replaceChildren(...hits.map(x => {
+      const shownPrice = x.h && x.p && !htOn() ? x.p.price : x.price;
+      const names = [x.h && (htOn() ? "Hyperliquid" : "Hyperliquid (view only)"), x.p && "Phoenix"].filter(Boolean);
+      return el("button", { type:"button", class:"ps-coin px-row", onclick:() => choose(x), disabled:!!S.me?.judge && !x.h },
+        x.p ? phxIcon(x.p) : perpIcon(x.symbol, 30),
+        el("span", { class:"ps-coin-t" }, el("b", { text:x.symbol }), el("small", { text:names.join(" · ") })),
+        el("span", { class:"ps-coin-v" }, el("b", { text:shownPrice ? price(shownPrice) : "Unavailable" }),
+          el("small", { text:x.h && !htOn() && !x.p ? "View" : x.h && x.p && htOn() ? "Compare" : "Trade" })));
+    }));
+    if (!hits.length) list.append(cpNote("No matching markets available."));
+  };
+  q.oninput = draw;
+  pane.replaceChildren(q,list);
+  if ((sol && !ps.length) || (hl && !hs.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl)));
+  draw();
+}
+
 function phxPicker(onPick, cur) {
   const q = el("input", { type: "search", class: "field px-q", placeholder: "Search 115 markets: SOL, Tesla, gold…", autocomplete: "off", "aria-label": "Search markets" });
   const list = el("div", { class: "ps-list px-list", role: "listbox", "aria-label": "Markets" });
@@ -10106,7 +10240,7 @@ function phxPicker(onPick, cur) {
 // `sym` preselects a market; `note` explains when the coin you came from isn't on Phoenix.
 function phxForm(sym, chat, tk, note, opts = {}) {
   let m = (S.phxM || []).find((x) => x.symbol === sym) || (sym ? { symbol: sym, maxLeverage: 10 } : null);
-  let side = opts.side === "short" ? "short" : "long", lev = 2, q = null, qAt = 0, seq = 0, timer = null, busy = false, needsSetup = false, picking = !m;
+  let side = opts.side === "short" ? "short" : "long", lev = opts.lev || 2, q = null, qAt = 0, seq = 0, timer = null, busy = false, needsSetup = false, picking = !m;
   const maxLev = () => m?.maxLeverage || 10;
   const mktBtn = el("button", { type: "button", class: "px-mkt", "aria-haspopup": "listbox", onclick: () => setPicking(true) });
   const pickBox = el("div", { class: "px-pickbox", hidden: true });
@@ -10117,9 +10251,10 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   } }));
   const sideHint = el("p", { class: "small muted pf-hint" });
   const amount = el("input", { class: "field sw-amt", inputmode: "decimal", placeholder: "0", autocomplete: "off", "aria-label": "Dollars of USDC to put in" });
+  if (opts.usd) amount.value = String(opts.usd);
   // Not enough USDC? One tap opens a SOL to USDC swap. Holdings are read once; null means unknown (no hint).
   let usdcHave = null;
-  api("GET", "/api/me/portfolio").then((r) => { const h = (r?.portfolio?.holdings || []).filter((x) => x.address === USDC_MINT); usdcHave = h.reduce((t, x) => t + num(x.amount), 0); checkUsdc(); }).catch(() => {});
+  if (solWallets().length === 1) api("GET", "/api/me/portfolio").then((r) => { const h = (r?.portfolio?.holdings || []).filter((x) => x.address === USDC_MINT); usdcHave = h.reduce((t, x) => t + num(x.amount), 0); checkUsdc(); }).catch(() => {});
   const usdcShort = el("div", { class: "pf-short", hidden: true });
   function checkUsdc() {
     const want = num(amount.value.trim());

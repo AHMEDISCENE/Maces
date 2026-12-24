@@ -259,3 +259,24 @@ export async function outCost(net) {
   let r; try { r = await fetch("https://rpc.hyperliquid.xyz/evm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: CORE_WALLET, data: "0xe26f7d23" + pad(1n) + pad(BigInt(PAY[net].domain)) }, "latest"] }), credentials: "omit", signal: AbortSignal.timeout(10_000) }).then((x) => x.json()); } catch { r = null; }
   const v = /^0x[0-9a-f]{64}$/i.test(r?.result || "") ? Number(BigInt(r.result)) / 1e6 : NaN; if (!(v >= 0 && v < 100)) throw new HlError("Couldn’t read the cost right now. Try again in a moment."); return v;
 }
+
+// Compare the same requested exposure against each book's midpoint. Indicative only.
+export function openingCosts({ phoenix: p, plan: h, book, mark, usd, lev, long, free }) {
+  const estimate = (bids, asks, avg, fee) => {
+    const bid = Number(bids[0]?.px), ask = Number(asks[0]?.px), mid = (bid + ask) / 2;
+    if (!(bid > 0 && ask >= bid && avg > 0 && fee >= 0) || !Number.isFinite(mid + avg + fee)) return null;
+    const impact = Math.max(0, (long ? avg - mid : mid - avg) / mid) * usd * lev;
+    return { fee, impact, total: fee + impact };
+  };
+  const hl = h && !h.limit && free >= usd + h.fee ? estimate(...book, h.avg, h.fee) : null;
+  let phx = null;
+  if (p?.registered && p.free >= usd && usd >= 1 && lev <= p.max && Math.abs(p.mark / mark - 1) < .03 &&
+      Number.isInteger(p.decimals) && Math.abs(p.decimals) <= 12 && Number.isFinite(p.rate) && p.rate >= 0 && p.rate < 1) {
+    const size = Math.round(usd * lev / p.mark * 10 ** p.decimals) / 10 ** p.decimals;
+    const levels = p.levels.map(rows => rows.map(([px, sz]) => ({ px, sz })));
+    const w = walk(levels[long ? 1 : 0], size, p.mark * (1 + (long ? 1 : -1) * p.slippage), long);
+    if (size > 0 && Math.abs(size * p.mark / (usd * lev) - 1) < .02 && w.enough && p.free >= usd + size * w.avg * p.rate)
+      phx = estimate(...levels, w.avg, size * w.avg * p.rate);
+  }
+  return { hl, phx, best: hl && phx && Math.round(hl.total * 100) !== Math.round(phx.total * 100) ? (hl.total < phx.total ? "hl" : "phx") : null };
+}

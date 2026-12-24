@@ -5065,3 +5065,11 @@ button.tuck.tuck { width: 44px; height: 44px; flex: none; padding: 0; border: 0;
 .aw .aw-sui { margin-top: 18px; }
 /* Your own call has three buttons, so its risk bars take the free space under the name instead of touching them. */
 @container (max-width: 520px) { .mpin:has(.mpin-x) { grid-template-areas: "main spark fig" "risk act act"; } .mpin:has(.mpin-x) .pc-risk { grid-area: risk; } }
+
+/* Shared exchange and funding controls inside the existing trade ticket. */
+.hq-funding .so-card { padding: 2px 12px; }
+.hq-funding .so-row { min-height: 54px; gap: 8px; }
+.hq-funding .btn { flex: none; min-height: 38px; padding: 6px 11px; font-size: 13px; }
+.hq-funding .so-t small { white-space: normal; }
+.hq-funding svg { flex: none; }
+@media (max-width: 640px) { .hq-funding .btn { border-radius: 24px; } }

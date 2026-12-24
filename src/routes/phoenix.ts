@@ -81,6 +81,21 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     try { return { markets: await p.markets(), via: "Phoenix" }; } catch (e) { return fail(reply, e); }
   });
 
+  app.get("/api/phoenix/comparison", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = phxOr503(reply);
+    if (!p) return;
+    const query = z.object({ walletId: z.coerce.number().int().positive(), symbol: SYMBOL }).safeParse(req.query);
+    if (!query.success) return reply.code(400).send({ error: "Choose a wallet and market" });
+    if (limited(uid)) return reply.code(429).send({ error: "Try again in a minute" });
+    const w = await wallet(uid, query.data.walletId);
+    if (!w) return reply.code(404).send({ error: "Wallet unavailable" });
+    reply.header("Cache-Control", "private, no-store");
+    try { return { ...await p.comparison(query.data.symbol, w.address), slippage: (await slippage(uid) ?? 100) / 10000 }; }
+    catch (e) { return fail(reply, e); }
+  });
+
   // The wallet's Phoenix account: set up or not, spare balance, and open trades.
   app.get<{ Querystring: { walletId?: string } }>("/api/phoenix/state", async (req, reply) => {
     const uid = requireUser(req, reply);

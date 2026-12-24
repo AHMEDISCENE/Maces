@@ -6,6 +6,9 @@ import {
   address, appendTransactionMessageInstructions, compileTransaction, createTransactionMessage, getBase64EncodedWireTransaction,
   pipe, setTransactionMessageFeePayer, setTransactionMessageLifetimeUsingBlockhash, type Blockhash, type Instruction,
 } from "@solana/kit";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey } from "@solana/web3.js";
+import { KNOWN_TOKENS } from "../risk/rules.js";
 import { movesOf } from "../pay/transfer.js";
 
 /**
@@ -95,6 +98,24 @@ export class Phoenix {
     if (!m) throw new PhoenixError("Phoenix doesn't trade that market");
     return m;
   }
+  // Read only. No transaction is built or held for a comparison.
+  async comparison(symbol: string, owner: string) {
+    const market = await this.market(symbol);
+    const ata = getAssociatedTokenAddressSync(new PublicKey(KNOWN_TOKENS.USDC!), new PublicKey(owner), true).toBase58();
+    const [state, balance, book, mark] = await Promise.all([
+      this.state(owner),
+      this.rpc<{ value: { data: { parsed: { info: { tokenAmount: { amount: string } } } } } | null }>("getAccountInfo", [ata, { encoding: "jsonParsed", commitment: "confirmed" }]),
+      this.get<{ symbol: string; bids: number[][]; asks: number[][] }>(`/v1/view/orderbook/${encodeURIComponent(symbol)}`),
+      this.markPrice(symbol),
+    ]);
+    const amount = balance.value === null ? "0" : balance.value.data.parsed.info.tokenAmount.amount;
+    if (book.symbol !== symbol || !/^\d+$/.test(amount)) throw new PhoenixError("Could not compare this market", 502);
+    return { registered: state.registered, walletUsd: Number(amount) / USDC,
+      free: Number(amount) / USDC + Math.max(0, state.withdrawableUsd - 0.01),
+      mark, rate: market.takerFee, decimals: market.baseLotsDecimals, max: market.maxLeverage,
+      levels: [book.bids.slice(0, 60), book.asks.slice(0, 60)] };
+  }
+
   async markPrice(symbol: string): Promise<number> {
     const r = await this.get<{ markPrice?: { price?: number } }>(`/v1/market/${encodeURIComponent(symbol)}/mark-price`);
     const p = Number(r.markPrice?.price);

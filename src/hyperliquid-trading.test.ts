@@ -67,3 +67,20 @@ describe("trading on Hyperliquid", () => {
     expect(c(" On ")).toBe("on"); expect(c("0x" + "AB".repeat(20) + ", nonsense")).toEqual(["0x" + "ab".repeat(20)]);
   });
 });
+
+describe("exchange suggestions", () => {
+  const market = { registered: true, free: 55, mark: 100, decimals: 3, max: 10, slippage: .01,
+    rate: .00035, levels: [[[99.99, 4]], [[100.01, 4]]] };
+  const compare = (p = {}, opts = {}) => H.openingCosts({ phoenix: { ...market, ...p }, usd: 20, lev: 5,
+    long: true, mark: 100, free: 21, book: [[{ px: 99.9 }], [{ px: 100.1 }]], plan: { fee: .045, avg: 100.1 }, ...opts });
+  it("compares fees and depth on the right side of the book", () => {
+    expect(compare().best).toBe("phx");
+    expect(compare({levels:[[[99.99,4]],[[100.01,.01],[100.4,2]]]}).best).toBe("hl");
+    expect(compare({}, {long:false,plan:{fee:.045,avg:99.9}}).best).toBe("phx");
+  });
+  it("withholds a winner when the comparison is incomplete", () => {
+    for (const p of [{registered:false},{free:19},{mark:110},{levels:[[],[]]},{max:3},{rate:null}]) expect(compare(p).best).toBeNull();
+    expect(compare({}, {free:1}).best).toBeNull();
+    expect(compare({}, {plan:{limit:90}}).best).toBeNull();
+  });
+});
