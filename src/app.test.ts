@@ -291,7 +291,7 @@ run("API end to end", () => {
     const call = (method: "GET" | "PATCH" | "DELETE", url: string, payload?: object) => app.inject({ method, url, headers: { cookie: c }, ...(payload ? { payload } : {}) });
     expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"smart", alertMovePct: 10, perpSlippageBps: 100, hlCapUsd: null });
     expect((await call("PATCH", "/api/me/prefs", { ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 });
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200, hlCapUsd: null });
     expect((await call("PATCH","/api/me/prefs",{ringMode:"private"})).statusCode).toBe(400);
     expect((await call("PATCH", "/api/me/prefs", { perpSlippageBps: 5000 })).statusCode).toBe(400);
     const uid = (await call("GET", "/api/me")).json().userId;
