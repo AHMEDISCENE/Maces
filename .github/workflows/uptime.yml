@@ -1,0 +1,30 @@
+# Asks the live site if it's well every 15 minutes. Opens one issue when it's down, which GitHub emails to
+# whoever watches this repository, and closes it when the site is back. Uses no secrets.
+name: Is Maces up?
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SITE: https://maces-production.up.railway.app/healthz
+    steps:
+      - run: |
+          up=no
+          for i in 1 2 3 4; do
+            if curl -fsS -m 20 "$SITE" | grep -q '"ok":true'; then up=yes; break; fi
+            sleep 45
+          done
+          open=$(gh issue list --state open --search 'in:title "Maces is down"' --json number --jq '.[0].number // empty')
+          if [ "$up" = no ] && [ -z "$open" ]; then
+            gh issue create --title "Maces is down" --body "The site didn't answer for about 3 minutes. Open Railway, look at the latest deployment and its Deploy Logs, and press Restart. This closes by itself when the site is back."
+          elif [ "$up" = yes ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "The site answers again."
+          fi
