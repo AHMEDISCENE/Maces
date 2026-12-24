@@ -8,7 +8,7 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { ChainError, checksum } from "./evm/chain.js";
-import { artPath, fetchArt, isPrivate, openArt, pictureType } from "./nfts/art.js";
+import { artPath, fetchArt, isPrivate, openArt, pictureType, square } from "./nfts/art.js";
 import { nftLink } from "./nfts/links.js";
 import { checkAddress, NftSends } from "./nfts/send.js";
 import { Nfts } from "./nfts/service.js";
@@ -165,6 +165,28 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await req("Ada", "POST", "/send", { network: "ethereum", id: `${CONTRACT}:5`, to: OTHER })).statusCode).toBe(404);
     expect((await app.inject({ url: "/api/nfts/mine" })).statusCode).toBe(401);
     expect((await app.inject({ url: "/api/nft-art?m=" + "a".repeat(22) + "&u=abc", headers: { cookie: cookies.Ada! } })).statusCode).toBe(404);
+  });
+  it("uses an NFT you hold as your picture, and drops it once it has left", async () => {
+    const real = src.wallet.bind(src), png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const piece = { id: MINT, network: "solana", wallet: "w", name: "Bent Ruler #1", image: "https://pics.example/a.png", group: null, groupName: null, known: true, kind: "", quantity: 1, stuck: null, spam: false };
+    let held = true, broken = false; src.wallet = (async () => { if (broken) throw new Error("down"); return { pieces: held ? [piece] : [], more: false }; }) as any;
+    const me = async () => (await app.inject({ url: "/api/me", headers: { cookie: cookies.Ada! } })).json();
+    try {
+      expect((await square(png))!.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+      await expect(nfts.picture(uid.Ada!, "solana", MINT, async () => null)).rejects.toThrow(/picture/);
+      const a = await nfts.picture(uid.Ada!, "solana", MINT, async () => png); expect(a).toMatch(/^nft-[\w-]{22}$/);
+      const pic = (await me()).pic; expect(pic).toBe(`/assets/av/${a}.jpg`); expect(pic).not.toContain(MINT);
+      expect((await app.inject({ url: pic })).headers["content-type"]).toBe("image/jpeg");
+      expect((await app.inject({ url: "/assets/av/nft-" + "A".repeat(22) + ".jpg" })).statusCode).toBe(404);
+      expect((await app.inject({ method: "PUT", url: "/api/me/avatar", headers: { cookie: cookies.Tobi! }, payload: { avatar: a } })).statusCode).toBe(400);
+      broken = true; await later(13 * 3600_000); await later(13 * 3600_000); expect((await me()).avatar).toBe(a);
+      broken = false; held = false; await later(13 * 3600_000); expect((await me()).avatar).toBe(a);
+      await later(13 * 3600_000); expect((await me()).avatar).toBeNull(); expect((await app.inject({ url: pic })).statusCode).toBe(404);
+      expect((await req("Ada", "PUT", "/picture", { network: "solana", id: MINT })).statusCode).toBe(404);
+      held = true; await nfts.picture(uid.Ada!, "solana", MINT, async () => png);
+      await app.inject({ method: "PUT", url: "/api/me/avatar", headers: { cookie: cookies.Ada! }, payload: { avatar: null } });
+      expect((await db.query("SELECT 1 FROM nft_pictures")).rows).toHaveLength(0);
+    } finally { src.wallet = real; }
   });
   it("prepares one exact transfer, and settles it from the chain", async () => {
     const p = { id: `${CONTRACT}:5`, network: "ethereum", wallet: OWNER, name: "Night Bus #5", image: null, group: null, groupName: null, known: true, kind: "erc721", quantity: 1, stuck: null, spam: false } as const;

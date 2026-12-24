@@ -3,9 +3,10 @@ import QRCode from "qrcode";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { ChainError, checksum } from "../evm/chain.js";
-import { art, artPath, openArt } from "../nfts/art.js";
+import { art, artPath, openArt, square } from "../nfts/art.js";
 import { checkAddress, type NftSends } from "../nfts/send.js";
 import type { Nfts, Row } from "../nfts/service.js";
+import { picFor } from "../lib/pics.js";
 import { NftError, type Piece, type PricedNet } from "../nfts/sources.js";
 
 const ID = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER), NET = z.enum(["solana", "ethereum", "base"]), ANY = z.enum(["solana", "ethereum", "base", "sui"]);
@@ -97,6 +98,12 @@ export async function registerNftRoutes(app: FastifyInstance, ctx: { db: Db; nft
     const b = z.object({ network: ANY, id: ITEM, hidden: z.boolean() }).strict().safeParse(req.body);
     if (!b.success) return bad(reply);
     await n.hide(uid, b.data.network + ":" + b.data.id, b.data.hidden); return { ok: true };
+  }));
+  app.put("/api/nfts/picture", own(async (uid, n, req, reply) => {
+    const b = z.object({ network: ANY, id: ITEM }).strict().safeParse(req.body);
+    if (!b.success) return bad(reply);
+    const avatar = await n.picture(uid, b.data.network, b.data.id, async (url) => { const got = await art(url); return got && square(got.body); });
+    return { avatar, pic: picFor(avatar, null) };
   }));
   app.get("/api/nfts/offer", own(async (uid, n, req, reply) => {
     const q = z.object({ network: ANY, id: ITEM }).safeParse(req.query), p = q.success ? await n.piece(uid, q.data.network, q.data.id) : null;

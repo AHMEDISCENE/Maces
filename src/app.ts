@@ -60,7 +60,7 @@ import { registerEvmRoutes } from "./routes/evm.js";
 import { installEvmSignIn } from "./auth/evm-wallet.js";
 import { registerPlanRoutes } from "./routes/plans.js";
 import { BudgetError } from "./lib/usage.js";
-import { AVATAR_IDS, AVATAR_PACKS, avatarDir, picFor } from "./lib/pics.js";
+import { AVATAR_IDS, AVATAR_PACKS, avatarDir, NFT_PICTURE, picFor } from "./lib/pics.js";
 
 export interface AppDeps {
   config: Config;
@@ -236,7 +236,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   for (const f of readdirSync(avatarDir)) if (f.endsWith(".webp")) assets.set("av/" + f, { body: readFileSync(join(avatarDir, f)), type: "image/webp" });
   assets.set("fonts/inter.woff2", { body: readFileSync(join(webDir, "fonts", "inter.woff2")), type: "font/woff2" });
   app.get<{ Params: { dir: string; file: string } }>("/assets/:dir/:file", async (req, reply) => {
-    const a = assets.get(`${req.params.dir}/${req.params.file}`);
+    const face = req.params.dir === "av" && req.params.file.endsWith(".jpg") ? req.params.file.slice(0, -4) : "";
+    const a = NFT_PICTURE.test(face) ? (await db.query<{ image: Buffer }>("SELECT image FROM nft_pictures WHERE id = $1", [face])).rows.map((r) => ({ body: r.image, type: "image/jpeg" }))[0] : assets.get(`${req.params.dir}/${req.params.file}`);
     if (!a) return reply.code(404).send({ error: "Not found" });
     return reply.header("content-type", a.type).header("x-content-type-options", "nosniff").header("cache-control", "public, max-age=86400")
       .header("content-security-policy", "default-src 'none'; style-src 'unsafe-inline'").send(a.body);
@@ -512,7 +513,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (uid == null) return;
     const b = z.object({ avatar: z.string().nullable() }).safeParse(req.body);
     if (!b.success || (b.data.avatar !== null && !AVATAR_IDS.has(b.data.avatar))) return reply.code(400).send({ error: "Pick one of the Maces avatars" });
-    await db.query("UPDATE users SET avatar = $2 WHERE id = $1", [uid, b.data.avatar]);
+    await db.query("WITH gone AS (DELETE FROM nft_pictures WHERE user_id = $1) UPDATE users SET avatar = $2 WHERE id = $1", [uid, b.data.avatar]);
     return { ok: true, avatar: b.data.avatar };
   });
 

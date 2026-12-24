@@ -4768,7 +4768,7 @@ function openPerpTrade(m, back) {
   body.append(f.form, back ? cpFoot(cpBtn("Back", back)) : "");
 }
 const sharePerp = (m, back) => sharePost(`${m.coin} perp`, `${m.coin} perp on Hyperliquid\n${px5(m.price)}${m.change24hPct == null ? "" : `, ${signedPct(m.change24hPct)} in 24h`}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(m.coin)}`, back);
-const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => [k, "K" + k].includes(m.coin.toUpperCase()) || (k.length > 2 && m.coin.toUpperCase().startsWith(k))).sort((a, b) => (b.coin.toUpperCase() === k) - (a.coin.toUpperCase() === k) || b.volumeUsd - a.volumeUsd).slice(0, 3).map(perpItem) : []; };
+const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => [k, "K" + k].includes(m.coin.toUpperCase()) || (k.length > 2 && m.coin.toUpperCase().startsWith(k))).sort((a, b) => (b.coin.toUpperCase() === k) - (a.coin.toUpperCase() === k) || b.volumeUsd - a.volumeUsd) : []; };
 const perpTabs = (redraw) => el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; redraw(); } }, label)));
 const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces can't place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can."));
 const NO_PERP_CALLS = "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself.";
@@ -5494,10 +5494,18 @@ async function openMyNfts(hiddenOnly = false) {
 async function openMyNft(p, g, back) {
   const body = cpCard(p.name, `Yours · ${NF_NETS[p.network]} · ${short(p.wallet)}`, "The floor is the cheapest one for sale in the whole collection. Yours can be worth more or less, and only a buyer decides.\nMaces shows an offer when the marketplace has one, never a guess."), offer = el("span", { class: "so-n", text: "Checking…" }), again = () => openMyNft(p, g, back), c = g.c;
   const label = p.hidden ? "Not spam, show it" : "Hide from my NFTs";
-  body.append(p.image ? nfImg(p.image, p.name, "nf-big") : "", p.stuck ? cpNote(p.stuck) : "", cpBox(p.network === "sui" ? "" : cpRow("This one", "Best offer right now", offer), c ? cpRow("Collection floor", "The cheapest one, not this one", nfC(c.floor, c.coin)) : cpRow("Collection floor", null, p.network === "sui" ? "No source on Sui yet" : "Not known")),
+  body.append(p.image ? nfImg(p.image, p.name, "nf-big") : "", p.stuck ? cpNote(p.stuck) : "", cpBox(p.network === "sui" ? "" : cpRow("This one", "Best offer right now", offer), c ? cpRow("Collection floor", "The cheapest one, not this one", nfC(c.floor, c.coin)) : cpRow("Collection floor", null, p.network === "sui" ? "No source on Sui yet" : "Not known"),
+      p.image && !p.hidden ? cpRow("Your Maces picture", null, cpBtn("Use this", () => openNftPicture(p, again))) : ""),
     actBar(!p.stuck && !p.hidden && ["send", "Send", () => openNftSend(p, again), 1], c && ["out", "Collection", () => openNft(c)], c && ["bell", "Track", () => openNftTrack(c, again)], c && ["share", "Share", () => sharePost(p.name, `${p.name}\n${nfText(c)}`, again)]),
     cpFoot(cpBtn(back ? "Back" : "Close", back || closeBig), cpBtn(label, async (b) => { b.disabled = true; try { await api("PUT", "/api/nfts/hidden", { network: p.network, id: p.id, hidden: !p.hidden }); NF.own = null; toast(p.hidden ? "Shown again" : "Hidden"); openMyNfts(); } catch (e) { toast(errText(e)); b.disabled = false; } })));
   if (p.network !== "sui") api("GET", `/api/nfts/offer?network=${p.network}&id=${encodeURIComponent(p.id)}`).then((r) => { offer.textContent = r.offer ? nfC(r.offer.price, r.offer.coin) : "None seen"; }, () => { offer.textContent = "Not available"; });
+}
+/** The last look before an NFT becomes your picture, from its own page or from Settings. */
+function openNftPicture(p, back, done) {
+  const name = S.me?.displayName || "You", body = cpCard("Use as your picture", p.name, "Maces keeps a small copy. If the NFT leaves your wallets, you go back to your WhatsApp picture within a day or so."), err = el("p", { class: "err small", role: "alert" });
+  body.append(el("div", { class: "nf-dp" }, avatar(name, "xl", false, p.image), avatar(name, "md", false, p.image), avatar(name, "sm", false, p.image)),
+    cpBox(cpRow("Everyone in your chats sees it", "In Maces only. Your WhatsApp picture stays as it is"), cpRow("It can point to your wallet", "NFT owners are public, so someone who knows this one can look up the wallet holding it")), err,
+    cpFoot(cpBtn("Use this picture", async (b) => { b.disabled = true; err.textContent = ""; try { const r = await api("PUT", "/api/nfts/picture", { network: p.network, id: p.id }); S.me.avatar = r.avatar; S.me.pic = r.pic; renderMe(); toast("Picture updated"); if (done) { closeBig(); done(); } else back(); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true), cpBtn("Back", back)));
 }
 const nfScan = (n, h) => (n === "solana" ? "https://solscan.io/tx/" : n === "sui" ? "https://suiscan.xyz/mainnet/tx/" : EVM_INFO[n].scan + "/tx/") + h;
 const nfMini = (p) => el("div", { class: "nf-mini" }, nfPic(p, 56), el("span", {}, el("b", { text: p.name }), el("small", { class: "muted", text: `On ${NF_NETS[p.network]}` })));
@@ -7219,7 +7227,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     tab=v; clearTimeout(t); input.value=""; body.querySelector(".mk-clear").hidden=true;
     detail.replaceChildren(); results.replaceChildren(); drawerToken=null; quick();
   }));
-  let t = null, asked = 0;
+  let t = null, asked = 0, found = "";
   const quick = () => {
     asked++;
     if (address || detail.childElementCount) return;
@@ -7399,22 +7407,29 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         if(mine===asked)results.replaceChildren(top(markets.length?"Predictions":"No matching predictions"),...markets.map(m=>predItem(m)));
         return;
       }
-      const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !narrowed() && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
-      // NFTs, then predictions, come after the coins, or first when that's the tab you searched from. They never hold the coins up.
-      const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map((m) => predItem(m)), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
-      const nfts = el("div", { class: "p6-list p6-found" }); if (!narrowed() && nftsOn() && !isAddress) api("GET", "/api/nfts/search?q=" + encodeURIComponent(q.slice(0, 80))).then(({ rows }) => { if (mine !== asked || !rows.length) return; let n = 4; const draw = () => nfts.replaceChildren(el("p", { class: "caps muted", text: "NFTs" }), ...rows.slice(0, n).map(nfItem), rows.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${rows.length - n} more`) : ""); draw(); }).catch(() => {});
-      const lead = narrowed() ? null : EXP.view === "preds" ? preds : EXP.view === "nfts" ? nfts : null; if (lead) results.prepend(lead);
-      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains="+(searchChain||mc.enabled.join(",")) : askChains() : "")), Promise.race([!narrowed() && wide && perpsOn() ? perpMarkets().catch(() => null) : null, new Promise((go) => setTimeout(go, 1500))])]);
-      if (mine !== asked) return;
-      results.replaceChildren(lead || "", top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
-      if (r.missing?.length) results.append(el("p", { class: "muted small", text: missingText(r.missing) }));
-      const coin = (x) => coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot()?"swap":focus, { network: x.network }); });
-      const perps = !narrowed() && wide ? perpMatches(q) : [], first = perps.length || !narrowed() ? 6 : 20, rest = r.results.slice(first), found = el("div", { class: "mk-coins" }, ...r.results.slice(0, first).map(coin));
-      if (rest.length) { const more = el("button", { type: "button", class: "link small", onclick: () => more.replaceWith(...rest.map(coin)) }, `Show ${rest.length} more`); found.append(more); }
-      results.append(found);
-      if (perps.length) results.append(el("p", { class: "caps muted mk-sec", text: "Perps" }), ...perps);
-      if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : networks[spot()?searchChain:EXP.chain] || "your chains"}. Try the contract address.` }));
-      results.append(...[nfts, preds].filter((x) => x !== lead));
+      const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), mixed = !narrowed() && !isAddress, words = encodeURIComponent(q.slice(0, 80));
+      // Each kind fills its own part when it arrives, so a slow one never holds up the others. Predictions come last,
+      // unless they're the tab you searched from. The buttons on top show one kind on its own.
+      const part = (key, name, few) => ({ key, name, few, box: el("section", { class: "p6-list mk-part" }), rows: null, open: false });
+      const parts = [part("coin", "Coins", mixed ? 6 : 20), ...(mixed && wide && perpsOn() ? [part("perp", "Perps", 3)] : []), ...(mixed && nftsOn() ? [part("nft", "NFTs", 4)] : []), ...(mixed && predsOn() ? [part("pred", "Predictions", 4)] : [])];
+      const from = { perps: "perp", nfts: "nft", preds: "pred" }[EXP.view], ordered = [...parts].sort((x, y) => mixed ? (y.key === from) - (x.key === from) : 0);
+      if (!parts.some((x) => x.key === found)) found = "";
+      const seg = parts.length > 1 ? cpSeg("Show", [["", "All"], ...parts.map((x) => [x.key, x.name])], found, (v) => { found = v; $("drawer").scrollTop = 0; for (const x of parts) paint(x); }) : null; seg?.classList.add("mk-kinds");
+      const paint = (x) => {
+        const only = found === x.key, all = only || x.open, rows = x.rows || [];
+        x.box.hidden = found ? !only : x.key !== "coin" && !rows.length;
+        if (!x.rows) { x.box.replaceChildren(el("p", { class: "muted small", text: "Searching…" })); return; }
+        const head = `${x.key === "coin" ? nOf(rows.length, "coin") + " · verified first" : x.name}`;
+        x.box.replaceChildren(x.key === "coin" ? top(head) : el("p", { class: "caps muted", text: head }), x.note ? el("p", { class: "muted small", text: x.note }) : "",
+          ...(all ? rows : rows.slice(0, x.few)).map(x.draw), rows.length || x.failed ? "" : el("p", { class: "muted", text: x.none }),
+          x.failed ? el("p", { class: "err small", text: x.failed }) : "", !all && rows.length > x.few ? el("button", { type: "button", class: "link small", onclick: () => { x.open = true; paint(x); } }, `Show ${rows.length - x.few} more`) : "");
+      };
+      const fill = (x, ask, draw, none) => { x.draw = draw; x.none = none; paint(x); return ask.then((rows) => { x.rows = rows; }, (e) => { x.rows = []; x.failed = errText(e); }).then(() => { if (mine === asked) paint(x); }); };
+      results.replaceChildren(seg || "", ...ordered.map((x) => x.box));
+      const load = { coin: (x) => api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains=" + (searchChain || mc.enabled.join(",")) : askChains() : "")).then((r) => { if (r.missing?.length) x.note = missingText(r.missing); return r.results; }),
+        perp: () => perpMarkets().then(() => perpMatches(q)), nft: () => api("GET", "/api/nfts/search?q=" + words).then((r) => r.rows), pred: () => api("GET", "/api/predictions/search?q=" + words).then((r) => r.markets) };
+      const draws = { coin: (x) => coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot() ? "swap" : focus, { network: x.network }); }), perp: perpItem, nft: nfItem, pred: (m) => predItem(m) };
+      for (const x of parts) void fill(x, load[x.key](x), draws[x.key], x.key === "coin" ? `Nothing found on ${!wide ? "Solana" : networks[spot() ? searchChain : EXP.chain] || "your chains"}. Try the contract address.` : `No ${x.key === "nft" ? "NFTs" : x.name.toLowerCase()} match “${q.slice(0, 40)}”.`);
     } catch (e) { if (mine === asked) results.replaceChildren(top("Search"), el("p", { class: "err", text: errText(e) })); }
   };
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
@@ -10889,14 +10904,23 @@ async function openSettings(goTo = null) {
     } catch (e) { toast(errText(e)); }
     finally { savingPicture = false; picker.removeAttribute("aria-busy"); }
   };
-  let pack = (S.me?.avatar && packs?.packs.find((p) => S.me.avatar.startsWith(p.id + "-"))?.id) || packs?.packs[0]?.id;
+  let pack = (S.me?.avatar?.startsWith("nft-") && nftsOn() && "nfts") || (S.me?.avatar && packs?.packs.find((p) => S.me.avatar.startsWith(p.id + "-"))?.id) || packs?.packs[0]?.id;
   const fillPicker = () => {
     picker.textContent = "";
     picker.append(el("div", { class: "row av-original" },
       el("button", { type: "button", class: "btn small", onclick: () => choose(null) }, "Use my WhatsApp picture")));
     if (!packs) { picker.append(el("p", { class: "muted small", text: "Couldn't load the avatars. Try again later." })); return; }
-    const tabs = el("div", { class: "av-packs", role: "tablist", "aria-label": "Avatar packs" }, ...packs.packs.map((p) =>
+    const tabs = el("div", { class: "av-packs", role: "tablist", "aria-label": "Avatar packs" }, nftsOn() && !S.me?.judge ? el("button", { type: "button", role: "tab", class: "av-pack" + (pack === "nfts" ? " on" : ""), "aria-selected": String(pack === "nfts"), onclick: () => { pack = "nfts"; fillPicker(); } }, "My NFTs") : "", ...packs.packs.map((p) =>
       el("button", { type: "button", role: "tab", class: "av-pack" + (p.id === pack ? " on" : ""), "aria-selected": String(p.id === pack), onclick: () => { pack = p.id; fillPicker(); } }, p.name)));
+    if (pack === "nfts") {
+      const box = el("div", {}, el("p", { class: "muted small", text: "Loading…" })); picker.append(tabs, box);
+      nfMine().then((d) => { if (!box.isConnected && !box.parentElement) return; const all = d.groups.flatMap((g) => g.pieces).filter((p) => p.image && !p.hidden);
+        let n = 24; const grid = el("div", { class: "av-grid" }), more = el("button", { type: "button", class: "link small", onclick: () => { n = 999; fill(); } }, `Show ${all.length - 24} more`);
+        const fill = () => { grid.replaceChildren(...all.slice(0, n).map((p) => el("button", { type: "button", class: "av-opt", "aria-label": p.name, title: p.name, onclick: () => openNftPicture(p, closeBig, () => { preview.replaceChildren(avatar(name, "xl", false, S.me.pic)); }) }, nfImg(p.image)))); more.hidden = all.length <= n; }; fill();
+        box.replaceChildren(all.length ? grid : el("p", { class: "muted small", text: d.missing.length ? "Couldn’t read your wallets just now. Try again in a moment." : "No NFTs with a picture in your wallets." }), more, el("div", { class: "av-foot" }, el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here." })));
+      }, (e) => box.replaceChildren(el("p", { class: "err small", text: errText(e) })));
+      return;
+    }
     const cur = packs.packs.find((p) => p.id === pack);
     const grid = el("div", { class: "av-grid", role: "radiogroup", "aria-label": `${cur?.name || ""} avatars` }, ...(cur?.avatars || []).map((id, i) =>
       el("button", { type: "button", role: "radio", class: "av-opt" + (S.me?.avatar === id ? " on" : ""), "aria-checked": String(S.me?.avatar === id), "aria-label": `${cur.name} ${i + 1}`, onclick: () => choose(id) },

@@ -46,7 +46,8 @@ Use a dedicated throwaway database, separate from development and production.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
-6. **NFTs are built** (24 Dec 2026). See `docs/NFT_PLAN.md`. Next on the roadmap: Discord, designs first.
+6. **Next: orders on Hyperliquid.** Designs in `docs/mocks/hyperliquid_*.jpg`, waiting for the owner. Discord is off the table for now (owner, 24 Dec 2026).
+   **NFTs are built** (24 Dec 2026). See `docs/NFT_PLAN.md`.
    **Payments are on hold** (owner, 23 Dec 2026): no work on cards, naira or sending money. Stripe card code exists but stays off without `STRIPE_SECRET_KEY`. Notes: Stripe sells only in the US and EU; MoonPay may serve Nigeria again (unconfirmed); Partna and Daya take naira by bank transfer.
 7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
 
@@ -319,3 +320,5 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - A polymarket.com link in a message shows as an icon, or not at all when its card is there. The message sent to WhatsApp still has the address, or friends there couldn't open it.
 - Leverage has Solana (Phoenix) and Hyperliquid. Hyperliquid is prices, calls and alerts: orders need their own designs and the owner's OK.
 - The phone dock has its own icons (`DOCK`). The highlight waits on Swap or Trade while the sheet is open.
+- An NFT as your picture (migration 056): a 256 pixel copy in `nft_pictures` under a random name, served at `/assets/av/nft-….jpg`. Only an NFT found in your wallets can be set. It is looked up twice a day and dropped after two misses in a row.
+- Search in Market shows All, Coins, Perps, NFTs or Predictions. Each part loads by itself (`parts` in `openMarket`).

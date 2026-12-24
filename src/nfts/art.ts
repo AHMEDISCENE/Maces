@@ -84,10 +84,13 @@ export function fetchArt(url: string, hops = 3): Promise<Got | null> {
 
 /** Originals can be 9 MB each. Anything heavy becomes one still, 640 pixels wide, or isn't shown at all. */
 const LIGHT = 350_000;
-function shrink(body: Buffer): Promise<Buffer | null> {
+const FIT = "scale=w='min(640,iw)':h=-2,format=yuvj420p";
+/** A 256 pixel square from the middle, for a profile picture. */
+export const square = (body: Buffer) => shrink(body, "scale=256:256:force_original_aspect_ratio=increase,crop=256:256,format=yuvj420p");
+function shrink(body: Buffer, how = FIT): Promise<Buffer | null> {
   return new Promise((done) => {
     if (!ffmpeg) return done(null);
-    const p = spawn(ffmpeg as unknown as string, ["-v", "error", "-threads", "1", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-frames:v", "1", "-vf", "scale=w='min(640,iw)':h=-2,format=yuvj420p", "-f", "mjpeg", "-q:v", "4", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
+    const p = spawn(ffmpeg as unknown as string, ["-v", "error", "-threads", "1", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-frames:v", "1", "-vf", how, "-f", "mjpeg", "-q:v", "4", "pipe:1"], { stdio: ["pipe", "pipe", "ignore"] });
     const parts: Buffer[] = [], stop = setTimeout(() => p.kill("SIGKILL"), 10_000); let size = 0;
     p.stdout.on("data", (d: Buffer) => { size += d.length; if (size > 2_000_000) p.kill("SIGKILL"); else parts.push(d); });
     p.on("error", () => { clearTimeout(stop); done(null); });

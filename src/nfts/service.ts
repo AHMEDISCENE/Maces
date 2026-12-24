@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import { artUrl } from "./art.js";
 import type { Db } from "../db/pool.js";
 import { cleanTokenText } from "../risk/rules.js";
 import { changed } from "../lib/live.js";
@@ -194,6 +196,7 @@ export class Nfts {
         `SELECT network, key FROM nft_collections c WHERE tried < $1 AND (EXISTS (SELECT 1 FROM nft_watches w WHERE w.network = c.network AND w.key = c.key) OR EXISTS (SELECT 1 FROM nft_calls n WHERE n.network = c.network AND n.key = c.key AND n.made_at > $2)
            OR EXISTS (SELECT 1 FROM nft_links l WHERE l.network = c.network AND l.key = c.key AND l.made_at > $3) OR (top_at > $4 AND tried < $5)) ORDER BY tried LIMIT 5`, [old(STALE), old(30 * DAY), old(2 * DAY), old(DAY), old(40 * MIN)]);
       for (const r of rows) { await this.db.query("UPDATE nft_collections SET tried = $3 WHERE network = $1 AND key = $2", [r.network, r.key, new Date(this.now())]); const c = await this.get(r.network, r.key).catch(() => null); if (c?.fresh && c.floor) await this.tell(c, notify); }
+      await this.recheck();
       if (this.now() - this.topAt > 3 * HOUR) { this.topAt = this.now(); void this.loadTop().catch(() => { this.topAt = this.now() - 2.8 * HOUR; }); }
     } finally { this.busy = false; }
   }
@@ -237,6 +240,28 @@ export class Nfts {
   async piece(uid: number, network: NftNet, id: string): Promise<Piece | null> {
     for (const w of (await this.wallets(uid)).filter((x) => x.network === network)) { const p = (await this.src.wallet(network, w.address)).pieces.find((x) => x.id === id); if (p) return p; }
     return null;
+  }
+  /** Your picture in Maces: a small copy of an NFT you hold. Everyone in your chats sees it. */
+  async picture(uid: number, network: NftNet, id: string, load: (url: string) => Promise<Buffer | null>): Promise<string> {
+    const p = await this.piece(uid, network, id);
+    if (!p) throw new NftError("That NFT isn't in your wallets any more", 404);
+    const url = artUrl(p.image), image = url ? await load(url) : null;
+    if (!image) throw new NftError("Couldn't load that NFT's picture. Try again, or pick another one.", 502);
+    const name = "nft-" + randomBytes(16).toString("base64url");
+    await this.db.query("WITH pic AS (INSERT INTO nft_pictures (user_id, id, network, item, image, checked_at) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (user_id) DO UPDATE SET id = excluded.id, network = excluded.network, item = excluded.item, image = excluded.image, checked_at = excluded.checked_at, missed = 0) UPDATE users SET avatar = $2 WHERE id = $1",
+      [uid, name, network, id, image, new Date(this.now())]);
+    return name;
+  }
+  /** Twice a day: still theirs? Gone on two looks in a row and the picture goes back to what it was before. A source that fails counts for nothing. */
+  private async recheck(): Promise<void> {
+    const { rows } = await this.db.query<{ u: number; id: string; network: NftNet; item: string; missed: number }>("UPDATE nft_pictures SET checked_at = $1 WHERE user_id = (SELECT user_id FROM nft_pictures WHERE checked_at < $2 ORDER BY checked_at LIMIT 1) RETURNING user_id::int AS u, id, network, item, missed", [new Date(this.now()), new Date(this.now() - 12 * HOUR)]);
+    for (const r of rows) {
+      let held = false;
+      try { for (const w of (await this.wallets(r.u)).filter((x) => x.network === r.network)) { const all = await this.src.wallet(r.network, w.address); if (all.more || all.pieces.some((x) => x.id === r.item)) { held = true; break; } } } catch { continue; }
+      if (held) await this.db.query("UPDATE nft_pictures SET missed = 0 WHERE id = $1", [r.id]);
+      else if (!r.missed) await this.db.query("UPDATE nft_pictures SET missed = 1 WHERE id = $1", [r.id]);
+      else await this.db.query("WITH gone AS (DELETE FROM nft_pictures WHERE id = $1 RETURNING user_id) UPDATE users SET avatar = NULL WHERE id IN (SELECT user_id FROM gone) AND avatar = $1", [r.id]);
+    }
   }
   async hide(uid: number, item: string, hidden: boolean) { await this.db.query("INSERT INTO nft_hidden VALUES ($1,$2,$3) ON CONFLICT (user_id, item) DO UPDATE SET hidden = excluded.hidden", [uid, item, hidden]); }
   async addSui(uid: number, address: string) {

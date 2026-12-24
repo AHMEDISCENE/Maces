@@ -4908,3 +4908,9 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 @media (max-width: 360px) { .nf-row { gap: 12px; } .nf-row b { font-size: 14px; } .nf-st b { font-size: 14.5px; } .nf-strip { height: 124px; } }
 .pc-nft.win { color: var(--mk-up); } .pc-nft.loss { color: var(--mk-down); }
 @media (max-width: 350px) { .pc-open > .nf-pin > .nf-pic { --s: 28px !important; } }
+.nf-dp { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 18px 0 20px; }
+.av-opt .nf-img, .av-opt > * { width: 100%; height: 100%; }
+/* One kind of search result at a time */
+.mk-kinds { margin: 2px 0 10px; } .mk-kinds .cf-tab { flex: 1 1 auto; padding-inline: 8px; }
+.mk-part { margin: 0 0 14px; } .mk-part > .res { margin: 0 0 8px; } .mk-part > .link { min-height: 40px; } .mk-part[hidden] { display: none; } .mk-part > .caps { margin: 14px 0 2px; }
+@media (max-width: 350px) { .mk-kinds .cf-tab { padding-inline: 4px; font-size: 12px; } }
