@@ -4848,3 +4848,63 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   .drawer.market .ex-bar .mk-tf button { min-width: 0; padding-inline: 0; font-size: 12px; }
   .drawer.market .ex-bar .mc-dots .mc-logo:nth-child(n+3) { display: none; }
 }
+
+/* ---- NFTs ---- */
+.nf-pic { position: relative; flex: none; display: inline-block; width: var(--s); height: var(--s); }
+.nf-pic > :is(img, .nf-none) { width: 100%; height: 100%; border-radius: 22%; object-fit: cover; display: block; }
+.nf-none, .nf-pic > .nf-none { display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 9%, var(--card)); color: var(--muted); }
+.nf-net { position: absolute; right: -5px; bottom: -5px; width: 18px; height: 18px; border-radius: 50%; background: var(--card); display: grid; place-items: center; overflow: hidden; }
+.nf-net > * { width: 13px !important; height: 13px !important; margin: 0; display: block; }
+.nf-ok { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; margin-left: 5px; border-radius: 50%; background: var(--navy); color: var(--card); vertical-align: -2px; }
+.nf-ok svg { stroke-width: 3.4; }
+.nf-strip { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px; height: 150px; border-radius: 10px; overflow: hidden; }
+.nf-strip > * { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: cover; display: block; }
+.nf-strip > .nf-none { display: grid; }
+.nf-strip > :first-child { grid-row: 1 / 3; }
+.nf-strip.one { grid-template: 1fr / 1fr; } .nf-strip.one > :first-child { grid-row: auto; }
+.nf-strip.five { grid-template: 1fr / repeat(5, 1fr); height: 62px; margin: 10px 0 12px; } .nf-strip.five > :first-child { grid-row: auto; }
+.nf-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin: 10px 0 8px; } .nf-h b { font-size: 16px; overflow-wrap: anywhere; }
+.nf-h small, .nf-st small, .nf-src { display: block; color: var(--muted); font-size: 12.5px; }
+.nf-g { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.nf-st { min-width: 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.nf-st b { display: block; margin: 1px 0; font-size: 15.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nf-card .p5-act { display: flex; gap: 6px; } .nf-card .p5-act .btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 4px; justify-content: center; }
+.nf-src { margin: 8px 0 0; font-size: 12px; } .nf-src.c { text-align: center; }
+.nf-ft { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; } .nf-ft .nf-src { margin: 0; } .nf-ft .link { flex: none; min-height: 32px; }
+.msg:has(.nf-card) .body > .pm-out { display: none; }
+.nf-t { display: flex; align-items: center; gap: 14px; min-width: 0; } .nf-t > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.nf-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; width: 100%; padding: 13px 0 8px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.nf-tx > b { display: flex; align-items: center; min-width: 0; } .nf-nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-row b, .nf-gh b { font-size: 14.5px; } .nf-row small, .nf-gh small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+.nf-fl { flex: none; text-align: right; } .nf-fl b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.x-item > .nf-row + .ex-acts { padding-left: 62px; }
+:is(.nf-tb, .p5-px) .win, :is(.nf-w, .nf-st b, .mpin-pct).win { color: var(--ok-ink, #0b6b3a); }
+:is(.nf-row, .nf-tb, .nf-st, .p5-px) .loss, :is(.nf-w, .nf-st b, .mpin-pct).loss, .nf-bad { color: var(--danger-text); }
+.nf-mid { color: var(--caution-text); } .nf-row small.win { color: var(--ok-ink, #0b6b3a); } .nf-row small.loss { color: var(--danger-text); }
+[data-theme="night"] :is(.nf-row small, .nf-tb b, .nf-st b, .p5-px span, .nf-w, .mpin-pct).win { color: #7ddc9a; }
+.nf-w { white-space: nowrap; font-variant-numeric: tabular-nums; } .nf-w.muted { color: var(--muted); font-weight: 500; }
+.nf-at { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 130px); gap: 8px; align-items: center; }
+.nf-in { display: flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); } .nf-in:focus-within { outline: 2px solid var(--navy); outline-offset: 1px; }
+.nf-in input.field { flex: 1; min-width: 0; width: 100%; padding: 0; border: 0; background: none; font-weight: 700; font-variant-numeric: tabular-nums; outline: 0; }
+.nf-big { width: 100%; max-height: 300px; object-fit: contain; display: block; margin-bottom: 12px; border-radius: 14px; background: var(--composer); } .nf-big.nf-none { height: 160px; }
+.nf-warn { display: flex; gap: 10px; margin-bottom: 10px; padding: 12px; border-radius: 12px; background: var(--danger-bg); color: var(--danger-text); } .nf-warn > svg { flex: none; }
+.nf-warn :is(b, small) { display: block; } .nf-warn small { margin: 2px 0 4px; color: var(--ink); font-size: 13px; }
+.nf-empty { margin: 10px 0; padding: 26px 12px; border: 1px dashed var(--border); border-radius: 12px; text-align: center; } .nf-empty small { display: block; margin-top: 3px; color: var(--muted); }
+.nf-gh { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 16px 0 8px; } .nf-gn { min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; } button.nf-gn { cursor: pointer; }
+.nf-gh small svg { width: 12px; height: 12px; margin: 0 2px 0 0; vertical-align: -1px; }
+.nf-gal { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .me-card .nf-few { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+.nf-it { min-width: 0; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer; }
+.nf-it > :is(img, .nf-none) { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; } .nf-it > img { display: block; }
+.nf-it small { display: block; margin-top: 2px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nf-hid { margin-top: 14px; } .nf-top { display: flex; gap: 8px; margin-bottom: 12px; } .nf-top .btn { flex: 1 1 0; min-width: 0; min-height: 44px; justify-content: center; }
+.nf-mini { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; } .nf-mini > span:last-child { min-width: 0; overflow-wrap: anywhere; } .nf-mini small { display: block; }
+.nf-to { width: 100%; min-height: 64px; resize: none; overflow-wrap: anywhere; font-size: 16px; } .nf-to + .mk-chips { margin-top: 8px; }
+.nf-sendto { margin-bottom: 10px; padding: 12px 14px; } .nf-sendto small { display: block; } .nf-ad { display: block; margin: 4px 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; user-select: all; } .nf-ad span { display: inline-block; margin-right: 7px; }
+.nf-sendto small.nf-mid { color: var(--caution-text); }
+.nf-qr { display: block; width: min(200px, 60%); margin: 12px auto; border-radius: 12px; background: #fff; } .nf-bk { margin-top: 12px; text-align: center; } .nf-bk .p6-lk { justify-content: center; }
+.nf-tb th { padding: 10px 12px; text-align: left; } .nf-tb td { padding: 10px 12px; text-align: left; font-variant-numeric: tabular-nums; } .tm-table.nf-tb .nf-r { text-align: right; }
+.nf-tb td small { display: block; color: var(--muted); font-size: 12px; } .nf-tb .ex-acts { padding: 0; justify-content: flex-end; flex-wrap: nowrap; }
+.nf-cl { display: flex; align-items: center; gap: 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .nf-cl small { color: var(--muted); }
+@media (max-width: 360px) { .nf-row { gap: 12px; } .nf-row b { font-size: 14px; } .nf-st b { font-size: 14.5px; } .nf-strip { height: 124px; } }
+.pc-nft.win { color: var(--mk-up); } .pc-nft.loss { color: var(--mk-down); }
+@media (max-width: 350px) { .pc-open > .nf-pin > .nf-pic { --s: 28px !important; } }

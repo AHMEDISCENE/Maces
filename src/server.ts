@@ -2,6 +2,8 @@ import { StripeOnramp } from "./onramp/stripe.js";
 import { Polymarket } from "./predictions/polymarket.js";
 import { Predictions } from "./predictions/service.js";
 import { PolyTrading } from "./predictions/trading.js";
+import { Nfts } from "./nfts/service.js";
+import { NftSources } from "./nfts/sources.js";
 import { PERPS } from "./market/networks.js";
 import { PerpCalls, type PerpNews } from "./perps/calls.js";
 import { Hyperliquid } from "./perps/hyperliquid.js";
@@ -62,6 +64,10 @@ const calls = new CallService(db, cg.background(), logger); // calls are Maces' 
 const perpCalls = config.PERPS === "off" ? null : new PerpCalls(db, new Hyperliquid());
 // Prediction markets: public odds from Polymarket, free and without a key. Maces keeps score.
 const predictions = config.PREDICTIONS === "off" ? null : new Predictions(db, new Polymarket());
+// NFTs: public floors, and what linked wallets hold. Works without OpenSea's key, with less.
+const COIN: Record<string, [string, string]> = { SOL: ["So11111111111111111111111111111111111111112", "solana"], ETH: ["0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "ethereum"], WETH: ["0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2", "ethereum"] };
+const nfts = config.NFTS === "off" ? null : new Nfts(db, new NftSources({ opensea: config.OPENSEA_API_KEY, helius: config.HELIUS_API_KEY,
+  coinUsd: async (c) => { const at = COIN[c]; return at ? Number((await free.tokenPrices([at[0]], at[1])).prices[at[0]]) || null : null; } }));
 // Real trades only exist when the owner has set Polymarket's builder key. Orders go from each person's browser, never from here.
 const { POLYMARKET_BUILDER_KEY: key, POLYMARKET_BUILDER_SECRET: secret, POLYMARKET_BUILDER_PASSPHRASE: passphrase, POLYMARKET_BUILDER_CODE: code } = config;
 const polyTrading = predictions && key && secret && passphrase ? new PolyTrading({ key, secret, passphrase, code }) : null;
@@ -72,6 +78,7 @@ for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) 
   void ingest(db,msg).catch(() => logger.warn("EVM call lookup failed"));
   void perpCalls?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "perp call not read"));
   void predictions?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "no market looked up"));
+  void nfts?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "no collection looked up"));
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
   void notifyMessage(msg).catch(() => {});
 });
@@ -117,7 +124,7 @@ evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; 
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
   await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, card, polyTrading });
+const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, nfts, card, polyTrading });
 copy = app.copies;
 const copyTimer = setInterval(() => void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
 
@@ -129,6 +136,7 @@ void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
 // Remembers when each coin first shows up as trending, so "your chats were early" is only ever said from our own record.
 const perpTimer = setInterval(() => void perpCalls?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "perp calls not updated")), 60_000);
 const predictionTimer = setInterval(() => void predictions?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "predictions not updated")), 60_000);
+const nftTimer = setInterval(() => void nfts?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "floors not updated")), 60_000);
 const trendTimer = setInterval(() => void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
 free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
@@ -148,6 +156,7 @@ if (helius) {
 const shutdown = async () => {
   clearInterval(evmTimer);
   clearInterval(trendTimer);
+  clearInterval(nftTimer);
   clearInterval(perpTimer);
   clearInterval(copyTimer);
   free.stopWarming();

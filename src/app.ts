@@ -25,6 +25,9 @@ import type { PerpCalls } from "./perps/calls.js";
 import { registerHyperliquidRoutes } from "./routes/hyperliquid.js";
 import { registerPredictionRoutes } from "./routes/predictions.js";
 import type { Predictions } from "./predictions/service.js";
+import { NftSends } from "./nfts/send.js";
+import type { Nfts } from "./nfts/service.js";
+import { registerNftRoutes } from "./routes/nfts.js";
 import type { PolyTrading } from "./predictions/trading.js";
 import { registerTradingRoutes } from "./routes/trading.js";
 import { registerCardRoutes } from "./routes/card.js";
@@ -77,6 +80,7 @@ export interface AppDeps {
   hyper?: PerpCalls | null;
   /** Prediction markets. Null: off on this server. */
   predictions?: Predictions | null;
+  nfts?: Nfts | null;
   polyTrading?: PolyTrading | null;
   /** Buy with card, when the owner has a Stripe key. */
   card?: StripeOnramp | null;
@@ -92,7 +96,7 @@ export interface AppDeps {
   evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, polyTrading = null, card = null, predictions = null }: AppDeps) {
+export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, polyTrading = null, card = null, nfts = null, predictions = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -268,6 +272,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     // Whether the optional ID arrived, never its value: "missing" also covers a misspelt name or one that wasn't deployed.
     return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
       predictionTrades: polyTrading ? polyTrading.keyState() : (["KEY", "SECRET", "PASSPHRASE"] as const).some((k) => config[`POLYMARKET_BUILDER_${k}`]) ? "missing a value" : "off",
+      nfts: nfts ? { opensea: nfts.src.keyState, helius: config.HELIUS_API_KEY ? "on" : "missing" } : "off",
       cardPayments: card ? (card.test ? "test" : "on") : process.env.STRIPE_SECRET_KEY?.trim() ? "wrong format" : "off" };
   });
 
@@ -417,7 +422,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
-      predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
+      nfts: !!nfts, predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -686,6 +691,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });
+  app.decorate("nfts", nfts);
+  await registerNftRoutes(app, { db, nfts, sends: nfts && new NftSends(db, nfts.src, payApi, evm?.wallets.chains ?? null), secret: config.SESSION_SECRET, requireUser, judge: (req) => judgeId(req) != null });
   await registerCardRoutes(app, { db, card, requireUser, judge: (req) => judgeId(req) != null });
   await registerTradingRoutes(app, { db, predictions, trading: polyTrading, transfers: payApi, requireUser, judge: (req) => judgeId(req) != null });
   await registerEvmRoutes(app, { db, sync, wallets: evm?.wallets ?? null, swaps: evm?.swaps ?? null, requireUser });

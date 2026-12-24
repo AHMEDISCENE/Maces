@@ -40,6 +40,9 @@ const schema = z.object({
   PERPS: z.enum(["on", "off"]).default("on"),
   /** "off" turns prediction markets off: no Polymarket, no cards, no records shown. */
   PREDICTIONS: z.enum(["on", "off"]).default("on"),
+  /** NFTs work without a key, on fewer sources. OpenSea adds Ethereum and Base wallets, search and floor history. */
+  NFTS: z.enum(["on", "off"]).default("on"),
+  OPENSEA_API_KEY: z.string().default("").transform(tidy),
   /**
    * Optional. Polymarket's free builder key (polymarket.com, Settings, Builder). All three turn real trades
    * on for people who switch them on; without them predictions stay free and nothing can be bought.

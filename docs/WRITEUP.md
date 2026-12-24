@@ -205,7 +205,7 @@ To change your sign-in wallet, add another one before removing the old one. Also
 
 These items are planned and have no confirmed release dates.
 
-- **Networks and markets** include trading on Hyperliquid, Bitcoin and Ordinals, NFTs and prediction odds.
+- **Networks and markets** include trading on Hyperliquid, Bitcoin and Ordinals.
 - **Chats and discovery** include Discord and chat summaries.
 - **Trading and reporting** include exporting trade history for taxes.
 

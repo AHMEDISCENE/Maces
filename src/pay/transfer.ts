@@ -71,12 +71,18 @@ export class Transfers {
       t.add(createAssociatedTokenAccountIdempotentInstruction(from, dst, to, mint, program));
       t.add(createTransferCheckedInstruction(src, mint, dst, from, o.amount, decimals, [], program));
     }
+    return this.finish(t, o.from);
+  }
+
+  /** Adds the time limit and the payer, and notes exactly what the steps are for the check after signing. */
+  async finish(t: Transaction, payer: string): Promise<{ tx: string; message: Buffer; lastValidBlockHeight: number; minContextSlot: number; payer: string; moves: string[] }> {
+    const from = new PublicKey(payer);
     const { context, value: { blockhash, lastValidBlockHeight } } = await this.conn.getLatestBlockhashAndContext("confirmed");
     t.recentBlockhash = blockhash;
     t.feePayer = from;
     const message = t.serializeMessage();
     const moves = t.instructions.filter((i) => !i.programId.equals(ComputeBudgetProgram.programId)).map(ixKey);
-    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight, minContextSlot: context.slot, payer: o.from, moves };
+    return { tx: t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString("base64"), message, lastValidBlockHeight, minContextSlot: context.slot, payer, moves };
   }
 
   /**

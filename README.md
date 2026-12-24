@@ -51,6 +51,7 @@ The repository history starts on 5 December 2026. During the build window we con
 - **Copy a caller.** See a caller's typical result, not only the average, then copy their real buys or their calls. Starts in Practice with no money. With Review & sign, Maces prepares each trade inside your limits and your own wallet signs it. It never signs for you.
 - **Hyperliquid.** Live perp prices, funding and open interest beside your chats. A message like “Long ETH 5x, target 3800” becomes a tracked call, scored by how far the price moved, never by leverage. See your own positions view only, with a warning near liquidation. Maces can't trade there.
 - **Prediction markets.** Live odds from Polymarket in Market, and a card under a message when it clearly matches a market. Tap Predict Yes or No to put it on your record: the odds you predicted at, how they moved, and separately whether you were right. Top callers ranks people against the odds, so safe picks don't win. Predicting is free. Trading with real money on Polymarket is separate and off by default: you turn it on in Settings, Polymarket checks your country, and your own wallet signs. Orders go straight from your browser to Polymarket, and Maces adds no fee.
+- **NFTs.** A Magic Eden or OpenSea link in a chat becomes a card with the artwork, floor, volume and owners. Pin a collection as a call, track its floor, check it for copies, and see your own NFTs on Solana, Ethereum, Base and Sui. Send one from your own wallet or show an address to receive one. The floor is always named as the cheapest one for sale, never as what yours is worth.
 - **Overview.** Search for tokens or messages, inspect a call and switch between Portfolio, Calls, Trades, Alerts and Notes. The market panel puts entry prices, current prices and changes since each call side by side.
 
 Type `$` followed by at least two letters in the message box. Selecting a result inserts the ticker and contract together. Use the smiley to react or double-click a message on desktop to like it. Reactions go to the linked chat.
@@ -285,7 +286,7 @@ The server counts calls by day and endpoint internally.
 
 ## Roadmap
 
-**Settings → About → Coming next** lists planned work, including Discord, NFTs and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
+**Settings → About → Coming next** lists planned work, including Discord and tax exports. See the [roadmap in the write-up](docs/WRITEUP.md#coming-next) for the full list.
 
 ## Media & Resources
 

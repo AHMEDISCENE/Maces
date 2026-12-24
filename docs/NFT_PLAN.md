@@ -1,6 +1,17 @@
 # NFT phase (Phase 7): the plan
 
-Status: step 0 done, step 1 drawn and **waiting for the owner's OK** (24 Dec 2026). No code yet.
+Status: **built** (24 Dec 2026, migration 055). The owner added Sui, search, sending and receiving when approving the designs.
+
+## What was built, and where
+- Server: `src/nfts/` (`sources.ts` all outside sources, `links.ts` marketplace links, `service.ts` cards, calls, alerts, `send.ts` transfers, `art.ts` pictures), routes in `src/routes/nfts.ts`, tests in `src/nfts.test.ts`. App: the "NFTs" block in `app.js`.
+- `NFTS=off` hides all of it. `/healthz` shows whether OpenSea and Helius have keys.
+- Cards come only from marketplace links. Plain sentences are skipped because collection names are everyday words.
+- A call is made only by tapping Pin, starts from a fresh floor, and can't be deleted.
+- Alerts use the key `nft:<network>:<key>` in the alerts list.
+- Sui: gallery, send and receive, through Sui's public GraphQL. No free source gives Sui floors, so they show "Not known".
+- Sending: the server builds one exact transfer, runs it as a test, and the person's own wallet signs it. Solana covers standard, programmable and Core NFTs; compressed ones are refused with a reason. Sui is built in the app (`suiTx`).
+- Not proven with real money: a transfer on any chain. No programmable Solana NFT has fully passed a dry run (those tried were locked or listed for sale).
+- OpenSea's terms ask for attribution and written permission for commercial use.
 
 ## The owner's rules for this phase
 - A native card in chat: artwork, name, Floor, 24h volume, Floor change, Owners, and three buttons: Track, Collection, Share.
