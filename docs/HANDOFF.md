@@ -338,4 +338,4 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - Adding or removing a wallet still needs a signature from an already linked wallet within five minutes. On a phone that step now offers Phantom and Solflare (they open and come back), not only WalletConnect, and then goes straight on to Add a wallet.
 - `/api/auth/mobile/*` works while signed in. The attempt remembers the browser session that started it: finishing in any other browser changes nothing (`mw_err`). It returns `?mw_ok=confirmed|added`, handled by `walletReturn()`.
 - The one-time `/add/<token>` link adds a Solana wallet as well as an Ethereum one, once, and never signs that browser in.
-- Sui wallets are in Settings, Your wallets and in Add a wallet. They are address only, for NFTs. `GET /api/nfts/sui` lists them.
+- Sui wallets are in Settings, Your wallets and in Add a wallet. Settings also has its own "Add a Sui wallet" button, which skips the signature step. They are address only, for NFTs. `GET /api/nfts/sui` lists them.

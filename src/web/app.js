@@ -8694,7 +8694,9 @@ function walletList() {
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15))));
   });
   if (S.me?.nfts && !S.me.judge) { const sui = el("div"); box.append(sui); suiRows(sui); }
-  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
+  box.append(el("div", { class: "wl-adds" }, el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"),
+    // Sui is address only, so it needs no signature first.
+    S.me?.nfts && !S.me.judge ? el("button", { type: "button", class: "btn small", onclick: () => openNftSui(() => { closeBig(); openSettings("accounts"); }) }, chainLogo("sui"), "Add a Sui wallet") : ""));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
     el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
