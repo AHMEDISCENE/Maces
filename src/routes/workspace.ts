@@ -1,5 +1,5 @@
 import { credit } from "../market/credit.js";
-import { chains, chainOn, feed, security } from "../calls/evm.js";
+import { chains, chainOn, feed, pinOn, security, unpinOn } from "../calls/evm.js";
 import { EVM_KEY, parseNetworks, type EvmChain, type Network } from "../market/networks.js";
 import { createHash } from "node:crypto";
 import { toVoiceNote } from "../whatsapp/audio.js";
@@ -541,13 +541,22 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const p = idParam.safeParse(req.params);
-    const body = z.object({ tokenAddress: SOLANA_KEY, direction: z.enum(CALL_DIRECTIONS), note: z.string().trim().max(140).optional(), expiresInHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).nullable().optional(), plan: PlanSchema.nullable().optional() }).strict().safeParse(req.body);
+    const side = { direction: z.enum(CALL_DIRECTIONS), note: z.string().trim().max(140).optional(), expiresInHours: z.union([z.literal(24), z.literal(72), z.literal(168)]).nullable().optional(), plan: PlanSchema.nullable().optional() };
+    const body = z.union([z.object({ tokenAddress: SOLANA_KEY, network: z.literal("solana").optional(), ...side }).strict(),
+      z.object({ tokenAddress: z.string().regex(/^0x[0-9a-f]{40}$/i).transform((a) => a.toLowerCase()), network: z.enum(chains), ...side }).strict()]).safeParse(req.body);
     if (body.success && body.data.plan && planProblem(body.data.plan)) return reply.code(400).send({ error: planProblem(body.data.plan) });
     if (!p.success || !body.success) return reply.code(400).send({ error: "Invalid call" });
     if (!(await followedOr404(uid, p.data.id, reply))) return;
     if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
-    const recent = await db.query("SELECT count(*)::int AS n FROM calls WHERE pinned_by = $1 AND called_at > now() - interval '1 hour'", [uid]);
+    const recent = await db.query("SELECT (SELECT count(*) FROM calls WHERE pinned_by = $1 AND called_at > now() - interval '1 hour')::int + (SELECT count(*) FROM evm_calls WHERE pinned_by = $1 AND posted_at > now() - interval '1 hour')::int AS n", [uid]);
     if (recent.rows[0].n >= 10) return reply.code(429).send({ error: "You pinned 10 calls in the last hour. Wait a bit." });
+    const d = body.data;
+    if (d.network && d.network !== "solana") {
+      if (!chainOn()) return reply.code(400).send({ error: "That chain is off" });
+      const look = await ctx.market?.tokenOn(d.network, d.tokenAddress).catch(() => null);
+      const made = await pinOn(db, { conversationId: p.data.id, userId: uid, network: d.network, address: d.tokenAddress, direction: d.direction, note: d.note || null, expiresInHours: d.expiresInHours ?? null, plan: d.plan ?? null }, look);
+      return made ? { call: { id: made.id } } : reply.code(404).send({ error: "No price for this coin right now, so a call on it couldn't be scored. Try again in a minute." });
+    }
     const call = await ctx.calls.pin({ conversationId: p.data.id, userId: uid, tokenAddress: body.data.tokenAddress, direction: body.data.direction, note: body.data.note || null, expiresInHours: body.data.expiresInHours ?? null, plan: body.data.plan ?? null });
     if (!call) return reply.code(404).send({ error: "No market data for this token" });
     return { call: { id: call.id } };
@@ -563,6 +572,15 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!ctx.calls) return reply.code(503).send({ error: "Calls are not running on this server" });
     if (!(await ctx.calls.unpin(p.data.id, p.data.callId, uid))) return reply.code(404).send({ error: "You can only unpin your own calls" });
     return { ok: true };
+  });
+
+  // The same for a call on Ethereum, Base, BNB Chain or HyperEVM.
+  app.delete<{ Params: { id: string } }>("/api/chains/calls/:id", async (req, reply) => {
+    const uid = requireUser(req, reply);
+    if (uid == null) return;
+    const p = z.object({ id: z.coerce.number().int().positive().max(2147483647) }).safeParse(req.params);
+    if (!p.success) return reply.code(400).send({ error: "Bad id" });
+    return (await unpinOn(db, uid, { id: p.data.id })) ? { ok: true } : reply.code(404).send({ error: "You can only unpin your own calls" });
   });
 
   // ---- Unpin all of your calls, in one chat or everywhere (silent) ----

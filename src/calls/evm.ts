@@ -5,6 +5,10 @@ import { changed } from "../lib/live.js";
 import type { Check, Level } from "../risk/rules.js";
 import type { StoredMessage } from "./service.js";
 
+/** Whether call `e` was made by user $1: pinned here, or sent from an account they linked. */
+const MINE = `(COALESCE(e.pinned_by=$1,false) OR EXISTS(SELECT FROM chat_identities x WHERE x.user_id=$1
+  AND ((x.pn_jid IS NOT NULL AND x.pn_jid=e.caller_pn) OR (x.lid_jid IS NOT NULL AND x.lid_jid=e.caller_lid))))`;
+
 export const chains = ["ethereum","base","bsc","hyperevm"] as const;
 export type Chain = typeof chains[number];
 export const chainOn = () => process.env.MACES_MULTICHAIN !== "0";
@@ -73,6 +77,37 @@ export const evmCalls=new EventEmitter();
 export async function priceEntry(db:Db,c:any){
   const q=await quote(db,c.network,c.address);
   if(q)await db.query("UPDATE evm_calls SET entry=$2,symbol=$3,priced_at=$5 WHERE id=$1 AND entry IS NULL AND network=$4 AND confirmed_at<=$5",[c.id,q.price,q.symbol,c.network,q.observed]);
+}
+/**
+ * A call pinned on purpose from a coin's page, the same as on Solana: the price and the risk are kept
+ * at this moment, and nothing is sent to the chat. Null when nobody has a price for the coin.
+ */
+export async function pinOn(db:Db,p:{conversationId:number,userId:number,network:Chain,address:string,direction:string,note:string|null,expiresInHours:number|null,plan:unknown|null},
+  look?:{priceUsd:string|null,symbol:string|null,risk:{level:Level,reasons:string[]}}|null){
+  const q=await quote(db,p.network,p.address),entry=q?.price??(Number(look?.priceUsd)>0?Number(look!.priceUsd):null);
+  if(!entry)return null;
+  const {rows}=await db.query(`INSERT INTO evm_calls(conversation_id,address,network,reference,posted_at,confirmed_at,priced_at,entry,symbol,caller_pn,caller_lid,caller_name,pinned_by,direction,note,plan,expires_at,risk,risk_reasons)
+    SELECT $1,$2,$3,$4,t.at,t.at,t.at,$5,$6,i.pn_jid,i.lid_jid,u.display_name,u.id,$8,$9,$10,t.at+make_interval(hours=>$11::int),$12,$13
+    FROM users u CROSS JOIN (SELECT date_trunc('milliseconds',clock_timestamp()) AS at) t
+    LEFT JOIN LATERAL (SELECT pn_jid,lid_jid FROM chat_identities WHERE user_id=u.id AND platform=(SELECT platform FROM conversations WHERE id=$1) LIMIT 1) i ON true
+    WHERE u.id=$7 RETURNING *`,
+    [p.conversationId,p.address,p.network,randomBytes(8).toString("hex"),entry,q?.symbol??look?.symbol??null,p.userId,p.direction,p.note,p.plan?JSON.stringify(p.plan):null,p.expiresInHours,
+      look?.risk.level??"not_checked",JSON.stringify(look?.risk.reasons??[])]);
+  if(!rows[0])return null;
+  evmCalls.emit("call",rows[0]);
+  changed(p.conversationId,"calls");
+  return rows[0] as {id:number};
+}
+/** End your own calls: one (`id`), all in a chat, or all everywhere. The price now is kept. Silent, like on Solana. */
+export async function unpinOn(db:Db,user:number,o:{id?:number,chat?:number|null}):Promise<number>{
+  const {rows}=await db.query<{chat:number}>(`UPDATE evm_calls e SET unpinned_at=now(),
+      end_price=(SELECT price FROM evm_quotes q WHERE q.network=e.network AND q.address=e.address AND q.observed>now()-interval '1 hour')
+    WHERE e.network IS NOT NULL AND e.unpinned_at IS NULL AND ($2::int IS NULL OR e.id=$2) AND ($3::bigint IS NULL OR e.conversation_id=$3) AND ${MINE}
+      AND EXISTS(SELECT FROM follows WHERE user_id=$1 AND conversation_id=e.conversation_id)
+    RETURNING e.id,e.conversation_id::int AS chat`,[user,o.id??null,o.chat??null]);
+  if(rows.length)await db.query("DELETE FROM evm_watches WHERE call_id=ANY($1::int[])",[rows.map((r:any)=>r.id)]);
+  for(const c of new Set(rows.map(r=>r.chat)))changed(c,"calls");
+  return rows.length;
 }
 type Incoming=StoredMessage & { replyKey?:string; replyMid?:number; forwarded?:boolean };
 export async function ingest(db:Db,m:Incoming){
@@ -146,16 +181,19 @@ export async function feed(db:Db,user:number,chat:number|null){
   const {rows}=await db.query(`SELECT e.id,e.message_id::int AS mid,e.network,e.address,e.entry,e.priced_at,e.confirmed_at,e.posted_at,
     COALESCE(e.symbol,q.symbol) symbol,q.history,q.observed,q.liquidity,
     CASE WHEN q.observed>now()-interval '10 minutes' THEN q.price END price,
-    CASE WHEN i.user_id IS NOT NULL THEN 'You' ELSE COALESCE(contact_name($1,m.sender_pn,m.sender_lid),NULLIF(m.sender_name,''),'Member') END AS caller,
-    CASE WHEN i.user_id IS NOT NULL AND e.network IS NULL THEN e.reference END AS reference,
+    CASE WHEN o.mine THEN 'You' ELSE COALESCE(contact_name($1,COALESCE(m.sender_pn,e.caller_pn),COALESCE(m.sender_lid,e.caller_lid)),NULLIF(COALESCE(m.sender_name,e.caller_name),''),'Member') END AS caller,
+    o.mine,e.direction,e.note,e.plan,e.expires_at,e.risk,e.risk_reasons,e.conversation_id::int AS chat,c.title AS chat_title,
+    CASE WHEN o.mine AND e.network IS NULL THEN e.reference END AS reference,
     w.threshold,
-    dense_rank() OVER(ORDER BY COALESCE(m.sender_pn,m.sender_lid)) AS author
+    dense_rank() OVER(ORDER BY COALESCE(m.sender_pn,m.sender_lid,e.caller_pn,e.caller_lid,e.pinned_by::text)) AS author
     FROM evm_calls e JOIN follows f ON f.conversation_id=e.conversation_id AND f.user_id=$1
-    JOIN visible_messages($1) m ON m.id=e.message_id JOIN conversations c ON c.id=e.conversation_id
-    LEFT JOIN chat_identities i ON i.user_id=$1 AND i.platform=c.platform AND (i.pn_jid=m.sender_pn OR i.lid_jid=m.sender_lid)
+    LEFT JOIN visible_messages($1) m ON m.id=e.message_id JOIN conversations c ON c.id=e.conversation_id
+    CROSS JOIN LATERAL (SELECT ${MINE} AS mine) o
     LEFT JOIN evm_quotes q ON q.network=e.network AND q.address=e.address
     LEFT JOIN evm_watches w ON w.user_id=$1 AND w.call_id=e.id
-    WHERE m.sent_at>=f.created_at AND (e.conversation_id=$2 OR ($2 IS NULL AND i.user_id IS NOT NULL))
+    -- A call read from a message needs that message to still be visible to you; a pinned call has none.
+    WHERE (m.sent_at>=f.created_at OR (e.message_id IS NULL AND e.pinned_by IS NOT NULL)) AND (e.conversation_id=$2 OR ($2 IS NULL AND o.mine))
+    AND e.unpinned_at IS NULL AND (e.expires_at IS NULL OR e.expires_at>now())
     AND (e.network IS NULL OR e.network=ANY(COALESCE((SELECT networks FROM chain_preferences WHERE user_id=$1),ARRAY['base','bsc','ethereum','hyperevm'])))
     ORDER BY e.posted_at DESC,e.id DESC LIMIT 100`,[user,chat]);
   return rows;
@@ -167,7 +205,7 @@ export async function refreshEvm(db:Db,notify:(u:number,token:string,body:string
   busy=true;
   try{
     const {rows}=await db.query(`SELECT DISTINCT e.network,e.address FROM evm_calls e
-      WHERE network IS NOT NULL AND ((e.confirmed_at>now()-interval '30 days' AND (entry IS NOT NULL OR confirmed_at>now()-interval '30 minutes')) OR EXISTS(SELECT FROM evm_watches WHERE call_id=e.id))
+      WHERE network IS NOT NULL AND e.unpinned_at IS NULL AND ((e.confirmed_at>now()-interval '30 days' AND (entry IS NOT NULL OR confirmed_at>now()-interval '30 minutes')) OR EXISTS(SELECT FROM evm_watches WHERE call_id=e.id))
       AND EXISTS(SELECT FROM follows WHERE conversation_id=e.conversation_id)
       ORDER BY 1,2`);
     const offset=rows.length?Math.floor(Date.now()/60000)*30%rows.length:0;

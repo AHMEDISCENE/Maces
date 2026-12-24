@@ -126,9 +126,9 @@ perpCalls?.on("call", (c: PerpNews) => void social.onCall({ conversationId: c.ch
 const copyCall = (ref: string) => (copy?.onCall(ref) ?? Promise.resolve(undefined)).catch((err) => { logger.warn({ err: String(err) }, "copying a call failed"); return undefined; });
 calls.on("call", (c: CallRow) => void copyCall("s" + c.id).then((told) => social.onCall({ conversationId: c.conversationId, network: "solana", address: c.tokenAddress, symbol: c.symbol, direction: c.direction, callerName: c.callerName,
   planned: !!c.plan, userId: c.callerUserId, pn: c.callerPn ?? null, lid: c.callerLid ?? null }, told)).catch(callFailed));
-evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; address: string; symbol: string | null; caller_name: string | null; caller_pn: string | null; caller_lid: string | null }) => void (async () => {
+evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; address: string; symbol: string | null; caller_name: string | null; caller_pn: string | null; caller_lid: string | null; pinned_by: string | null; direction: string | null; plan: unknown }) => void (async () => {
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
-  await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: null, callerName: c.caller_name, planned: false, userId: null, pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
+  await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: c.direction, callerName: c.caller_name, planned: !!c.plan, userId: c.pinned_by == null ? null : Number(c.pinned_by), pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
 const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, nfts, card, polyTrading });
 copy = app.copies;

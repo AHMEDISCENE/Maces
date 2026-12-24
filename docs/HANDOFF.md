@@ -63,7 +63,7 @@ Use a dedicated throwaway database, separate from development and production.
 - Everything behaves like a coin (23 Dec, migration 054):
   - Sign-in message for Ethereum wallets (`src/evm/siwe.ts`): the sentence may only hold plain URL characters. Phantom refuses anything else, so `plain()` cleans it and a test checks the whole message against the standard.
   - `rowActs` and `actBar` in `app.js` give coins, perps and predictions the same actions in the same order: buy or trade, pin a call, alert, share or copy. Use them for anything new that is listed (NFTs too).
-  - Coins outside Solana: `chainPinForm` posts the message that is the call (shown in full first). Price alerts work there too: `coin_alerts.token_address` holds "base:0x…" (`splitKey`), priced by `AlertService.chainPrices`.
+  - Coins outside Solana are pinned with the same `callPinForm` and the same route as Solana coins (see "One pin form for every chain"). Price alerts work there too: `coin_alerts.token_address` holds "base:0x…" (`splitKey`), priced by `AlertService.chainPrices`.
   - Predictions: `GET/PUT /api/predictions/events/:id/watch` sets alerts without predicting. Pin call opens the Predict sheet, still the only way a prediction is made.
   - Perps: Trade opens the same coin on Phoenix (`phxPerp`: same ticker, price within 3%), or the Hyperliquid ticket for people who may trade there (`htOn`).
 
@@ -338,4 +338,11 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - Adding or removing a wallet still needs a signature from an already linked wallet within five minutes. On a phone that step now offers Phantom and Solflare (they open and come back), not only WalletConnect, and then goes straight on to Add a wallet.
 - `/api/auth/mobile/*` works while signed in. The attempt remembers the browser session that started it: finishing in any other browser changes nothing (`mw_err`). It returns `?mw_ok=confirmed|added`, handled by `walletReturn()`.
 - The one-time `/add/<token>` link adds a Solana wallet as well as an Ethereum one, once, and never signs that browser in.
-- Sui wallets are in Settings, Your wallets and in Add a wallet. Settings also has its own "Add a Sui wallet" button, which skips the signature step. They are address only, for NFTs. `GET /api/nfts/sui` lists them.
+- Sui wallets are in Settings, Your wallets and in Add a wallet. Never give Sui its own button in Settings (owner). It is a row in Add a wallet, and on the confirm step before it, because it needs no signature. They are address only, for NFTs. `GET /api/nfts/sui` lists them.
+
+## One pin form for every chain (24 Dec 2026)
+- `POST /api/conversations/:id/calls` takes `network` for Ethereum, Base, BNB Chain and HyperEVM. `pinOn` in `src/calls/evm.ts` saves side, note, end, plan, price and risk in `evm_calls` (migration 060) and sends nothing to the chat. Ten pins an hour, all chains together.
+- A pinned call has `pinned_by` and no `message_id`. A call read from a chat message still needs that message to be visible to the viewer.
+- `DELETE /api/chains/calls/:id` ends your own call and keeps the price at that moment. "Unpin all" covers every chain.
+- `netCall()` in `app.js` gives these calls the Solana shape, for the pinned cards, quotes and chart marks.
+- A plan on these chains is shown, never run: Maces places orders by itself on Solana only, and the form and the call both say so.

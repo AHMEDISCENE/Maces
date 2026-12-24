@@ -264,6 +264,7 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - **Do** label all demo and design data as sample data.
 
 ### Don't:
+- **Don't** use a cross, circled or plain, anywhere in the interface (owner's rule). Closing is `tuck()`: the sheet's grab handle bent the way the panel folds, down for sheets and cards, sideways for a panel on the edge, up for the search bar. Clearing a text field is `wipe`, taking a step or a chip away is `minus`, deleting something saved is `trash`, closing a trade is `exit`. `src/web/no-cross.test.ts` checks it.
 - **Don't** show missing data as OK or green.
 - **Don't** add shadows to flat, in-page cards.
 - **Don't** put a coloured bar down one side of a box.

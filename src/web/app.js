@@ -1067,6 +1067,7 @@ async function loadNetworkCalls(id){
       networkCards(row,Number(row.dataset.mid));
     }
     if(stick)log.scrollTop=log.scrollHeight;
+    renderPinBar();
   }else mc.mine=data.calls;
   if(S.gen)renderMarketRow();
 }
@@ -1165,7 +1166,16 @@ function networkCards(row,mid){
     row.append(card);
   }
 }
-function evmReturn(c){return c.price&&c.entry?(c.price/c.entry-1)*100:null}
+const evmReturn=c=>c.price&&c.entry?(bearish(c.direction)?-1:1)*(c.price/c.entry-1)*100:null;
+const reloadNetCalls=()=>{if(S.convoId)loadNetworkCalls(S.convoId);loadNetworkCalls(null)};
+const netCall=n=>({net:n.network,id:n.id,token:{network:n.network,address:n.address,symbol:n.symbol},caller:{name:n.caller,isYou:!!n.mine},calledAt:n.posted_at,priceAtCallUsd:n.entry,priceNowUsd:n.price,
+  changeSinceCallPct:n.price&&n.entry?(n.price/n.entry-1)*100:null,direction:n.direction,note:n.note,plan:n.plan,expiresAt:n.expires_at,riskAtCall:{level:n.risk||"not_checked",reasons:n.risk_reasons||[]},raw:n});
+/** This chat's calls outside Solana, in the shape the pinned cards and quotes use. */
+const netPins=()=>mc.on&&mc.chat===S.convoId?mc.group.filter(c=>c.network&&enabledChain(c.network)).map(netCall):[];
+const callRiskKey=c=>c.net?coinKey(c.token):c.token.address;
+const openCallCoin=(c,focus)=>openMarket(null,c.token.address,focus,c.net?{network:c.net}:undefined);
+const callPath=c=>c.net?`/api/chains/calls/${c.id}`:`/api/conversations/${S.convoId}/calls/${c.id}`;
+const reloadCallsOf=c=>c.net?reloadNetCalls():loadCalls();
 const evmCoin=c=>({network:c.network,address:c.address,symbol:c.symbol});
 // A call on another chain, opened the same way as any pinned call: figures, price line, risk, actions.
 function networkDetail(c,chat){
@@ -1176,15 +1186,20 @@ function networkDetail(c,chat){
     catch(e){toast(errText(e))}finally{watch.disabled=false}
   }},icon("bell",14),c.threshold?"Remove ±"+c.threshold+"% alert":"Alert at ±"+move+"%"):"";
   const r=evmReturn(c);
-  const body=bigCard("xc-call",c.symbol||short(c.address),c.caller+" · "+ago(c.posted_at)+" · "+networks[c.network],b=>{
+  const pc=netCall(c);
+  const body=bigCard("xc-call",callTitle(pc),c.caller+" · "+ago(c.posted_at)+" · "+networks[c.network]+endsIn(pc),b=>{
     const spark=el("span",{class:"mpin-spark xc-spark","aria-hidden":"true"});drawSpark(spark,c.history);
     const fig=(k,v)=>el("div",{},el("small",{text:k}),v);
     b.append(el("div",{class:"xc-figs"},fig("Entry",el("b",{text:c.entry?price(c.entry):"—"})),fig("Now",el("b",{text:c.price?price(c.price):"—"})),
         fig("Result",el("b",{class:"mpin-pct"+(!r?"":r>0?" win":" loss")},r==null?"—":pctEl(r)))),
       spark,
+      c.note?el("p",{class:"xc-note",text:"“"+c.note+"”"}):"",
+      c.plan?planByHand(pc):"",
       el("div",{class:"xc-risk-h"},el("h3",{text:"Risk checks"}),el("span",{class:"rk-wrap"},el("span",{class:"xc-lvl"}),riskKey())),
       el("div",{class:"xc-checks"},el("p",{class:"muted small",text:"Checking…"})),
-      el("div",{class:"xc-acts"},el("button",{type:"button",class:"btn primary small",onclick:()=>{closeBig();openMarket(null,c.address,null,{network:c.network})}},"Open in Market",icon("out",13)),watch));
+      el("div",{class:"xc-acts"},el("button",{type:"button",class:"btn primary small",onclick:()=>{closeBig();openCallCoin(pc)}},"Open in Market",icon("out",13)),
+        canSwapOn(evmCoin(c))&&!S.me?.judge?el("button",{type:"button",class:"btn small",onclick:()=>{closeBig();openCallCoin(pc,"swap")}},icon("swap",14),"Swap"):"",
+        chat?el("button",{type:"button",class:"btn small",onclick:()=>{closeBig();quoteCall(pc)}},icon("quote",14),"Quote"):"",watch));
   });
   headCoin(body,tokenIcon(c,32));
   api("GET",tokenUrl(evmCoin(c))).then(({token:tk})=>{
@@ -1193,20 +1208,26 @@ function networkDetail(c,chat){
     const list=body.querySelector(".xc-checks");list.textContent="";netRiskRows(list,tk);
   }).catch(()=>{if(body.isConnected)body.querySelector(".xc-checks").replaceChildren(el("p",{class:"muted small",text:"Risk checks are unavailable right now. That is not a pass."}))});
 }
-// Same row as a pinned call. No swap button: Maces can't trade on this chain yet.
+// Same row as a pinned call on Solana.
 function netRow(c,chat){
-  const coin=evmCoin(c),key=coinKey(coin),title=c.symbol||short(c.address),r=evmReturn(c);
-  if(!S.riskNow[key])loadRiskNow(coin);
+  const pc=netCall(c),title=callTitle(pc),r=evmReturn(c),key=callRiskKey(pc),all=!chat;
+  if(!S.riskNow[key])loadRiskNow(pc.token);
   const spark=el("span",{class:"mpin-spark","aria-hidden":"true"});drawSpark(spark,c.history,"n"+c.id);
-  const risk=badge(S.riskNow[key]?.level||"not_checked");risk.classList.add("pc-risk");
   const row=el("div",{class:"mpin x-able",role:"listitem"},
     el("button",{type:"button",class:"mpin-main","aria-label":title+" on "+networks[c.network]+": see the call and its risk checks",onclick:()=>networkDetail(c,chat)},
-      tokenIcon(c,34),el("b",{},title),el("span",{class:"mpin-sub",text:c.caller+" · "+ago(c.posted_at)}),
-      el("span",{class:"mpin-meta"},el("span",{text:c.entry?"Entry "+price(c.entry):"Waiting for a price"}))),
+      tokenIcon(c,34),el("b",{},title),el("span",{class:"mpin-sub",text:(all?c.chat_title||"A chat":c.caller)+" · "+ago(c.posted_at)}),
+      el("span",{class:"mpin-meta"},el("span",{text:c.entry?"Entry "+price(c.entry):"Waiting for a price"}),
+        c.expires_at?el("span",{class:"mpin-exp"},icon("clock",12),el("span",{text:endsIn(pc).replace(" · ends","Ends")})):""),
+      c.plan?el("span",{class:"pl-tag",title:"This call has a trade plan. Tap to see it."},icon("target",12),"Plan"):"",
+      c.note?el("span",{class:"mpin-note",text:"“"+c.note+"”"}):""),
     spark,
     el("span",{class:"mpin-fig"},roll(el("span",{class:"mpin-now"}),"nn|"+c.id,c.price?price(c.price):"—"),el("span",{class:"mpin-pct"+(!r?"":r>0?" win":" loss")},r==null?"":pctRoll("np|"+c.id,r))),
-    risk,
-    el("span",{class:"mpin-end"},el("button",{type:"button",class:"mpin-q","aria-label":"Open "+title+" in Market",title:"Open in Market",onclick:()=>openMarket(null,c.address,null,{network:c.network})},icon("chart",15),el("span",{text:"Market"}))));
+    pinRisk(pc),
+    el("span",{class:"mpin-end"},
+      canSwapOn(evmCoin(c))&&!S.me?.judge?el("button",{type:"button",class:"mpin-q mpin-sw","aria-label":"Swap "+(c.symbol||"this token"),onclick:()=>openCallCoin(pc,"swap")},icon("swap",15),el("span",{text:"Swap"}))
+        :el("button",{type:"button",class:"mpin-q","aria-label":"Open "+title+" in Market",onclick:()=>openCallCoin(pc)},icon("chart",15),el("span",{text:"Market"})),
+      all?el("button",{type:"button",class:"mpin-q","aria-label":"Open "+(c.chat_title||"the chat"),onclick:()=>pickChat(c.chat)},icon("out",15),el("span",{text:"Chat"}))
+        :el("button",{type:"button",class:"mpin-q","aria-label":"Quote "+title+" in chat",onclick:()=>quoteCall(pc)},icon("quote",15),el("span",{text:"Quote"})),all?"":unpinBtn(pc,"mpin-x")));
   row.addEventListener("click",ev=>{if(!ev.target.closest("button, a"))networkDetail(c,chat)});
   return row;
 }
@@ -1325,7 +1346,7 @@ function startLive() {
     if (e.c === S.convoId) {
       if (e.k === "messages") soon("m", loadMessages);
       // A contract posted in the chat was just checked: its message gets Pin call, Buy and Trade.
-      if (e.k === "calls") { soon("c", () => { boardAt = 0; loadCalls(); }); soon("m", loadMessages); }
+      if (e.k === "calls") { soon("c", () => { boardAt = 0; loadCalls(); reloadNetCalls(); }); soon("m", loadMessages); }
     }
     if (e.k === "messages") soon("l", refreshList, 1000);
   };
@@ -1592,7 +1613,7 @@ function chooseChatRing(c){
   const panel=el("dialog",{class:"profile-pop","aria-label":"Ring preference"});
   panel.onclose=()=>panel.remove();
   const box=el("div",{class:"ring-body"},el("div",{class:"ring-top"},el("b",{text:"Ring preference"}),
-    el("button",{type:"button","aria-label":"Close",onclick:()=>panel.close()},icon("x",18))),
+    tuck(()=>panel.close())),
     el("p",{class:"muted",text:c.title||"Chat"}));
   for(const [mode,label] of [[null,"Follow default"],["calls","Show calls"],["portfolio","Show portfolio"]]){
     const chosen=(c.ringOverride??null)===mode;
@@ -1637,7 +1658,7 @@ function showRing(person,ring){
   panel.onclick=e=>{if(e.target===panel)close();};
   const value=n=>{const b=el("strong",{text:ringText(n)});b.style.color=ringColor(n);return b;};
   const view=el("div",{class:"ring-body"},el("div",{class:"ring-top"},el("b",{text:name}),value(ring.pct),
-    el("button",{type:"button","aria-label":"Close",onclick:close},icon("x",18))));
+    tuck(close)));
   const orbit=el("div",{class:"ring-orbit"}),tabs=el("div",{class:"cf-tabs set-app-tabs wg-frame"});
   const groups=[];
   if(ring.calls!=null)groups.push(["Calls",ring.calls,ring.callParts]);
@@ -2006,7 +2027,6 @@ $("btn-msearch").addEventListener("click", openMsgFind);
 $("msg-find-q").addEventListener("input", () => { clearTimeout(mfT); mfT = setTimeout(runMsgFind, 250); });
 $("msg-find-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeMsgFind(); } else if (e.key === "Enter") { e.preventDefault(); $("msg-find-res").querySelector(".mf-hit")?.click(); } });
 $("msg-find-x").addEventListener("click", closeMsgFind);
-queueMicrotask(() => $("msg-find-x").append(icon("x", 18)));
 $("btn-swap").addEventListener("click", () => { const w = $("workspace"); w.classList.toggle("swapped"); localStorage.setItem("maces.swap", w.classList.contains("swapped") ? "1" : "0"); swapLabel(); closeMenu(); requestAnimationFrame(() => dispatchEvent(new Event("resize"))); });
 setTimeout(swapLabel, 0);
 
@@ -2329,7 +2349,7 @@ function awayCard() {
   const r = a.r;
   const card = el("section", { class: "so-away", "aria-label": "While you were away" },
     el("div", { class: "so-head" }, el("h4", { text: "While you were away" }), el("small", { text: "Only you see this" }),
-      el("button", { type: "button", class: "so-x", "aria-label": "Close", onclick: () => { a.closed = true; card.remove(); } }, icon("x", 16))),
+      tuck(() => { a.closed = true; card.remove(); }, { cls: "so-x" })),
     el("p", { class: "so-sum", text: [nOf(r.messages, "message"), r.calls.length ? nOf(r.calls.length, "new call") : "", r.plans ? nOf(r.plans, "plan") : ""].filter(Boolean).join(" · ") }),
     ...r.coins.map((c) => socialRow(c, c.risk ? "New risk: " + c.risk.reason : c.callers > 1 ? `${c.callers} callers · first by ${c.first || "a member"}` : `Called by ${c.first || "a member"}`, undefined, c.risk ? badge(c.risk.level, "") : "")));
   const acts = [r.first ? el("button", { type: "button", class: "btn primary", text: "Go to first call", onclick: () => jumpToMsg(r.first) }) : "",
@@ -3337,7 +3357,7 @@ function mediaBody(m) {
 function viewPhoto(url, caption) {
   const m = $("modal"); m.textContent = ""; showDialog(m);
   m.append(el("div", { class: "photo-view", onclick: (e) => { if (e.target === e.currentTarget) closeModal(); } },
-    el("button", { type: "button", class: "mk-close pv-x", "aria-label": "Close", onclick: closeModal }, icon("x", 18)),
+    tuck(closeModal, { cls: "pv-x" }),
     el("img", { src: url, alt: caption || "Photo" }), caption ? el("p", { text: caption }) : ""));
 }
 // Web links in a message open in a new tab. Only http and https: nothing else becomes a link.
@@ -3420,7 +3440,7 @@ function stickerBtn(k, saved, onHold) {
     el("img", { src: k.url, alt: "", loading: "lazy", decoding: "async" }));
   // With a mouse: a small star (save) or cross (remove) in the corner, shown on hover.
   const corner = el("button", { type: "button", class: "stk-sv" + (saved ? " rm" : ""), "aria-label": saved ? "Remove from saved stickers" : "Save this sticker", title: saved ? "Remove from saved" : "Save sticker",
-    onclick: (ev) => { ev.stopPropagation(); onHold(); } }, icon(saved ? "x" : "star", 14));
+    onclick: (ev) => { ev.stopPropagation(); onHold(); } }, icon(saved ? "minus" : "star", 14));
   return el("div", { class: "stk-cell" }, btn, corner);
 }
 async function drawStickers(pop, host) {
@@ -4053,7 +4073,7 @@ function unpinBtn(c, cls = "link small") {
       return;
     }
     b.disabled = true;
-    try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${c.id}`); toast(`${callTitle(c)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
+    try { await api("DELETE", callPath(c)); toast(`${callTitle(c)} unpinned. Only removed from Maces, nothing sent to the chat.`); reloadCallsOf(c); }
     catch (e) { toast(errText(e)); b.disabled = false; }
   } }, icon("pin-off", 14), el("span", { text: "Unpin" }));
   return b;
@@ -4070,7 +4090,7 @@ function unpinAllBtn(convoId, label) {
     try {
       const r = await api("POST", "/api/calls/unpin-mine", { conversationId: convoId });
       toast(r.unpinned ? `Unpinned ${r.unpinned} call${r.unpinned === 1 ? "" : "s"}. Nothing was sent to WhatsApp.` : "You have no pinned calls" + (convoId ? " here." : "."));
-      b.dataset.armed = ""; b.textContent = label; b.disabled = false; if (S.convoId) loadCalls();
+      b.dataset.armed = ""; b.textContent = label; b.disabled = false; if (S.convoId) loadCalls(); reloadNetCalls();
     } catch (e) { toast(errText(e)); b.disabled = false; }
   } });
   return b;
@@ -4097,12 +4117,12 @@ function quoteCall(c) { setQuote(quoteLine(c)); }
 function setQuote(line) {
   S.quote = line;
   const chip = $("quote-chip"); chip.hidden = false;
-  chip.replaceChildren(el("span", { class: "qc in-chip" }, ...quoteCard({ ...parseQuote(line), address: null })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: clearQuote }, icon("x", 16)));
+  chip.replaceChildren(el("span", { class: "qc in-chip" }, ...quoteCard({ ...parseQuote(line), address: null })), el("button", { type: "button", class: "x", "aria-label": "Remove quote", title: "Remove quote", onclick: clearQuote }, icon("minus", 16)));
   if (phone.matches) setMView("chat");
   $("msg-input").focus();
 }
 function clearQuote() { S.quote = null; S.quoteMsg = null; $("quote-chip").hidden = true; }
-function callFromQuote(q) { return S.calls.find((c) => q.startsWith(`📌 ${callTitle(c)} `)); }
+function callFromQuote(q) { return [...S.calls, ...netPins()].find((c) => q.startsWith(`📌 ${callTitle(c)} `)); }
 
 // ---- Phone: pinned calls hang above the chat; swipe up for the next one ----
 let pinIdx = 0;
@@ -4136,7 +4156,7 @@ const ICONS = {
   coin: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 16.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9z"],
   odds: ["M4 20V11", "M10 20V4", "M16 20v-7", "M21 20H3"],
   nft: ["M4 5.500h16v13H4z", "M4 15.500l4.500-4.500 4 4 2.500-2.500 5 5", "M15.500 9.500h.01"],
-  up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
+  up: ["m18 15-6-6-6 6"], minus: ["M5 12h14"], wipe: ["M9.500 5H19a1.500 1.500 0 0 1 1.500 1.500v11A1.500 1.500 0 0 1 19 19H9.500L3 12z", "M12 12h5"], exit: ["M10 4H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4", "M10 12h10", "m16 8 4 4-4 4"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], eyeoff: ["M3 3l18 18", "M10 5.200A9.500 9.500 0 0 1 21.500 12a14 14 0 0 1-2.500 3.300", "M6.500 6.700A14 14 0 0 0 2.500 12 10 10 0 0 0 15 18.300"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
   key: ["M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], wallet: ["M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3", "M3 5v14a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3", "M21 11h-4a2 2 0 0 0 0 4h4z"], back: ["m15 18-6-6 6-6"], calendar: ["M8 2v4", "M16 2v4", "M3 10h18", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"], filter: ["M3 5h18", "M6 12h12", "M10 19h4"], smile: ["M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z", "M8 14s1.5 2 4 2 4-2 4-2", "M9 9h.01", "M15 9h.01"], reply: ["M9 17 4 12l5-5", "M20 18v-2a4 4 0 0 0-4-4H4"], trash: ["M3 6h18", "M8 6V4h8v2", "M19 6l-1 14H6L5 6", "M10 11v6", "M14 11v6"], fwd: ["m15 17 5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
@@ -4157,6 +4177,13 @@ function swapIcon(size) {
   }
   return s;
 }
+/**
+ * The way out of anything that opens: the sheet's own grab handle, bent into the direction it folds
+ * away (down, or to the side for a panel on the edge). Never a cross, anywhere in Maces.
+ */
+function tuck(onclick, { label = "Close", cls = "", dir = "down" } = {}) {
+  return el("button", { type: "button", class: ("tuck " + cls).trim(), "data-dir": dir, "aria-label": label, title: label, onclick }, el("i", { "aria-hidden": "true" }));
+}
 function icon(name, size = 18) {
   if (name === "swap") return swapIcon(size);
   const s = svgEl("svg", { viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" });
@@ -4171,12 +4198,12 @@ function icon(name, size = 18) {
 // folded into a small "pinned" pill.
 const PIN_EASE = "cubic-bezier(.22,.9,.3,1)";
 /** What the phone's card stack holds: the newest pins of every kind. */
-const pinSet = () => [...(enabledChain("solana") ? S.calls.slice(0, 5) : []), ...pinnedPreds(false).slice(0, 5).map((p) => ({ pred: p, calledAt: p.at, caller: {} })), ...pinnedNfts(false).slice(0, 5).map((c) => ({ nft: c, calledAt: c.at, caller: {} }))].sort((a, b) => Date.parse(b.calledAt) - Date.parse(a.calledAt)).slice(0, 5);
-const pinKey = (c) => (c.pred ? "p" + c.pred.id : c.nft ? "n" + c.nft.id : "c" + c.id);
+const pinSet = () => [...(enabledChain("solana") ? S.calls.slice(0, 5) : []), ...netPins().slice(0, 5), ...pinnedPreds(false).slice(0, 5).map((p) => ({ pred: p, calledAt: p.at, caller: {} })), ...pinnedNfts(false).slice(0, 5).map((c) => ({ nft: c, calledAt: c.at, caller: {} }))].sort((a, b) => Date.parse(b.calledAt) - Date.parse(a.calledAt)).slice(0, 5);
+const pinKey = (c) => (c.pred ? "p" + c.pred.id : c.nft ? "n" + c.nft.id : (c.net ? "e" : "c") + c.id);
 function pinOrder() { const calls = pinSet(); const n = calls.length; return calls.map((_, i) => calls[(pinIdx + i) % n]); }
 // Current risk when we have a fresh check, else the risk frozen at the call, said as such.
 function pinRisk(c) {
-  const now = S.riskNow?.[c.token.address];
+  const now = S.riskNow?.[callRiskKey(c)];
   const level = now ? now.level : c.riskAtCall.level;
   const why = now ? `${LEVEL[level] || level} now` : `${LEVEL[level] || level} at call · ${riskWhy(level, c.riskAtCall.reasons)}`;
   // Risk frozen at the call reads differently from a fresh check: hollow bars and "at call" on screen,
@@ -4213,7 +4240,7 @@ function pinCard(c, slot, total) {
   var card = el("div", { class: "pc", "data-slot": String(slot), "data-call": String(c.id ?? "") },
     el("div", { class: "pc-row" },
       // Tapping the call opens that token in Market: price, chart, risk.
-      el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
+      el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openCallCoin(c); } },
         tokenIcon(c.token, 34), el("span", { class: "pc-t" }, el("b", {}, callTitle(c)), pinRisk(c)),
         el("span", { class: "pb-sub" }, r != null ? el("span", { class: "pc-res" + (Number(r) > 0 ? " win" : Number(r) < 0 ? " loss" : "") }, since(r)) : "",
           el("span", { text: `${r != null ? " · " : ""}${ago(c.calledAt)} · ${c.caller.isYou ? "You" : c.caller.name || "A member"}` })),
@@ -4222,7 +4249,7 @@ function pinCard(c, slot, total) {
           c.expiresAt ? el("span", { class: "pb-exp" }, icon("clock", 11), endsIn(c).replace(" · ends", "Ends")) : "") : "",
         c.note ? el("span", { class: "pb-note", text: "“" + c.note + "”" }) : ""),
       dots(),
-      el("button", { type: "button", class: "pb-quote pb-swap", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address, "swap"); } }, icon("swap", 17)),
+      el("button", { type: "button", class: "pb-quote pb-swap", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openCallCoin(c, "swap"); } }, icon("swap", 17)),
       el("button", { type: "button", class: "pb-quote", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quoteCall(c); } }, icon("quote", 17))));
   return card;
 }
@@ -4256,7 +4283,7 @@ function renderPinBar() {
   const top = order[0];
   if (top.caller.isYou && top.id) stack.append(el("button", { type: "button", class: "pc-under", "aria-label": `Unpin ${callTitle(top)}`, onclick: async (ev) => {
     const b = ev.currentTarget; b.disabled = true;
-    try { await api("DELETE", `/api/conversations/${S.convoId}/calls/${top.id}`); toast(`${callTitle(top)} unpinned. Only removed from Maces, nothing sent to WhatsApp.`); loadCalls(); }
+    try { await api("DELETE", callPath(top)); toast(`${callTitle(top)} unpinned. Only removed from Maces, nothing sent to the chat.`); reloadCallsOf(top); }
     catch (e) { toast(errText(e)); b.disabled = false; }
   } }, icon("pin-off", 18), el("span", { text: "Unpin" })));
   bar.replaceChildren(stack);
@@ -4397,7 +4424,7 @@ function bigCard(cls, title, sub, fill, action) {
   const body = el("div", { class: "xc-body" });
   const card = el("div", { class: "card xcard " + cls, role: "dialog", "aria-modal": "false", "aria-label": title },
     el("div", { class: "xc-top" }, el("div", {}, el("h2", { text: title }), sub ? el("p", { class: "muted small", text: sub }) : null),
-      el("span", { class: "card-acts" }, action || null, el("button", { type: "button", class: "x-close", "aria-label": "Close", onclick: closeBig }, icon("x", 18)))), body);
+      el("span", { class: "card-acts" }, action || null, tuck(closeBig))), body);
   fill(body);
   const panel = $("data-panel"); const r = panel?.getBoundingClientRect();
   if (innerWidth > 640 && r && r.width > 0) {
@@ -4977,8 +5004,8 @@ function hlInput(t, value, placeholder, fn) {
 async function openPerpAlerts(m, alerts, chat) {
   let at = null; const body = cpCard(`${m.coin} alerts`, `${px5(m.price)} now`, "One message when the price gets there, then the alert is gone. Prices are checked once a minute."), err = el("p", { class: "err small", role: "alert" });
   if (!alerts) { try { alerts = (await api("GET", `/api/hl/markets/${m.coin}?frame=1h`)).alerts; } catch (e) { return hlFail(body, e, () => openPerpAlerts(m, null, chat)); } if (!body.isConnected) return; }
-  const list = el("div"), draw = () => list.replaceChildren(alerts.length ? cpBox(...alerts.map((a) => cpRow(`${a.direction === "above" ? "Above" : "Below"} ${px5(a.target)}`, null, el("button", { type: "button", class: "x-close", "aria-label": `Remove the alert at ${px5(a.target)}`, onclick: async () => {
-    try { await api("DELETE", `/api/hl/alerts/${a.id}`); alerts = alerts.filter((x) => x !== a); draw(); } catch (e) { toast(errText(e)); } } }, icon("x", 16))))) : "");
+  const list = el("div"), draw = () => list.replaceChildren(alerts.length ? cpBox(...alerts.map((a) => cpRow(`${a.direction === "above" ? "Above" : "Below"} ${px5(a.target)}`, null, el("button", { type: "button", class: "al-ic", "aria-label": `Remove the alert at ${px5(a.target)}`, onclick: async () => {
+    try { await api("DELETE", `/api/hl/alerts/${a.id}`); alerts = alerts.filter((x) => x !== a); draw(); } catch (e) { toast(errText(e)); } } }, icon("trash", 16))))) : "");
   const inp = hlInput("Alert price", null, px5(m.price).replace("$", ""), (v) => { at = v; });
   draw();
   body.append(cpBox(cpRow("Tell me when it reaches", null, inp)), err, cpFoot(cpBtn("Set alert", async (b) => {
@@ -5309,7 +5336,7 @@ async function openHlPos(coin) {
       at == null ? "" : el("div", { class: "hq-bar" + (nearLiq(t.mark, t.entry, t.liq) ? " near" : ""), role: "img", "aria-label": `Price ${px5(t.mark)}, between liquidation at ${px5(t.liq)} and take profit at ${px5(end)}` }, el("i", { style: `left:${at}%` }), el("span", { class: "a" }, el("small", { text: "Liquidation" }), el("b", { text: px5(t.liq) })), el("span", { class: "m", style: `left:${lab}%` }, el("small", { text: "Price now" }), roll(el("b"), "hm|" + coin, px5(t.mark), t.mark)), el("span", { class: "z" }, el("small", { text: "Take profit" }), el("b", { text: px5(end) }))),
       cpBox(cpRow("Position size", null, usd2(t.value)), cpRow("In at", null, px5(t.entry)), at == null ? cpRow("Price now", null, px5(t.mark)) : "", at == null ? cpRow("Liquidation", t.liq ? `${Math.abs((t.liq / t.mark - 1) * 100).toFixed(0)}% ${t.liq < t.mark ? "below" : "above"} the price now` : "None right now", t.liq ? px5(t.liq) : "—") : "", at == null && t.tp != null ? cpRow("Take profit", null, px5(t.tp)) : "", cpRow("Stop loss", null, t.sl == null ? "None" : px5(t.sl)), cpRow("Funding so far", null, ptGain(-t.funding))),
       t.cross ? cpNote("This trade shares its risk with the rest of your balance. It was opened that way outside Maces.") : "",
-      actBar(["x", "Close", () => openHlClose(coin), true], ["target", "Limits", () => openHlLimits(coin)], !t.cross && ["plus", "Add money", () => openHlMargin(coin)], ["share", "Share", () => sharePost(`${coin} ${long ? "long" : "short"}`, `${coin} ${long ? "long" : "short"} ${t.lev}× on Hyperliquid\n${signedPct(t.pct)} so far, in at ${px5(t.entry)}, now ${px5(t.mark)}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, () => openHlPos(coin))]),
+      actBar(["exit", "Close", () => openHlClose(coin), true], ["target", "Limits", () => openHlLimits(coin)], !t.cross && ["plus", "Add money", () => openHlMargin(coin)], ["share", "Share", () => sharePost(`${coin} ${long ? "long" : "short"}`, `${coin} ${long ? "long" : "short"} ${t.lev}× on Hyperliquid\n${signedPct(t.pct)} so far, in at ${px5(t.entry)}, now ${px5(t.mark)}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, () => openHlPos(coin))]),
       cpFoot(cpBtn("All your trades", () => openHlAccount())));
     const b = body.querySelector(".hq-bar"); if (b) slideTo("p|" + coin, at, [b.querySelector("i"), 0, 100], [b.querySelector(".m"), 16, 84]);
   };
@@ -6541,9 +6568,9 @@ function noteComposer(convoId, d, editing, { redraw = renderNotes, onSaved, canL
   const btn = el("button", { type: "button", class: "btn primary small nt-save", disabled: editing && !!d.saving, onclick: save }, editing ? "Save" : "Add note");
   const attached = el("div", { class: "nt-attached" },
     cur.token ? el("span", { class: "nt-att" }, icon("coin", 14), el("b", { text: cur.token.symbol || short(cur.token.address) }),
-      el("button", { type: "button", class: "x", "aria-label": "Unlink token", onclick: () => { cur.token = null; redraw(); } }, icon("x", 13))) : "",
+      el("button", { type: "button", class: "x", "aria-label": "Unlink token", onclick: () => { cur.token = null; redraw(); } }, icon("minus", 13))) : "",
     cur.quote ? el("span", { class: "nt-att q" }, el("span", { class: "qc" }, ...quoteCard(parseQuote(cur.quote))),
-      el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: () => { cur.quote = null; redraw(); } }, icon("x", 13))) : "");
+      el("button", { type: "button", class: "x", "aria-label": "Remove quote", onclick: () => { cur.quote = null; redraw(); } }, icon("minus", 13))) : "");
   const tool = (ic, label, fn) => el("button", { type: "button", class: "nt-tool", "aria-label": label, title: label, onclick: fn }, icon(ic, 16));
   return el("div", { class: "nt-comp" + (editing ? " editing" : "") }, ta, attached,
     el("div", { class: "nt-bar" },
@@ -6592,7 +6619,7 @@ function noteItem(n, all, onGone, onEdit) {
 // Pickers open as a small dialog, so they work the same in the side column and on a phone.
 function pickerDialog(title, fill) {
   const md = $("modal"); md.textContent = "";
-  const card = el("div", { class: "card nt-pick" }, el("div", { class: "nt-pick-h" }, el("h2", { text: title }), el("button", { type: "button", class: "mk-close mk-away down", "aria-label": "Close", title: "Close", onclick: () => closeModal() }, icon("chev", 18))));
+  const card = el("div", { class: "card nt-pick" }, el("div", { class: "nt-pick-h" }, el("h2", { text: title }), tuck(() => closeModal())));
   md.append(card); fill(card, (v) => closeModal() || v); showDialog(md);
 }
 function pickNoteToken(done) {
@@ -6620,12 +6647,12 @@ function pickNoteToken(done) {
 function pickNoteQuote(done) {
   pickerDialog("Link a call or message", (card, close) => {
     const list = el("div", { class: "at-list" }); card.append(list);
-    if (S.calls.length) list.append(el("div", { class: "cpop-h", text: "Pinned calls" }), ...S.calls.slice(0, 6).map((c) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done(quoteLine(c)); } },
+    if (S.calls.length || netPins().length) list.append(el("div", { class: "cpop-h", text: "Pinned calls" }), ...[...S.calls, ...netPins()].slice(0, 6).map((c) => el("button", { type: "button", class: "at-call", onclick: () => { close(); done(quoteLine(c)); } },
       tokenIcon(c.token, 28), el("b", {}, callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))));
     const msgs = (S.messages || []).filter((m) => msgText(m)).slice(-8).reverse();
     if (msgs.length) list.append(el("div", { class: "cpop-h", text: "Recent messages" }), ...msgs.map((m) => el("button", { type: "button", class: "at-msg", onclick: () => { close(); done(`💬 ${m.isYou ? "You" : m.senderName || "Member"}: ${clip(msgText(m))}`); } },
       el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) })))));
-    if (!S.calls.length && !msgs.length) list.append(el("p", { class: "at-hint", text: "No pinned calls or messages in this chat yet." }));
+    if (!S.calls.length && !netPins().length && !msgs.length) list.append(el("p", { class: "at-hint", text: "No pinned calls or messages in this chat yet." }));
   });
 }
 // Every note from every chat, newest first, with search and tag filters.
@@ -6637,7 +6664,7 @@ async function openAllNotes() {
   const chips = el("div", { class: "nt-filter", role: "group", "aria-label": "Show notes tagged" });
   const list = el("div", { class: "nt-list" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: "All notes" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
+    el("div", { class: "mk-title" }, el("h2", { text: "All notes" }), tuck(closeDrawer, { dir: "side" })),
     el("p", { class: "note-priv", style: "margin:0 0 8px" }, icon("lock", 12), "Only you can see these"),
     el("label", { class: "mk-search" }, icon("search", 17), input)), chips, list);
   const beginEdit = (note) => {
@@ -6744,7 +6771,7 @@ function renderPriceAlerts(big) {
       renderPriceAlerts(); if (full) renderPriceAlerts(box);
       toast(`${x.symbol || "Coin"} removed`, { label: "Undo", onClick: () => loadPriceAlerts(),
         onTimeout: () => (x.kind === "pin" ? api("PUT", `/api/coin-alerts/pins/${x.callId}`, { removed: true }) : api("DELETE", `/api/coin-alerts/${x.id}`)).catch((e) => { toast(errText(e)); loadPriceAlerts(); }) });
-    } }, icon("x", 16));
+    } }, icon("trash", 16));
     list.append(el("li", { class: "al-row" + (x.firedAt ? " fired" : "") + (x.muted ? " muted" : "") },
       el("button", { type: "button", class: "al-coin", title: "Open in Market", onclick: () => openCoin(x.tokenAddress) },
         tokenIcon({ symbol: x.symbol, ...coinOf(x.tokenAddress) }, 32), el("b", { text: x.symbol || short(coinOf(x.tokenAddress).address) }), el("span", { class: "muted small", text: who })),
@@ -6760,7 +6787,7 @@ function renderPriceAlerts(big) {
     el("div", { class: "al-coin" }, el("b", { text: l.symbol || short(l.tokenAddress) }), el("span", { class: "muted small", text: `Price level: ${l.direction === "below" ? "below" : "above"} ${price(l.targetUsd)}` })),
     el("div", { class: "al-move" }, el("span", { class: "muted small", text: l.priceNowUsd ? `Now ${price(l.priceNowUsd)}` : "No price yet" })),
     el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": `Remove the ${l.symbol || ""} price level`, title: "Remove", onclick: async () => {
-      try { await api("DELETE", `/api/price-alerts/${l.id}`); loadPriceAlerts(); } catch (e) { toast(errText(e)); } } }, icon("x", 16)))));
+      try { await api("DELETE", `/api/price-alerts/${l.id}`); loadPriceAlerts(); } catch (e) { toast(errText(e)); } } }, icon("trash", 16)))));
   box.append(list);
   if (full) {
     const h = ovAll() ? [] : S.coins?.history || [];
@@ -6789,7 +6816,7 @@ function renderHistory() {
       tokenIcon({ symbol: x.symbol, address: x.tokenAddress }, 32), el("b", { text: `${dirLabel(x.direction)} ${x.symbol || short(x.tokenAddress)}` }), el("span", { class: "muted small", text: `${x.mine ? "You" : x.caller || "A member"} · ${x.unpinned ? "unpinned" : "ended"} ${ago(x.endedAt)}` })),
     el("div", { class: "al-move" }, el("span", { class: "al-ch" }, x.resultPct != null ? pctEl(x.resultPct) : el("span", { class: "muted", text: "No price" }), el("span", { class: "muted small", text: " result" })),
       el("span", { class: "muted small", text: `Entry ${price(x.baseUsd)} · ${x.unpinned ? "unpinned at" : "now"} ${x.endPriceUsd ? price(x.endPriceUsd) : "no price"}` })),
-    el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": "Remove from History", title: "Remove from History", onclick: () => hide(x.callId) }, icon("x", 16)))));
+    el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": "Remove from History", title: "Remove from History", onclick: () => hide(x.callId) }, icon("trash", 16)))));
   box.append(list);
 }
 
@@ -7258,7 +7285,7 @@ async function openShareCard(h) {
   };
   const m2 = $("modal"); m2.textContent = "";
   const box = el("div", { class: "card share-card" }); m2.append(box);
-  box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "This image includes your WhatsApp nickname and your Maces or WhatsApp picture when available. It excludes dollar balances and wallet addresses.")), el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
+  box.append(el("div", { class: "share-top" }, el("h2", { class: "rk-wrap" }, "Share your P&L", infoDot("What the card shows", "This image includes your WhatsApp nickname and your Maces or WhatsApp picture when available. It excludes dollar balances and wallet addresses.")), tuck(closeModal)),
     el("img", { class: "share-img", src: url, alt: `P&L card: ${mult(h.multiple)} ${rangePhrase({ range: h.range, from: h.from && dayStr(h.from), to: h.to && dayStr(h.to) })}` }),
     el("div", { class: "share-acts" },
       el("button", { type: "button", class: "btn share-x", onclick: async () => {
@@ -7313,7 +7340,7 @@ function termSearch() {
   const go = () => { TERM.q = input.value.trim().length > 1 ? input.value.trim().slice(0, 80) : ""; TERM.at = 0; TERM.found = null; EXP.shown = 40; TERM.rows = []; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
   const set = () => { clear.hidden = !input.value; clearTimeout(t); t = setTimeout(() => { if (TERM.el) go(); }, 350); };
   const input = el("input", { type: "search", autocomplete: "off", maxlength: "80", oninput: set });
-  const clear = el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: true, onclick: () => { input.value = ""; set(); input.focus(); } }, icon("x", 16));
+  const clear = el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: true, onclick: () => { input.value = ""; set(); input.focus(); } }, icon("wipe", 16));
   return el("label", { class: "mk-search tm-search" }, icon("search", 17), input, clear);
 }
 async function loadFound() {
@@ -7335,7 +7362,7 @@ const coinFound = (x, onclick) => el("button", { type: "button", class: "res" + 
 function openTerminal() {
   if (TERM.open) return;
   TERM.open = true; TERM.prev = new Map(); TERM.view = EXP.view === "nfts" && nftsOn() ? "nfts" : EXP.view === "preds" && predsOn() ? "preds" : EXP.view === "perps" && perpsOn() ? "perps" : "explore"; TERM.at = 0; TERM.q = ""; TERM.found = null; EXP.shown = 40;
-  const close = el("button", { type: "button", class: "x-close", "aria-label": "Close the terminal", onclick: closeTerminal }, icon("x", 18));
+  const close = tuck(closeTerminal, { label: "Close the terminal" });
   const live = el("span", { class: "tm-live", role: "status" }, el("i", { class: "tm-dot" }), el("span", { text: "Live" }));
   const filterPanel = el("div", { id: "terminal-explore-filters" });
   const head = el("header", { class: "tm-head" },
@@ -7499,7 +7526,7 @@ function termSheet(x) {
       act("pin", "Pin call", () => openMarket(null, x.address, "pin", { network: x.network })), act("bell", "Alert", () => openMarket(null, x.address, "alert", { network: x.network })),
       act("copy", "Copy", () => navigator.clipboard?.writeText(x.address).then(() => toast("Contract copied"), () => toast("Couldn't copy"))),
       act("star", starred ? "Unwatch" : "Watch", () => { const on = toggleWatch(coinKey(x)); toast(on ? "Added to your watchlist" : "Removed from your watchlist"); if (EXP.tab === "watch") loadTerm(); else drawTerm(); }),
-      act(picked ? "x" : "plus", picked ? "Uncompare" : "Compare", () => {
+      act(picked ? "minus" : "plus", picked ? "Uncompare" : "Compare", () => {
         if (picked) TERM.picks.delete(coinKey(x)); else if (TERM.picks.size >= 3) return toast("Compare up to 3 coins"); else TERM.picks.set(coinKey(x), x);
         drawTerm(); })));
   const wrap = el("div", { class: "tm-sheet-wrap", onclick: (ev) => { if (ev.target === wrap) close(); } }, sheet);
@@ -7550,7 +7577,7 @@ async function openCompare() {
       }),
       stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (canSwapOn(x) ? buyCoin(x) : shareCoin(x)) }, icon(canSwapOn(x) ? "swap" : "share", 13), canSwapOn(x) ? "Buy" : "Share"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
-    el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, el("button", { type: "button", class: "x-close", "aria-label": "Close compare", onclick: () => panel.remove() }, icon("x", 16))),
+    el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, tuck(() => panel.remove() , { label: "Close compare" })),
     chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. " + credit + "." }));
   TERM.el.root.append(panel);
   async function load() {
@@ -7751,13 +7778,13 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : pinning ? "Pin a call" : "Market" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
+    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : pinning ? "Pin a call" : "Market" }), tuck(closeDrawer, { dir: "side" })),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => {
         input.value = "";
         input.dispatchEvent(new Event("input"));
         input.focus();
-      } }, icon("x", 16)))), results, detail);
+      } }, icon("wipe", 16)))), results, detail);
   const searchBox = input.parentElement;
   if (trading && tabs.length > 1) searchBox.before(cpSeg("Trade", tabs, tab, v => {
     if(tab===v)return;
@@ -8347,24 +8374,6 @@ function coinAlertForm(tk) {
     el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + (evmNet(tk) ? " Up to 10 coins." : " Coins pinned in your chats join your list on their own and don't count toward your 10.") }));
   return { form: alertForm, steps };
 }
-/** Pin a call on a coin outside Solana. The message with its contract is the call, so the whole message is shown before it goes. */
-function chainPinForm(tk, chat, after) {
-  const n = tk.network, sym = String(tk.symbol || "").replace(/[^\w$-]/g, "").slice(0, 16), chats = S.convos.filter((c) => c.kind !== "channel" && !c.archived);
-  let to = chats.some((c) => c.id === chat?.id) ? chat.id : chats[0]?.id;
-  const note = el("input", { class: "field", placeholder: "Note (optional)", maxlength: "140", "aria-label": "Note" }), who = el("b"), msg = el("p"), err = el("p", { class: "err small", role: "alert" });
-  const text = () => `Calling ${sym || "a coin"} on ${networks[n]}\n${networks[n]} ${tk.address}${note.value.trim() ? "\n" + note.value.trim() : ""}`, title = () => chats.find((c) => c.id === to)?.title || "your chat";
-  const draw = () => { who.textContent = `Everyone in ${title()} will see this`; msg.textContent = text(); };
-  const go = el("button", { type: "button", class: "btn primary", disabled: !to, onclick: async () => {
-    go.disabled = true; err.textContent = "";
-    try { await api("POST", `/api/conversations/${to}/messages`, { body: text() }); toast(`Call posted to ${title()}`); if (to === S.convoId) { loadMessages(); setTimeout(() => loadNetworkCalls(S.convoId), 2500); } note.value = ""; draw(); after(); }
-    catch (e) { err.textContent = errText(e); } go.disabled = false;
-  } }, "Post now");
-  note.addEventListener("input", draw); if (to) draw();
-  const pick = chats.length > 1 ? el("select", { class: "field", "aria-label": "Chat", onchange: (ev) => { to = Number(ev.target.value); draw(); } }, ...chats.map((c) => el("option", { value: String(c.id), text: c.title || "Chat", selected: c.id === to }))) : "";
-  const form = el("section", { class: "mk-form cp-pin", hidden: true }, el("h3", {}, `Pin a call on ${tk.symbol || "this token"}`, infoDot("Pin a call", `On ${networks[n]} the message itself is the call. It counts in Top callers from the first price after you post it, and it always counts as a call to buy.`)),
-    to ? el("div", { class: "cp-pin-in" }, pick, note, el("div", { class: "so-post" }, who, msg), err, go) : el("p", { class: "muted small", text: "Follow a chat first, then you can pin calls there." }));
-  return { form, note };
-}
 
 async function showToken(box, address, focus, { explore = false, network = null } = {}) {
   const evm = evmNet({ network }), key = coinKey({ network, address });
@@ -8436,9 +8445,14 @@ async function showToken(box, address, focus, { explore = false, network = null 
   // Other chains: the same bar as on Solana. Trade plans and leverage run on Solana only.
   if (evm) {
     const judge = S.me?.judge, sw = canSwapOn({ network: evm }) && !judge ? evmSwapForm(tk, evm) : null, alarm = judge ? null : coinAlertForm(tk);
-    const pin = judge ? null : chainPinForm(tk, chat, () => { if (sw && askTradeAfterPin()) { show(sw.form, true); sw.form.querySelector(".sw-next")?.remove(); sw.form.prepend(el("p", { class: "sw-next", text: `Call posted. Buy ${tk.symbol || "it"} now? Optional.` })); } else show(pin.form, false); });
+    const pin = judge ? null : callPinForm(tk, chat, (dir) => {
+      if (!sw || !(dir === "buy" || dir === "sell") || !askTradeAfterPin()) return closeDrawer();
+      if (dir === "sell") sw.setPay(tk);
+      show(sw.form, true); sw.form.querySelector(".sw-next")?.remove();
+      sw.form.prepend(el("p", { class: "sw-next", text: dir === "buy" ? `Call pinned. Buy ${tk.symbol || "it"} now? Optional.` : `Call pinned. Sell your ${tk.symbol || "tokens"} now? Optional.` }));
+    });
     const pairs = [sw && [sw.form, "swap", "Swap", sw.amount], pin && [pin.form, "pin", "Pin call", pin.note], alarm && [alarm.form, "bell", "Price alert", null]].filter(Boolean).map(([form, ic, t, first]) => {
-      form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(form) }, icon("x", 18)));
+      form.prepend(tuck(() => show(form) , { label: "Close this panel", cls: "mk-form-x" }));
       return { form, first, btn: el("button", { type: "button", class: "mk-btn" + (t === "Swap" ? " swap" : ""), "aria-expanded": "false", onclick: () => show(form) }, icon(ic, 16), t) };
     });
     const show = (f, open = f.hidden) => {
@@ -8481,7 +8495,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
   // The forms open inside the sticky action bar, so nothing can ever sit on top of them.
   const pairs = [[swap.form, swapBtn], [perp.form, tradeBtn], [pinForm, pinBtn], [alertForm, alertBtn]];
   // Every panel has its own close button too.
-  for (const [form] of pairs) form.prepend(el("button", { type: "button", class: "mk-form-x", "aria-label": "Close this panel", onclick: () => show(form) }, icon("x", 18)));
+  for (const [form] of pairs) form.prepend(tuck(() => show(form) , { label: "Close this panel", cls: "mk-form-x" }));
   const show = (f, open = f.hidden) => {
     if (f !== swap.form || !open) swap.setComparing(false);
     for (const [form, btn] of pairs) { form.hidden = form !== f || !open; btn.setAttribute("aria-expanded", String(!form.hidden)); btn.classList.toggle("on", !form.hidden); }
@@ -8508,7 +8522,8 @@ function verifiedMark(by = ["coingecko"]) {
 function callPinForm(tk, chat, after) {
   // Call types: Buy and Long win when the price rises, Short and Sell when it falls.
   // SOL itself is bought and sold with USDC; everything else with SOL (same as the swap box).
-  const payWith = tk.address === SOL_MINT ? "USDC" : "SOL";
+  const net = evmNet(tk), own = net && tk.address.toLowerCase() === EVM_INFO[net].wrapped;
+  const payWith = net ? (own ? "a stablecoin" : EVM_INFO[net].coin) : tk.address === SOL_MINT ? "USDC" : "SOL";
   let dir = "buy";
   const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
   for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
@@ -8524,10 +8539,13 @@ function callPinForm(tk, chat, after) {
   for (const k of ["buy", "lev"]) { eds[k] = planEditor(k === "lev" ? { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] } : null, (x) => { plans[k] = x; }, k === "lev"); }
   const kind = () => (dir === "buy" ? "buy" : dir === "long" || dir === "short" ? "lev" : null);
   const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { planOn = !planOn; drawPlanPick(); } }, icon("target", 13), el("span"));
-  const planWrap = el("div", { class: "pl-pin" }, planTog, eds.buy.el, eds.lev.el);
+  // Orders that fire by themselves only exist for Solana coins here, so a plan elsewhere says who carries it out.
+  const byHand = net ? el("p", { class: "small muted pl-hand", hidden: true, text: `Members see these steps with your call. On ${networks[net]} each person buys and sells by hand, Maces can’t place the orders there yet.` }) : "";
+  const planWrap = el("div", { class: "pl-pin" }, planTog, eds.buy.el, eds.lev.el, byHand);
   function drawPlanPick() {
     planWrap.hidden = !kind();
     eds.buy.el.hidden = !planOn || kind() !== "buy"; eds.lev.el.hidden = !planOn || kind() !== "lev";
+    if (byHand) byHand.hidden = !planOn;
     planTog.lastChild.textContent = planOn ? "Remove the plan" : "Add a trade plan";
   }
   drawPlanPick();
@@ -8549,7 +8567,7 @@ function callPinForm(tk, chat, after) {
     pinGo.disabled = true;
     const k = kind(), plan = planOn && k ? plans[k] : null;
     if (planOn && k && !plan) { toast("Fix the plan, or remove it"); pinGo.disabled = false; return; }
-    const body = { tokenAddress: tk.address, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null, plan };
+    const body = { tokenAddress: tk.address, network: net || undefined, direction: dir, note: note.value.trim() || undefined, expiresInHours: expiry.value ? Number(expiry.value) : null, plan };
     const chats = S.convos.filter((c) => picked.has(c.id));
     const failed = [];
     for (const c of chats) { try { await api("POST", `/api/conversations/${c.id}/calls`, body); } catch (e) { failed.push(`${c.title}: ${errText(e)}`); } }
@@ -8557,7 +8575,7 @@ function callPinForm(tk, chat, after) {
     if (failed.length) toast(ok ? `Pinned in ${ok}. Not in ${failed.join("; ")}` : failed.join("; "));
     else toast(`${dirLabel(dir)} call pinned in ${chats.length === 1 ? chats[0].title : chats.length + " chats"}`);
     if (!ok) { pinGo.disabled = false; return; }
-    loadCalls(); loadPriceAlerts();
+    if (net) reloadNetCalls(); else { loadCalls(); loadPriceAlerts(); }
     after(dir, plan);
   } }, ...label());
   const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
@@ -8599,7 +8617,7 @@ async function openTokenSheet(address, mode, opts = {}) {
   body.replaceChildren(
     el("header", { class: "tks-head" },
       tokenIcon(tk), el("div", { class: "tks-id" }, el("h2", { text: tk.symbol || "Token" }), el("span", { class: "tks-px" }, price(tk.priceUsd), ch != null ? pctEl(ch) : "")),
-      el("button", { type: "button", class: "mk-close", "aria-label": "Close", onclick: closeModal }, icon("x", 18))),
+      tuck(closeModal)),
     riskVerdict(tk, () => { closeModal(); openMarket(null, address); }), tabs, el("div", { class: "mk-actions" }, pin.form, swap.form, perp.form),
     el("button", { type: "button", class: "link small tks-more", onclick: () => { closeModal(); openMarket(null, address); } }, icon("chart", 14), "Chart and every risk check"));
   go(mode);
@@ -8694,9 +8712,7 @@ function walletList() {
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15))));
   });
   if (S.me?.nfts && !S.me.judge) { const sui = el("div"); box.append(sui); suiRows(sui); }
-  box.append(el("div", { class: "wl-adds" }, el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"),
-    // Sui is address only, so it needs no signature first.
-    S.me?.nfts && !S.me.judge ? el("button", { type: "button", class: "btn small", onclick: () => openNftSui(() => { closeBig(); openSettings("accounts"); }) }, chainLogo("sui"), "Add a Sui wallet") : ""));
+  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
     el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
@@ -8817,7 +8833,7 @@ function walletReturn() {
     else toast("Confirmed. Now make your change, within five minutes.");
   } else if (mobileWalletReady(mwBack)) {
     const b = mwBack, md = $("modal"), have = S.me.wallets.some((w) => w.address === b.address); mwBack = null;
-    md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: have ? "One more tap" : "Add this wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+    md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: have ? "One more tap" : "Add this wallet" }), tuck(() => closeModal() )),
       el("p", { class: "muted aw-lead", text: `Sign one message in ${b.wallet}. It can't move money, and it brings you back here.` }),
       el("div", { class: "aw-card" }, el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: b.wallet }), el("small", { class: "muted", text: short(b.address) + (have ? " · already linked" : " · new") })), chainLogos(["solana"]))),
       el("a", { class: "btn primary aw-go", href: b.signUrl }, `Sign in ${b.wallet}`)));
@@ -8896,10 +8912,6 @@ function openAddWallet(mode, next) {
     b.onclick = () => { err.textContent = ""; void connectWc(wcBox, null, async (w) => finish(await linkEvm(w, { verifyOnly })), (e) => { err.textContent = errText(e); }); };
     rows.push(b);
   }
-  if (!verifyOnly && S.me?.nfts) {
-    head("Sui, for NFTs");
-    rows.push(el("button", { type: "button", class: "aw-row", onclick: () => { closeModal(); openNftSui(() => { closeBig(); openSettings("accounts"); }); } }, ...inside(null, "Sui wallet", "For NFTs. Connect it or paste its address", ["sui"])));
-  }
   let oneTime = null;
   if (handset && !verifyOnly && S.me?.evm) {
     head("Any other wallet");
@@ -8919,16 +8931,22 @@ function openAddWallet(mode, next) {
     };
     document.addEventListener("visibilitychange", look);
   }
+  // Sui is address only, so it never needs the signature: it is in the list on the confirm step too.
+  const suiHere = [...new Set(suiFound().map((w) => w.name))].slice(0, 2).join(", ");
+  const sui = (verifyOnly && next !== "add") || !S.me?.nfts ? null : el("button", { type: "button", class: "aw-row", onclick: () => { closeModal(); openNftSui(() => { closeBig(); openSettings("accounts"); }); } },
+    el("span", { class: "wl-ic" }, chainLogo("sui")), ...inside(null, "Sui wallet", suiHere ? `For NFTs. ${suiHere} found in this browser` : "For NFTs. Connect it or paste its address", ["sui"]).slice(1));
+  if (sui && !verifyOnly) { if (handset && S.me?.evm) rows.splice(rows.length - 2, 0, el("h3", { class: "aw-sub", text: "Sui, for NFTs" }), sui); else rows.push(sui); }
   const ws = verifyOnly ? [] : S.me?.wallets || [];
   const mine = ws.map((w, i) => { const v = el("b", { class: "aw-v" }); api("GET", `/api/wallets/${w.id}/portfolio`).then((p) => { v.textContent = usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }); }).catch(() => {});
     return el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: walletName(w, i) }), el("small", { class: "muted", text: short(w.address) })), chainLogos(walletChains(w)), v); });
-  md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "First, confirm it's you" : "Add a wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+  md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "First, confirm it's you" : "Add a wallet" }), tuck(() => closeModal() )),
     el("p", { class: "muted aw-lead", text: verifyOnly ? `Sign one message with a wallet you already linked: ${ws0}. ${next === "add" ? "Then pick the new wallet to add." : "Then make your change."}` : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
     rows.length ? el("div", { class: "aw-list" }, ...rows)
       : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
         try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); }
       } }) : el("p", { class: "muted small", text: "No wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
     wcBox, err,
+    verifyOnly && sui ? el("div", { class: "aw-list aw-sui" }, el("h3", { class: "aw-sub", text: "Adding Sui? No signature needed" }), sui) : "",
     verifyOnly && rows.length ? el("p", { class: "muted small aw-alt" }, "Can't use these here? ", el("button", { type: "button", class: "link", text: "Sign out and back in", onclick: async () => { try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); } } }), " with your wallet. That confirms it too.") : "",
     mine.length ? el("h3", { class: "aw-sub", text: "Your wallets" }) : "", mine.length ? el("div", { class: "aw-card" }, ...mine) : ""));
   showDialog(md);
@@ -9258,7 +9276,7 @@ function openAddCoin() {
     try { const r = await api("POST", "/api/evm/coins", { network: net.value, address: at.value.trim() }); closeModal(); myCoinsP = null; toast(r.coin.priceUsd ? `Added ${compact(r.amount)} ${r.coin.symbol || "coins"}` : `Found ${compact(r.amount)} ${r.coin.symbol || "coins"}. There's no price for it yet, so it isn't in your total.`); loadMeFull(); }
     catch (e) { err.textContent = errText(e); go.disabled = false; }
   } }, "Find it");
-  md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: "Missing a coin?" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+  md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: "Missing a coin?" }), tuck(() => closeModal() )),
     el("p", { class: "muted aw-lead", text: "New coins may not be listed yet. Paste the contract and Maces checks your wallets for it." }), net, at, err, go));
   showDialog(md);
 }
@@ -9394,7 +9412,7 @@ function planEditor(start, onChange, lev = false) {
     i.addEventListener("input", () => { set(Number(i.value.replace(",", ".")) || 0); changed(); });
     return i;
   };
-  const del = (label, fn) => el("button", { type: "button", class: "pl-x", "aria-label": label, onclick: () => { fn(); draw(); } }, icon("x", 14));
+  const del = (label, fn) => el("button", { type: "button", class: "pl-x", "aria-label": label, onclick: () => { fn(); draw(); } }, icon("minus", 14));
   const add = (text, fn) => el("button", { type: "button", class: "link small pl-add", onclick: () => { fn(); draw(); } }, icon("plus", 13), text);
   // A new step takes what's left; with nothing left, it splits the last step.
   const push = (list, make) => { const left = 100 - partSum(list); if (left > 0) return list.push(make(left)); const last = list[list.length - 1]; const half = Math.floor(last.part / 2); last.part -= half; list.push(make(half)); };
@@ -9540,6 +9558,13 @@ function planChoice(c) {
       el("button", { type: "button", class: "btn small", onclick: go({ plan: c.plan, edit: true }) }, "Edit plan"),
       el("button", { type: "button", class: "btn small", onclick: go({}) }, lev ? "Just trade" : "Just buy")));
 }
+/** The same plan on a chain where Maces can't place the orders: the steps, and who carries them out. */
+function planByHand(c) {
+  return el("section", { class: "pl-call" },
+    el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` })),
+    planSteps(c.plan, c.direction === "long" || c.direction === "short"),
+    el("p", { class: "small muted", text: `You carry these out by hand on ${networks[c.net]}. Maces can’t place the orders there yet.` }));
+}
 // Official trading pages only. Raydium accepts pair mints, Orca opens its trade page.
 const EXPLORE_VENUES = [
   { name: "Raydium", dexes: ["raydium", "raydium-clmm", "raydium-cpmm"], route: /raydium/i,
@@ -9602,7 +9627,7 @@ function swapForm(tk, chat, opts = {}) {
   const done = el("div", { class: "sw-done", hidden: true });
   const planSum = el("span", { class: "pl-sum" });
   const planBtn = el("button", { type: "button", class: "link small", onclick: () => { planEd.el.hidden = !planEd.el.hidden; if (!plan) plan = planEd.get(); drawPlan(); requote(); } });
-  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); requote(); } }, icon("x", 14));
+  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); requote(); } }, icon("minus", 14));
   let planEd = null;
   planEd = planEditor(plan, (p) => { if (planEd && (!planEd.el.hidden || plan)) { plan = p; drawPlan(); requote(); } });
   planEd.el.hidden = !opts.edit;
@@ -10120,7 +10145,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   const planSum = el("span", { class: "pl-sum" });
   let planEd = null;
   const planBtn = el("button", { type: "button", class: "link small", onclick: () => { planEd.el.hidden = !planEd.el.hidden; if (!plan) plan = planEd.get(); drawPlan(); } });
-  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); } }, icon("x", 14));
+  const planOff = el("button", { type: "button", class: "pl-x", "aria-label": "Remove the plan", onclick: () => { plan = null; planEd.el.hidden = true; drawPlan(); } }, icon("minus", 14));
   planEd = planEditor(plan || { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] }, (x) => { if (planEd && (!planEd.el.hidden || plan)) { plan = x; drawPlan(); } }, true);
   planEd.el.hidden = !opts.edit;
   const drawPlan = () => {
@@ -10787,14 +10812,14 @@ function meSections(all, perW) {
     let list;
     try { list = (await api("GET", `/api/me/call-history?who=${st.who}&${sinceOf(st)}`)).calls; } catch (e) { if (st === S.meCalls) callsBox.replaceChildren(head, el("p", { class: "err small", text: errText(e) })); return; }
     if (st !== S.meCalls) return;
-    const scored = list.filter((c) => c.changeSinceCallPct != null), wins = scored.filter((c) => (c.direction === "short" ? -1 : 1) * num(c.changeSinceCallPct) > 0).length;
-    const avg = scored.length ? scored.reduce((t, c) => t + (c.direction === "short" ? -1 : 1) * num(c.changeSinceCallPct), 0) / scored.length : null;
+    const scored = list.filter((c) => c.changeSinceCallPct != null), wins = scored.filter((c) => (bearish(c.direction) ? -1 : 1) * num(c.changeSinceCallPct) > 0).length;
+    const avg = scored.length ? scored.reduce((t, c) => t + (bearish(c.direction) ? -1 : 1) * num(c.changeSinceCallPct), 0) / scored.length : null;
     let shown = 12;
     const ul = el("ul", { class: "me-calls" });
     const more = el("button", { type: "button", class: "link small", text: "Show more", onclick: () => { shown += 20; fill(); } });
     const fill = () => {
       ul.replaceChildren(...list.slice(0, shown).map((c) => {
-        const sign = c.direction === "short" ? -1 : 1, ch = c.changeSinceCallPct == null ? null : sign * num(c.changeSinceCallPct);
+        const sign = bearish(c.direction) ? -1 : 1, ch = c.changeSinceCallPct == null ? null : sign * num(c.changeSinceCallPct);
         const took = c.followers?.some((f) => f.isYou);
         return el("li", {}, el("button", { type: "button", class: "me-call", onclick: () => openMarket(null, c.token.address, null, { network: c.network }) },
           el("i", { class: "ldot lvl-" + c.riskAtCall.level, "aria-hidden": "true" }), tokenIcon({ ...c.token, network: c.network }, 32),
@@ -11073,7 +11098,7 @@ async function drawChart(box, tk, frame) {
   const W = 500, H = 180, P = 8;
   const t0 = candles[0].t, span = candles.length > 1 ? candles[1].t - candles[0].t : 60, t1 = candles[candles.length - 1].t + span;
 
-  const pins = S.calls.filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
+  const pins = [...S.calls, ...netPins()].filter((c) => c.token.address === tk.address && c.priceAtCallUsd != null)
     .map((c) => ({ c, t: new Date(c.calledAt).getTime() / 1000, p: Number(c.priceAtCallUsd) }));
   const inRange = pins.filter((x) => x.t >= t0 && x.t <= t1);
   // Alert triggers for this coin: its % band from the base price, and any old price levels.
@@ -11463,7 +11488,7 @@ function widgetSettings(row) {
         for(const id of list){
           const c=S.convos.find(x=>x.id===id),name=c?.title||"Chat";
           host.append(el("div",{class:"wg-pin"},avatar(name,"",c?.kind==="group",c?.pic),
-            el("b",{text:name}),el("button",{type:"button",class:"wg-step","aria-label":"Remove "+name+" from "+label,onclick:()=>change(id,false)},icon("x",16))));
+            el("b",{text:name}),el("button",{type:"button",class:"al-ic","aria-label":"Remove "+name+" from "+label,onclick:()=>change(id,false)},icon("minus",16))));
         }
       }
       render();return host;
@@ -11496,7 +11521,7 @@ function widgetSettings(row) {
         const button=(action,glyph,fn)=>el("button",{type:"button",class:"nt-tool","aria-label":action+" "+name,onclick:fn},icon(glyph,16));
         pinned.append(el("div",{class:"wg-pin"},item(a),i?button("Move up","up",()=>{
           [state.watch[i-1],state.watch[i]]=[a,state.watch[i-1]];drawPins();save();
-        }):"",button("Remove","x",()=>{state.watch.splice(i,1);drawPins();suggest();save();})));
+        }):"",button("Remove","minus",()=>{state.watch.splice(i,1);drawPins();suggest();save();})));
       });
     }
     const stars=watchList();
@@ -11962,7 +11987,7 @@ function installCard() {
       const ev = installEvt; installEvt = null; if (!ev) return close(false);
       ev.prompt(); const r = await ev.userChoice.catch(() => null); close(r?.outcome !== "accepted");
     } }),
-    el("button", { type: "button", class: "icon-btn inst-x", "aria-label": "Not now", onclick: () => close(true) }, icon("x", 18)));
+    tuck(() => close(true) , { label: "Not now", cls: "inst-x" }));
   document.body.append(card);
 }
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; setTimeout(installCard, 4000); });

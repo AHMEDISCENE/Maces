@@ -235,6 +235,58 @@ run("workspace", () => {
       await db.query("DELETE FROM chain_preferences;DELETE FROM evm_calls;DELETE FROM evm_quotes;DELETE FROM messages WHERE wa_id IN ('chain-test','chain-2','chain-old')");
     }
   });
+  it("pins a call on another chain like on Solana: side, note, end and plan kept, silent, only yours to unpin", async () => {
+    const { evmCalls } = await import("./calls/evm.js");
+    const a = "0x" + "d".repeat(40), path = `/api/conversations/${convoId}/calls`, real = global.fetch, heard: any[] = [];
+    const hear = (c: any) => heard.push(c);
+    let value: number | null = 2;
+    global.fetch = async () => Response.json(value == null ? [] : [{ chainId: "base", baseToken: { address: a, symbol: "PINME" }, priceUsd: value, liquidity: { usd: 100000 } }]);
+    const read = async (who: string, all = false) => (await req(who, "GET", "/api/chains/calls" + (all ? "" : "?chat=" + convoId))).json().calls;
+    const said = async () => (await db.query("SELECT count(*)::int AS n FROM messages")).rows[0].n;
+    const body = { tokenAddress: a.toUpperCase().replace("0X", "0x"), network: "base", direction: "short", note: "Too fast", expiresInHours: 24, plan: { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 100 }], stops: [] } };
+    evmCalls.on("call", hear);
+    try {
+      const before = await said();
+      expect((await req("Ada", "POST", path, { ...body, network: "solana" })).statusCode).toBe(400);
+      expect((await req("Ada", "POST", path, { ...body, tokenAddress: BONK })).statusCode).toBe(400);
+      expect((await req("Ada", "POST", "/api/conversations/999999/calls", body)).statusCode).toBe(404);
+      const made = await req("Ada", "POST", path, body);
+      expect(made.statusCode).toBe(200);
+      const id = made.json().call.id;
+      expect(await said()).toBe(before);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toMatchObject({ direction: "short", network: "base" });
+      const c = (await read("Tobi")).find((x: any) => x.id === id);
+      expect(c).toMatchObject({ address: a, entry: 2, direction: "short", note: "Too fast", mine: false, mid: null, plan: { sells: [{ up: 50, part: 100 }] } });
+      expect(c.caller).not.toBe("You");
+      expect(Math.round((Date.parse(c.expires_at) - Date.parse(c.posted_at)) / 3600_000)).toBe(24);
+      expect((await read("Ada", true)).find((x: any) => x.id === id)).toMatchObject({ mine: true, caller: "You", chat: convoId });
+      // A short gains when the price falls.
+      await db.query("UPDATE evm_quotes SET price = 1, observed = now() WHERE address = $1", [a]);
+      const board = (await req("Tobi", "GET", `/api/conversations/${convoId}/scoreboard?network=base`)).json().callers;
+      expect(board[0]).toMatchObject({ calls: 1, avgPct: "50.0" });
+      expect((await req("Tobi", "DELETE", "/api/chains/calls/" + id)).statusCode).toBe(404);
+      expect((await req("Ada", "DELETE", "/api/chains/calls/" + id)).statusCode).toBe(200);
+      expect((await read("Tobi")).some((x: any) => x.id === id)).toBe(false);
+      // The result stays as it was when the call ended.
+      await db.query("UPDATE evm_quotes SET price = 50 WHERE address = $1", [a]);
+      expect((await req("Ada", "GET", "/api/me/call-history?who=mine")).json().calls.find((x: any) => x.id === "evm-" + id)).toMatchObject({ direction: "short", priceNowUsd: "1", endedAt: expect.any(String) });
+      const next = (await req("Ada", "POST", path, { tokenAddress: a, network: "base", direction: "buy" })).json().call.id;
+      await db.query("UPDATE evm_calls SET expires_at = now() - interval '1 minute' WHERE id = $1", [next]);
+      expect((await read("Ada")).some((x: any) => x.id === next)).toBe(false);
+      await req("Ada", "POST", path, { tokenAddress: a, network: "base", direction: "buy" });
+      expect((await req("Ada", "POST", "/api/calls/unpin-mine", { conversationId: convoId })).json().unpinned).toBeGreaterThan(0);
+      expect((await read("Ada")).some((x: any) => x.address === a)).toBe(false);
+      value = null;
+      expect((await req("Ada", "POST", path, { ...body, tokenAddress: "0x" + "e".repeat(40) })).statusCode).toBe(404);
+      await db.query("UPDATE evm_calls SET posted_at = now() WHERE address = $1", [a]);
+      await db.query("INSERT INTO evm_calls (conversation_id, address, network, reference, posted_at, pinned_by) SELECT $1, $2, 'base', 'limit-' || g, now(), $3 FROM generate_series(1, 10) g", [convoId, a, uids.Ada]);
+      expect((await req("Ada", "POST", path, body)).statusCode).toBe(429);
+    } finally {
+      global.fetch = real; evmCalls.off("call", hear);
+      await db.query("DELETE FROM evm_calls; DELETE FROM evm_quotes");
+    }
+  });
   afterAll(async () => {
     await app?.close();
     await db?.end();

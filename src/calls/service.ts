@@ -8,6 +8,7 @@ import type { Db } from "../db/pool.js";
 import { cleanTokenText, CONCENTRATION_EXEMPT, tokenRisk, type Level } from "../risk/rules.js";
 import type { PersonIds } from "../whatsapp/identity.js";
 import { findTokenMentions } from "./detect.js";
+import { unpinOn } from "./evm.js";
 
 /** A buy counts as following a call when it happens within this time after the call. */
 /** Calls picked up from a token link in the chat stop showing after this. */
@@ -100,11 +101,11 @@ export const ALL_CALLS = `(
          risk_level_at_call AS risk, plan IS NOT NULL AS planned
   FROM calls
   UNION ALL
-  SELECT 'e' || e.id, e.network, e.conversation_id, e.message_id, NULL::bigint, e.caller_pn, e.caller_lid, e.caller_name, COALESCE(e.symbol, q.symbol), e.address, NULL,
-         e.entry::text, CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END, false, COALESCE(e.priced_at, e.confirmed_at),
-         NULL, false
+  SELECT 'e' || e.id, e.network, e.conversation_id, e.message_id, e.pinned_by, e.caller_pn, e.caller_lid, e.caller_name, COALESCE(e.symbol, q.symbol), e.address, e.direction,
+         e.entry::text, CASE WHEN e.unpinned_at IS NOT NULL THEN e.end_price::text WHEN q.observed > now() - interval '1 hour' THEN q.price::text END,
+         e.unpinned_at IS NOT NULL, COALESCE(e.priced_at, e.confirmed_at), e.risk, e.plan IS NOT NULL
   FROM evm_calls e LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
-  WHERE e.network IS NOT NULL AND e.confirmed_at IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL)
+  WHERE e.network IS NOT NULL AND e.confirmed_at IS NOT NULL AND (e.caller_pn IS NOT NULL OR e.caller_lid IS NOT NULL OR e.pinned_by IS NOT NULL)
   UNION ALL
   SELECT 'p' || p.id, 'hyperliquid', p.conversation_id, p.message_id, p.pinned_by, p.caller_pn, p.caller_lid, p.caller_name, p.coin, p.coin, p.direction,
          p.entry::text, COALESCE(p.end_price::text, CASE WHEN p.ended_at IS NULL AND k.observed > now() - interval '1 hour' THEN k.price::text END),
@@ -114,7 +115,8 @@ export const ALL_CALLS = `(
 )`;
 /** Only the calls with a price to score from: an unknown result is left out, never guessed. */
 /** Calls on the other chains and Hyperliquid that are still running (`c` is a row of ALL_CALLS). */
-const ELSEWHERE_LIVE = `c.network <> 'solana' AND NOT EXISTS (SELECT 1 FROM perp_calls p WHERE c.ref = 'p' || p.id AND p.ended_at IS NOT NULL)`;
+const ELSEWHERE_LIVE = `c.network <> 'solana' AND NOT EXISTS (SELECT 1 FROM perp_calls p WHERE c.ref = 'p' || p.id AND p.ended_at IS NOT NULL)
+  AND NOT EXISTS (SELECT 1 FROM evm_calls v WHERE c.ref = 'e' || v.id AND (v.unpinned_at IS NOT NULL OR v.expires_at <= now()))`;
 const SCORED = `(SELECT * FROM ${ALL_CALLS} x WHERE x.price::numeric > 0)`;
 
 /** Whether perp call `c` was made by user $1. */
@@ -520,14 +522,15 @@ export class CallService extends EventEmitter {
        WHERE c.ended_at IS NULL AND ($2::bigint IS NULL OR c.conversation_id = $2) AND ${PERP_MINE} RETURNING c.conversation_id::int AS chat`,
       [userId, conversationId, new Date(this.now())]);
     for (const c of new Set(perps.rows.map((r) => r.chat))) changed(c, "calls");
-    if (!rows.length) return perps.rows.length;
+    const elsewhere = perps.rows.length + (await unpinOn(this.db, userId, { chat: conversationId }));
+    if (!rows.length) return elsewhere;
     const prices = await this.currentPrices(rows.map((r) => r.token_address)).catch(() => new Map<string, string | null>());
     const at = new Date(this.now());
     for (const r of rows) {
       await this.db.query("UPDATE calls SET unpinned_at = $2, price_at_unpin_usd = $3 WHERE id = $1 AND unpinned_at IS NULL", [r.id, at, prices.get(r.token_address) ?? null]);
     }
     for (const c of new Set(rows.map((r) => r.conversation_id))) changed(c, "calls");
-    return rows.length + perps.rows.length;
+    return rows.length + elsewhere;
   }
 
   private async byIds(ids: number[]): Promise<CallRow[]> {
@@ -589,24 +592,24 @@ export class CallService extends EventEmitter {
     return this.byIds(rows.map((r) => r.id));
   }
 
-  /** The same history for calls on Ethereum, Base and BNB Chain. Nobody can "take" one yet, so that filter has none. */
+  /** The same history for calls on Ethereum, Base and BNB Chain. "Taken" is only known on Solana, so that filter has none. */
   async evmHistory(userId: number, o: { who: "all" | "mine" | "taken" | "friends"; from?: Date | null; to?: Date | null }) {
     if (o.who === "taken") return [];
     const { rows } = await this.db.query<{ id: number; cid: number; network: string; address: string; symbol: string | null; entry: string | null; at: Date; price: string | null;
-      name: string | null; mine: boolean }>(
-      `SELECT e.id, e.conversation_id::int AS cid, e.network, e.address, e.symbol, e.entry::text AS entry, COALESCE(e.priced_at, e.confirmed_at) AS at,
-              CASE WHEN q.observed > now() - interval '1 hour' THEN q.price::text END AS price,
-              COALESCE(contact_name($1, e.caller_pn, e.caller_lid), e.caller_name) AS name, i.user_id IS NOT NULL AS mine
+      name: string | null; mine: boolean; direction: string | null; ended: Date | null; risk: string | null; reasons: string[] }>(
+      `SELECT e.id, e.direction, e.risk, e.risk_reasons AS reasons, COALESCE(e.unpinned_at, CASE WHEN e.expires_at <= now() THEN e.expires_at END) AS ended, e.conversation_id::int AS cid, e.network, e.address, e.symbol, e.entry::text AS entry, COALESCE(e.priced_at, e.confirmed_at) AS at,
+              CASE WHEN e.unpinned_at IS NOT NULL THEN e.end_price::text WHEN q.observed > now() - interval '1 hour' THEN q.price::text END AS price,
+              COALESCE(contact_name($1, e.caller_pn, e.caller_lid), e.caller_name) AS name, o.mine
        FROM evm_calls e JOIN follows f ON f.conversation_id = e.conversation_id AND f.user_id = $1
-       LEFT JOIN LATERAL (SELECT user_id FROM chat_identities x WHERE x.user_id = $1
-         AND ((x.pn_jid IS NOT NULL AND x.pn_jid = e.caller_pn) OR (x.lid_jid IS NOT NULL AND x.lid_jid = e.caller_lid)) LIMIT 1) i ON true
+       CROSS JOIN LATERAL (SELECT COALESCE(e.pinned_by = $1, false) OR EXISTS (SELECT 1 FROM chat_identities x WHERE x.user_id = $1
+         AND ((x.pn_jid IS NOT NULL AND x.pn_jid = e.caller_pn) OR (x.lid_jid IS NOT NULL AND x.lid_jid = e.caller_lid))) AS mine) o
        LEFT JOIN evm_quotes q ON q.network = e.network AND q.address = e.address
-       WHERE e.network IS NOT NULL AND ($2::text = 'all' OR (i.user_id IS NOT NULL) = ($2::text = 'mine'))
+       WHERE e.network IS NOT NULL AND ($2::text = 'all' OR o.mine = ($2::text = 'mine'))
          AND ($3::timestamptz IS NULL OR e.confirmed_at >= $3) AND ($4::timestamptz IS NULL OR e.confirmed_at <= $4)
        ORDER BY e.confirmed_at DESC LIMIT 150`, [userId, o.who, o.from ?? null, o.to ?? null]);
     return rows.map((r) => ({ id: "evm-" + r.id, network: r.network, conversationId: r.cid, token: { address: r.address, symbol: r.symbol, name: null },
       caller: { name: r.name, isYou: r.mine }, calledAt: r.at, priceAtCallUsd: r.entry, priceNowUsd: r.price, changeSinceCallPct: changePct(r.entry, r.price),
-      riskAtCall: { level: "not_checked", reasons: [] as string[] }, direction: null, followers: [], endedAt: null }));
+      riskAtCall: { level: r.risk ?? "not_checked", reasons: r.reasons }, direction: r.direction, followers: [], endedAt: r.ended }));
   }
 
   /** The same history for perp calls on Hyperliquid. */
