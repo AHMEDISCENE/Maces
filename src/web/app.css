@@ -4914,3 +4914,5 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .mk-kinds { margin: 2px 0 10px; } .mk-kinds .cf-tab { flex: 1 1 auto; padding-inline: 8px; }
 .mk-part { margin: 0 0 14px; } .mk-part > .res { margin: 0 0 8px; } .mk-part > .link { min-height: 40px; } .mk-part[hidden] { display: none; } .mk-part > .caps { margin: 14px 0 2px; }
 @media (max-width: 350px) { .mk-kinds .cf-tab { padding-inline: 4px; font-size: 12px; } }
+/* Results on a dark sheet, bright enough to read */
+[data-theme="night"] .xcard :is(.p5-big, .p5-ch).win { color: #7ddc9a; } [data-theme="night"] .xcard :is(.p5-big, .p5-ch).loss { color: var(--danger-text); }
