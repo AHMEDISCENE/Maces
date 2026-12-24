@@ -4067,7 +4067,10 @@ body[data-me="1"][data-ov="all"] #data-panel > :not(.ov-head):not(.me-full):not(
 .me-full .me-jump .set-chip { flex: none; background: var(--card); border: 1px solid var(--border); color: var(--muted); transition: background .2s, color .2s; }
 .me-full .me-jump .set-chip.on { background: var(--navy); border-color: var(--navy); color: #fff; }
 [data-theme="night"] .me-full .me-jump .set-chip.on { color: #192f39; }
-body[data-me="1"][data-ov="all"] .me-full { padding-bottom: 80vh; }
+/* A tapped section too near the end to reach the top is outlined for a moment instead of padding the page. */
+@media (prefers-reduced-motion: no-preference) { .me-sec.here { animation: me-here .9s var(--ease-out, ease-out); } }
+@media (prefers-reduced-motion: reduce) { .me-sec.here { outline: 2px solid var(--navy); outline-offset: -2px; } }
+@keyframes me-here { 0%, 45% { outline: 2px solid var(--navy); outline-offset: -2px; } 100% { outline: 2px solid transparent; outline-offset: -2px; } }
 
 /* Explore adds a review mode to the existing Jupiter form. */
 .ex-trade-options { margin-top: 12px; }

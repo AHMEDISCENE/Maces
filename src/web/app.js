@@ -10551,9 +10551,12 @@ function meScrollTo(sec, jump) {
   const page = !sc || sc === document.body;
   const box = page ? 0 : sc.getBoundingClientRect().top;
   const k = typeof zoomK === "function" ? zoomK() : 1;
-  const gap = (jump.getBoundingClientRect().bottom - Math.max(box, 0)) / k + 8;
+  // The row sits at the top once you scroll, wherever it is now.
+  const gap = jump.offsetHeight + (page ? 0 : parseFloat(getComputedStyle(sc).paddingTop) || 0) + 8;
   const top = (page ? scrollY : sc.scrollTop) + (sec.getBoundingClientRect().top - box) / k - gap;
   const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  const s = page ? document.scrollingElement : sc;
+  if (top > s.scrollHeight - s.clientHeight + 24) { sec.classList.remove("here"); void sec.offsetWidth; sec.classList.add("here"); setTimeout(() => sec.classList.remove("here"), 900); }
   (page ? window : sc).scrollTo({ top: Math.max(0, top), behavior });
 }
 let lock = 0;
@@ -10565,13 +10568,18 @@ function meJump(parts) {
     jump.append(el("button", { type: "button", class: "set-chip", text: label, onclick: () => { lock = Date.now() + 900; mark(i); meScrollTo(sec, jump); } }));
   });
   if (typeof IntersectionObserver !== "undefined") {
-    const seen = new Map();
+    const seen = new Map(); let end = false;
+    // At the very end the last section counts as the one in view, even when it is too short to reach the top.
+    const now = () => {
+      const i = end && seen.get(parts[0][1]) == null ? parts.length - 1 : parts.findIndex(([, x]) => seen.get(x) != null);
+      if (Date.now() > lock && i >= 0 && !jump.children[i]?.classList.contains("on")) mark(i);
+    };
+    const foot = new IntersectionObserver((es) => { if (!jump.isConnected) return foot.disconnect(); end = es.at(-1).isIntersecting; now(); });
     const io = new IntersectionObserver((es) => {
       for (const e of es) seen.set(e.target, e.isIntersecting ? e.boundingClientRect.top : null);
-      const i = parts.findIndex(([, x]) => seen.get(x) != null);
-      if (Date.now() > lock && i >= 0 && !jump.children[i]?.classList.contains("on")) mark(i);
+      now();
     }, { rootMargin: "-90px 0px -55% 0px" });
-    requestAnimationFrame(() => parts.forEach(([, x]) => io.observe(x)));
+    requestAnimationFrame(() => { parts.forEach(([, x]) => io.observe(x)); foot.observe($("fetched")); });
   }
   requestAnimationFrame(() => mark(0));
   return jump;
