@@ -410,7 +410,7 @@ async function renderObPick() {
 }
 // Phone sign-in through the Phantom or Solflare app (see /api/auth/mobile). The wallet returns with
 // ?mw=<attempt> after connecting, or ?mw_err=<reason>; a finished sign-in returns to / signed in.
-let mwLinks = null, mwBack = null, mwErr = "", mwLinkRequest = null, mwLinksFailed = false;
+let mwLinks = null, mwBack = null, mwErr = "", mwLinkRequest = null, mwLinksFailed = false, mwDone = "";
 const mobileWalletReady = (links) => links && links.expiresAt > Date.now();
 function prepareMobileWalletLinks() {
   if (mwLinkRequest) return;
@@ -425,15 +425,17 @@ function prepareMobileWalletLinks() {
 }
 {
   const q = new URLSearchParams(location.search), id = q.get("mw");
-  mwErr = q.get("mw_err") || "";
-  if (id || mwErr) history.replaceState(null, "", location.pathname + location.hash);
+  mwErr = q.get("mw_err") || ""; mwDone = q.get("mw_ok") || "";
+  if (id || mwErr || mwDone) history.replaceState(null, "", location.pathname + location.hash);
   if (id) api("GET", "/api/auth/mobile/" + encodeURIComponent(id)).then((r) => {
     mwBack = { ...r, expiresAt: Date.now() + (r.validForMs ?? 60_000) };
     if ($("ob-wallet").isConnected) renderObWallet();
+    if (S.booted) walletReturn();
   }).catch((e) => {
     mwLinks = mwBack = null;
     mwLinksFailed = false;
     mwErr = e.status === 410 || e.status === 404 ? "That wallet connection expired. Pick your wallet to try again." : errText(e);
+    if (S.booted) return walletReturn();
     if ($("ob-wallet").isConnected) renderObWallet();
   });
 }
@@ -537,7 +539,7 @@ async function signIn(w) {
   try { await linkWallet(w); await boot(); } catch (e) { $("ob-1-err").textContent = errText(e); }
 }
 // Connect a wallet and sign the Maces message. Signed in already, this adds the wallet to your account.
-async function linkWallet(w, verifyOnly = false) {
+async function linkWallet(w, verifyOnly = false, link = null) {
   let address, sign;
   if (w.legacy) {
     const { publicKey } = await w.legacy.connect();
@@ -551,7 +553,7 @@ async function linkWallet(w, verifyOnly = false) {
     sign = async (bytes) => (await w.features["solana:signMessage"].signMessage({ account, message: bytes }))[0].signature;
   }
   if (verifyOnly && !S.me?.wallets.some((item) => item.address === address)) throw new Error("Choose a wallet already linked to this account.");
-  const { nonce, message } = await api("POST", "/api/auth/nonce", { address });
+  const { nonce, message } = await api("POST", "/api/auth/nonce", { address, ...(link ? { link } : {}) });
   const signature = await sign(new TextEncoder().encode(message));
   return { address, ...(await api("POST", "/api/auth/verify", { address, nonce, signature: btoa(String.fromCharCode(...signature)) })) };
 }
@@ -1296,7 +1298,7 @@ function showWorkspace() {
   if (isMe() && ovAll()) applyScope();
   clearInterval(timers.poll); timers.poll = setInterval(poll, 10_000);
   clearInterval(timers.slow); timers.slow = setInterval(slowPoll, 45_000);
-  startLive();
+  startLive(); walletReturn();
 }
 async function poll() { if (document.hidden || !S.convoId) return; loadMessages(); }
 
@@ -8691,7 +8693,8 @@ function walletList() {
         if (!(await confirmBox({ title: `Remove ${walletName(w, i)}?`, body: "Its coins leave your portfolio and you can no longer sign in or swap with it. You can link it again later. Your wallet app still lists Maces as connected: to remove it there too, open your wallet app's settings, then Connected apps (in Phantom: Settings, Connected apps).", ok: "Remove" }))) return;
         try { await api("DELETE", `/api/wallets/${w.id}`); await reload(); } catch (e) { toast(errText(e)); } } }, icon("trash", 15))));
   });
-  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet()) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
+  if (S.me?.nfts && !S.me.judge) { const sui = el("div"); box.append(sui); suiRows(sui); }
+  box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
     el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
@@ -8709,10 +8712,10 @@ function walletList() {
   box.append(rc);
   return box;
 }
-async function requireRecentWallet() {
+async function requireRecentWallet(next) {
   try {
     if ((await api("GET", "/api/me/devices")).verified) return true;
-    openAddWallet(true);
+    openAddWallet(true, next);
   } catch (e) { toast(errText(e)); }
   return false;
 }
@@ -8799,7 +8802,35 @@ async function connectWc(box, app, onWallet, onError) {
   } catch (e) { if (box.isConnected) { box.replaceChildren(); onError(e); } }
 }
 
-function openAddWallet(mode) {
+// Phantom and Solflare on a phone: the app opens, you approve, and it comes back here. What you were doing is kept for the way back.
+const keepNext = (next) => localStorage.setItem("maces.walletNext", JSON.stringify({ next: next || "", at: Date.now() }));
+function takeNext() { let v = null; try { v = JSON.parse(localStorage.getItem("maces.walletNext")); } catch { /* nothing kept */ } localStorage.removeItem("maces.walletNext"); return v && Date.now() - v.at < 20 * 60_000 ? v.next : ""; }
+function walletReturn() {
+  if (!S.me) return;
+  if (mwErr) { const text = mwErr; mwErr = ""; mwBack = null; openSettings("accounts"); toast(text); }
+  else if (mwDone) {
+    const added = mwDone === "added"; mwDone = ""; const next = takeNext(); openSettings("accounts");
+    if (added) { myCoinsP = null; toast("Wallet added. Its coins join your portfolio in a minute."); }
+    else if (next === "add") { toast("Confirmed. Now pick the wallet to add."); openAddWallet(); }
+    else toast("Confirmed. Now make your change, within five minutes.");
+  } else if (mobileWalletReady(mwBack)) {
+    const b = mwBack, md = $("modal"), have = S.me.wallets.some((w) => w.address === b.address); mwBack = null;
+    md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: have ? "One more tap" : "Add this wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+      el("p", { class: "muted aw-lead", text: `Sign one message in ${b.wallet}. It can't move money, and it brings you back here.` }),
+      el("div", { class: "aw-card" }, el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: b.wallet }), el("small", { class: "muted", text: short(b.address) + (have ? " · already linked" : " · new") })), chainLogos(["solana"]))),
+      el("a", { class: "btn primary aw-go", href: b.signUrl }, `Sign in ${b.wallet}`)));
+    showDialog(md);
+  }
+}
+/** Sui wallets, under your other wallets. They are only for NFTs, and Maces only reads them. */
+async function suiRows(box) {
+  const list = (await api("GET", "/api/nfts/sui").catch(() => null))?.wallets || []; if (!box.isConnected) return;
+  box.replaceChildren(...list.map((w) => el("div", { class: "wl-row" }, el("span", { class: "wl-ic" }, icon("wallet", 16)), el("div", { class: "wl-t" }, el("b", { text: "Sui wallet" }), el("span", { class: "muted small ca", text: short(w.address) + " · NFTs only" })), chainLogos(["sui"]),
+    el("button", { type: "button", class: "nt-tool", "aria-label": `Remove Sui wallet ${short(w.address)}`, title: "Remove", onclick: async (ev) => {
+      if (!(await confirmBox({ title: "Remove this Sui wallet?", body: "Its NFTs leave your list in Maces. Nothing in the wallet changes.", ok: "Remove" }))) return;
+      try { await api("DELETE", "/api/nfts/sui/" + w.id); NF.own = null; suiRows(box); } catch (e) { toast(errText(e)); } } }, icon("trash", 15)))));
+}
+function openAddWallet(mode, next) {
   const verifyOnly = mode === true, md = $("modal"), before = new Set((S.me?.wallets || []).map((w) => w.id));
   md.textContent = "";
   const err = el("p", { class: "err small", role: "alert" }), wcBox = el("div", { class: "aw-wc", "aria-live": "polite" });
@@ -8807,7 +8838,8 @@ function openAddWallet(mode) {
     // Signing in again as yourself refreshes this browser's session, so the live feed reconnects.
     if (!r.added && liveSrc) { liveSrc.close(); liveSrc = null; startLive(); }
     S.me = await api("GET", "/api/me"); closeModal();
-    if (verifyOnly) toast("Wallet verified. Repeat your change within five minutes.");
+    if (verifyOnly && next === "add") { openSettings("accounts"); toast("Confirmed. Now pick the wallet to add."); return openAddWallet(); }
+    if (verifyOnly) toast("Confirmed. Now make your change, within five minutes.");
     else if (r.added) { myCoinsP = null; toast(`Added ${short(r.address)}. Its coins join your portfolio in a minute.`); setTimeout(() => { myCoinsP = null; if (isMe()) loadMeFull(); }, 20_000); }
     else toast(`${short(r.address)} is already linked. Switch to another account in your wallet app to add a different one.`);
     openSettings("accounts");
@@ -8822,11 +8854,24 @@ function openAddWallet(mode) {
   const sol = [...WALLETS.values()], evm = S.me?.evm ? evmFound() : [];
   const legacy = !sol.length && (window.phantom?.solana || window.solana);
   if (legacy) sol.push({ name: "Solana wallet", legacy });
-  const HERE = "Found in this browser", rows = [];
+  const HERE = "Found in this browser", rows = [], ws0 = (S.me?.wallets || []).slice(0, 3).map((w) => short(w.address)).join(", ") + ((S.me?.wallets || []).length > 3 ? " and others" : "");
   const appOf2 = (w) => WALLET_APPS.find((a) => a.id === w.id || a.name === w.name);
   const solRow = (w) => row(w.icon || appOf2(w)?.img, w.name, HERE, ["solana"], () => linkWallet(w, verifyOnly));
   const evmRow = (w) => row(w.icon || appOf2(w)?.img, w.name, HERE, EVM_CHAINS, () => linkEvm(w, { verifyOnly }));
-  const usedSol = new Set(), usedEvm = new Set(), waiting = [];
+  const usedSol = new Set(), usedEvm = new Set(), waiting = [], head = (t) => { if (handset && !verifyOnly) rows.push(el("h3", { class: "aw-sub", text: t })); };
+  const later = (a, set) => { a.setAttribute("aria-disabled", "true"); a.addEventListener("click", (ev) => { if (!a.href) { ev.preventDefault(); err.textContent = "One moment, getting your link. Tap again."; } }); waiting.push([a, set]); rows.push(a); };
+  const solana = handset && !sol.length && (!verifyOnly || solWallets().length);
+  if (solana) {
+    head("Solana");
+    const trips = [];
+    for (const [k, name] of [["phantom", "Phantom"], ["solflare", "Solflare"]]) {
+      const a = el("a", { class: "aw-row", "aria-disabled": "true", onclick: (ev) => { if (a.href) return keepNext(next); ev.preventDefault(); err.textContent = "One moment, getting your link. Tap again."; } }, ...inside(`/assets/img/wallet-${k}.svg`, name, "Opens the app, then comes back", ["solana"]));
+      trips.push([a, k]); rows.push(a);
+    }
+    api("POST", "/api/auth/mobile/start").then((l) => { for (const [a, k] of trips) { a.href = l[k]; a.removeAttribute("aria-disabled"); } }).catch((e) => { err.textContent = errText(e); });
+    if (!verifyOnly && S.me?.evm) later(el("a", { class: "aw-row" }, ...inside("/assets/img/wallet-backpack.png", "Backpack", "Opens Maces in the app", ["solana"])), (u) => `https://backpack.app/ul/v1/browse/${encU(u)}?ref=${encU(location.origin)}`);
+  }
+  if (S.me?.evm) head("Ethereum, Base, BNB, HyperEVM");
   for (const app of WALLET_APPS) {
     for (const w of sol) if (w.name === app.name) { rows.push(solRow(w)); usedSol.add(w); }
     const mine = evm.find((w) => appOf2(w) === app);
@@ -8834,9 +8879,7 @@ function openAddWallet(mode) {
     if (verifyOnly || !S.me?.evm) continue;
     if (handset && app.open) {
       // The one-time link opens Maces inside that app, where its wallet can sign.
-      const a = el("a", { class: "aw-row", "aria-disabled": "true" }, ...inside(app.img, app.name, "Opens Maces in the app", EVM_CHAINS));
-      a.addEventListener("click", (ev) => { if (!a.href) { ev.preventDefault(); err.textContent = "One moment, getting your link. Tap again."; } });
-      waiting.push([a, app]); rows.push(a);
+      later(el("a", { class: "aw-row" }, ...inside(app.img, app.name, "Opens Maces in the app", EVM_CHAINS)), app.open);
     } else if (handset && app.wc) {
       const b = el("button", { type: "button", class: "aw-row" }, ...inside(app.img, app.name, wcId() ? "Connects to the app" : "Copies a link for its browser", EVM_CHAINS));
       b.onclick = () => { err.textContent = ""; if (wcId()) return connectWc(wcBox, app, async (w) => finish(await linkEvm(w)), (e) => { err.textContent = errText(e); });
@@ -8846,14 +8889,25 @@ function openAddWallet(mode) {
     } else if (!handset) rows.push(el("a", { class: "aw-row off", href: app.get, target: "_blank", rel: "noopener noreferrer" }, ...inside(app.img, app.name, "Not in this browser. Get it", EVM_CHAINS)));
   }
   rows.push(...sol.filter((w) => !usedSol.has(w)).map(solRow), ...evm.filter((w) => !usedEvm.has(w)).map(evmRow));
-  if (wcId()) {
+  if (wcId() && !(verifyOnly && !evmWallets().length)) {
     const b = el("button", { type: "button", class: "aw-row" }, ...inside("/assets/img/wallet-walletconnect.svg", "WalletConnect", "Any other phone wallet", EVM_CHAINS));
     b.onclick = () => { err.textContent = ""; void connectWc(wcBox, null, async (w) => finish(await linkEvm(w, { verifyOnly })), (e) => { err.textContent = errText(e); }); };
     rows.push(b);
   }
+  if (!verifyOnly && S.me?.nfts) {
+    head("Sui, for NFTs");
+    rows.push(el("button", { type: "button", class: "aw-row", onclick: () => { closeModal(); openNftSui(() => { closeBig(); openSettings("accounts"); }); } }, ...inside(null, "Sui wallet", "For NFTs. Connect it or paste its address", ["sui"])));
+  }
   let oneTime = null;
+  if (handset && !verifyOnly && S.me?.evm) {
+    head("Any other wallet");
+    rows.push(el("button", { type: "button", class: "aw-row", onclick: () => {
+      if (!oneTime) return void (err.textContent = "One moment, getting your link. Tap again.");
+      navigator.clipboard.writeText(oneTime).then(() => { err.textContent = ""; toast("Link copied. Paste it in your wallet app's own browser. It works once, for 10 minutes."); }, () => { err.textContent = "Couldn't copy the link."; }); } },
+      el("span", { class: "wl-ic" }, icon("copy", 18)), el("span", { class: "grow" }, el("b", { text: "Copy a link" }), el("small", { class: "muted", text: "For Jupiter and others: paste it in the app's browser" }))));
+  }
   if (waiting.length || (handset && !verifyOnly && S.me?.evm)) {
-    api("POST", "/api/auth/evm/link", {}).then((r) => { oneTime = r.url; for (const [a, app] of waiting) { a.href = app.open(r.url); a.removeAttribute("aria-disabled"); } }).catch((e) => { err.textContent = errText(e); });
+    api("POST", "/api/auth/evm/link", {}).then((r) => { oneTime = r.url; for (const [a, open] of waiting) { a.href = open(r.url); a.removeAttribute("aria-disabled"); } }).catch((e) => { err.textContent = errText(e); });
     // The wallet is added in the other app: notice it here when you come back.
     const look = async () => {
       if (md.hidden || !md.contains(err)) return document.removeEventListener("visibilitychange", look);
@@ -8866,13 +8920,14 @@ function openAddWallet(mode) {
   const ws = verifyOnly ? [] : S.me?.wallets || [];
   const mine = ws.map((w, i) => { const v = el("b", { class: "aw-v" }); api("GET", `/api/wallets/${w.id}/portfolio`).then((p) => { v.textContent = usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }); }).catch(() => {});
     return el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: walletName(w, i) }), el("small", { class: "muted", text: short(w.address) })), chainLogos(walletChains(w)), v); });
-  md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "Verify your wallet" : "Add a wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
-    el("p", { class: "muted aw-lead", text: verifyOnly ? "Use a wallet already linked to this account and sign one message. Then repeat your change." : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
+  md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "First, confirm it's you" : "Add a wallet" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", onclick: () => closeModal() }, icon("x", 18))),
+    el("p", { class: "muted aw-lead", text: verifyOnly ? `Sign one message with a wallet you already linked: ${ws0}. ${next === "add" ? "Then pick the new wallet to add." : "Then make your change."}` : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
     rows.length ? el("div", { class: "aw-list" }, ...rows)
       : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
         try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); }
       } }) : el("p", { class: "muted small", text: "No wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
     wcBox, err,
+    verifyOnly && rows.length ? el("p", { class: "muted small aw-alt" }, "Can't use these here? ", el("button", { type: "button", class: "link", text: "Sign out and back in", onclick: async () => { try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); } } }), " with your wallet. That confirms it too.") : "",
     mine.length ? el("h3", { class: "aw-sub", text: "Your wallets" }) : "", mine.length ? el("div", { class: "aw-card" }, ...mine) : ""));
   showDialog(md);
 }
@@ -8886,19 +8941,31 @@ async function addHere(token) {
   const err = el("p", { class: "err small", role: "alert" });
   let who;
   try { who = (await api("GET", "/api/auth/evm/link/" + encU(token))).account; } catch (e) { return show("Link expired", el("p", { class: "muted", text: errText(e) })); }
-  const go = el("button", { type: "button", class: "btn primary aw-go", onclick: async () => {
-    err.textContent = ""; go.disabled = true;
-    const w = evmFound()[0];
-    try {
-      if (!w) throw new Error("This browser has no wallet. Open the link inside your wallet app's browser.");
-      const r = await linkEvm(w, { link: token });
-      show(r.added ? "Wallet added" : "Already linked", el("p", {}, icon("check", 16), ` ${short(r.address)} is in your Maces portfolio.`),
-        el("p", { class: "muted small", text: "Go back to the browser you came from. To swap with this wallet on your phone, use Maces here." }),
-        el("button", { type: "button", class: "btn aw-go", text: "Use Maces here", onclick: async () => { try { await linkEvm(w); page.remove(); await boot(); } catch (e) { toast(errText(e)); } } }));
-    } catch (e) { err.textContent = errText(e); go.disabled = false; }
-  } }, "Add this wallet");
+  // Some wallets hold both a Solana and an Ethereum address here: you choose which one joins.
+  const foot = el("div"), draw = () => {
+    const sol = [...WALLETS.values()], evm = evmFound();
+    if (!sol.length && (window.phantom?.solana || window.solana)) sol.push({ name: "Solana wallet", legacy: window.phantom?.solana || window.solana });
+    const both = sol.length && evm.length, btn = (text, w, link) => {
+      const go = el("button", { type: "button", class: "btn primary aw-go", onclick: async () => {
+        err.textContent = ""; foot.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        try {
+          if (!w) throw new Error("This browser has no wallet. Open the link inside your wallet app's browser.");
+          const r = await link(w, token);
+          show(r.added ? "Wallet added" : "Already linked", el("p", {}, icon("check", 16), ` ${short(r.address)} is in your Maces portfolio.`),
+            el("p", { class: "muted small", text: "Go back to the browser you came from. To swap with this wallet on your phone, use Maces here." }),
+            el("button", { type: "button", class: "btn aw-go", text: "Use Maces here", onclick: async () => { try { await link(w); page.remove(); await boot(); } catch (e) { toast(errText(e)); } } }));
+        } catch (e) { err.textContent = errText(e); foot.querySelectorAll("button").forEach((x) => (x.disabled = false)); }
+      } }, text);
+      return go;
+    };
+    foot.replaceChildren(...(evm.length || !sol.length ? [btn(both ? "Add my Ethereum and Base address" : "Add this wallet", evm[0], (w, link) => linkEvm(w, link ? { link } : undefined))] : []),
+      ...(sol.length ? [btn(both ? "Add my Solana address" : "Add this wallet", sol[0], (w, link) => linkWallet(w, false, link))] : []));
+  };
+  draw();
+  // A wallet can announce itself a moment after the page opens.
+  setTimeout(() => { if (foot.isConnected && !foot.querySelector(":disabled")) draw(); }, 900);
   show("Add this wallet", el("p", { class: "muted aw-lead", text: "Sign one message to add it. It can't move money." }), el("div", { class: "aw-card" }, el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("small", { class: "muted", text: "Maces account" }), el("b", { text: who })))),
-    el("p", { class: "muted small", text: "Not your account? Close this page and don't sign." }), err, go);
+    el("p", { class: "muted small", text: "Not your account? Close this page and don't sign." }), err, foot);
 }
 // The provider that holds this address, on the right chain, ready to send.
 async function evmSender(address, n) {
@@ -8961,7 +9028,7 @@ function evmSwapForm(tk, n) {
   const details = el("div", { class: "ps-details ev-card" }), status = el("div", { class: "ps-status", role: "status", "aria-live": "polite" });
   const riskOk = el("input", { type: "checkbox", role: "switch", "aria-label": "I understand the risk", onchange: () => sync() }), riskBox = el("div", { class: "ps-risk" });
   const go = el("button", { class: "btn primary sw-go ps-go", disabled: true, onclick: () => (evmSwapWallet() ? openReview() : addOne()) }, "Review swap");
-  const addOne = async () => { if (await requireRecentWallet()) openAddWallet(); };
+  const addOne = async () => { if (await requireRecentWallet("add")) openAddWallet(); };
   const ws = evmWallets();
   const from=fundingWallet(ws,evmSwapWallet(),"maces.evmWallet",()=>{coins=[];draw();loadCoins();requote()});
   const main = el("div", { class: "ps-main" },

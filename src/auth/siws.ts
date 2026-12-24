@@ -22,13 +22,13 @@ export function isSolanaAddress(address: string): boolean {
   }
 }
 
-export function buildMessage(p: { domain: string; origin: string; address: string; nonce: string; issuedAt: Date }): string {
+export function buildMessage(p: { domain: string; origin: string; address: string; nonce: string; issuedAt: Date; statement?: string }): string {
   const expires = new Date(p.issuedAt.getTime() + NONCE_TTL_MS);
   return [
     `${p.domain} wants you to sign in with your Solana account:`,
     p.address,
     "",
-    "Sign in to Maces to prove you own this wallet. This is not a transaction and costs no fees.",
+    p.statement ?? "Sign in to Maces to prove you own this wallet. This is not a transaction and costs no fees.",
     "",
     `URI: ${p.origin}`,
     "Version: 1",

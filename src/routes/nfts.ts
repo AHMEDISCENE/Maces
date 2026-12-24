@@ -109,6 +109,7 @@ export async function registerNftRoutes(app: FastifyInstance, ctx: { db: Db; nft
     const q = z.object({ network: ANY, id: ITEM }).safeParse(req.query), p = q.success ? await n.piece(uid, q.data.network, q.data.id) : null;
     return p ? { offer: await n.src.offer(p) } : reply.code(404).send({ error: "That NFT isn't in your wallets" });
   }));
+  app.get("/api/nfts/sui", own(async (uid, n) => ({ wallets: (await n.wallets(uid)).filter((w) => w.network === "sui").map((w) => ({ id: w.id, address: w.address })) })));
   app.post("/api/nfts/sui", own(async (uid, n, req, reply) => {
     const b = z.object({ address: z.string().max(100) }).strict().safeParse(req.body);
     if (!b.success) return bad(reply);

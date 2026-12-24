@@ -14,7 +14,7 @@ import { z } from "zod";
 import { installDevices } from "./auth/devices.js";
 import { safeEqual } from "./auth/session.js";
 import { buildMessage, isSolanaAddress, newNonce, NONCE_TTL_MS, verifySignature } from "./auth/siws.js";
-import { connectUrl, HANDSHAKE_TTL_MS, Handshakes, isMobileWallet, MOBILE_WALLETS, openReply, readConnect, signMessageUrl, walletError } from "./auth/mobile-wallet.js";
+import { connectUrl, type Handshake, HANDSHAKE_TTL_MS, Handshakes, isMobileWallet, MOBILE_WALLETS, openReply, readConnect, signMessageUrl, walletError } from "./auth/mobile-wallet.js";
 import type { AlertService } from "./alerts/service.js";
 import type { CallService } from "./calls/service.js";
 import type { Config } from "./config.js";
@@ -293,14 +293,22 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
 
   // ---- Wallet sign-in ----
   app.post("/api/auth/nonce", async (req, reply) => {
-    const body = z.object({ address: z.string() }).safeParse(req.body);
+    const body = z.object({ address: z.string(), link: z.string().max(64).optional() }).safeParse(req.body);
     if (!body.success || !isSolanaAddress(body.data.address)) return reply.code(400).send({ error: "Not a Solana address" });
-    return issueNonce(body.data.address);
+    if (!body.data.link) return issueNonce(body.data.address);
+    // A one-time link, opened in a wallet app's own browser: the message names the account it joins.
+    const uid = addLinks.uidOf(body.data.link);
+    if (uid == null) return reply.code(404).send({ error: "This link has expired. Go back to Maces and tap the wallet again." });
+    for (const [k, t] of linkNonces) if (addLinks.uidOf(t) == null) linkNonces.delete(k);
+    const n = await issueNonce(body.data.address, await addLinks.statementFor(uid));
+    linkNonces.set(n.nonce, body.data.link);
+    return n;
   });
+  const linkNonces = new Map<string, string>();
 
-  async function issueNonce(address: string): Promise<{ nonce: string; message: string }> {
+  async function issueNonce(address: string, statement?: string): Promise<{ nonce: string; message: string }> {
     const nonce = newNonce();
-    const message = buildMessage({ domain: origin.host, origin: origin.origin, address, nonce, issuedAt: new Date() });
+    const message = buildMessage({ domain: origin.host, origin: origin.origin, address, nonce, issuedAt: new Date(), statement });
     await db.query("DELETE FROM auth_nonces WHERE expires_at < now()");
     await db.query("INSERT INTO auth_nonces (nonce, address, message, expires_at) VALUES ($1,$2,$3,$4)", [
       nonce,
@@ -314,12 +322,17 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.post("/api/auth/verify", async (req, reply) => {
     const body = z.object({ address: z.string(), nonce: z.string(), signature: z.string() }).safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "Missing address, nonce or signature" });
-    const r = await finishSignIn(req, reply, body.data);
+    const token = linkNonces.get(body.data.nonce), joins = token ? addLinks.uidOf(token) : undefined;
+    linkNonces.delete(body.data.nonce);
+    if (joins === null) return reply.code(400).send({ error: "That request expired. Try again." });
+    const r = await finishSignIn(req, reply, body.data, { joins });
+    // The link only adds a wallet, once: it never signs that browser in.
+    if (token && r.error === undefined) { addLinks.used(token); return { userId: null, added: r.body.added }; }
     return r.error ? reply.code(r.status).send({ error: r.error }) : r.body;
   });
 
   // Checks the signed message and signs the browser in (or adds the wallet to the signed-in account).
-  async function finishSignIn(req: FastifyRequest, reply: FastifyReply, p: { address: string; nonce: string; signature: string }):
+  async function finishSignIn(req: FastifyRequest, reply: FastifyReply, p: { address: string; nonce: string; signature: string }, how: { joins?: number; confirmed?: boolean } = {}):
     Promise<{ error: string; status: number; body?: undefined } | { error?: undefined; status: 200; body: { userId: number; added: boolean } }> {
     const { address, nonce, signature } = p;
     // Single use: the nonce is deleted whether or not the signature is valid.
@@ -340,8 +353,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       [address],
     );
     let uid = existing.rows[0]?.user_id ?? null;
-    const signedIn = userId(req);
-    if (uid == null && signedIn != null && !devices.recent(req)) return { status: 403, error: verifyAgain };
+    const signedIn = how.joins ?? userId(req);
+    if (uid == null && signedIn != null && how.joins == null && !how.confirmed && !devices.recent(req)) return { status: 403, error: verifyAgain };
     if (uid == null) {
       // A new wallet joins the signed-in user, or creates a new user.
       uid = signedIn ?? (await db.query<{ id: number }>("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0]!.id;
@@ -355,25 +368,31 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       return { status: 409, error: "This wallet is already linked to another Maces account" };
     }
 
-    if (signedIn == null || existing.rows.length) await devices.issue(req, reply, uid);
+    if (how.joins == null && (signedIn == null || existing.rows.length)) await devices.issue(req, reply, uid);
     return { status: 200, body: { userId: uid, added: existing.rows.length === 0 && signedIn != null } };
   }
 
-  installEvmSignIn(app, { db, devices, origin, verifyAgain, on: !!evm, linked: (w) => { void sync.refreshSnapshots(w, true).catch(() => app.log.warn({ macesEvent: "first wallet read failed" })); } });
+  const addLinks = installEvmSignIn(app, { db, devices, origin, verifyAgain, on: !!evm, linked: (w) => { void sync.refreshSnapshots(w, true).catch(() => app.log.warn({ macesEvent: "first wallet read failed" })); } });
 
   // ---- Sign in from a phone browser with the Phantom or Solflare app, then come back ----
   // 1. The page asks for the two connect links. 2. The wallet returns to /connected with the account;
   // the page then shows one "Sign" button. 3. The wallet returns to /signed with the signature.
   const handshakes = new Handshakes();
   const back = (reply: FastifyReply, q: Record<string, string>) => reply.redirect("/?" + new URLSearchParams(q).toString());
-  app.post("/api/auth/mobile/start", async () => {
+  // Signed in already, it confirms a linked wallet or adds a new one. Then only the browser that started
+  // may finish: a link sent to someone else must never put a stranger's wallet in their account.
+  const otherBrowser = "That came back in a different browser, so nothing was changed. Open Maces where you started and try again.";
+  const sameBrowser = (h: Handshake, req: FastifyRequest) => h.session === devices.sessionId(req);
+  app.post("/api/auth/mobile/start", async (req) => {
     const h = handshakes.create();
+    h.session = devices.sessionId(req); h.confirmed = devices.recent(req);
     return { phantom: connectUrl(h, "phantom", origin.origin), solflare: connectUrl(h, "solflare", origin.origin), validForMs: HANDSHAKE_TTL_MS };
   });
   app.get("/api/auth/mobile/connected", async (req, reply) => {
     const q = req.query as Record<string, unknown>;
     const h = handshakes.get(q.h);
     if (!h || !isMobileWallet(q.w)) return back(reply, { mw_err: "That sign-in took too long. Try again." });
+    if (!sameBrowser(h, req)) { handshakes.drop(h.id); return back(reply, { mw_err: otherBrowser }); }
     if (q.errorCode != null) { handshakes.drop(h.id); return back(reply, { mw_err: walletError(q.errorCode) }); }
     const c = readConnect(h, q.w, q);
     if (!c || !isSolanaAddress(c.address)) { handshakes.drop(h.id); return back(reply, { mw_err: "The wallet's reply didn't check out. Try again." }); }
@@ -398,11 +417,13 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     const h = handshakes.get(q.h);
     if (!h?.shared || !h.address || !h.authNonce) return back(reply, { mw_err: "That sign-in took too long. Try again." });
     handshakes.drop(h.id);
+    if (!sameBrowser(h, req)) return back(reply, { mw_err: otherBrowser });
     if (q.errorCode != null) return back(reply, { mw_err: walletError(q.errorCode) });
     const v = openReply(h.shared, q.nonce, q.data);
     if (!v || typeof v.signature !== "string") return back(reply, { mw_err: "The wallet's reply didn't check out. Try again." });
-    const r = await finishSignIn(req, reply, { address: h.address, nonce: h.authNonce, signature: v.signature });
-    return r.error ? back(reply, { mw_err: r.error }) : reply.redirect("/");
+    const r = await finishSignIn(req, reply, { address: h.address, nonce: h.authNonce, signature: v.signature }, { confirmed: h.confirmed });
+    if (r.error !== undefined) return back(reply, { mw_err: r.status === 403 ? "That wallet isn't linked to this account yet. Confirm with one that is." : r.error });
+    return h.session ? back(reply, { mw_ok: r.body.added ? "added" : "confirmed" }) : reply.redirect("/");
   });
 
   // Judge sign-in with the access code from the submission README. Few tries, to stop guessing.

@@ -158,6 +158,7 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await req("Ada", "POST", "/sui", { address: "0x123" })).statusCode).toBe(400);
     expect((await req("Ada", "POST", "/sui", { address: SUI })).statusCode).toBe(200);
     const w = (await req("Ada", "GET", "/mine")).json().wallets.find((x: any) => x.network === "sui");
+    expect((await req("Ada", "GET", "/sui")).json()).toEqual({ wallets: [{ id: w.id, address: SUI }] }); expect((await req("Tobi", "GET", "/sui")).json()).toEqual({ wallets: [] });
     expect(w.address).toBe(SUI); expect((await req("Tobi", "GET", "/mine")).json().wallets.some((x: any) => x.network === "sui")).toBe(false);
     expect((await req("Tobi", "GET", `/receive?network=sui&wallet=${w.id}`)).statusCode).toBe(404);
     expect((await req("Ada", "GET", `/receive?network=sui&wallet=${w.id}`)).json()).toMatchObject({ address: SUI, qr: expect.stringMatching(/^data:image\/png/) });

@@ -14,6 +14,7 @@ const ADDRESS = z.string().transform((a) => a.toLowerCase()).pipe(z.string().reg
  * Ethereum-style wallets (Phantom, Zerion, Base app, MetaMask and others). They join an account that
  * already has a Solana wallet, and can sign in to it afterwards. On a phone the wallet's own browser
  * isn't signed in to Maces, so the account makes a one-time link that adds a wallet and nothing else.
+ * The same link adds a Solana wallet (src/app.ts), through what this returns.
  */
 export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: ReturnType<typeof installDevices>; origin: URL; verifyAgain: string; on: boolean; linked: (w: WalletRef) => void }) {
   const { db, devices, origin } = ctx;
@@ -24,6 +25,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     const r = rows[0], name = (r?.name ?? "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, 40), a = r?.address;
     return [name, a ? `${a.slice(0, 4)}...${a.slice(-4)}` : ""].filter(Boolean).join(", ") || "your account";
   };
+  const statementFor = async (uid: number) => `Prove this wallet is yours, for the Maces account ${await nameOf(uid)}. This is not a transaction, costs no fees and can't move money.`;
   const off = (reply: FastifyReply) => reply.code(503).send({ error: "Ethereum-style chains wallets are not set up on this server" });
 
   app.post("/api/auth/evm/link", async (req, reply) => {
@@ -49,7 +51,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     const l = b.data.link ? link(b.data.link) : null;
     if (b.data.link && !l) return reply.code(404).send({ error: "This link has expired. Go back to Maces and tap the wallet again." });
     const nonce = newNonce(), joins = l?.uid ?? devices.userId(req);
-    const statement = joins != null ? `Prove this wallet is yours, for the Maces account ${await nameOf(joins)}. This is not a transaction, costs no fees and can't move money.` : undefined;
+    const statement = joins != null ? await statementFor(joins) : undefined;
     const message = buildEvmMessage({ domain: origin.host, origin: origin.origin, address: b.data.address, nonce, issuedAt: new Date(), statement });
     await db.query("DELETE FROM auth_nonces WHERE expires_at < now()");
     await db.query("INSERT INTO auth_nonces (nonce, address, message, expires_at) VALUES ($1,$2,$3,$4)", [nonce, b.data.address, message, new Date(Date.now() + NONCE_TTL_MS)]);
@@ -85,4 +87,5 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     if (owner != null) await devices.issue(req, reply, owner);
     return { userId: me ?? owner, added: owner == null };
   });
+  return { uidOf: (t: unknown) => link(t)?.uid ?? null, used: (t: string) => { links.delete(t); }, statementFor };
 }

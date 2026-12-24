@@ -30,6 +30,10 @@ export interface Handshake {
   authNonce?: string;
   signExpiresAt?: number;
   signUrl?: string;
+  /** The signed-in browser that started this, if any. Only that same browser can finish it. */
+  session?: string;
+  /** That browser had confirmed a wallet just before, so it may add a new one when it comes back. */
+  confirmed?: boolean;
 }
 
 /** Attempts in flight, kept in memory: each lasts 15 minutes at most and is used once. */

@@ -157,6 +157,19 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     const { rows } = await db.query("SELECT id::int AS id FROM wallets WHERE address = $1", [addressOf(stranger)]);
     expect((await hit("DELETE", "/api/wallets/" + rows[0].id)).code).toBe(200);
   });
+  it("the one-time link adds a Solana wallet too, once, without signing that browser in", async () => {
+    const kp = nacl.sign.keyPair(), address = bs58.encode(kp.publicKey), sig = (m: string) => bs58.encode(nacl.sign.detached(new TextEncoder().encode(m), kp.secretKey));
+    const token = new URL((await hit("POST", "/api/auth/evm/link", {})).body.url).pathname.split("/").pop()!;
+    const n = await hit("POST", "/api/auth/nonce", { address, link: token }, ""), twin = await hit("POST", "/api/auth/nonce", { address, link: token }, "");
+    expect(n.body.message).toContain("for the Maces account");
+    const v = await hit("POST", "/api/auth/verify", { address, nonce: n.body.nonce, signature: sig(n.body.message) }, "");
+    expect(v.body).toEqual({ userId: null, added: true }); expect(v.set).toBe("");
+    // Used up: neither a second signature nor a new request works.
+    expect((await hit("POST", "/api/auth/verify", { address, nonce: twin.body.nonce, signature: sig(twin.body.message) }, "")).code).toBe(400);
+    expect((await hit("POST", "/api/auth/nonce", { address, link: token }, "")).code).toBe(404);
+    const w = (await hit("GET", "/api/me")).body.wallets.find((x: any) => x.address === address);
+    expect((await hit("DELETE", "/api/wallets/" + w.id)).code).toBe(200);
+  });
   it("keeps the last Solana wallet", async () => {
     const id = (await db.query("SELECT id::int AS id FROM wallets WHERE address = $1", [SOLADDR])).rows[0].id;
     expect((await hit("DELETE", "/api/wallets/" + id)).code).toBe(409);

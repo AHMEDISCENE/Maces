@@ -203,6 +203,40 @@ run("API end to end", () => {
     expect(decodeURIComponent(no.headers.location!)).toContain("cancelled");
   });
 
+  it("on a phone, confirms a linked wallet and adds a new one through Phantom, only for the browser that started", async () => {
+    // Start signed in, let Phantom connect and sign, and come back with `finishAs`'s cookie.
+    const trip = async (kp: nacl.SignKeyPair, startAs: string, finishAs = startAs) => {
+      const head = (c: string) => (c ? { cookie: c } : {}), ph = nacl.box.keyPair();
+      const c = new URL((await app.inject({ method: "POST", url: "/api/auth/mobile/start", headers: head(startAs) })).json().phantom);
+      const shared = nacl.box.before(bs58.decode(c.searchParams.get("dapp_encryption_public_key")!), ph.secretKey);
+      const seal = (v: unknown) => { const n = nacl.randomBytes(24); return { nonce: bs58.encode(n), data: bs58.encode(nacl.box.after(new TextEncoder().encode(JSON.stringify(v)), n, shared)) }; };
+      const ret = new URL(c.searchParams.get("redirect_link")!);
+      const q1 = new URLSearchParams({ ...Object.fromEntries(ret.searchParams), phantom_encryption_public_key: bs58.encode(ph.publicKey), ...seal({ public_key: bs58.encode(kp.publicKey), session: "s" }) });
+      const r1 = await app.inject({ method: "GET", url: ret.pathname + "?" + q1, headers: head(startAs) });
+      const s = new URL((await app.inject({ method: "GET", url: "/api/auth/mobile/" + new URL(r1.headers.location!, "https://maces.test").searchParams.get("mw") })).json().signUrl);
+      const payload = JSON.parse(new TextDecoder().decode(nacl.box.open.after(bs58.decode(s.searchParams.get("payload")!), bs58.decode(s.searchParams.get("nonce")!), shared)!));
+      const ret2 = new URL(s.searchParams.get("redirect_link")!);
+      const q2 = new URLSearchParams({ ...Object.fromEntries(ret2.searchParams), ...seal({ signature: bs58.encode(nacl.sign.detached(bs58.decode(payload.message), kp.secretKey)) }) });
+      const r = await app.inject({ method: "GET", url: ret2.pathname + "?" + q2, headers: head(finishAs) });
+      return { to: decodeURIComponent(r.headers.location!.replaceAll("+", " ")), cookie: r.headers["set-cookie"] ? [r.headers["set-cookie"]].flat()[0]!.split(";")[0]! : "" };
+    };
+    const mine = nacl.sign.keyPair(), added = nacl.sign.keyPair(), stranger = nacl.sign.keyPair(), addrs = async (c: string) => (await app.inject({ method: "GET", url: "/api/me", headers: { cookie: c } })).json().wallets.map((w: { address: string }) => w.address);
+    let me = (await trip(mine, "")).cookie;
+    const age = () => db.query("UPDATE device_sessions SET created_at = now() - interval '10 minutes' WHERE user_id = (SELECT user_id FROM wallets WHERE address = $1)", [bs58.encode(mine.publicKey)]);
+    const verified = async () => (await app.inject({ method: "GET", url: "/api/me/devices", headers: { cookie: me } })).json().verified;
+    await age();
+    // An old session can't take a new wallet, and trying changes nothing.
+    expect((await trip(added, me)).to).toContain("isn't linked to this account yet");
+    expect(await addrs(me)).toEqual([bs58.encode(mine.publicKey)]);
+    // A linked wallet confirms it.
+    const ok = await trip(mine, me); expect(ok.to).toBe("/?mw_ok=confirmed"); me = ok.cookie; expect(await verified()).toBe(true);
+    // Someone else's attempt, finished in this browser, never adds their wallet or signs this browser in.
+    for (const from of ["", (await trip(stranger, "")).cookie]) expect((await trip(nacl.sign.keyPair(), from, me)).to).toContain("different browser");
+    expect(await addrs(me)).toHaveLength(1);
+    expect((await trip(added, me)).to).toBe("/?mw_ok=added");
+    expect(await addrs(me)).toEqual([bs58.encode(mine.publicKey), bs58.encode(added.publicKey)]);
+  });
+
   it("adds a second wallet to the signed-in account, and keeps one wallet in the portfolio", async () => {
     const kp2 = nacl.sign.keyPair(); const addr2 = bs58.encode(kp2.publicKey);
     const n = (await app.inject({ method: "POST", url: "/api/auth/nonce", payload: { address: addr2 } })).json();

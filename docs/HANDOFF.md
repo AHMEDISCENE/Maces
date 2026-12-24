@@ -333,3 +333,9 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - Predictions: `GET /api/predictions/matches`, `matchOf` in `src/predictions/polymarket.ts`, `predMatch` and `raceChart` in the app. The payout line uses Polymarket's own fee for that market and is left out when the fee is unknown. "Up or down" five minute markets stay hidden (`noise()`); quick rounds are not approved yet.
 - `nearLiq` in the app repeats `nearPct` and `awayPct` from `src/perps/calls.ts`. Change both together.
 - Swap keeps the last answer on screen, faded and not usable, while the next price loads. The review on Ethereum, Base, BNB and HyperEVM looks again every 15 seconds and says when the price moved. Hyperliquid's order check does the same every 12.
+
+## Linking wallets on a phone (24 Dec 2026)
+- Adding or removing a wallet still needs a signature from an already linked wallet within five minutes. On a phone that step now offers Phantom and Solflare (they open and come back), not only WalletConnect, and then goes straight on to Add a wallet.
+- `/api/auth/mobile/*` works while signed in. The attempt remembers the browser session that started it: finishing in any other browser changes nothing (`mw_err`). It returns `?mw_ok=confirmed|added`, handled by `walletReturn()`.
+- The one-time `/add/<token>` link adds a Solana wallet as well as an Ethereum one, once, and never signs that browser in.
+- Sui wallets are in Settings, Your wallets and in Add a wallet. They are address only, for NFTs. `GET /api/nfts/sui` lists them.

@@ -4317,6 +4317,12 @@ button.chart-pin { height: 32px; margin-top: -11px; padding: 0; border: 0; backg
 .aw-row b, .aw-row small, .aw-mine .grow b, .aw-mine .grow small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .aw-row small, .aw-mine small { font-size: 12.5px; }
 .aw-sub { margin: 18px 0 8px; font-size: 14px; font-weight: 700; }
+.aw-list .aw-sub { margin: 12px 0 0; }
+.aw-list .aw-sub:first-child { margin-top: 0; }
+.aw-alt { margin: 14px 0 0; }
+a.aw-go { text-decoration: none; }
+@media (max-width: 359px) { .wl-row .lg { display: none; } }
+a.aw-row[aria-disabled="true"] { opacity: .6; }
 .aw-card { border-radius: 14px; background: var(--panel); padding: 2px 14px; }
 .aw-mine { display: flex; align-items: center; gap: 12px; padding: 11px 0; font-size: 14px; }
 .aw-v { font-variant-numeric: tabular-nums; }
