@@ -1,6 +1,6 @@
 # NFT phase (Phase 7): the plan
 
-Status: not started. Order: **designs, owner's OK, then code.**
+Status: step 0 done, step 1 drawn and **waiting for the owner's OK** (24 Dec 2026). No code yet.
 
 ## The owner's rules for this phase
 - A native card in chat: artwork, name, Floor, 24h volume, Floor change, Owners, and three buttons: Track, Collection, Share.
@@ -18,8 +18,20 @@ Confirm each with a real request and its current terms: price, key, limits, chai
 Put every source behind one interface, so one can fail or be swapped. If a chain has no free source, leave it out and say so.
 **Stop and ask the owner** if a key is needed. Keys go only in Railway Variables.
 
+### What step 0 found (Codex, 23 Dec 2026, real requests)
+| Source | Works | Limits |
+|---|---|---|
+| Magic Eden | Solana floor, listings, average sale, weekly volume. No key. Holder stats failed | 120 a minute, 2 a second |
+| CoinGecko | Collection stats on all three chains, including owners. No key tested. History is paid only | 10,000 a month on the free plan |
+| OpenSea | Ethereum and Base stats, artwork, owners, daily volume | Needs a key. Instant keys end after 7 days. Terms ask for attribution and written permission for commercial use |
+| Helius | Solana wallet NFTs, with the key Maces already uses | 2 NFT requests a second |
+| Blockscout | Needs a key now. Ethereum only on the free plan | 100,000 credits a day |
+
+So: keep our own floor history from the first day a collection is seen. OpenSea is optional: without it, Ethereum and Base use CoinGecko, and their wallet galleries stay off.
+
 ## Step 1: designs, phone and desktop, light and dark
 Chat card; collection page (chart, traits only if free, warnings); Market tab; portfolio gallery and one NFT; Track and floor alert; share preview; empty, loading and "source is down" states. Send pictures to the owner and **wait for an OK**.
+Drawn: `docs/mocks/nft_phone.jpg`, `nft_phone_dark.jpg`, `nft_desktop.jpg`. The pieces they were drawn with, on top of the real app, are in `docs/mocks/nft-source/`.
 
 ## Step 2: build, one push per part
 1. **Lookup and card.** Detect Magic Eden, OpenSea and Tensor links, and collection calls. Parse the link and ask the API: never fetch a URL from a chat. Migration `055_*.sql`: collections, floor history, tracked collections, calls, hidden NFTs.
