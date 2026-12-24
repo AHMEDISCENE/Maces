@@ -38,6 +38,15 @@ const schema = z.object({
   SWAPS: z.enum(["on", "off"]).default("on"),
   /** "off" turns leveraged trading (Jupiter Perps) off. */
   PERPS: z.enum(["on", "off"]).default("on"),
+  /**
+   * Real orders on Hyperliquid. "off" (the default): nobody. "on": everyone Hyperliquid allows. Or wallet addresses,
+   * separated by commas: only accounts with one of those linked, to try it before anyone else.
+   */
+  HYPERLIQUID_TRADES: z.string().default("off").transform((v): "off" | "on" | string[] => {
+    const t = tidy(v); if (/^(on|off)$/i.test(t)) return t.toLowerCase() as "on" | "off";
+    const list = t.split(/[\s,]+/).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)).map((a) => (a.startsWith("0x") ? a.toLowerCase() : a));
+    return list.length ? list : "off";
+  }),
   /** "off" turns prediction markets off: no Polymarket, no cards, no records shown. */
   PREDICTIONS: z.enum(["on", "off"]).default("on"),
   /** NFTs work without a key, on fewer sources. OpenSea adds Ethereum and Base wallets, search and floor history. */

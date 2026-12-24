@@ -46,7 +46,7 @@ Use a dedicated throwaway database, separate from development and production.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
-6. **Next: orders on Hyperliquid.** Designs in `docs/mocks/hyperliquid_*.jpg`, waiting for the owner. Discord is off the table for now (owner, 24 Dec 2026).
+6. **Orders on Hyperliquid are built, off by default** (24 Dec 2026). The owner tries one small real trade first, with `HYPERLIQUID_TRADES` set to their own wallet address in Railway. Only after that: `on`. See `docs/HYPERLIQUID_PLAN.md`. Discord is off the table for now (owner, 24 Dec 2026).
    **NFTs are built** (24 Dec 2026). See `docs/NFT_PLAN.md`.
    **Payments are on hold** (owner, 23 Dec 2026): no work on cards, naira or sending money. Stripe card code exists but stays off without `STRIPE_SECRET_KEY`. Notes: Stripe sells only in the US and EU; MoonPay may serve Nigeria again (unconfirmed); Partna and Daya take naira by bank transfer.
 7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
@@ -65,7 +65,7 @@ Use a dedicated throwaway database, separate from development and production.
   - `rowActs` and `actBar` in `app.js` give coins, perps and predictions the same actions in the same order: buy or trade, pin a call, alert, share or copy. Use them for anything new that is listed (NFTs too).
   - Coins outside Solana: `chainPinForm` posts the message that is the call (shown in full first). Price alerts work there too: `coin_alerts.token_address` holds "base:0x…" (`splitKey`), priced by `AlertService.chainPrices`.
   - Predictions: `GET/PUT /api/predictions/events/:id/watch` sets alerts without predicting. Pin call opens the Predict sheet, still the only way a prediction is made.
-  - Perps: Trade opens the same coin on Phoenix (`phxPerp`: same ticker, price within 3%). Maces places no orders on Hyperliquid itself.
+  - Perps: Trade opens the same coin on Phoenix (`phxPerp`: same ticker, price within 3%), or the Hyperliquid ticket for people who may trade there (`htOn`).
 
 - Before every release, go through `docs/CHECKS.md` (the owner's checklist) and run `npm run check:site`.
 - Phase 6, prediction markets (migration 052). Server: `src/predictions/` (`polymarket.ts` is the free public API client, `match.ts` finds the market a message is about, `service.ts` keeps predictions, scores and alerts), routes in `src/routes/predictions.ts`, tests in `src/predictions.test.ts`. App: the "Prediction markets" block in `src/web/app.js` (`predCard`, `drawPredList`, `loadPredTable`, `openPred`, `openPredict`, `openPrediction`, `drawPredBoard`, `openPredSettings`). `PREDICTIONS=off` turns it off.
@@ -82,7 +82,7 @@ Use a dedicated throwaway database, separate from development and production.
   - Sharing other people's predictions only goes back to the chat they were made in (`only` in `sharePost`).
   - Polymarket's old `/events` and `/markets` lists are being retired: use the `/keyset` ones, with gzip. Live odds come from the CLOB, because lists can be 5 minutes old. History is asked in pieces of 14 days.
 - Phase 5, Hyperliquid (migration 051). Server: `src/perps/` (`read-call.ts` reads messages, `hyperliquid.ts` is the free public API client, `calls.ts` keeps the calls), routes in `src/routes/hyperliquid.ts`, tests in `src/perps.hyper.test.ts`. App: the "Hyperliquid" block in `src/web/app.js` (`drawPerpList`, `openPerp`, `perpCards`, `openPinPerp`, `openPerpCall`, `openHlPositions`). `/?coin=hyperliquid:ETH` opens a perp. `PERPS=off` turns it off.
-  - Read only. There is no order, key or signing code for Hyperliquid, and none may be added until signing, fees, margin and liquidation handling are checked and the owner approves. Phoenix stays for existing users.
+  - Trading (migration 057, owner approved 24 Dec): `src/web/hyperliquid.js` signs and sends from the person's browser, the "Trading on Hyperliquid" block in `app.js` has the screens, tests in `src/hyperliquid-trading.test.ts`. The server never sees keys, orders or balances, and must stay that way. Phoenix stays.
   - Calls rank by price move, never by the leveraged result. A message counts by itself when it names a side, a coin, and leverage or a target.
   - The entry is the market price when the message is read. A named entry more than 0.3% away makes the call wait for that price, for up to a week.
   - Network `hyperliquid` is perps (address = coin name). Network `hyperevm` is tokens on its chain: swaps through KyberSwap like the other EVM chains (23 Dec), but never copied (`canTrade` is false), and risk stays "Not checked" because no free checker covers it. One Settings switch, `hyperevm`, covers both.
@@ -318,7 +318,7 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - The coin sources are Jupiter (Solana) and DEX Screener (the rest). CoinGecko's public token list only decides the "verified" tick on EVM chains and supplies pictures.
 - Predictions are in the pinned list (`/api/predictions/pinned`), the phone card stack and Attach. The Type filter (`PINS`, `PIN_KINDS`) has a place for NFTs.
 - A polymarket.com link in a message shows as an icon, or not at all when its card is there. The message sent to WhatsApp still has the address, or friends there couldn't open it.
-- Leverage has Solana (Phoenix) and Hyperliquid. Hyperliquid is prices, calls and alerts: orders need their own designs and the owner's OK.
+- Leverage has Solana (Phoenix) and Hyperliquid. Orders on Hyperliquid show only for people `HYPERLIQUID_TRADES` lets in.
 - The phone dock has its own icons (`DOCK`). The highlight waits on Swap or Trade while the sheet is open.
 - An NFT as your picture (migration 056): a 256 pixel copy in `nft_pictures` under a random name, served at `/assets/av/nft-….jpg`. Only an NFT found in your wallets can be set. It is looked up twice a day and dropped after two misses in a row.
 - Search in Market shows All, Coins, Perps, NFTs or Predictions. Each part loads by itself (`parts` in `openMarket`).

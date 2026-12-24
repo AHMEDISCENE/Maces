@@ -187,12 +187,20 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     define: { "process.env.NODE_ENV": '"production"' },
   }).outputFiles[0]!.text : null;
   const pmv = pmBundle ? createHash("sha256").update(pmBundle).digest("hex").slice(0, 12) : "", pmZip = pmBundle ? gzipSync(pmBundle) : null;
+  // Orders on Hyperliquid, for people who may trade there. Same idea: its own file, only when switched on.
+  const hlTrades = hyper && evm ? config.HYPERLIQUID_TRADES : "off";
+  const hlBundle = hlTrades !== "off" ? buildSync({ entryPoints: [join(webDir, "hyperliquid.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false }).outputFiles[0]!.text : null;
+  const hlv = hlBundle ? createHash("sha256").update(hlBundle).digest("hex").slice(0, 12) : "", hlZip = hlBundle ? gzipSync(hlBundle) : null;
+  /** Trading is on for everyone, or for the accounts being tried out, by the wallets they proved are theirs. */
+  const mayTradeHl = async (uid: number) => hlTrades === "on" || (Array.isArray(hlTrades) && (await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND (CASE WHEN network = 'evm' THEN lower(address) ELSE address END) = ANY($2) LIMIT 1", [uid, hlTrades])).rows.length > 0);
   const connect = (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
-    + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "");
+    + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "")
+    // Polymarket's public location answer is the only thing asked of it here. Circle moves the USDC.
+    + (hlBundle ? `${pmBundle ? "" : " https://polymarket.com"} https://api.hyperliquid.xyz https://rpc.hyperliquid.xyz https://iris-api.circle.com` : "");
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
-  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv).digest("hex").slice(0, 12), css: stamp("app.css") };
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv).replaceAll("%HLV%", hlv)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply
@@ -224,6 +232,11 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!pmBundle) return reply.code(404).send();
     reply.header("cache-control", (req.query as { v?: string }).v === pmv ? "public, max-age=31536000, immutable" : "no-cache").header("vary", "accept-encoding").header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8");
     return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding", "gzip").send(pmZip) : reply.send(pmBundle);
+  });
+  app.get("/assets/hyperliquid.js", (req, reply) => {
+    if (!hlBundle) return reply.code(404).send();
+    reply.header("cache-control", (req.query as { v?: string }).v === hlv ? "public, max-age=31536000, immutable" : "no-cache").header("vary", "accept-encoding").header("x-content-type-options", "nosniff").type("text/javascript; charset=utf-8");
+    return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding", "gzip").send(hlZip) : reply.send(hlBundle);
   });
   // Emoji list for the picker (from the MIT-licensed emojibase data), fetched only when the picker opens.
   app.get("/assets/emoji.json", page("emoji.json", "application/json; charset=utf-8", "default-src 'none'"));
@@ -273,6 +286,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     // Whether the optional ID arrived, never its value: "missing" also covers a misspelt name or one that wasn't deployed.
     return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
       predictionTrades: polyTrading ? polyTrading.keyState() : (["KEY", "SECRET", "PASSPHRASE"] as const).some((k) => config[`POLYMARKET_BUILDER_${k}`]) ? "missing a value" : "off",
+      hyperliquidTrades: Array.isArray(hlTrades) ? "testers" : hlTrades === "on" ? "on" : /^(off)?$/i.test(process.env.HYPERLIQUID_TRADES?.trim() ?? "") ? "off" : "wrong format",
       nfts: nfts ? { opensea: nfts.src.keyState, helius: config.HELIUS_API_KEY ? "on" : "missing" } : "off",
       cardPayments: card ? (card.test ? "test" : "on") : process.env.STRIPE_SECRET_KEY?.trim() ? "wrong format" : "off" };
   });
@@ -423,7 +437,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
-      nfts: !!nfts, predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
+      nfts: !!nfts, predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, hlTrades: judgeId(req) == null && (await mayTradeHl(uid)), card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -683,7 +697,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   if (copy && social) await registerCopyRoutes(app, { db, copy, social, requireUser });
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   app.decorate("perpCalls", hyper);
-  await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser });
+  await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser, chains: evm?.wallets.chains ?? null, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeHl(uid)) });
   app.decorate("predictions", predictions);
   await registerPredictionRoutes(app, { db, predictions, social, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;

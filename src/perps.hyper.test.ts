@@ -230,4 +230,27 @@ const url = process.env.TEST_DATABASE_URL;
   it("has no route that could place, change or close a trade", () => {
     expect(app.printRoutes({ commonPrefix: false }).split("\n").filter((l) => /api\/hl\/.*(open|close|order|execute|trade|leverage|withdraw)/.test(l))).toEqual([]);
   });
+
+  it("lets only the accounts being tried out trade, after a location and the risks", async () => {
+    const ada = (await db.query("SELECT address FROM wallets WHERE user_id = $1", [uid.Ada])).rows[0].address, chains = { read: async () => [214_600_000n, 0n], balance: async () => 5n } as any;
+    const made = (v: string) => buildApp({ config: loadConfig({ DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), APP_ORIGIN: "https://maces.test", NODE_ENV: "test", HYPERLIQUID_TRADES: v }), db, sync: new WalletSync(db, { background() { return this; } } as any, quiet, async () => {}), wa: null, calls, hyper: perps, evm: { wallets: { chains } as any, swaps: null } as any });
+    const t = await made(ada), off = await made("off");
+    const hit = (a: typeof t, name: string, method: "GET" | "PUT", path: string, payload?: object) => a.inject({ method, url: path, headers: { cookie: cookies[name]! }, ...(payload ? { payload } : {}) });
+    expect([(await hit(t, "Ada", "GET", "/api/me")).json().hlTrades, (await hit(t, "Tobi", "GET", "/api/me")).json().hlTrades, (await hit(off, "Ada", "GET", "/api/me")).json().hlTrades]).toEqual([true, false, false]);
+    expect((await hit(t, "Tobi", "GET", "/api/hl/access")).statusCode).toBe(503); expect((await hit(off, "Ada", "GET", "/api/hl/access")).statusCode).toBe(503);
+    expect((await t.inject("/healthz")).json().hyperliquidTrades).toBe("testers"); expect((await off.inject("/assets/hyperliquid.js")).statusCode).toBe(404);
+    expect((await t.inject("/assets/hyperliquid.js")).statusCode).toBe(200); expect(String((await t.inject("/")).headers["content-security-policy"])).toContain("https://api.hyperliquid.xyz"); expect(String((await off.inject("/")).headers["content-security-policy"])).not.toContain("api.hyperliquid.xyz");
+    const put = (b: object) => hit(t, "Ada", "PUT", "/api/hl/access", b);
+    expect((await put({ country: "NG", closed: false })).statusCode).toBe(400); // the risks first
+    expect((await put({ country: "US", closed: false, notice: 1 })).statusCode).toBe(403); // whatever the browser says
+    expect((await hit(t, "Ada", "GET", "/api/hl/access")).json().trade).toEqual({ agreed: false, notice: 1, country: "US", closed: true });
+    expect((await put({ country: "NG", closed: false, notice: 1 })).json().trade).toEqual({ agreed: true, notice: 1, country: "NG", closed: false });
+    expect((await put({ country: "CA", closed: true })).statusCode).toBe(403);
+    expect((await hit(t, "Ada", "GET", "/api/hl/access")).json().trade).toMatchObject({ agreed: true, closed: true });
+    // Someone else's wallet is never looked up.
+    expect((await hit(t, "Ada", "GET", "/api/hl/funds?address=" + EVM)).statusCode).toBe(400);
+    await db.query("INSERT INTO wallets (user_id, network, address, signed_message, signature) VALUES ($1,'evm',$2,'m','s')", [uid.Ada, EVM]);
+    expect((await hit(t, "Ada", "GET", "/api/hl/funds?address=" + EVM)).json().funds.base).toEqual({ usdc: "214600000", allowed: "0", gas: true });
+    await t.close(); await off.close();
+  });
 });

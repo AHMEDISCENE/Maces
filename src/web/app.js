@@ -108,15 +108,17 @@ function confirmBox({ title, body, ok, cancel = "Cancel" }) {
   });
 }
 
+const htForget = () => { try { indexedDB.deleteDatabase("maces-hl"); } catch { /* nothing was kept */ } };
 // Sign out. If WhatsApp or Telegram is linked, offer to unlink them too, so the next sign-in starts from scratch.
 async function signOut() {
   const linked = [S.wa?.status === "connected" ? "WhatsApp" : null, S.tg?.status === "connected" ? "Telegram" : null].filter(Boolean);
   // Each step gets 8 seconds at most, so a slow WhatsApp or Telegram can't leave you stuck on "Signing out…".
+  // Signing out also deletes any Hyperliquid trading key kept in this browser.
   const step = (path) => Promise.race([api("POST", path).catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
   const leave = async (unlink) => {
     if (unlink) await Promise.all([S.wa?.status === "connected" ? step("/api/whatsapp/disconnect") : null, S.tg?.status === "connected" ? step("/api/telegram/disconnect") : null]);
     try { await api("POST", "/api/auth/logout"); } catch { toast("Could not sign out. Check your connection and try again."); closeModal(); return; }
-    location.replace("/");
+    htForget(); location.replace("/");
   };
   if (S.me?.judge || !linked.length) return leave(false);
   const names = linked.join(" and ");
@@ -4691,8 +4693,8 @@ function renderBoard() {
 }
 
 // ---- Price alerts ----
-// ---- Hyperliquid: live perps, calls on them, and your own positions, view only ----
-// Nothing here can open, change or close a trade. Calls count by how far the price moved, never by leverage.
+// ---- Hyperliquid: live perps, calls on them, and your own positions ----
+// Trading is its own block further down. Calls count by how far the price moved, never by leverage.
 const HL = { chat: null, group: [], mine: [], markets: null, at: 0, tab: "volume", frame: "7d" };
 const PERP_TALK = /\b(?:long|short)(?:ing)?\b/i;
 const perpsOn = () => mc.on && enabledChain("hyperevm");
@@ -4730,9 +4732,11 @@ function perpCards(row, mid) {
     el("div", { class: "p5-hd" }, perpIcon(c.coin, 28), el("b", { text: c.coin }), hlSide(c.side, c.leverage), el("small", { text: "Hyperliquid" })),
     el("div", { class: "p5-px" }, hlMove(c), el("span", { class: "muted small", text: c.entry == null ? `for ${px5(c.wanted)}` : c.endedAt ? hlEnd[c.endedBy] : "since the call" })),
     hlLevels(c), c.funding == null || c.endedAt ? "" : el("div", { class: "p5-ln p5-top" }, el("span", { text: "Funding" }), el("b", { text: hlRate(c.funding) })),
-    el("div", { class: "p5-act" }, el("button", { type: "button", class: "btn primary", onclick: () => openPerpCall(c.id) }, c.endedAt ? "See result" : "Track"), el("button", { type: "button", class: "btn", onclick: () => openPerp(c.coin, c.chat) }, "View chart"))));
+    el("div", { class: "p5-act" }, ...(htOn() && !c.endedAt && !S.me?.judge ? [cpBtn("Trade this", () => htCall(c), true), cpBtn("View call", () => openPerpCall(c.id))] : [cpBtn(c.endedAt ? "See result" : "Track", () => openPerpCall(c.id), true), cpBtn("View chart", () => openPerp(c.coin, c.chat))]))));
   (row.querySelector(".body") || row).after(...cards);
 }
+/** A call as a ticket, filled in but not sent. Levels the price has already passed are left out. */
+const htCall = (c) => { const s = c.side === "long" ? 1 : -1, now = c.price ?? c.entry; return openHlTrade({ coin: c.coin, side: c.side, lev: Math.round(c.leverage || 5), tp: c.target && (c.target - now) * s > 0 ? c.target : null, sl: c.stop && (now - c.stop) * s > 0 ? c.stop : null }); };
 // The same call in the list of pinned calls.
 function hlRow(c) {
   const title = `${sideWord(c.side)} ${c.coin}`, spark = el("span", { class: "mpin-spark", "aria-hidden": "true" }); drawSpark(spark, c.history);
@@ -4759,22 +4763,25 @@ const perpItem = (m) => el("div", { class: "x-item" }, el("button", { type: "but
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
   el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` }))),
   perpActs(m));
-const perpActs = (m) => (S.me?.judge ? "" : rowActs(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage on Phoenix`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`], !phxPerp(m) && ["out", "Hyperliquid", () => window.open("https://app.hyperliquid.xyz/trade/" + encodeURIComponent(m.coin), "_blank", "noopener,noreferrer"), `Open ${m.coin} on Hyperliquid`]));
-/** Maces can't place orders on Hyperliquid. When Phoenix, which it does trade on, has the same coin at the same price, that is what Trade opens. */
+const perpActs = (m) => (S.me?.judge ? "" : rowActs((htOn() || phxPerp(m)) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`], !htOn() && !phxPerp(m) && ["out", "Hyperliquid", () => window.open("https://app.hyperliquid.xyz/trade/" + encodeURIComponent(m.coin), "_blank", "noopener,noreferrer"), `Open ${m.coin} on Hyperliquid`]));
+/** The same coin at the same price on Phoenix. Trade opens it when trading on Hyperliquid isn't on for this person, and offers it when it is. */
 const phxPerp = (m) => { const x = (S.phxM || []).find((k) => k.assetClass === "crypto" && k.symbol === m.coin); return x && Math.abs(num(x.price) / m.price - 1) < .03 ? x : null; };
-function openPerpTrade(m, back) {
+const openPerpTrade = (m, back) => (htWide() ? htFull(m.coin) : htOn() ? openHlTrade({ coin: m.coin, back }) : openPhxTrade(m, back));
+function openPhxTrade(m, back, hl) {
   const body = cpCard(`Trade ${m.coin}`, "On Phoenix, Solana", "Maces shows Hyperliquid’s prices, and opens the trade on Phoenix, a Solana exchange for the same coin. Prices, funding and the highest leverage can differ a little between the two.\nIt uses USDC from your Solana wallet.");
   headCoin(body, phxIcon(phxPerp(m) || { symbol: m.coin })); const f = phxForm(m.coin, ovAll() ? null : S.convos.find((c) => c.id === S.convoId), null); f.form.hidden = false; f.form.classList.add("ps-solo");
+  if (hl) body.append(cpSeg("Where", [["hl", "Hyperliquid"], ["phx", "Phoenix, Solana"]], "phx", hl));
   body.append(f.form, back ? cpFoot(cpBtn("Back", back)) : "");
 }
 const sharePerp = (m, back) => sharePost(`${m.coin} perp`, `${m.coin} perp on Hyperliquid\n${px5(m.price)}${m.change24hPct == null ? "" : `, ${signedPct(m.change24hPct)} in 24h`}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(m.coin)}`, back);
 const perpMatches = (q) => { const k = q.replace(/[-/ ]?perps?$/i, "").toUpperCase(); return perpsOn() ? (HL.markets || []).filter((m) => [k, "K" + k].includes(m.coin.toUpperCase()) || (k.length > 2 && m.coin.toUpperCase().startsWith(k))).sort((a, b) => (b.coin.toUpperCase() === k) - (a.coin.toUpperCase() === k) || b.volumeUsd - a.volumeUsd) : []; };
 const perpTabs = (redraw) => el("div", { class: "cf-tabs set-app-tabs ex-tabs p5-tabs", role: "radiogroup", "aria-label": "Sort perps by" }, ...Object.entries(HL_TABS).map(([k, [label]]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (HL.tab === k ? " on" : ""), "aria-checked": String(HL.tab === k), onclick: () => { HL.tab = k; redraw(); } }, label)));
-const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\nMaces can't place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can."));
+const perpSource = () => el("div", { class: "p5-live" }, chainLogo(PERP), el("span", { text: "Live from Hyperliquid" }), infoDot("Perps on Hyperliquid", "A perp follows a coin's price without buying the coin, usually with leverage.\nFunding is a small payment every hour between longs and shorts. Above zero, longs pay shorts. Below zero, shorts pay longs.\nOpen interest is all the money in open trades.\n" + (htOn() ? "Trade opens a trade in your own Hyperliquid account." : "Maces can't place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can.")));
 const NO_PERP_CALLS = "No perp calls in your chats in the last 30 days. Say a side, a coin, and leverage or a target, like “Long ETH 5x”, and it counts by itself.";
 // The full-width table, for Market with Compact off.
 async function loadPerpTable() {
-  const T = TERM.el, req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "perps"; if (!T) return;
+  if (TERM.hl && TERM.el) return TERM.el.wrap.querySelector(".hq-full")?.reload?.();
+  const T = TERM.el, req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "perps" && !TERM.hl; if (!T) return;
   if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(exploreSkeleton());
   try { await perpMarkets(Date.now() - HL.at > 25_000); if (!ok()) return; TERM.at = HL.at; TERM.failed = false; }
   catch (e) { if (!ok()) return; TERM.failed = true; drawLive(); if (!T.wrap.querySelector("table")) T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadPerpTable })); return; }
@@ -4815,7 +4822,8 @@ async function drawPerpList(pane) {
 
 // 2. One perp: price, chart with this chat's calls on it, funding.
 async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
-  const body = cpCard(`${coin} perp`, "Hyperliquid", "The dashed lines are where calls in your chat came in.\nFunding is paid every hour on the whole position, so leverage makes it cost more of the money you put in.\nMaces can’t place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can.");
+  if (htWide() && TERM.hl !== coin) return htFull(coin);
+  const body = cpCard(`${coin} perp`, "Hyperliquid", "The dashed lines are where calls in your chat came in.\nFunding is paid every hour on the whole position, so leverage makes it cost more of the money you put in.\n" + (htOn() ? "Trade opens a trade in your own Hyperliquid account." : "Maces can’t place orders on Hyperliquid itself. Trade opens the same coin on Phoenix, where it can."));
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   const load = async () => {
     let d; try { [d] = await Promise.all([api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}${chat ? "&chat=" + chat : ""}`), S.phxM ? null : phxMarkets()]); } catch (e) { if (body.isConnected) hlFail(body, e, () => openPerp(coin, chat)); return; }
@@ -4828,7 +4836,7 @@ async function openPerp(coin, chat = ovAll() ? null : S.convoId) {
         cpRow("Open interest", "Money in open trades", money(m.openInterestUsd)), cpRow("24h volume", null, money(m.volumeUsd))),
       d.calls.length ? cpBox(...d.calls.slice(0, 8).map((c) => el("button", { type: "button", class: "so-row", onclick: () => openPerpCall(c.id) }, avatar(c.caller, "sm"), el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `${sideWord(c.side)}${c.leverage ? " " + x5(c.leverage) : ""} · ${c.endedAt ? hlEnd[c.endedBy].toLowerCase() : ago(c.at)}` })),
         el("span", { class: "so-n" + pctCls(c.movePct), text: c.entry == null ? "Waiting" : signedPct(c.movePct) })))) : "",
-      S.me?.judge ? "" : actBar(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m, () => openPerp(coin, chat)), true], ["pin", "Pin call", () => openPinPerp({ coin, chat }), !phxPerp(m)], ["bell", d.alerts.length ? `Alerts (${d.alerts.length})` : "Price alert", () => openPerpAlerts(m, d.alerts, chat)], ["share", "Share", () => sharePerp(m, () => openPerp(coin, chat))]));
+      S.me?.judge ? "" : actBar((htOn() || phxPerp(m)) && ["lever", "Trade", () => openPerpTrade(m, () => openPerp(coin, chat)), true], ["pin", "Pin call", () => openPinPerp({ coin, chat }), !htOn() && !phxPerp(m)], ["bell", d.alerts.length ? `Alerts (${d.alerts.length})` : "Price alert", () => openPerpAlerts(m, d.alerts, chat)], ["share", "Share", () => sharePerp(m, () => openPerp(coin, chat))]));
     hlChart(plot, d.chart, m, d.calls.filter((c) => !c.endedAt && c.entry));
   };
   await load();
@@ -4949,6 +4957,7 @@ async function openPerpCall(id) {
 
 // 6. Your own positions, read from your linked address. Maces can't trade or move any of it.
 async function openHlPositions() {
+  if (htOn()) return openHlAccount();
   const body = cpCard("Hyperliquid", "View only", "Maces asks Hyperliquid what anyone can see about the wallet address you linked. It holds no key, so it can't trade, close or move anything.\nThe warning comes when the price is within 10% of your liquidation price, or halfway there if you started closer than that.\nPositions on Hyperliquid's partner markets, like stocks, aren't shown here.\nSharing shows your chats the coin, side, leverage and percent, never dollars or your address, and only where you already share your portfolio.");
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   let d; try { d = await api("GET", "/api/hl/positions"); } catch (e) { return body.isConnected && hlFail(body, e, openHlPositions); }
@@ -4965,6 +4974,329 @@ async function openHlPositions() {
     S.me?.judge ? "" : cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Off until you turn it on", d.prefs.share, pref("share"))),
     cpFoot(el("a", { class: "btn", href: "https://app.hyperliquid.xyz/portfolio", target: "_blank", rel: "noopener noreferrer" }, "Manage on Hyperliquid", icon("out", 13))));
 }
+
+// ---- Trading on Hyperliquid ----
+// Only for people whose server says they may (S.me.hlTrades). Prices, balances, orders, the trading key and the location
+// check all go between this browser and Hyperliquid. Maces' server keeps who accepted the risks, and nothing else.
+const HT = { lib: null, trade: null, acct: null, at: 0 };
+const htOn = () => !!S.me?.hlTrades && perpsOn();
+const htLib = () => (HT.lib ??= import("/assets/hyperliquid.js?v=%HLV%").catch(() => { HT.lib = null; throw new Error("Couldn't load trading. Check your connection and try again."); }));
+const htAddr = () => { const ws = evmWallets().map((w) => w.address.toLowerCase()), a = localStorage.getItem("maces.hlWallet"); return ws.includes(a) ? a : ws[0] || null; };
+const htId = (a) => `${S.me.userId}:${a}`, htCap = () => Number(localStorage.getItem("maces.hlCap")) || 250;
+const htState = async (fresh) => (HT.trade && !fresh ? HT.trade : (HT.trade = (await api("GET", "/api/hl/access")).trade));
+const htSign = (a) => async (typed) => (await evmSender(a, "base")).ask("eth_signTypedData_v4", [a, JSON.stringify(typed)]);
+const htGone = /api wallet .*does not exist|agent.*(expired|does not exist)/i;
+const htErr = (e) => {
+  const m = errText(e).trim();
+  if (e?.cancelled) return "You cancelled in your wallet. Nothing happened.";
+  if (htGone.test(m)) { const a = htAddr(); if (a) htLib().then((l) => l.dropKey(htId(a))).catch(() => {}); return "Your trading key has ended. Approve a new one, then try again."; }
+  if (/insufficient margin|not enough margin/i.test(m)) return "There isn’t enough free money in your Hyperliquid balance for that.";
+  if (/could not immediately match|no liquidity/i.test(m)) return "The price moved before your order got there, so nothing happened. Try again.";
+  if (/open interest/i.test(m)) return "Hyperliquid has too much open on this coin right now. Try a smaller trade, or later.";
+  if (/minimum value/i.test(m)) return "Hyperliquid’s smallest order is $10.";
+  if (/must deposit/i.test(m)) return "Add money first. Your Hyperliquid account opens with it.";
+  return m.slice(0, 220) || "That didn’t work. Try again.";
+};
+const htPlain = (v) => (v == null ? "" : px5(v).replace(/[$,]/g, "")), htPnl = (v) => (v === 0 ? "" : pctCls(v)), htPut = (t) => (t.entry * t.size) / t.lev;
+async function htAcct(fresh) {
+  const a = htAddr(); if (!a) return null; if (!fresh && HT.acct?.address === a && Date.now() - HT.at < 4000) return HT.acct;
+  const r = await (await htLib()).account(a); HT.at = Date.now(); return (HT.acct = { address: a, ...r });
+}
+/** Asks where this person is, before anything that opens a trade. False means it said so and stopped. */
+async function htHere() {
+  const at = await (await htLib()).where(); if (!at.closed) return at;
+  try { await api("PUT", "/api/hl/access", { country: at.country, closed: true }); } catch { /* it answers "closed" */ }
+  HT.trade = { ...HT.trade, closed: true, country: at.country }; htClosed(); return false;
+}
+function htClosed(coin) {
+  const c = HT.trade?.country, body = cpCard("Not available here", "Hyperliquid", "Hyperliquid’s terms leave out the US, Ontario in Canada, and places under sanctions, wherever you’re a citizen. Your own browser reads your location before every new trade, and Maces closes trading when it can’t be sure.");
+  body.append(cpBox(cpRow("Trading on Hyperliquid", c ? `Closed where you are: ${ptPlace(c)}` : "Closed where you are", cpTag("Locked", "lock"))), cpNote("Prices, calls and alerts still work. If you have open trades, you can still close them and withdraw."),
+    cpFoot(evmWallets().length ? cpBtn("Your trades", () => openHlAccount(), true) : cpBtn("Pin a call instead", () => openPinPerp({ coin }), true), cpBtn("Close", closeBig)));
+}
+/** The trading key on this device, or the screen that makes one. `back` runs once it's there. */
+async function htKey(back, opening) {
+  const a = htAddr(), k = a && (await (await htLib()).loadKey(htId(a))); if (k) return k.key;
+  openHlOn(back, opening); return null;
+}
+
+// Turning on: location and the risks (only for opening trades), then one approval in the wallet.
+async function openHlOn(back, opening = true) {
+  const a = htAddr(), body = cpCard("Turn on Hyperliquid", "Once a week, on each device", "Hyperliquid’s order messages can’t be read in a wallet, so a trading key places them instead.\nThe key is made in this browser and stays here. Maces’ server never gets it. It can trade, but it can’t send your money anywhere.\nTurning it on here replaces the key on your other device.\nYour location comes from Polymarket’s public checker, because Hyperliquid has none. Maces keeps only the country.");
+  if (!a) return void body.append(el("p", { class: "p6-q", text: "You need an Ethereum-type wallet for this." }), cpNote("Phantom has one next to its Solana one: add its Ethereum address and you’re set."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true), cpBtn("Later", closeBig)));
+  body.append(el("p", { class: "muted small", text: opening ? "Checking where you are…" : "Loading…" }));
+  let at = null, lib, has, st; try { lib = await htLib(); st = await htState(true); if (opening) { at = await htHere(); if (!at) return; } has = await lib.known(a); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlOn(back, opening)); }
+  if (!body.isConnected) return;
+  const ws = evmWallets(), err = el("p", { class: "err small", role: "alert" }), cap = { usd: htCap() }; let ok = !opening || st.agreed;
+  const go = cpBtn(has ? "Approve in your wallet" : "Continue", async (b) => {
+    const was = b.textContent; err.textContent = "";
+    if (!ok) { err.textContent = "Switch on the line above first"; return; }
+    ptBusy(b, has ? "Approve in your wallet…" : "One moment…");
+    try {
+      if (opening) { HT.trade = (await api("PUT", "/api/hl/access", { country: at.country, closed: false, notice: st.notice })).trade; localStorage.setItem("maces.hlCap", String(cap.usd)); }
+      if (!has) return openHlAdd(() => openHlOn(back, opening));
+      const key = lib.newKey(), { agent, until } = await lib.allowKey(htSign(a), key); await lib.saveKey(htId(a), key, { agent, until });
+      toast("Trading is on, on this device"); if (body.isConnected) back ? back() : openHlAccount();
+    } catch (e) { err.textContent = htErr(e); b.disabled = false; b.textContent = was; }
+  }, true);
+  body.replaceChildren(cpBox(opening ? cpRow("Your location", ptPlace(at.country), cpTag("Allowed", "check")) : "", cpRow("Trading key", "On this device only. Ends in 7 days", cpTag("Can’t withdraw", "lock")),
+    ws.length > 1 ? cpRow("Your wallet", "It owns the account", htPick(() => openHlOn(back, opening))) : cpRow("Your wallet", "It owns the account", short(a)), opening ? cpNumber("Biggest position", "You can change this", cap, "usd", { pre: "$", min: 10, max: 100000 }) : ""),
+    opening ? cpBox(cpSwitch("I’m 18 or older and it’s legal here", "I can lose everything I put in", ok, (v) => { ok = v; })) : "",
+    opening ? el("p", { class: "cp-note" }, "You also accept ", el("a", { href: "https://app.hyperliquid.xyz/terms", target: "_blank", rel: "noopener noreferrer", class: "link", text: "Hyperliquid’s terms" }), ": not for people who live in, or are citizens of, the US, Ontario or places under sanctions, and no VPN to hide where you are.") : "",
+    cpNote(has ? "Your wallet asks you once. Every order still needs your tap on a review page." : "Next: add money. Your Hyperliquid account opens with it, then your wallet approves the key."), err, cpFoot(go, cpBtn("Not now", closeBig)));
+}
+const htPick = (then) => el("select", { class: "field p5-pick", "aria-label": "Your wallet", onchange: (ev) => { localStorage.setItem("maces.hlWallet", ev.target.value); HT.acct = null; then(); } }, ...evmWallets().map((w) => el("option", { value: w.address.toLowerCase(), text: w.label || short(w.address), selected: w.address.toLowerCase() === htAddr() })));
+
+// ---- Money in ----
+const htNets = { base: ["Base", "ETH"], ethereum: ["Ethereum", "ETH"], hyperevm: ["HyperEVM", "HYPE"] };
+const HT_MIN_ADD = 5;
+/** The big dollar box, shared by adding and withdrawing. */
+function htAmount(usd, chips, fn) {
+  const inp = el("input", { inputmode: "decimal", value: String(usd), "aria-label": "Amount in dollars", autocomplete: "off", maxlength: "9" }), fit = () => { inp.style.width = Math.max(1, inp.value.length) + .3 + "ch"; };
+  inp.addEventListener("input", () => { inp.value = inp.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d)\d+/, "$1"); fit(); fn(Number(inp.value) || 0); });
+  const set = (v) => { v = Math.max(0, Math.floor(v * 100 + 1e-6) / 100); inp.value = String(v); fit(); fn(v); }; fit();
+  return [el("label", { class: "pt-amt" }, el("i", { text: "$" }), inp), el("div", { class: "mk-chips hq-ch" }, ...chips.map(([t, v]) => el("button", { type: "button", class: "mk-chip", text: t, onclick: () => set(v()) })))];
+}
+async function openHlAdd(back) {
+  const a = htAddr(); if (!a) return openHlOn(back);
+  const body = cpCard("Add money", "To your own Hyperliquid account", "Hyperliquid uses USDC. Circle, the company behind USDC, moves it there and takes a small part, shown before you send.\nIt lands in the account that belongs to your wallet. Maces never holds it.\nThe first time money leaves a new account, Hyperliquid keeps $1, once.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let lib, funds; try { [lib, { funds }] = await Promise.all([htLib(), api("GET", `/api/hl/funds?address=${a}`)]); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlAdd(back)); }
+  if (!body.isConnected) return;
+  const has = (n) => (funds[n] ? Number(funds[n].usdc) / 1e6 : null), order = Object.keys(htNets), err = el("p", { class: "err small", role: "alert" });
+  let net = order.find((n) => has(n) >= HT_MIN_ADD) || "base", usd = Math.min(50, Math.floor(has(net) || 0)) || 50, cost = null, seq = 0, timer;
+  const ways = el("div", { class: "so-card so-list", role: "radiogroup", "aria-label": "Pay with" }), out = cpRow("Arrives", null, "—"), fee = cpRow("Circle’s fee", "Taken from what you send", "—"), gas = cpRow("Network fee", " ", "In your wallet"), set = (r, v) => { r.querySelector(".so-n").textContent = v; };
+  const draw = () => ways.replaceChildren(...order.map((n) => el("button", { type: "button", role: "radio", "aria-checked": String(n === net), class: "so-row pt-go" + (n === net ? " hq-on" : ""), onclick: () => { net = n; draw(); words(); } }, el("span", { class: "hq-net" }, chainLogo(n)),
+    el("span", { class: "so-t" }, el("b", { text: `USDC on ${htNets[n][0]}` }), el("small", { text: has(n) == null ? "Couldn’t read this one" : `${usd2(has(n))} in your wallet${n === "ethereum" ? " · higher network fee" : ""}` })), n === net ? icon("check", 17) : "")));
+  const words = () => {
+    const n = ++seq; cost = null; clearTimeout(timer); err.textContent = ""; gas.querySelector("small").textContent = `Paid in ${htNets[net][1]}, on ${htNets[net][0]}`; set(out, "—"); set(fee, "—");
+    const why = usd < HT_MIN_ADD ? `Add at least $${HT_MIN_ADD}` : has(net) == null ? `${htNets[net][0]} didn’t answer. Try another, or later.` : usd > has(net) + 1e-9 ? `You have ${usd2(has(net))} USDC on ${htNets[net][0]}` : !funds[net].gas ? `You need a little ${htNets[net][1]} on ${htNets[net][0]} for the network fee` : "";
+    go.textContent = usd ? `Add ${usd2(usd)}` : "Add money"; go.disabled = true; if (why) { if (usd) err.textContent = why; return; }
+    timer = setTimeout(async () => { try { const c = await lib.depositCost(net, usd); if (n !== seq || !body.isConnected) return; cost = c; set(fee, c.fee ? usd2(c.fee + .0049) : "None"); set(out, (c.fee ? "about " : "") + usd2(usd - c.fee)); go.disabled = false; } catch (e) { if (n === seq) err.textContent = errText(e); } }, 250);
+  };
+  const seen = async (hash, what) => { for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, i < 10 ? 2000 : 4000)); const r = await api("GET", `/api/evm/${net}/tx/${hash}`).catch(() => null); if (r?.done) { if (!r.ok) throw new Error(`${what} failed on ${htNets[net][0]}. Your USDC is still in your wallet.`); return; } } throw new Error(`${htNets[net][0]} is slow. Look in your wallet before you try again.`); };
+  const go = cpBtn("Add money", async (b) => {
+    const from = net, amount = lib.units(usd); let sent = false; err.textContent = ""; body.inert = true; ptBusy(b, "Open your wallet…");
+    try {
+      const w = await evmSender(a, from), before = await lib.account(a).then((x) => x.free).catch(() => null);
+      if (BigInt(funds[from].allowed) < amount) { b.textContent = "Allow it in your wallet…"; const h = await w.send(lib.approveTx(from, amount)); b.textContent = "One moment…"; await seen(h, "The approval"); funds[from].allowed = String(amount); }
+      const [now, one] = await Promise.all([lib.depositCost(from, usd), lib.account(a).then((x) => x.one)]);
+      b.textContent = "Now send it in your wallet…"; const hash = await w.send(lib.depositTx(from, a, amount, now.max, one)); sent = true; myCoinsP = null;
+      if (!body.isConnected) return toast("Your money is on its way to Hyperliquid");
+      body.inert = false; const line = cpNote(`Leaving ${htNets[from][0]}. This takes a minute or two.`), end = el("div");
+      cpHead(body, "On its way", `${usd2(usd)} from ${htNets[from][0]}`);
+      body.replaceChildren(cpBox(cpRow("Sent", null, usd2(usd)), cpRow("Arrives", null, (now.fee ? "about " : "") + usd2(usd - now.fee))), line, end, cpFoot(el("a", { class: "btn", href: `${EVM_INFO[from].scan}/tx/${hash}`, target: "_blank", rel: "noopener noreferrer" }, "See the transaction", icon("out", 13)), cpBtn("Close", closeBig)));
+      await seen(hash, "Sending"); line.textContent = "It left your wallet. Waiting for Hyperliquid…";
+      for (let i = 0; i < 90 && body.isConnected; i++) {
+        const x = await lib.account(a).catch(() => null);
+        if (x && x.free > (before ?? 0) + (usd - now.fee) * .5) { HT.acct = null; cpHead(body, "Your money is here", "Hyperliquid"); body.replaceChildren(el("p", { class: "cp-ok", role: "status" }, successCheck(18), el("b", { text: `${usd2(x.free)} free to use` })), cpFoot(cpBtn("Continue", () => (back ? back() : openHlAccount()), true), cpBtn("Close", closeBig))); return; }
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+      line.textContent = "It’s taking longer than usual. It’s safe to close this: the money shows in your Hyperliquid account when it lands.";
+    } catch (e) {
+      if (!body.isConnected) return toast(htErr(e)); body.inert = false;
+      if (sent) return body.replaceChildren(el("p", { class: "err small", role: "alert", text: errText(e) }), cpFoot(cpBtn("Close", closeBig)));
+      err.textContent = htErr(e); b.disabled = false; b.textContent = `Add ${usd2(usd)}`;
+    }
+  }, true);
+  draw(); body.replaceChildren(...htAmount(usd, [["$10", () => 10], ["$25", () => 25], ["$50", () => 50], ["Max", () => has(net) || 0]], (v) => { usd = v; words(); }), el("h3", { class: "cp-l", text: "Pay with" }), ways, cpBox(out, fee, gas),
+    cpNote("One or two approvals in your wallet: one to allow this amount, one to send it."), err, cpFoot(go, cpBtn(back ? "Back" : "Cancel", back || closeBig))); words();
+}
+
+// ---- The ticket: on a card, or beside the chart on a full screen ----
+function openHlTrade(o) {
+  const body = cpCard(`Trade ${o.coin}`, "Hyperliquid", "Only the money in this trade is at risk. The rest of your balance isn’t used to save it.\nThe liquidation price is an estimate. It moves a little as funding is paid."); headCoin(body, perpIcon(o.coin, 32));
+  htTicket(body, o, false); return body;
+}
+async function htTicket(box, o, side) {
+  const again = () => openHlTrade({ ...d }), d = { side: "long", lev: 5, usd: null, limit: null, tp: null, sl: null, ...o }, foot = (...k) => cpFoot(...k, !side && o.back ? cpBtn("Back", o.back) : "");
+  box.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
+  let lib, m, book, acct, off = null; const read = async () => { ({ m, book } = await lib.market(d.coin)); };
+  try { lib = await htLib(); [, acct] = await Promise.all([read(), htAcct(true), htState(), phxMarkets().catch(() => null)]); } catch (e) { return box.isConnected && hlFail(box, e, () => htTicket(box, o, side)); }
+  if (!box.isConnected) return;
+  const open = acct?.trades.find((t) => t.coin === d.coin), wait = acct?.waiting.find((w) => w.coin === d.coin);
+  if (open || wait) return box.replaceChildren(cpBox(cpRow(open ? [hlSide(open.long ? "long" : "short", open.lev), " " + d.coin] : `Waiting to ${wait.long ? "buy" : "sell"} at ${px5(wait.price)}`, open ? `${usd2(htPut(open))} in` : d.coin, open ? cpUsd(open.pnl) : "", open ? htPnl(open.pnl) : "")),
+    cpNote(open ? `You already have a ${d.coin} trade. Hyperliquid keeps one per coin, so close it before you open another.` : "You already have an order waiting on this coin. Cancel it before you place another."), foot(cpBtn(open ? "See your trade" : "See your orders", () => (open ? openHlPos(d.coin) : openHlAccount()), true)));
+  const tune = () => { d.lev = Math.min(m.max, Math.max(1, Math.round(d.lev || 5))); }, free = () => acct?.free ?? 0, most = () => Math.floor((free() / (1 + d.lev * ((acct?.rate || lib.TAKER) + lib.SLIP))) * 100) / 100; tune();
+  d.usd ??= Math.min(50, Math.max(10, Math.floor(most()) || 10));
+  const err = el("p", { class: "err small", role: "alert" }), amt = el("input", { inputmode: "decimal", value: String(d.usd), "aria-label": "You put in, in dollars", autocomplete: "off", maxlength: "9", oninput: () => { amt.value = amt.value.replace(/[^\d.]/g, "").replace(/(\..*)\./g, "$1").replace(/(\.\d\d)\d+/, "$1"); d.usd = Number(amt.value) || 0; words(); } });
+  const put = (v) => { d.usd = Math.max(0, Math.floor(v * 100 + 1e-6) / 100); amt.value = String(d.usd); words(); }, lv = el("b"), range = el("input", { type: "range", class: "pf-slider", min: "1", max: String(m.max), step: "1", value: String(d.lev), "aria-label": "Leverage", oninput: () => { d.lev = Number(range.value); words(); } });
+  const size = cpRow("Position size", null, "—"), liq = cpRow("Liquidation", " ", "—"), at = cpRow("Your price", " ", hlInput("Your price", htPlain(d.limit) || null, htPlain(m.mark), (v, ok) => { d.limit = v; off = ok ? null : "Check your price"; words(); })), note = cpNote(" ");
+  const kind = el("select", { class: "field p5-pick", "aria-label": "Order", onchange: () => { at.hidden = kind.value === "m"; if (at.hidden) { d.limit = null; at.querySelector("input").value = ""; } else at.querySelector("input").focus(); words(); } }, el("option", { value: "m", text: "Market" }), el("option", { value: "l", text: "Limit", selected: d.limit != null })), how = cpRow("Order", " ", kind); at.hidden = d.limit == null;
+  const bad = {}, exit = (k, t) => cpRow(t, " ", hlInput(t, htPlain(d[k]) || null, "None", (v, ok) => { d[k] = v; bad[k] = !ok; words(); })), tp = exit("tp", "Take profit"), sl = exit("sl", "Stop loss"), more = cpRow("Take profit and stop loss", "None set", cpBtn("Add", () => { more.hidden = true; tp.hidden = sl.hidden = false; tp.querySelector("input").focus(); })); more.querySelector(".btn").classList.add("small"); tp.hidden = sl.hidden = d.tp == null && d.sl == null; more.hidden = !tp.hidden;
+  const make = () => lib.plan({ m, book, long: d.side === "long", usd: d.usd, lev: d.lev, limit: kind.value === "l" ? d.limit : null, tp: d.tp, sl: d.sl, cap: htCap(), rate: acct?.rate }), set = (r, v, s) => { r.querySelector(".so-n").textContent = v; if (s != null) r.querySelector("small").textContent = s; };
+  const words = () => {
+    const long = d.side === "long", ref = d.limit || m.mark, notional = d.usd * d.lev, l = lib.liqAt(ref, long, d.lev, m.max), s = long ? 1 : -1;
+    lv.textContent = d.lev + "×"; range.style.setProperty("--p", `${((d.lev - 1) / Math.max(1, m.max - 1)) * 100}%`); range.setAttribute("aria-valuetext", d.lev + "×");
+    how.querySelector("small").textContent = kind.value === "m" ? `${long ? "Buys" : "Sells"} right away, at the best price` : "Waits until the price gets there"; at.querySelector("small").textContent = long ? "Below the price now" : "Above the price now";
+    set(size, d.usd ? usd2(notional) : "—"); set(liq, l ? px5(l) : "None", l ? `About ${Math.abs((l / m.mark - 1) * 100).toFixed(d.lev > 15 ? 1 : 0)}% ${l < m.mark ? "below" : "above"} the price now` : "Can’t happen at this leverage");
+    for (const [r, k, t] of [[tp, "tp", "make"], [sl, "sl", "lose"]]) { const v = d[k] ? ((d[k] - ref) / ref) * s * notional : null; r.querySelector("small").textContent = v == null ? "Optional" : `You’d ${v >= 0 ? "make" : "lose"} about ${usd2(Math.abs(v))}`; }
+    note.textContent = `The most you can lose on this trade is the ${usd2(d.usd)} you put in, plus fees.`; err.textContent = "";
+    const need = HT.trade?.closed ? "See why it’s closed" : !acct || !HT.trade?.agreed ? "Turn on Hyperliquid" : d.usd > most() + .005 ? "Add money" : null; go.dataset.need = need || ""; go.textContent = need || `Review ${d.side}`;
+    if (!need || need === "Add money") try { if (off || bad.tp || bad.sl) throw new Error(off || "Check the numbers"); if (kind.value === "l" && !d.limit) throw new Error("Set your price"); if (d.usd) make(); go.disabled = !d.usd; } catch (e) { err.textContent = errText(e); go.disabled = !need; } else go.disabled = false;
+  };
+  const go = cpBtn("", async (b) => {
+    const back = side ? () => { closeBig(); TERM.el && htFull(d.coin, d); } : again;
+    if (b.dataset.need === "See why it’s closed") { HT.trade.closed = false; return openHlOn(back); }
+    if (b.dataset.need === "Turn on Hyperliquid") return openHlOn(back); if (b.dataset.need) return openHlAdd(back);
+    b.disabled = true; err.textContent = ""; try { await read(); const p = make(); if (!(await htKey(back, true))) return; openHlReview(p, { ...d, limit: p.limit }, make, read, back, () => m); } catch (e) { err.textContent = htErr(e); } b.disabled = false;
+  }, true);
+  const px = phxPerp({ coin: d.coin, price: m.mark }) && !side;
+  box.replaceChildren(px ? cpSeg("Where", [["hl", "Hyperliquid"], ["phx", "Phoenix, Solana"]], "hl", () => openPhxTrade({ coin: d.coin, price: m.mark }, o.back, again)) : "",
+    cpSeg("Side", [["long", "Long"], ["short", "Short"]], d.side, (v) => { d.side = v; words(); }),
+    el("div", { class: "hq-in" }, el("label", {}, el("small", { text: "You put in" }), el("span", { class: "hq-am" }, el("i", { text: "$" }), amt)), el("span", { class: "hq-av" }, el("small", { text: "Available" }), el("b", { text: acct ? usd2(acct.free) : "—" }))),
+    el("div", { class: "mk-chips hq-ch" }, ...[["$10", () => 10], ["25%", () => most() * .25], ["50%", () => most() * .5], ["Max", most]].map(([t, v]) => el("button", { type: "button", class: "mk-chip", text: t, disabled: t !== "$10" && !(most() > 0), onclick: () => put(v()) }))),
+    el("div", { class: "hq-lv" }, el("span", { text: "Leverage" }), lv), range, cpBox(how, at, size, liq, more, tp, sl), note, err, foot(go));
+  words(); if (!side) cpHead(box, `Trade ${d.coin}`, `${px5(m.mark)} · Hyperliquid`), headCoin(box, perpIcon(d.coin, 32));
+  const tick = async () => { if (!box.isConnected || !box.contains(go)) return; if (document.visibilityState === "visible" && !document.querySelector(".hq-rev")) try { await read(); if (!box.contains(go)) return; if (!side) box.parentElement.querySelector(".xc-top p").textContent = `${px5(m.mark)} · Hyperliquid`; words(); } catch { /* the review reads it again */ } setTimeout(tick, 8000); }; setTimeout(tick, 8000);
+}
+
+// Check, then place. The numbers are read again every 12 seconds, and the order can't fill past the limit shown.
+function openHlReview(p, d, make, read, back, market) {
+  const word = p.long ? "long" : "short", body = cpCard("Check your order", `${p.coin} · Hyperliquid`, p.limit ? "It waits at Hyperliquid until the price gets there, with Maces closed too. Cancel it any time.\nTake profit and stop loss start once it fills." : "If the price moves more than 0.5% before the order arrives, nothing is bought past that."); headCoin(body, perpIcon(p.coin, 32)); body.classList.add("hq-rev");
+  const list = el("div"), err = el("p", { class: "err small", role: "alert" }), left = el("p", { class: "hq-t muted small" }); let secs = 12, busy = false;
+  const draw = () => { const f = market().funding, day = p.notional * f * 24 * (p.long ? 1 : -1);
+    list.replaceChildren(cpBox(cpRow([hlSide(word, p.lev), " " + p.coin], `${usd2(p.margin)} from your balance`, usd2(p.notional)), cpRow("Price", p.limit ? "Waits for this price" : `Not filled ${p.long ? "above" : "below"} ${px5(Number(p.px))}`, (p.limit ? "" : "about ") + px5(p.avg)), cpRow("Liquidation", p.liq ? `You’d lose the ${usd2(p.margin)}` : "Can’t happen at this leverage", p.liq ? px5(p.liq) : "None"),
+      p.tp == null ? "" : cpRow("Take profit", ptGain(p.gain), px5(p.tp)), p.sl == null ? "" : cpRow("Stop loss", ptGain(p.loss), px5(p.sl))),
+    cpBox(cpRow("Hyperliquid’s fee", `${+((p.fee / p.notional) * 100).toFixed(3)}%, and again when you close`, usd2(p.fee + .0049)), cpRow("Funding", `${Math.abs(day) < .005 ? "Almost nothing now" : day > 0 ? "You pay it now" : "You get it now"}. It changes hourly`, `${usd2(Math.abs(day))} a day`), cpRow("Maces’ fee", null, "None"))); };
+  const go = cpBtn("Place order", async (b) => {
+    busy = true; err.textContent = ""; body.inert = true; left.textContent = ""; ptBusy(b, "Checking…"); const mine = p;
+    try {
+      const lib = await htLib(), a = htAddr(); if (!(await htHere())) return; const key = await htKey(back, true); if (!key) return;
+      const has = await htAcct(true); if (has.trades.some((t) => t.coin === mine.coin) || has.waiting.some((w) => w.coin === mine.coin)) throw new Error(`You already have a ${mine.coin} trade or order. Look at it first.`);
+      b.textContent = "Placing it…"; const r = await lib.place(key, a, mine); HT.acct = null; htRedraw(); if (!body.isConnected) return toast(r.waiting ? "Your order is waiting" : `You’re in: ${mine.coin} ${word}`);
+      body.inert = false; const part = !r.waiting && r.size < mine.size * .999, open = () => openHlPos(mine.coin);
+      cpHead(body, r.waiting ? "Your order is waiting" : `You’re in: ${mine.coin} ${word}`, "Hyperliquid"); headCoin(body, perpIcon(mine.coin, 32));
+      body.replaceChildren(cpBox(cpRow([hlSide(word, mine.lev), " " + mine.coin], part ? "Only part of it was filled" : null, usd2(r.waiting ? mine.notional : r.size * (r.avg || mine.avg))), cpRow(r.waiting ? "Fills at" : "In at", null, px5(r.avg || mine.avg)), mine.liq && !r.waiting ? cpRow("Liquidation, estimated", null, px5(mine.liq)) : ""),
+        r.exits === false || r.exitError ? el("p", { class: "err small", role: "alert", text: "Your take profit or stop loss isn’t set. Set it now." }) : mine.tp != null || mine.sl != null ? cpNote(r.waiting ? "Your limits start when it fills." : "Your take profit and stop loss are set, and work with Maces closed.") : "",
+        cpFoot(r.waiting ? cpBtn("Your orders", () => openHlAccount(), true) : r.exits === false || r.exitError ? cpBtn("Set limits", () => openHlLimits(mine.coin), true) : cpBtn("See your trade", open, true), cpBtn("Done", closeBig)));
+    } catch (e) {
+      if (!body.isConnected) return toast(htErr(e)); body.inert = false;
+      if (e.unsure) return body.replaceChildren(el("p", { class: "err small", role: "alert", text: errText(e) }), cpFoot(cpBtn("Your trades", () => openHlAccount(), true)));
+      err.textContent = htErr(e); if (htGone.test(errText(e))) return body.querySelector(".so-foot").replaceChildren(cpBtn("Approve a new key", () => openHlOn(back), true)); b.textContent = "Place order"; b.disabled = false; busy = false; secs = 0;
+    } finally { body.inert = false; }
+  }, true);
+  body.replaceChildren(list, left, err, cpFoot(go, cpBtn("Back", back))); draw(); left.textContent = "Price is good for 12 seconds";
+  const t = setInterval(async () => {
+    if (!body.isConnected || !body.contains(go)) return clearInterval(t); if (busy || document.visibilityState !== "visible") return;
+    if (--secs > 0) { left.textContent = `Price is good for ${secs} ${secs === 1 ? "second" : "seconds"}`; return; }
+    busy = true; go.disabled = true; left.textContent = "Reading the price again…"; try { await read(); if (!go.dataset.busy) { p = make(); draw(); err.textContent = ""; go.disabled = false; } secs = 12; } catch (e) { err.textContent = errText(e); left.textContent = "Trying again in 12 seconds"; secs = 12; } busy = false;
+  }, 1000);
+}
+
+// ---- Your trade ----
+const htRedraw = () => document.dispatchEvent(new Event("maces-hl"));
+const htTitle = (t) => `${t.long ? "Long" : "Short"} ${t.lev}×`;
+/** Runs `work(key, address)` for something that never opens a trade, so it needs the key but no location. */
+async function htDo(b, err, label, back, work) {
+  const was = b.textContent, body = b.closest(".xc-body"); err.textContent = ""; ptBusy(b, label); if (body) body.inert = true;
+  try { const key = await htKey(back, false); if (!key) return false; await work(key, htAddr()); HT.acct = null; htRedraw(); return true; }
+  catch (e) { err.textContent = htErr(e); b.disabled = false; b.textContent = was; if (htGone.test(errText(e))) openHlOn(back, false); return false; } finally { if (body) body.inert = false; }
+}
+async function openHlPos(coin) {
+  const body = cpCard(`Your ${coin} trade`, "Hyperliquid", "At the liquidation price Hyperliquid closes the trade for you, and the money you put in is gone.\nThe result leaves out fees."); headCoin(body, perpIcon(coin, 32)); body.append(el("p", { class: "muted small", text: "Loading…" }));
+  const draw = (t) => {
+    const long = t.long, end = t.tp ?? null, span = t.liq && end ? (t.mark - t.liq) / (end - t.liq) : null, at = span == null ? null : Math.max(0, Math.min(1, span)) * 100, lab = at == null ? 0 : Math.max(16, Math.min(84, at));
+    cpHead(body, `Your ${coin} trade`, `${htTitle(t)} · Hyperliquid`); headCoin(body, perpIcon(coin, 32));
+    body.replaceChildren(el("div", { class: "p5-px" }, el("b", { class: "p5-big xl" + htPnl(t.pnl), text: ptGain(t.pnl) }), el("span", { class: htPnl(t.pnl).trim(), text: `${signedPct(t.pct)} on your ${usd2(htPut(t))}` })),
+      at == null ? "" : el("div", { class: "hq-bar", role: "img", "aria-label": `Price ${px5(t.mark)}, between liquidation at ${px5(t.liq)} and take profit at ${px5(end)}` }, el("i", { style: `left:${at}%` }), el("span", { class: "a" }, el("small", { text: "Liquidation" }), el("b", { text: px5(t.liq) })), el("span", { class: "m", style: `left:${lab}%` }, el("small", { text: "Price now" }), el("b", { text: px5(t.mark) })), el("span", { class: "z" }, el("small", { text: "Take profit" }), el("b", { text: px5(end) }))),
+      cpBox(cpRow("Position size", null, usd2(t.value)), cpRow("In at", null, px5(t.entry)), at == null ? cpRow("Price now", null, px5(t.mark)) : "", at == null ? cpRow("Liquidation", t.liq ? `${Math.abs((t.liq / t.mark - 1) * 100).toFixed(0)}% ${t.liq < t.mark ? "below" : "above"} the price now` : "None right now", t.liq ? px5(t.liq) : "—") : "", at == null && t.tp != null ? cpRow("Take profit", null, px5(t.tp)) : "", cpRow("Stop loss", null, t.sl == null ? "None" : px5(t.sl)), cpRow("Funding so far", null, ptGain(-t.funding))),
+      t.cross ? cpNote("This trade shares its risk with the rest of your balance. It was opened that way outside Maces.") : "",
+      actBar(["x", "Close", () => openHlClose(coin), true], ["target", "Limits", () => openHlLimits(coin)], !t.cross && ["plus", "Add money", () => openHlMargin(coin)], ["share", "Share", () => sharePost(`${coin} ${long ? "long" : "short"}`, `${coin} ${long ? "long" : "short"} ${t.lev}× on Hyperliquid\n${signedPct(t.pct)} so far, in at ${px5(t.entry)}, now ${px5(t.mark)}\nhttps://app.hyperliquid.xyz/trade/${encodeURIComponent(coin)}`, () => openHlPos(coin))]),
+      cpFoot(cpBtn("All your trades", () => openHlAccount())));
+  };
+  for (let first = true; body.isConnected; first = false) {
+    if (first || document.visibilityState === "visible") try {
+      const t = (await htAcct(true))?.trades.find((x) => x.coin === coin); if (!body.isConnected) return;
+      if (!t) return body.replaceChildren(cpNote(`Your ${coin} trade isn’t open any more. It was closed, or it reached a limit.`), cpFoot(cpBtn("Your account", () => openHlAccount(), true)));
+      if (!body.contains(document.activeElement) || first || document.activeElement === body) draw(t);
+    } catch (e) { if (first) return body.isConnected && hlFail(body, e, () => openHlPos(coin)); }
+    await new Promise((r) => setTimeout(r, 6000));
+  }
+}
+/** One open trade, read fresh, for the screens that change it. */
+async function htOne(coin, title, sub, info) {
+  const body = cpCard(title, sub, info); headCoin(body, perpIcon(coin, 32)); body.append(el("p", { class: "muted small", text: "Loading…" }));
+  try { const a = await htAcct(true), t = a?.trades.find((x) => x.coin === coin); if (!body.isConnected) return {}; if (!t) { body.replaceChildren(cpNote("This trade isn’t open any more."), cpFoot(cpBtn("Your account", () => openHlAccount(), true))); return {}; } return { body, t, a, err: el("p", { class: "err small", role: "alert" }) }; }
+  catch (e) { if (body.isConnected) hlFail(body, e, () => openHlPos(coin)); return {}; }
+}
+async function openHlLimits(coin) {
+  const { body, t, err } = await htOne(coin, "Take profit and stop loss", coin, "Hyperliquid watches these, so they work with Maces closed.\nIn a fast market a stop can close at a worse price than you set, up to 10% away."); if (!t) return;
+  const s = t.long ? 1 : -1, v = { tp: t.tp, sl: t.sl }, bad = {}, back = () => openHlLimits(coin);
+  const row = (k, name) => { const say = () => { const g = v[k] == null ? null : (v[k] - t.entry) * s * t.size; r.querySelector("small").textContent = g == null ? "Not set" : `You’d ${g >= 0 ? "make" : "lose"} about ${usd2(Math.abs(g))}`; }, r = cpRow(name, " ", hlInput(name, htPlain(v[k]) || null, "None", (x, ok) => { v[k] = x; bad[k] = !ok; say(); })); say(); return r; };
+  const save = (tp, sl, label, said) => async (b) => { if (bad.tp || bad.sl) { err.textContent = "Check the numbers"; return; } if (await htDo(b, err, label, back, async (key) => (await htLib()).exits(key, (await htAcct(true)).trades.find((x) => x.coin === coin) || t, tp(), sl()))) { toast(said); openHlPos(coin); } };
+  cpHead(body, "Take profit and stop loss", `${coin} · ${htTitle(t)}`); headCoin(body, perpIcon(coin, 32));
+  body.replaceChildren(cpBox(row("tp", "Take profit"), row("sl", "Stop loss")), cpNote(`Both close the whole trade. The price now is ${px5(t.mark)}.`), err, cpFoot(cpBtn("Save", save(() => v.tp, () => v.sl, "Saving…", "Saved at Hyperliquid"), true), t.exits.length ? cpBtn("Remove both", save(() => null, () => null, "Removing…", "Removed")) : "", cpBtn("Back", () => openHlPos(coin))));
+}
+async function openHlClose(coin) {
+  const { body, t, a, err } = await htOne(coin, `Close ${coin}`, "Hyperliquid", "What you get back goes to your Hyperliquid balance. Withdraw it from there.\nIt closes at the best price, up to 3% away from the price now."); if (!t) return;
+  let part = 1; const word = t.long ? "long" : "short", r = [cpRow("You close", null, "—"), cpRow("Result so far", null, "—"), cpRow("Fee", `${+(a.rate * 100).toFixed(3)}%`, "—"), cpRow("Back in your balance", null, "—")], val = (i, x) => { r[i].querySelector(".so-n").textContent = x; };
+  const words = () => { const fee = t.value * part * a.rate, small = part < 1 && t.value * part < 10; val(0, usd2(t.value * part)); const n = r[1].querySelector(".so-n"); n.textContent = ptGain(t.pnl * part); n.className = "so-n" + htPnl(t.pnl); val(2, usd2(fee + .0049)); val(3, "about " + usd2(Math.max(0, t.margin * part - fee))); err.textContent = small ? "Hyperliquid’s smallest order is $10. Close more, or all of it." : ""; go.disabled = small; go.textContent = part === 1 ? "Close trade" : `Close ${part * 100}%`; };
+  const go = cpBtn("Close trade", async (b) => { let out; if (await htDo(b, err, "Closing…", () => openHlClose(coin), async (key, me) => { out = await (await htLib()).close(key, me, t, part); })) { toast(out.all ? `Closed at ${px5(out.avg)}` : `Closed ${coinAmt(out.size, coin)} at ${px5(out.avg)}`); out.all ? openHlAccount() : openHlPos(coin); } }, true);
+  cpHead(body, `Close ${coin} ${word}`, `${px5(t.mark)} · Hyperliquid`); headCoin(body, perpIcon(coin, 32));
+  body.replaceChildren(cpSeg("How much", [[.25, "25%"], [.5, "50%"], [1, "All"]], 1, (v) => { part = v; words(); }), cpBox(...r), err, cpFoot(go, cpBtn("Back", () => openHlPos(coin)))); words();
+}
+async function openHlMargin(coin) {
+  const { body, t, a, err } = await htOne(coin, "Add money to this trade", coin, "More money in the trade moves the liquidation price further away. It doesn’t make the trade bigger.\nIf the trade is liquidated, this money goes too."); if (!t) return;
+  let usd = Math.min(10, Math.floor(a.free)); const s = t.long ? 1 : -1, liq = cpRow("Liquidation, estimated", `Now ${px5(t.liq)}`, "—"), words = () => { const l = t.liq == null ? null : t.liq - (s * usd) / t.size / (1 - s / (2 * t.max)); liq.querySelector(".so-n").textContent = l > 0 ? px5(l) : "None"; err.textContent = usd > a.free + 1e-9 ? `You have ${usd2(a.free)} free` : ""; go.disabled = !(usd > 0) || usd > a.free + 1e-9; go.textContent = usd ? `Add ${usd2(usd)}` : "Add"; };
+  const go = cpBtn("Add", async (b) => { if (await htDo(b, err, "Adding…", () => openHlMargin(coin), async (key) => (await htLib()).addMargin(key, t, usd))) { toast("Added to your trade"); openHlPos(coin); } }, true);
+  cpHead(body, "Add money to this trade", `${coin} · ${htTitle(t)}`); headCoin(body, perpIcon(coin, 32));
+  body.replaceChildren(...htAmount(usd, [["$10", () => 10], ["25%", () => a.free * .25], ["50%", () => a.free * .5], ["Max", () => a.free]], (v) => { usd = v; words(); }), cpBox(cpRow("Free in your balance", null, usd2(a.free)), liq), err, cpFoot(go, cpBtn("Back", () => openHlPos(coin)))); words();
+}
+
+// ---- Your account ----
+async function openHlAccount() {
+  const a = htAddr(), body = cpCard("Hyperliquid", " ", "Your account belongs to your wallet. You can always open it on Hyperliquid without Maces.\nThe warning comes when the price is within 10% of your liquidation price, or halfway there if you started closer than that.\nSharing shows your chats the coin, side, leverage and percent, never dollars or your address, and only where you already share your portfolio.");
+  if (!a) return void body.append(cpNote("Link an Ethereum-type wallet, and your Hyperliquid account shows here."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  const load = async () => {
+    const lib = await htLib(), [acct, key, d] = await Promise.all([htAcct(true), lib.loadKey(htId(a)), api("GET", "/api/hl/positions").catch(() => null), htState()]); if (!body.isConnected) return; const ts = acct.trades, ws = evmWallets(), err = el("p", { class: "err small", role: "alert" });
+    const pref = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", "/api/hl/prefs", { [k]: on }); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
+    const row = (t) => { const off = t.liq ? Math.abs((t.liq / t.mark - 1) * 100) : null; return el("button", { type: "button", class: "so-row pt-go", onclick: () => openHlPos(t.coin) }, perpIcon(t.coin, 36), el("span", { class: "so-t" }, el("b", {}, t.coin + " ", hlSide(t.long ? "long" : "short", t.lev)), el("small", { text: `${usd2(htPut(t))} in${off == null ? "" : ` · ${off.toFixed(0)}% from liquidation`}` })), el("span", { class: "hq-r" }, el("b", { class: "so-n nf-w" + htPnl(t.pnl), text: ptGain(t.pnl) }), el("small", { text: signedPct(t.pct) }))); };
+    const wait = (o) => cpRow(`${o.coin} ${o.long ? "long" : "short"} at ${px5(o.price)}`, `${usd2(o.size * o.price)}, waiting`, (() => { const b = cpBtn("Cancel", async (b) => { if (await htDo(b, err, "Cancelling…", () => openHlAccount(), async (k) => lib.cancel(k, [o]))) { toast("Order cancelled"); load().catch(() => {}); } }); b.classList.add("small"); return b; })());
+    const cap = { usd: htCap() }, days = key && Math.max(1, Math.round((key.until - Date.now()) / 864e5)), swap = key ? cpBtn("Turn off", async () => { await lib.dropKey(htId(a)); toast("The trading key is deleted from this device"); load().catch(() => {}); }) : cpBtn("Turn on", () => openHlOn(() => openHlAccount())); swap.classList.add("small");
+    const capRow = cpNumber("Biggest position", "New trades can’t be bigger", cap, "usd", { pre: "$", min: 10, max: 100000 }); capRow.querySelector("input").addEventListener("blur", () => localStorage.setItem("maces.hlCap", String(cap.usd)));
+    cpHead(body, "Hyperliquid", ts.length ? nOf(ts.length, "open trade") : "No open trades");
+    body.replaceChildren(ws.length > 1 ? cpBox(cpRow("Wallet", null, htPick(() => openHlAccount()))) : "", el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: acct.value == null ? "Free to use" : "Account value" }), el("b", { class: "pt-t", text: usd2(acct.value ?? acct.free) }), acct.value == null ? "" : el("small", { text: `${usd2(acct.free)} free to use` })), cpBtn("Add", () => openHlAdd(() => openHlAccount()), true), acct.free >= 1 ? cpBtn("Withdraw", () => openHlOut()) : ""),
+      acct.spot >= 1 ? cpNote(`You also have ${usd2(acct.spot)} USDC in Spot on Hyperliquid. Move it to Perps there to trade with it here.`) : "", ts.length ? cpBox(...ts.map(row)) : cpNote("Pick a coin in Market, Perps, and tap Trade."), acct.waiting.length ? cpBox(...acct.waiting.map(wait)) : "", err,
+      d ? cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Never dollars or your address", d.prefs.share, pref("share"))) : "",
+      cpBox(cpRow("Trading on this device", key ? `Ends in ${nOf(days, "day")}` : "Off", swap), capRow));
+  };
+  try { await load(); } catch (e) { if (body.isConnected) hlFail(body, e, () => openHlAccount()); }
+}
+async function openHlOut() {
+  const a = htAddr(), body = cpCard("Withdraw", "To your own wallet only", "Your wallet signs this one itself. The trading key can’t take money out.\nThe fee is Circle’s, for moving USDC between chains. The first time money leaves a new account, Hyperliquid keeps $1 more, once.");
+  body.append(el("p", { class: "muted small", text: "Loading…" }));
+  let lib, acct, costs; try { lib = await htLib(); [acct, ...costs] = await Promise.all([htAcct(true), lib.outCost("base"), lib.outCost("ethereum")]); } catch (e) { return body.isConnected && hlFail(body, e, openHlOut); }
+  if (!body.isConnected) return;
+  let net = "base", usd = Math.floor(acct.out * 100) / 100; const fee = { base: costs[0], ethereum: costs[1] }, err = el("p", { class: "err small", role: "alert" }), f = cpRow("Fee", "Read from Circle just now", "—"), g = cpRow("You get", "In a few minutes, as USDC", "—"), set = (r, v) => { r.querySelector(".so-n").textContent = v; };
+  const words = () => { const k = fee[net]; set(f, usd2(k)); set(g, usd > k ? "about " + usd2(usd - k) : "—"); err.textContent = usd > acct.out + 1e-9 ? `You can take out ${usd2(acct.out)} now` : usd && usd <= k + 1 ? `Take out more than ${usd2(k + 1)}, or the fees eat it` : ""; go.disabled = !usd || !!err.textContent; go.textContent = usd ? `Withdraw ${usd2(usd)}` : "Withdraw"; };
+  const go = cpBtn("Withdraw", async (b) => {
+    err.textContent = ""; body.inert = true; ptBusy(b, "Approve in your wallet…"); const amount = usd, to = net;
+    try { await lib.walletAct(htSign(a), (n) => lib.takeOut(a, to, amount, acct.dex, n)); HT.acct = null; myCoinsP = null; htRedraw(); if (!body.isConnected) return toast("Your money is on its way"); body.inert = false; cpHead(body, "On its way", `To ${short(a)} on ${htNets[to][0]}`); body.replaceChildren(cpBox(cpRow("You get", "In a few minutes, as USDC", "about " + usd2(amount - fee[to]))), cpNote("It shows in your portfolio when it lands."), cpFoot(cpBtn("Done", closeBig, true))); }
+    catch (e) { body.inert = false; if (!body.isConnected) return toast(htErr(e)); if (e.lost) return body.replaceChildren(el("p", { class: "err small", role: "alert", text: "Hyperliquid didn’t answer, so it isn’t clear if this went through. Look at your balance before you try again." }), cpFoot(cpBtn("Your account", () => openHlAccount(), true))); err.textContent = htErr(e); b.disabled = false; b.textContent = `Withdraw ${usd2(usd)}`; }
+  }, true);
+  body.replaceChildren(...htAmount(usd, [["25%", () => acct.out * .25], ["50%", () => acct.out * .5], ["Max", () => acct.out]], (v) => { usd = v; words(); }), cpSeg("Where to", [["base", "Base"], ["ethereum", "Ethereum"]], net, (v) => { net = v; words(); }), cpBox(cpRow("To", `Your wallet ${short(a)}`, "USDC"), f, g), cpNote("Money inside open trades can’t be withdrawn until you close them."), err, cpFoot(go, cpBtn("Back", () => openHlAccount()))); words();
+}
+
+// ---- Full screen: the chart, your trades and the ticket side by side ----
+async function htFull(coin, d) {
+  const T = TERM.el; if (!T) return openHlTrade({ coin, ...d }); TERM.hl = coin;
+  const plot = el("div", { class: "p5-chart" }), top = el("div", { class: "hq-top" }), trades = el("div"), calls = el("div"), ticket = el("div"), root = el("div", { class: "hq-full" }, el("section", {}, top, plot, trades, calls), el("aside", { class: "xc-social xc-copy" }, el("div", { class: "hq-side" }, el("h2", { text: `Trade ${coin}` }), ticket)));
+  T.wrap.replaceChildren(root); const live = () => root.isConnected; let acct = null, data = null;
+  const stat = (t, v) => el("span", { class: "hq-s" }, el("small", { text: t }), el("b", { text: v }));
+  const chart = () => { const mine = acct?.trades.find((t) => t.coin === coin), m = data.market; hlChart(plot, data.chart, m, [...(mine ? [{ entry: mine.entry, caller: "You", side: mine.long ? "long" : "short" }] : []), ...data.calls.filter((c) => !c.endedAt && c.entry)]); };
+  const load = async () => { data = await api("GET", `/api/hl/markets/${coin}?frame=${HL.frame}`); if (!live()) return; const m = data.market; TERM.at = Date.now(); TERM.failed = false; drawLive();
+    top.replaceChildren(el("button", { type: "button", class: "icon-btn", "aria-label": "Back to all perps", title: "Back to all perps", onclick: () => { TERM.hl = null; T.wrap.textContent = ""; loadPerpTable(); } }, icon("back", 18)), perpIcon(coin, 40), el("span", {}, el("b", { class: "p5-big", text: `${coin} perp` }), el("small", { text: `Hyperliquid · up to ${m.maxLeverage}×` })), el("span", { class: "p5-px" }, el("b", { class: "p5-big xl", text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` })),
+      stat("Funding", hlRate(m.funding)), stat("Open interest", money(m.openInterestUsd)), stat("24h volume", money(m.volumeUsd)), cpSeg("Chart range", [["1h", "1h"], ["24h", "24h"], ["7d", "7d"], ["30d", "30d"]], HL.frame, (v) => { HL.frame = v; load().catch(() => {}); }));
+    chart(); calls.replaceChildren(...(data.calls.length ? [el("h3", { class: "cp-l", text: `${coin} calls in your chats` }), cpBox(...data.calls.slice(0, 6).map((c) => el("button", { type: "button", class: "so-row pt-go", onclick: () => openPerpCall(c.id) }, avatar(c.caller, "sm"), el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `${sideWord(c.side)}${c.leverage ? " " + x5(c.leverage) : ""}${c.entry ? ` from ${px5(c.entry)}` : ""} · ${ago(c.at)}` })), el("span", { class: "so-n" + pctCls(c.movePct), text: c.entry == null ? "Waiting" : signedPct(c.movePct) }))))] : [])); };
+  const mine = async () => { acct = await htAcct(true).catch(() => acct); if (!live()) return; const th = (t, r) => el("th", { scope: "col", class: r ? "nf-r" : null, text: t }), td = (r, ...k) => el("td", { class: r ? "nf-r" : null }, ...k), sm = (t, fn) => el("button", { type: "button", class: "btn small", text: t, onclick: fn });
+    trades.replaceChildren(...(acct ? [el("h3", { class: "cp-l", text: "Your open trades" }), acct.trades.length ? el("div", { class: "hq-sc" }, el("table", { class: "nf-tb hq-tb" }, el("thead", {}, el("tr", {}, th("Trade"), ...["You put in", "Size", "In at", "Price now", "Liquidation", "Result"].map((t) => th(t, 1)), th(""))), el("tbody", {}, ...acct.trades.map((t) => el("tr", {}, td(0, el("button", { type: "button", class: "hq-c", onclick: () => openHlPos(t.coin) }, perpIcon(t.coin, 28), el("b", { text: t.coin }), hlSide(t.long ? "long" : "short", t.lev))), ...[usd2(htPut(t)), usd2(t.value), px5(t.entry), px5(t.mark), px5(t.liq)].map((x) => td(1, x)), td(1, el("b", { class: "nf-w" + htPnl(t.pnl), text: ptGain(t.pnl) })), td(1, sm("Limits", () => openHlLimits(t.coin)), " ", sm("Close", () => openHlClose(t.coin)))))))) : cpNote("None yet.")] : [])); if (data) chart(); };
+  const poll = async () => { if (!live()) return; if (document.visibilityState === "visible") { await mine().catch(() => {}); } setTimeout(poll, 10_000); };
+  const redraw = () => { if (!live()) return document.removeEventListener("maces-hl", redraw); mine().catch(() => {}); htTicket(ticket, { coin }, true); }; document.addEventListener("maces-hl", redraw);
+  root.reload = () => load().catch(() => { TERM.failed = true; drawLive(); });
+  htTicket(ticket, { ...d, coin, back: null }, true); try { await load(); } catch (e) { if (live()) return hlFail(T.wrap, e, () => htFull(coin, d)); } await mine().catch(() => {}); setTimeout(poll, 10_000);
+}
+const htWide = () => htOn() && TERM.open && TERM.view === "perps" && innerWidth >= 1100;
 
 // ---- Prediction markets: public odds from Polymarket, and a record of what people here said ----
 // A prediction is only ever made by tapping Predict. It can't be edited or deleted. Buying is separate, further down.
@@ -6840,6 +7172,7 @@ function compactSwitch(on, go) {
       onchange: (ev) => { localStorage.setItem("maces.exploreFull", ev.target.checked ? "0" : "1"); go(); } }), el("span", { text: "Compact" }));
 }
 function drawCtrl() {
+  TERM.hl = null;
   const c = TERM.el.ctrl;
   const go = () => { EXP.shown = 40; TERM.rows = []; TERM.found = null; TERM.prev = new Map(); TERM.sort = null; TERM.el.wrap.textContent = ""; drawCtrl(); loadTerm(); };
   const views = predsOn() || perpsOn() || nftsOn() ? el("div", { class: "cf-tabs set-app-tabs ex-tabs", role: "tablist", "aria-label": "Market view" }, ...[["explore", "Tokens"], ...(perpsOn() ? [["perps", "Perps"]] : []), ...(predsOn() ? [["preds", "Predictions"]] : []), ...(nftsOn() ? [["nfts", "NFTs"]] : [])].map(([v, t]) => el("button", { type: "button", role: "tab", class: "cf-tab" + ((TERM.view || "explore") === v ? " on" : ""), "aria-selected": String((TERM.view || "explore") === v),
@@ -7238,7 +7571,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         const pane=el("div",{},cpNote("Loading markets…"));
         if(perpsOn())results.append(cpSeg("Where to trade",[["phx","Solana"],["hl","Hyperliquid"]],levOn,v=>{levOn=v;results.replaceChildren();quick()}));
         if(perpsOn()&&levOn==="hl"){
-          results.append(cpNote("Live prices, calls and alerts for every Hyperliquid market. Trade opens on Phoenix when the coin is there too. The arrow opens Hyperliquid itself."),pane);
+          results.append(cpNote(htOn()?"Pick a coin and tap Trade. It’s paid in USDC, from your own Hyperliquid balance.":"Live prices, calls and alerts for every Hyperliquid market. Trade opens on Phoenix when the coin is there too. The arrow opens Hyperliquid itself."),pane);
           pane.replaceChildren(); return drawPerpList(pane);
         }
         results.append(el("div",{class:"trade-venue"},chainLogo("solana"),"Phoenix · paid in USDC on Solana"),pane);
@@ -8328,7 +8661,7 @@ function openAddWallet(mode) {
     el("p", { class: "muted aw-lead", text: verifyOnly ? "Use a wallet already linked to this account and sign one message. Then repeat your change." : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
     rows.length ? el("div", { class: "aw-list" }, ...rows)
       : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
-        try { await api("POST", "/api/auth/logout"); location.replace("/"); } catch (e) { err.textContent = errText(e); }
+        try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); }
       } }) : el("p", { class: "muted small", text: "No wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
     wcBox, err,
     mine.length ? el("h3", { class: "aw-sub", text: "Your wallets" }) : "", mine.length ? el("div", { class: "aw-card" }, ...mine) : ""));
@@ -10198,7 +10531,7 @@ function renderPerps() {
   box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: n ? `${n} open · Phoenix` : "Phoenix" })));
   if (!n) box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on crypto, stocks, gold and more with leverage, signed by your own wallet."));
   else box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to see it or close it."));
-  const hlLink = perpsOn() ? el("button", { type: "button", class: "p5-link", onclick: openHlPositions }, chainLogo(PERP), el("span", { class: "grow" }, el("b", { text: "Hyperliquid positions" }), el("small", { text: "View only" })), icon("chev", 16)) : "";
+  const hlLink = perpsOn() ? el("button", { type: "button", class: "p5-link", onclick: openHlPositions }, chainLogo(PERP), el("span", { class: "grow" }, el("b", { text: htOn() ? "Hyperliquid" : "Hyperliquid positions" }), el("small", { text: htOn() ? "Your trades and balance" : "View only" })), icon("chev", 16)) : "";
   if (n) box.append(el("ul", { class: "pp-list" }, ...xs.map(phxRow), ...js.map((p) => perpRow(p, () => openPosition(p)))));
   // Money left on Phoenix after a close: one tap sends it back to the wallet.
   if (spare >= 0.01) {
@@ -10610,7 +10943,7 @@ function deleteAccount() {
   const err = el("p", { class: "set-err", role: "alert" });
   const go = el("button", { class: "btn danger", text: "Delete my account", disabled: true, onclick: async () => {
     go.disabled = true; err.textContent = "";
-    try { await api("DELETE", "/api/me", { confirm: "DELETE" }); localStorage.clear(); location.href = "/"; }
+    try { await api("DELETE", "/api/me", { confirm: "DELETE" }); htForget(); localStorage.clear(); location.href = "/"; }
     catch (e) { err.textContent = errText(e); go.disabled = false; }
   } });
   input.addEventListener("input", () => { go.disabled = input.value.trim().toUpperCase() !== "DELETE"; });
