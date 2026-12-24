@@ -333,7 +333,7 @@ export class AlertService {
       this.log.warn({ err: String(err), userId }, "alert not sent");
     }
     await this.db.query("INSERT INTO alerts (user_id, token_address, kind, body, delivery) VALUES ($1,$2,$3,$4,$5)", [userId, token, kind, body, delivery]);
-    pushTo([userId], "alerts", { title: "Maces alert", body: body.length > 180 ? body.slice(0, 179) + "…" : body, tag: `a${token}`, url: "/" });
+    pushTo([userId], "alerts", { title: "Maces alert", body: body.length > 180 ? body.slice(0, 179) + "…" : body, tag: `a${token}`, url: "/?alert=" + encodeURIComponent(token) });
   }
 
   // ---- Price levels ----

@@ -14,9 +14,9 @@ const MIN = 60_000, DAY = 24 * 3600_000;
 /** A call that waits for its entry price gives up after a week; prices are followed for two months. */
 const WAIT_MS = 7 * DAY, FOLLOW_MS = 60 * DAY, PER_CHAT_PER_HOUR = 30, MAX_ALERTS = 20;
 /** A warning is "within 10%", or half the room it started with when that is less: 20x starts 3% away. */
-const NEAR_PCT = 10;
+export const NEAR_PCT = 10;
 export const nearPct = (from: number, liquidation: number) => Math.min(NEAR_PCT, Math.floor((Math.abs(from - liquidation) / from) * 500) / 10);
-const awayPct = (price: number, liquidation: number) => (Math.abs(price - liquidation) / price) * 100;
+export const awayPct = (price: number, liquidation: number) => (Math.abs(price - liquidation) / price) * 100;
 /** Prices for a message: enough figures to tell them apart, no more. */
 export const say = (v: number) => "$" + (v >= 1000 ? v.toLocaleString("en-US", { maximumFractionDigits: v >= 10_000 ? 0 : 1 }) : String(Number(v.toPrecision(5))));
 

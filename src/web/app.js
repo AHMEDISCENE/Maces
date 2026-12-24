@@ -290,7 +290,8 @@ async function boot() {
   // Ask for everything at once: on a phone each round trip costs time, and these don't depend on each other.
   const waP = api("GET", "/api/whatsapp/status").catch(() => null), tgP = loadTg(),
     cvP = api("GET", "/api/conversations").catch(() => ({ conversations: [] }));
-  try { S.me = await api("GET", "/api/me"); } catch { S.me = null; }
+  // Signed out here, or from another device: the Hyperliquid key goes too. No connection is not signed out.
+  try { S.me = await api("GET", "/api/me"); } catch (e) { S.me = null; if (e.status === 401) htForget(); }
   if (!S.me && location.pathname === "/judge") { $("judge-signin").hidden = false; $("judge-code").focus(); return; }
   if (!S.me) return showOnboarding(1);
   if (S.me.judge) {
@@ -836,7 +837,7 @@ function notifySection(sec, row) {
   let prefs = {};
   const drawKinds = () => {
     kinds.hidden = !main.checked;
-    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "Every new call in chats you follow."], ["callers", "Callers you follow", "Set up with the bell in Top callers."], ["copies", "Copying", "A trade to review, or a sale to decide on."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
+    kinds.replaceChildren(el("h4",{text:"Notify me about"}), ...[["messages", "Chat messages", "New messages in chats you follow."], ["calls", "Calls", "Every new call in chats you follow."], ["callers", "Callers you follow", "Set up with the bell in Top callers."], ["copies", "Copying", "A trade to review, or a sale to decide on."], ["alerts", "Price alerts", "Your coin and price alerts."], ["payments", "Payments", "When someone sends you tokens or asks the chat for some."], ["links", "Unlinked apps", "When WhatsApp or Telegram stops being linked, so calls would stop arriving."], ["preview", "Show message text", "Off: only who wrote, not what."]].map(([k, t, d]) => {
       const sw = el("input", { type: "checkbox", role: "switch", "aria-label": t, checked: prefs[k] !== false });
       const r = row(t, d, sw);
       sw.addEventListener("change", async () => { try { prefs = (await api("PUT", "/api/push/prefs", { [k]: sw.checked })).prefs; savedTick(r); } catch (e) { sw.checked = !sw.checked; toast(errText(e)); } });
@@ -887,10 +888,23 @@ function openCopyLink(qs) {
   if (buy != null) openOffer(buy); else openSale(sale);
   return true;
 }
+// "?alert=…" is what an alert was about, "?link=…" an app that came unlinked. Nothing here signs or sends anything.
+function openAlertLink(qs) {
+  const link = qs.get("link"), a = qs.get("alert") || "", m = (re) => re.exec(a); let x;
+  if (link === "whatsapp") openLinkWa(); else if (link === "telegram") openLinkTg();
+  else if ((x = m(/^hyperliquid:([A-Za-z0-9]{1,16})$/))) openPerp(x[1]);
+  else if (m(/^phoenix:[A-Za-z0-9._-]{1,24}$/)) { setScope(true, true); setTimeout(() => $("perps")?.scrollIntoView({ block: "start" }), 700); }
+  else if ((x = m(/^prediction:(\d{1,20}):(\d{1,20})$/))) openPred(x[1], { market: x[2] });
+  else if ((x = m(/^nft:(solana|ethereum|base):([\w:.-]{1,160})$/))) openNft({ network: x[1], key: x[2], name: "" });
+  else if ((x = m(/^(ethereum|base|bsc|hyperevm):(0x[0-9a-f]{40})$/i))) openMarket(null, x[2].toLowerCase(), null, { network: x[1].toLowerCase() });
+  else if (m(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/)) openMarket(null, a);
+  else return false;
+  return true;
+}
 // Tapping a notification while Maces is open: jump to that chat.
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if (e.data?.type !== "open") return;
-  if (openCopyLink(new URL(e.data.url, location.origin).searchParams)) return;
+  if (openCopyLink(new URL(e.data.url, location.origin).searchParams) || openAlertLink(new URL(e.data.url, location.origin).searchParams)) return;
   const id = Number(new URL(e.data.url, location.origin).searchParams.get("chat"));
   if (id && S.convos?.some((c) => c.id === id)) { closeDrawer?.(); openConvo(id); if (phone.matches) setMView("chat"); setTimeout(() => notifAction(new URL(e.data.url, location.origin).searchParams), 400); }
 });
@@ -1191,6 +1205,7 @@ function showWorkspace() {
     setMe(!resumeChat);
   }
   if (qs.has("copy") || qs.has("sale")) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openCopyLink(qs), 500); }
+  if (qs.has("alert") || qs.has("link")) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openAlertLink(qs), 700); }
   const perp = /^hyperliquid:([A-Za-z0-9]{1,16})$/.exec(qs.get("coin") || "");
   if (perp) { history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => openPerp(perp[1]), 400); }
   const coin = /^(ethereum|base|bsc|hyperevm):(0x[0-9a-f]{40})$/i.exec(qs.get("coin") || "");
@@ -4982,7 +4997,9 @@ const HT = { lib: null, trade: null, acct: null, at: 0 };
 const htOn = () => !!S.me?.hlTrades && perpsOn();
 const htLib = () => (HT.lib ??= import("/assets/hyperliquid.js?v=%HLV%").catch(() => { HT.lib = null; throw new Error("Couldn't load trading. Check your connection and try again."); }));
 const htAddr = () => { const ws = evmWallets().map((w) => w.address.toLowerCase()), a = localStorage.getItem("maces.hlWallet"); return ws.includes(a) ? a : ws[0] || null; };
-const htId = (a) => `${S.me.userId}:${a}`, htCap = () => Number(localStorage.getItem("maces.hlCap")) || 250;
+const htId = (a) => `${S.me.userId}:${a}`, htCap = () => S.prefs?.hlCapUsd || Number(localStorage.getItem("maces.hlCap")) || 250;
+// Kept with the account, so the limit is the same on every device.
+const htSetCap = async (v) => { const usd = Math.round(v); await api("PATCH", "/api/me/prefs", { hlCapUsd: usd }); S.prefs = { ...S.prefs, hlCapUsd: usd }; localStorage.removeItem("maces.hlCap"); };
 const htState = async (fresh) => (HT.trade && !fresh ? HT.trade : (HT.trade = (await api("GET", "/api/hl/access")).trade));
 const htSign = (a) => async (typed) => (await evmSender(a, "base")).ask("eth_signTypedData_v4", [a, JSON.stringify(typed)]);
 const htGone = /api wallet .*does not exist|agent.*(expired|does not exist)/i;
@@ -5032,7 +5049,7 @@ async function openHlOn(back, opening = true) {
     if (!ok) { err.textContent = "Switch on the line above first"; return; }
     ptBusy(b, has ? "Approve in your wallet…" : "One moment…");
     try {
-      if (opening) { HT.trade = (await api("PUT", "/api/hl/access", { country: at.country, closed: false, notice: st.notice })).trade; localStorage.setItem("maces.hlCap", String(cap.usd)); }
+      if (opening) { HT.trade = (await api("PUT", "/api/hl/access", { country: at.country, closed: false, notice: st.notice })).trade; await htSetCap(cap.usd); }
       if (!has) return openHlAdd(() => openHlOn(back, opening));
       const key = lib.newKey(), { agent, until } = await lib.allowKey(htSign(a), key); await lib.saveKey(htId(a), key, { agent, until });
       toast("Trading is on, on this device"); if (body.isConnected) back ? back() : openHlAccount();
@@ -5254,7 +5271,7 @@ async function openHlAccount() {
     const row = (t) => { const off = t.liq ? Math.abs((t.liq / t.mark - 1) * 100) : null; return el("button", { type: "button", class: "so-row pt-go", onclick: () => openHlPos(t.coin) }, perpIcon(t.coin, 36), el("span", { class: "so-t" }, el("b", {}, t.coin + " ", hlSide(t.long ? "long" : "short", t.lev)), el("small", { text: `${usd2(htPut(t))} in${off == null ? "" : ` · ${off.toFixed(0)}% from liquidation`}` })), el("span", { class: "hq-r" }, el("b", { class: "so-n nf-w" + htPnl(t.pnl), text: ptGain(t.pnl) }), el("small", { text: signedPct(t.pct) }))); };
     const wait = (o) => cpRow(`${o.coin} ${o.long ? "long" : "short"} at ${px5(o.price)}`, `${usd2(o.size * o.price)}, waiting`, (() => { const b = cpBtn("Cancel", async (b) => { if (await htDo(b, err, "Cancelling…", () => openHlAccount(), async (k) => lib.cancel(k, [o]))) { toast("Order cancelled"); load().catch(() => {}); } }); b.classList.add("small"); return b; })());
     const cap = { usd: htCap() }, days = key && Math.max(1, Math.round((key.until - Date.now()) / 864e5)), swap = key ? cpBtn("Turn off", async () => { await lib.dropKey(htId(a)); toast("The trading key is deleted from this device"); load().catch(() => {}); }) : cpBtn("Turn on", () => openHlOn(() => openHlAccount())); swap.classList.add("small");
-    const capRow = cpNumber("Biggest position", "New trades can’t be bigger", cap, "usd", { pre: "$", min: 10, max: 100000 }); capRow.querySelector("input").addEventListener("blur", () => localStorage.setItem("maces.hlCap", String(cap.usd)));
+    const capRow = cpNumber("Biggest position", "New trades can’t be bigger", cap, "usd", { pre: "$", min: 10, max: 100000 }); capRow.querySelector("input").addEventListener("blur", () => cap.usd !== htCap() && htSetCap(cap.usd).catch((e) => toast(errText(e))));
     cpHead(body, "Hyperliquid", ts.length ? nOf(ts.length, "open trade") : "No open trades");
     body.replaceChildren(ws.length > 1 ? cpBox(cpRow("Wallet", null, htPick(() => openHlAccount()))) : "", el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: acct.value == null ? "Free to use" : "Account value" }), el("b", { class: "pt-t", text: usd2(acct.value ?? acct.free) }), acct.value == null ? "" : el("small", { text: `${usd2(acct.free)} free to use` })), cpBtn("Add", () => openHlAdd(() => openHlAccount()), true), acct.free >= 1 ? cpBtn("Withdraw", () => openHlOut()) : ""),
       acct.spot >= 1 ? cpNote(`You also have ${usd2(acct.spot)} USDC in Spot on Hyperliquid. Move it to Perps there to trade with it here.`) : "", ts.length ? cpBox(...ts.map(row)) : cpNote("Pick a coin in Market, Perps, and tap Trade."), acct.waiting.length ? cpBox(...acct.waiting.map(wait)) : "", err,
@@ -11425,7 +11442,7 @@ async function openSettings(goTo = null) {
   if (prefs) {
     const steps = [50, 100, 200, 300];
     const seg = el("div", { class: "set-seg", role: "radiogroup", "aria-label": "Slippage for leveraged trades" });
-    const r = row("Slippage on leveraged trades", "How far the price may move while your trade goes through. Lower is safer; higher fails less in fast markets.", seg, "set-col");
+    const r = row("Slippage on leveraged trades", "How far the price may move while a trade on Phoenix opens. Lower is safer; higher fails less in fast markets. Closing always allows at least 4%, so you can get out. Hyperliquid trades use 0.5%.", seg, "set-col");
     const draw = () => seg.replaceChildren(...steps.map((bps) => el("button", { type: "button", role: "radio", class: "set-seg-o" + (S.prefs.perpSlippageBps === bps ? " on" : ""), "aria-checked": String(S.prefs.perpSlippageBps === bps), disabled: judge,
       onclick: async () => { try { await api("PATCH", "/api/me/prefs", { perpSlippageBps: bps }); S.prefs.perpSlippageBps = bps; draw(); savedTick(r); } catch (e) { toast(errText(e)); } } }, `${bps / 100}%`)));
     draw();
@@ -11501,7 +11518,7 @@ async function openSettings(goTo = null) {
     judge ? "" : row("All devices", "Ends every Maces session, including this one. Chat apps stay linked.", el("button", {
       class: "btn small", text: "Sign out all", onclick: async () => {
         if (!(await confirmBox({ title: "Sign out everywhere?", body: "This signs you out of Maces on every device, including this one. WhatsApp and Telegram will stay linked.", ok: "Sign out all" }))) return;
-        try { await api("DELETE", "/api/me/devices/all"); location.replace("/"); } catch (e) { toast(errText(e)); }
+        try { await api("DELETE", "/api/me/devices/all"); htForget(); location.replace("/"); } catch (e) { toast(errText(e)); }
       }
     })),
     judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))));

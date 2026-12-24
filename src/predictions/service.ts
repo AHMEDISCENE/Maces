@@ -259,14 +259,15 @@ export class Predictions {
   }
   private async settle(c: Choice, live: number | undefined, notify: Notify): Promise<void> {
     const at = new Date(this.now()), done = c.result != null, odds = c.status === "open" && live != null ? live : c.odds;
-    const r = await this.db.query(`UPDATE prediction_markets SET odds = $2, change24h = $3, volume = $4, ends = $5, observed = $6, status = $7, result = $8, decided_at = CASE WHEN $8::float8 IS NULL THEN NULL ELSE $6::timestamptz END WHERE id = $1 AND result IS NULL`,
+    const r = await this.db.query(`UPDATE prediction_markets SET odds = $2, change24h = $3, volume = $4, ends = $5, observed = $6, status = $7, result = $8, decided_at = CASE WHEN $8::float8 IS NULL THEN NULL ELSE $6::timestamptz END WHERE id = $1 AND result IS NULL RETURNING event_id AS event`,
       [c.id, odds, c.change24h, c.volumeUsd, c.ends, at, c.status, c.result]);
     if (!r.rowCount) return;
+    const event = r.rows[0]!.event as string;
     if (!done) {
       if (c.status === "open") await this.db.query("UPDATE predictions SET best = GREATEST(best, CASE side WHEN 'a' THEN $2::float8 ELSE 1 - $2::float8 END) WHERE market_id = $1", [c.id, odds]);
       if (c.status === "open" && c.change24h != null && Math.abs(c.change24h) >= BIG_MOVE) {
         const hit = await this.db.query<{ u: number }>("UPDATE prediction_watches SET told_at = $2 WHERE market_id = $1 AND moves AND (told_at IS NULL OR told_at < $3) RETURNING user_id::int AS u", [c.id, at, new Date(this.now() - DAY)]);
-        for (const w of hit.rows) await notify(w.u, "prediction:" + c.id, `Maces alert · ${c.question} ${c.a} is at ${pct(odds)}, ${c.change24h > 0 ? "up" : "down"} ${Math.round(Math.abs(c.change24h) * 100)} points in a day. Odds from Polymarket.`);
+        for (const w of hit.rows) await notify(w.u, `prediction:${event}:${c.id}`, `Maces alert · ${c.question} ${c.a} is at ${pct(odds)}, ${c.change24h > 0 ? "up" : "down"} ${Math.round(Math.abs(c.change24h) * 100)} points in a day. Odds from Polymarket.`);
       }
       return;
     }
@@ -274,7 +275,7 @@ export class Predictions {
       `WITH gone AS (DELETE FROM prediction_watches WHERE market_id = $1 RETURNING user_id, decided)
        SELECT g.user_id::int AS u, g.decided, p.side, p.odds FROM gone g LEFT JOIN LATERAL (SELECT side, odds FROM predictions WHERE market_id = $1 AND user_id = g.user_id ORDER BY id DESC LIMIT 1) p ON true`, [c.id]);
     const answer = c.result === 0.5 ? "It was split 50/50, so it counts as neither right nor wrong." : null;
-    for (const w of told.rows) if (w.decided) await notify(w.u, "prediction:" + c.id, `Maces alert · ${answer ? "No clear answer" : "Decided: " + (c.result === 1 ? c.a : c.b)}. ${c.question} ${answer ?? (w.side ? `You said ${sideWord({ ...c, side: w.side })} at ${pct(w.odds!)}, so you were ${(c.result === 1) === (w.side === "a") ? "right" : "wrong"}.` : "")} From Polymarket.`.replace(/  +/g, " "));
+    for (const w of told.rows) if (w.decided) await notify(w.u, `prediction:${event}:${c.id}`, `Maces alert · ${answer ? "No clear answer" : "Decided: " + (c.result === 1 ? c.a : c.b)}. ${c.question} ${answer ?? (w.side ? `You said ${sideWord({ ...c, side: w.side })} at ${pct(w.odds!)}, so you were ${(c.result === 1) === (w.side === "a") ? "right" : "wrong"}.` : "")} From Polymarket.`.replace(/  +/g, " "));
     for (const x of (await this.db.query<{ chat: number }>("SELECT DISTINCT conversation_id::int AS chat FROM predictions WHERE market_id = $1", [c.id])).rows) { changed(x.chat, "calls"); changed(x.chat, "messages"); }
   }
 }

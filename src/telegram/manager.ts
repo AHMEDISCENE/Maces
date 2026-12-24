@@ -131,6 +131,12 @@ export async function removeChannelMessages(db: Db, userId: number, u: Api.Updat
   if (cid) await store.removeMessages(db, cid, u.messages.map(String), null);
 }
 
+/** true: Telegram says this login is over. false: it works. null: no answer, which proves nothing. */
+export async function refused(client: Pick<TelegramClient, "invoke">): Promise<boolean | null> {
+  try { await client.invoke(new Api.updates.GetState()); return false; }
+  catch (e) { return (e as { code?: number }).code === 401 || /AUTH_KEY|SESSION_(REVOKED|EXPIRED)|USER_DEACTIVATED/.test(String((e as { errorMessage?: string }).errorMessage ?? "")) ? true : null; }
+}
+
 export class TelegramManager extends EventEmitter {
   private sessions = new Map<number, Session>();
 
@@ -160,6 +166,18 @@ export class TelegramManager extends EventEmitter {
   async restoreAll(): Promise<void> {
     const { rows } = await this.db.query<{ user_id: number }>("SELECT user_id::int AS user_id FROM tg_sessions WHERE session IS NOT NULL AND status IN ('connected', 'disconnected')");
     for (const r of rows) await this.connect(r.user_id).catch((e) => this.log.error({ err: String(e), userId: r.user_id }, "telegram restore failed"));
+  }
+
+  /** Someone who ends Maces' session in Telegram's own settings isn't announced to us: ask now and then. */
+  async checkLinks(): Promise<void> {
+    for (const [userId, s] of this.sessions) {
+      if (s.status === "disconnected" && !s.stopping) { await this.connect(userId).catch(() => {}); continue; }
+      if (s.status !== "connected" || !s.client || !(await refused(s.client)) || s.status !== "connected") continue;
+      s.stopping = true; s.status = "logged_out";
+      await s.client.destroy().catch(() => {});
+      await this.saveStatus(userId, "logged_out", null);
+      this.emit("status", userId, "logged_out");
+    }
   }
 
   private async saveStatus(userId: number, status: TgStatus, session?: string | null): Promise<void> {
@@ -201,8 +219,13 @@ export class TelegramManager extends EventEmitter {
     s.client = client;
     try { await client.connect(); }
     catch (e) { s.status = "disconnected"; throw e; }
-    if (saved && (await client.isUserAuthorized().catch(() => false))) return this.ready(userId, s);
-    if (saved) await this.saveStatus(userId, "logged_out", null); // the stored login no longer works
+    if (saved) {
+      const no = await refused(client);
+      if (no === false) return this.ready(userId, s);
+      if (no === null) { s.status = "disconnected"; await client.destroy().catch(() => {}); throw new Error("Telegram didn't answer"); } // try again later, keep the login
+      await this.saveStatus(userId, "logged_out", null); // the stored login no longer works
+      this.emit("status", userId, "logged_out");
+    }
     if (opts.phone === undefined && saved) { s.status = "logged_out"; return; }
 
     const ask = (kind: "code" | "password", hint?: string) => new Promise<string>((resolve) => {

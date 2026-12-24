@@ -445,17 +445,17 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    const { rows } = await db.query<{ m: string; s: number; ring_view:string }>("SELECT ring_view, alert_move_pct::text AS m, perp_slippage_bps AS s FROM users WHERE id = $1", [uid]);
-    return { ringMode: rows[0]?.ring_view ?? "smart", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100 };
+    const { rows } = await db.query<{ m: string; s: number; ring_view:string; cap: number | null }>("SELECT ring_view, alert_move_pct::text AS m, perp_slippage_bps AS s, hl_cap_usd AS cap FROM users WHERE id = $1", [uid]);
+    return { ringMode: rows[0]?.ring_view ?? "smart", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100, hlCapUsd: rows[0]?.cap ?? null };
   });
   app.patch("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't change settings" });
-    const b = z.object({ ringMode:z.enum(["calls","portfolio","smart"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional() }).strict().safeParse(req.body);
-    if (!b.success) return reply.code(400).send({ error: "Alerts can be 1% to 500%, slippage 0.1% to 10%" });
-    await db.query("UPDATE users SET ring_view=COALESCE($4,ring_view), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps) WHERE id = $1",
-      [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null,b.data.ringMode ?? null]);
+    const b = z.object({ ringMode:z.enum(["calls","portfolio","smart"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional(), hlCapUsd: z.number().int().min(10).max(100_000).optional() }).strict().safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "Alerts can be 1% to 500%, slippage 0.1% to 10%, the biggest position $10 to $100,000" });
+    await db.query("UPDATE users SET ring_view=COALESCE($4,ring_view), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps), hl_cap_usd = COALESCE($5, hl_cap_usd) WHERE id = $1",
+      [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null,b.data.ringMode ?? null, b.data.hlCapUsd ?? null]);
     return { ok: true };
   });
 
@@ -584,7 +584,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   });
 
   // ---- Phone and desktop notifications (Web Push), off until turned on in Settings ----
-  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), callers: z.boolean(), copies: z.boolean(), alerts: z.boolean(), payments: z.boolean(), preview: z.boolean() }).partial().strict();
+  const PushPrefs = z.object({ messages: z.boolean(), calls: z.boolean(), callers: z.boolean(), copies: z.boolean(), alerts: z.boolean(), payments: z.boolean(), links: z.boolean(), preview: z.boolean() }).partial().strict();
   app.get("/api/push", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
@@ -703,6 +703,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;
   await registerPlanRoutes(app, { db, trigger: trig, market: market ?? null, requireUser });
   const phx = phoenix !== undefined ? phoenix : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new Phoenix({ rpcUrl: rpc });
+  app.decorate("phoenix", phx);
   await registerPhoenixRoutes(app, { db, phoenix: phx, requireUser });
   const payApi = transfers !== undefined ? transfers : config.PAYMENTS === "off" || config.NODE_ENV === "test" ? null : new Transfers(rpc);
   await registerPayRoutes(app, { db, transfers: payApi, requireUser });

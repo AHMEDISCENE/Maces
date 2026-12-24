@@ -149,7 +149,7 @@ export class Phoenix {
    * Open a trade: move `collateralUsd` of USDC from the wallet (only what the Phoenix balance can't
    * cover), put it in a fresh isolated subaccount, and buy or sell `leverage` times that much.
    */
-  async buildOpen(o: { authority: string; symbol: string; side: "long" | "short"; collateralUsd: number; leverage: number; balanceUsd: number }): Promise<Built & { preview: { sizeUsd: number; size: number; price: number; feeUsd: number; depositUsd: number } }> {
+  async buildOpen(o: { authority: string; symbol: string; side: "long" | "short"; collateralUsd: number; leverage: number; balanceUsd: number; slippageBps?: number }): Promise<Built & { preview: { sizeUsd: number; size: number; price: number; feeUsd: number; depositUsd: number } }> {
     const m = await this.market(o.symbol);
     if (o.leverage > m.maxLeverage) throw new PhoenixError(`${m.symbol} allows up to ${m.maxLeverage}x on Phoenix`);
     const price = await this.markPrice(m.symbol);
@@ -159,7 +159,7 @@ export class Phoenix {
     const numBaseLots = baseUnitsToBaseLotsWithMarketParams(units.toFixed(Math.max(0, m.baseLotsDecimals)), params);
     if (numBaseLots <= 0n) throw new PhoenixError(`That's too small for ${m.symbol}. Put in more, or raise the leverage.`);
     const side = o.side === "long" ? Side.Bid : Side.Ask;
-    const limit = orderPriceUsdToTicksWithMarketParams(price * (o.side === "long" ? 1 + SLIPPAGE : 1 - SLIPPAGE), params, side);
+    const limit = orderPriceUsdToTicksWithMarketParams(price * (1 + (o.side === "long" ? 1 : -1) * (o.slippageBps == null ? SLIPPAGE : o.slippageBps / 1e4)), params, side);
     const collateral = BigInt(Math.round(o.collateralUsd * USDC));
     // Use the Phoenix balance first; deposit only what's missing (with a cent of room for rounding).
     const have = BigInt(Math.max(0, Math.floor(o.balanceUsd * USDC) - 10_000));
@@ -175,7 +175,7 @@ export class Phoenix {
   }
 
   /** Close an isolated trade at market and put what's left back in the Phoenix balance. */
-  async buildClose(authority: string, subaccountIndex: number): Promise<Built & { symbol: string }> {
+  async buildClose(authority: string, subaccountIndex: number, slippageBps = 0): Promise<Built & { symbol: string }> {
     const st = await this.state(authority);
     const pos = st.positions.find((p) => p.subaccountIndex === subaccountIndex);
     if (!pos) throw new PhoenixError("That trade isn't open any more", 404);
@@ -184,7 +184,8 @@ export class Phoenix {
     const price = await this.markPrice(m.symbol);
     const params = { tickSize: m.tickSize, baseLotsDecimals: m.baseLotsDecimals };
     const side = pos.side === "long" ? Side.Ask : Side.Bid;
-    const limit = orderPriceUsdToTicksWithMarketParams(price * (pos.side === "long" ? 1 - SLIPPAGE * 2 : 1 + SLIPPAGE * 2), params, side);
+    // Getting out matters more than the last cent: closing always allows at least 4%, whatever Settings say.
+    const room = Math.max(SLIPPAGE * 2, slippageBps / 1e4), limit = orderPriceUsdToTicksWithMarketParams(price * (pos.side === "long" ? 1 - room : 1 + room), params, side);
     const numBaseLots = baseUnitsToBaseLotsWithMarketParams(pos.size.toFixed(Math.max(0, m.baseLotsDecimals)), params);
     const flow = await (this.client.ixs as unknown as { buildCloseAndSweepIsolatedSubaccount: (p: unknown) => Promise<{ instructions: Instruction[] }> }).buildCloseAndSweepIsolatedSubaccount({
       authority, subaccountIndex, close: { symbol: m.symbol, side, numBaseLots, priceInTicksLimit: limit } });

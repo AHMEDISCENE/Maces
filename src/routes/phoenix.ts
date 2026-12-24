@@ -48,6 +48,7 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
       "SELECT id::int AS id, address FROM wallets WHERE user_id = $1 AND network = 'solana' AND ($2::bigint IS NULL OR id = $2) ORDER BY id LIMIT 1", [uid, walletId ?? null]);
     return rows[0] ?? null;
   }
+  const slippage = async (uid: number) => (await db.query<{ s: number }>("SELECT perp_slippage_bps AS s FROM users WHERE id = $1", [uid])).rows[0]?.s;
   function hold(uid: number, kind: Kind, built: Built) {
     for (const [k, o] of pending) if (now() - o.at > PENDING_TTL_MS) pending.delete(k);
     const id = randomUUID();
@@ -89,7 +90,12 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     const id = z.coerce.number().int().positive().optional().safeParse(req.query.walletId);
     const w = await wallet(uid, id.success ? id.data : undefined);
     if (!w) return { registered: false, balanceUsd: 0, withdrawableUsd: 0, positions: [], wallet: null, via: "Phoenix" };
-    try { return { ...(await p.state(w.address)), wallet: w.address, walletId: w.id, via: "Phoenix" }; } catch (e) { return fail(reply, e); }
+    try {
+      const st = await p.state(w.address);
+      // Remembered so the warning near liquidation knows whom to look at. Not worth failing the page for.
+      if (st.registered) await db.query("INSERT INTO phoenix_wallets (wallet_id, read_at, open) VALUES ($1,$2,$3) ON CONFLICT (wallet_id) DO UPDATE SET read_at = excluded.read_at, open = excluded.open", [w.id, new Date(now()), st.positions.length]).catch(() => {});
+      return { ...st, wallet: w.address, walletId: w.id, via: "Phoenix" };
+    } catch (e) { return fail(reply, e); }
   });
 
   // First time only: one signature creates the wallet's Phoenix account.
@@ -114,7 +120,7 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     try {
       const st = await p.state(w.address);
       if (!st.registered) return reply.code(409).send({ error: "Set up your Phoenix account first", needsSetup: true });
-      const built = await p.buildOpen({ authority: w.address, symbol: b.symbol, side: b.side, collateralUsd: b.collateralUsd, leverage: b.leverage, balanceUsd: st.withdrawableUsd });
+      const built = await p.buildOpen({ authority: w.address, symbol: b.symbol, side: b.side, collateralUsd: b.collateralUsd, leverage: b.leverage, balanceUsd: st.withdrawableUsd, slippageBps: await slippage(uid) });
       return { id: hold(uid, "open", built), tx: built.tx, wallet: w.address, preview: built.preview, via: "Phoenix" };
     } catch (e) { return fail(reply, e); }
   });
@@ -124,7 +130,7 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     const s = await begin(req, reply, z.object({ walletId: WALLET, subaccountIndex: z.number().int().min(1).max(255) }));
     if (!s) return;
     try {
-      const built = await s.p.buildClose(s.w.address, s.b.subaccountIndex);
+      const built = await s.p.buildClose(s.w.address, s.b.subaccountIndex, await slippage(s.uid));
       return { id: hold(s.uid, "close", built), tx: built.tx, wallet: s.w.address, symbol: built.symbol, via: "Phoenix" };
     } catch (e) { return fail(reply, e); }
   });
@@ -181,3 +187,5 @@ export async function registerPhoenixRoutes(app: FastifyInstance, ctx: Ctx) {
     } catch (e) { return fail(reply, e); }
   });
 }
+
+declare module "fastify" { interface FastifyInstance { phoenix: Phoenix | null } }

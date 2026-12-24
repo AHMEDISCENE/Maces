@@ -322,3 +322,8 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - The phone dock has its own icons (`DOCK`). The highlight waits on Swap or Trade while the sheet is open.
 - An NFT as your picture (migration 056): a 256 pixel copy in `nft_pictures` under a random name, served at `/assets/av/nft-….jpg`. Only an NFT found in your wallets can be set. It is looked up twice a day and dropped after two misses in a row.
 - Search in Market shows All, Coins, Perps, NFTs or Predictions. Each part loads by itself (`parts` in `openMarket`).
+
+## Safety work, 24 December 2026
+- `docs/OPERATIONS.md`: crashes, uptime check, backups. `src/lib/watchdog.ts`, `src/perps/phoenix-watch.ts` and `src/safety.test.ts`.
+- Alert notifications open what they are about: `/?alert=<the token key given to deliver()>`, read by `openAlertLink`. New alert kinds need a line there.
+- Phoenix opens with the slippage from Settings and closes with at least 4%.

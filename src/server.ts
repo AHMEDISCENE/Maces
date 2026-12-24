@@ -32,6 +32,8 @@ import { TelegramManager } from "./telegram/manager.js";
 import { SocialService } from "./social/service.js";
 import type { CopyService } from "./copy/service.js";
 import { SharingService } from "./sharing/service.js";
+import { owners, Watchdog } from "./lib/watchdog.js";
+import { PhoenixWatch } from "./perps/phoenix-watch.js";
 import { chatAudience, Push, pushTo, setPush } from "./lib/push.js";
 
 const config = loadConfig();
@@ -81,6 +83,10 @@ for (const link of [wa, tg]) link?.on("message", (_conversationId: number, msg) 
   void nfts?.onMessage(msg).catch((e) => logger.warn({ err: String(e) }, "no collection looked up"));
   calls.onMessage(msg).catch((e) => logger.error({ err: String(e) }, "call detection failed"));
   void notifyMessage(msg).catch(() => {});
+});
+// Unlinked from the phone's side: say so, or chats and calls just stop without anyone noticing.
+for (const [link, name] of [[wa, "WhatsApp"], [tg, "Telegram"]] as const) link?.on("status", (userId: number, status: string) => {
+  if (status === "logged_out") pushTo([userId], "links", { title: `${name} is no longer linked`, body: `New ${name} messages and calls won't arrive in Maces until you link it again.`, tag: "link" + name, url: "/?link=" + name.toLowerCase() });
 });
 // A new message, like WhatsApp: "Name in Group" and the text (or just "New message" with previews off).
 const MEDIA: Record<string, string> = { image: "Photo", video: "Video", audio: "Voice message", sticker: "Sticker", document: "Document", gif: "GIF" };
@@ -137,6 +143,9 @@ void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
 const perpTimer = setInterval(() => void perpCalls?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "perp calls not updated")), 60_000);
 const predictionTimer = setInterval(() => void predictions?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "predictions not updated")), 60_000);
 const nftTimer = setInterval(() => void nfts?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "floors not updated")), 60_000);
+const phoenixWatch = app.phoenix && new PhoenixWatch(db, app.phoenix);
+const phoenixTimer = setInterval(() => void phoenixWatch?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch(() => logger.warn({}, "Phoenix trades not checked")), 60_000);
+const linkTimer = setInterval(() => void tg?.checkLinks().catch(() => logger.warn({}, "Telegram links not checked")), 10 * 60_000);
 const trendTimer = setInterval(() => void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
 free.warm(); // Explore lists for Ethereum, Base and BNB Chain
 alerts.start(); // checks holdings of people with alerts on, every 5 minutes
@@ -153,7 +162,20 @@ if (helius) {
   })();
 }
 
+// One failed background job must not take the site down with it. Anything worse stops the process, and Railway starts it again.
+process.on("unhandledRejection", () => logger.error({}, "a background job failed"));
+process.on("uncaughtException", () => { logger.error({}, "crashed, restarting"); process.exit(1); });
+const watchdog = new Watchdog(db, process.env.RAILWAY_DEPLOYMENT_ID);
+if (await watchdog.start().catch(() => false)) {
+  logger.error({}, "started again after a crash");
+  // A minute later, so WhatsApp is connected again and the message can go there too.
+  setTimeout(() => void owners(db, config.OWNER_WALLET).then((ids) => { for (const id of ids) void alerts.deliver(id, "maces:crash", "price_target", "Maces alert · The site stopped by itself and started again. If this keeps happening, look at the Deploy Logs in Railway.").catch(() => {}); }).catch(() => {}), 60_000).unref();
+}
+
 const shutdown = async () => {
+  clearInterval(phoenixTimer);
+  clearInterval(linkTimer);
+  clearInterval(predictionTimer);
   clearInterval(evmTimer);
   clearInterval(trendTimer);
   clearInterval(nftTimer);
@@ -164,6 +186,7 @@ const shutdown = async () => {
   await wa?.shutdown();
   await tg?.shutdown();
   await app.close();
+  await watchdog.stop().catch(() => {});
   await db.end();
   process.exit(0);
 };

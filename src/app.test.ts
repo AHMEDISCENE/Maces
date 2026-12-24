@@ -289,7 +289,7 @@ run("API end to end", () => {
     const v = await app.inject({ method: "POST", url: "/api/auth/verify", payload: { address: addr, nonce: n.nonce, signature } });
     const c = String(v.headers["set-cookie"]).split(";")[0]!;
     const call = (method: "GET" | "PATCH" | "DELETE", url: string, payload?: object) => app.inject({ method, url, headers: { cookie: c }, ...(payload ? { payload } : {}) });
-    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"smart", alertMovePct: 10, perpSlippageBps: 100 });
+    expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"smart", alertMovePct: 10, perpSlippageBps: 100, hlCapUsd: null });
     expect((await call("PATCH", "/api/me/prefs", { ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 })).statusCode).toBe(200);
     expect((await call("GET", "/api/me/prefs")).json()).toEqual({ ringMode:"portfolio", alertMovePct: 25, perpSlippageBps: 200 });
     expect((await call("PATCH","/api/me/prefs",{ringMode:"private"})).statusCode).toBe(400);

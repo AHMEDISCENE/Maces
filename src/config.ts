@@ -47,6 +47,8 @@ const schema = z.object({
     const list = t.split(/[\s,]+/).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)).map((a) => (a.startsWith("0x") ? a.toLowerCase() : a));
     return list.length ? list : "off";
   }),
+  /** The owner's own wallet addresses, linked in Maces, separated by commas: told when the site crashes. Empty: nobody. */
+  OWNER_WALLET: z.string().default("").transform((v) => tidy(v).split(/[\s,]+/).filter((a) => /^0x[0-9a-fA-F]{40}$/.test(a) || /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a)).map((a) => (a.startsWith("0x") ? a.toLowerCase() : a))),
   /** "off" turns prediction markets off: no Polymarket, no cards, no records shown. */
   PREDICTIONS: z.enum(["on", "off"]).default("on"),
   /** NFTs work without a key, on fewer sources. OpenSea adds Ethereum and Base wallets, search and floor history. */
