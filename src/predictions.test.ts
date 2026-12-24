@@ -198,6 +198,12 @@ const url = process.env.TEST_DATABASE_URL;
     expect((await req("Ada", "DELETE", `/${id}`)).statusCode).toBe(404);
     expect((await req("Ada", "PUT", `/${id}`, { side: "b" })).statusCode).toBe(404);
   });
+  it("pins a prediction in its chat, and shows it to nobody outside", async () => {
+    const { id } = (await predict("Ada")).json();
+    expect((await req("Tobi", "GET", `/pinned?chat=${chat}`)).json().pinned.map((x: any) => x.id)).toEqual([id]);
+    expect((await req("Tobi", "GET", "/pinned")).json().pinned).toEqual([]); expect((await req("Ada", "GET", "/pinned")).json().pinned).toHaveLength(1);
+    expect((await req("Kunle", "GET", `/pinned?chat=${chat}`)).statusCode).toBe(404);
+  });
   it("counts only the side when a name is left off", async () => {
     const { id } = (await predict("Ada", { named: false })).json();
     const d = (await req("Tobi", "GET", `/events/${event.id}?chat=${chat}`)).json();

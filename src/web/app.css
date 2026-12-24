@@ -4763,3 +4763,88 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .wallet-single { overflow-wrap:anywhere; color:inherit; }
 .mc-menu[aria-label="Choose a wallet"] { max-height: min(46vh,360px); overflow:auto; overflow-wrap:anywhere; }
 .sw-any .sw-chains { flex-wrap:wrap; }
+
+/* ---- Pinned list: one filter for every kind of call ---- */
+.mc-picks { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pin-pm { display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden; }
+.pin-q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+.mk-more { margin: 8px 0 0; min-height: 36px; }
+.ci-mi > small { font-variant-numeric: tabular-nums; }
+
+/* ---- Polymarket: an icon to follow, never a long address ---- */
+.pm-out { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, currentColor 9%, transparent); color: inherit; font-size: 13px; font-weight: 600; text-decoration: none; vertical-align: middle; }
+.pm-out:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+.body > .pm-out { display: flex; width: max-content; margin-top: 6px; }
+.p5-hd .pm-out { position: relative; }
+.p5-hd .pm-out::after { content: ""; position: absolute; inset: -8px; }
+.msg:has(.p6-card) .body > .pm-out { display: none; }
+
+/* ---- Attach: solid, and its last row looks like the others ---- */
+.cpop.attach { background: var(--card, var(--surface)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.cpop.attach .cpop-mk { display: flex; align-items: center; gap: 10px; padding: 12px 10px; margin: 6px -8px -8px; border-radius: 0 0 var(--r-m) var(--r-m) !important; flex: none; }
+.cpop-mk .grow { flex: 1; }
+.cpop-mk > svg:last-child { transform: rotate(-90deg); opacity: .6; }
+.at-call b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-call .small { flex: none; }
+.at-t b { min-width: 0; overflow: hidden; }
+
+/* ---- Search results, in sections ---- */
+.mk-coins { display: grid; gap: 8px; }
+.mk-coins .res { margin: 0; }
+.mk-coins > .link { justify-self: start; min-height: 40px; }
+.mk-sec { margin: 18px 0 2px; }
+.ex-id { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.ex-id .ex-name { min-width: 0; }
+
+/* ---- Market on a phone: one row of controls, tighter rows ---- */
+@media (max-width: 640px) {
+  .drawer.market .ex-views { margin: 0 0 8px; }
+  .drawer.market .ex-bar { flex-wrap: nowrap; gap: 8px; }
+  .drawer.market .ex-bar .mk-tf { flex: 1; min-width: 0; }
+  .drawer.market .ex-bar .mk-tf button { flex: 1; padding-inline: 4px; }
+  .drawer.market .ex-bar .mc-pick:not(.on) > span:not(.mc-dots) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .drawer.market .ex-bar .mc-pick, .drawer.market .ex-filter-toggle { min-height: 44px; padding-inline: 10px; }
+  .drawer.market .ex-filter-actions { display: flex; align-items: center; }
+  .drawer.market .ex-filter-toggle { font-size: 0; gap: 0; }
+  .drawer.market .ex-filter-toggle .ex-filter-count { font-size: 12px; margin-left: 5px; }
+  .drawer.market .ex-filter-actions .link { display: none; }
+  .ex-filter-panel .tm-compact { margin: 12px 0 0; }
+  .drawer.market .ex-row { gap: 2px; }
+  .drawer.market .ex-bar .mc-pick .mc-dots { display: inline-flex; }
+  .drawer.market .ex-bar .mc-dots .mc-logo + .mc-logo { margin-left: -5px; }
+  .drawer.market .ex-bar .mc-dots .mc-logo { background: var(--card, var(--surface)); }
+  .drawer.market .ex-bar .mc-dots .mc-logo:nth-child(n+4) { display: none; }
+  .mpin { row-gap: 0; padding: 12px 2px 2px; }
+}
+
+/* ---- The dock: solid enough to read, and it answers your finger ---- */
+@media (max-width: 640px) {
+  :root, [data-theme="blue"], [data-theme="pistachio"] { --nav-bg: rgba(255,255,255,.9); }
+  [data-theme="night"] { --nav-bg: rgba(19,32,58,.92); }
+  .m-dock .m-nav button, .m-dock > .m-search { transition: transform .16s ease-out, color .2s ease-out; -webkit-tap-highlight-color: transparent; }
+  .m-dock .m-nav button:active { transform: scale(.9); }
+  .dk path { transition: fill-opacity .22s ease-out; }
+  .dk-chats .dk-0 { fill: currentColor; fill-opacity: 0; }
+  [aria-current="true"] .dk-chats .dk-0 { fill-opacity: .2; }
+  [aria-current="true"] .dk { stroke-width: 2.2; }
+  .tap .dk-swap .dk-0, .tap .dk-swap .dk-1 { animation: dk-r .42s cubic-bezier(.22,.9,.3,1); }
+  .tap .dk-swap .dk-2, .tap .dk-swap .dk-3 { animation: dk-l .42s cubic-bezier(.22,.9,.3,1); }
+  .tap .dk-trade path { stroke-dasharray: 1; animation: dk-draw .46s ease-out; }
+  .tap .dk-overview path { transform-box: fill-box; transform-origin: bottom; animation: dk-grow .42s cubic-bezier(.22,.9,.3,1) backwards; }
+  .tap .dk-overview .dk-1 { animation-delay: .04s; } .tap .dk-overview .dk-2 { animation-delay: .08s; } .tap .dk-overview .dk-3 { animation-delay: .12s; }
+  .tap .dk-chats .dk-1, .tap .dk-chats .dk-2 { stroke-dasharray: 1; animation: dk-draw .4s ease-out; }
+  .m-search.tap svg { animation: dk-look .4s cubic-bezier(.22,.9,.3,1); }
+}
+@keyframes dk-r { from { transform: translateX(-7px); opacity: 0; } }
+@keyframes dk-l { from { transform: translateX(7px); opacity: 0; } }
+@keyframes dk-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dk-grow { from { transform: scaleY(.2); } }
+@keyframes dk-look { from { transform: rotate(-28deg) scale(.86); } }
+@media (prefers-reduced-motion: reduce) { .m-dock *, .m-dock .m-nav button { animation: none !important; transition-duration: .01s !important; } }
+@media (max-width: 360px) {
+  .m-dock .m-nav button span { display: none !important; }
+  .m-dock .m-nav, .m-dock .m-nav.labels { --tab: 52px; }
+  .m-dock .m-nav.labels button[aria-current="true"], .m-dock .m-nav.labels .m-nav-ind { width: var(--tab); gap: 0; }
+  .drawer.market .ex-bar .mk-tf button { min-width: 0; padding-inline: 0; font-size: 12px; }
+  .drawer.market .ex-bar .mc-dots .mc-logo:nth-child(n+3) { display: none; }
+}

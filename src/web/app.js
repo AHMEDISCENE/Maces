@@ -954,8 +954,8 @@ function pickMenu({label,menu:title,value,change,items,pic=()=>"",face=""}){
       if(e.key==="Escape"){e.preventDefault();e.stopPropagation();shut();b.focus()}
       else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}
     };
-    const item=([n,t])=>el("button",{type:"button",role:"menuitemradio","aria-checked":String(value===n),class:"ci-mi"+(value===n?" on":""),onclick:()=>{shut();if(n!==value)change(n)}},
-      pic(n),el("span",{class:"grow",text:t}),value===n?icon("check",16):"");
+    const item=([n,t,c])=>el("button",{type:"button",role:"menuitemradio","aria-checked":String(value===n),class:"ci-mi"+(value===n?" on":""),onclick:()=>{shut();if(n!==value)change(n)}},
+      pic(n),el("span",{class:"grow",text:t}),c!=null?el("small",{class:"muted",text:String(c)}):"",value===n?icon("check",16):"");
     const menu=el("div",{class:"ci-menu mc-menu",role:"menu","aria-label":title},...items.map(item));
     menu.shut=shut;document.body.append(menu);b.setAttribute("aria-expanded","true");
     const r=b.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
@@ -973,7 +973,7 @@ async function loadChains(){
   chainPrompt();renderPinBar();renderBoard();renderMarketRow();if(S.convoId)loadNetworkCalls(S.convoId);loadNetworkCalls(null);
 }
 async function loadNetworkCalls(id){
-  loadPerpCalls(id);loadPredCards(id);
+  loadPerpCalls(id);loadPredCards(id);loadPinnedPreds(id);
   if(!mc.on||id===0||!mc.enabled.some(n=>n!=="solana"))return;
   const version=mc.version;
   const data=await api("GET","/api/chains/calls"+(id?"?chat="+id:"")).catch(()=>null);
@@ -1131,20 +1131,34 @@ function netRow(c,chat){
 }
 // Every call in one list, newest first, whichever chain it is on. The chain filter only shows up
 // once there is more than one chain in the list.
+const PIN_KINDS={"":"Everything",coin:"Coins",perp:"Perps",pred:"Predictions",nft:"NFTs"};
+const PIN_ICONS={"":"layout",coin:"coin",perp:"lever",pred:"odds",nft:"nft"};
+const PINS={kind:"",more:false,for:null};
 function drawCalls(box,calls,all,{label,title,max,empty}){
-  const chat=all?null:S.convoId;
+  const chat=all?null:S.convoId,scope=all?"all":chat;
+  if(PINS.for!==scope)Object.assign(PINS,{for:scope,kind:"",more:false});
   const others=mc.on?(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&enabledChain(c.network)):[];
-  const every=[...(enabledChain("solana")?calls:[]).map(c=>({n:"solana",at:Date.parse(c.calledAt),row:()=>callRow(c,all)})),
-    ...others.map(c=>({n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)})),
-    ...(all?HL.mine:HL.chat===chat?HL.group:[]).filter(c=>perpsOn()&&!c.endedAt).map(c=>({n:"hyperevm",at:Date.parse(c.at),row:()=>hlRow(c)}))].sort((a,b)=>b.at-a.at);
-  const mixed=new Set(every.map(x=>x.n)).size>1||mc.filter;
-  const shown=every.filter(x=>!mc.filter||x.n===mc.filter);
-  const pick=mixed?chainMenu(mc.filter,n=>{mc.filter=n;renderMarketRow()}):"";
-  if(pick)box.append(el("div",{class:"mc-bar"},el("span",{class:"muted small",text:title+" · "+shown.length}),pick));
-  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mc.filter?"No calls on "+(mc.filter==="hyperevm"?"Hyperliquid":networks[mc.filter])+" here.":empty}));
-  box.append(el("div",{class:"mpins"+(pick?" mc-mixed":""),role:"list","aria-label":label},
-    el("div",{class:"mpins-h"},el("span",{class:"c-main",text:pick?"Call":title+" · "+shown.length}),el("span",{class:"c-fig",text:"Price now"}),el("span",{class:"c-risk",text:"Risk"}),el("span",{class:"c-key"},callsKey())),
-    ...shown.slice(0,max).map(x=>x.row())));
+  const every=[...(enabledChain("solana")?calls:[]).map(c=>({k:"coin",n:"solana",at:Date.parse(c.calledAt),row:()=>callRow(c,all)})),
+    ...others.map(c=>({k:"coin",n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)})),
+    ...(all?HL.mine:HL.chat===chat?HL.group:[]).filter(c=>perpsOn()&&!c.endedAt).map(c=>({k:"perp",n:"hyperevm",at:Date.parse(c.at),row:()=>hlRow(c)})),
+    ...pinnedPreds(all).map(p=>({k:"pred",n:null,at:Date.parse(p.at),row:()=>predRow(p,all)}))].sort((a,b)=>b.at-a.at);
+  const kinds=["coin","perp","pred","nft"].filter(k=>every.some(x=>x.k===k));
+  if(PINS.kind&&!kinds.includes(PINS.kind))PINS.kind="";
+  // The chain filter is about coins and perps; predictions aren't on one of your chains.
+  const ofKind=every.filter(x=>!PINS.kind||x.k===PINS.kind),chained=ofKind.filter(x=>x.n);
+  const mixed=PINS.kind!=="pred"&&(new Set(chained.map(x=>x.n)).size>1||mc.filter);
+  const shown=ofKind.filter(x=>!mixed||!mc.filter||x.n===mc.filter);
+  const count=k=>every.filter(x=>!k||x.k===k).length;
+  const type=kinds.length>1?pickMenu({label:"Type",menu:"Show",value:PINS.kind,change:k=>{PINS.kind=k;PINS.more=false;renderMarketRow()},pic:k=>icon(PIN_ICONS[k],16),face:icon(PIN_ICONS[PINS.kind],14),
+    items:["",...kinds].map(k=>[k,PIN_KINDS[k],count(k)])}):"";
+  const pick=mixed?chainMenu(mc.filter,n=>{mc.filter=n;renderMarketRow()}):"",bar=type||pick;
+  if(bar)box.append(el("div",{class:"mc-bar"},el("span",{class:"muted small",text:title+" · "+shown.length}),el("span",{class:"mc-picks"},type,pick)));
+  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mixed&&mc.filter?"Nothing pinned on "+(mc.filter==="hyperevm"?"Hyperliquid":networks[mc.filter])+" here.":empty}));
+  const top=PINS.more?100:max;
+  box.append(el("div",{class:"mpins"+(bar?" mc-mixed":""),role:"list","aria-label":label},
+    el("div",{class:"mpins-h"},el("span",{class:"c-main",text:bar?"Call":title+" · "+shown.length}),el("span",{class:"c-fig",text:PINS.kind==="pred"?"Odds now":"Price now"}),el("span",{class:"c-risk",text:PINS.kind==="pred"?"Ends":"Risk"}),el("span",{class:"c-key"},callsKey())),
+    ...shown.slice(0,top).map(x=>x.row())));
+  if(shown.length>max)box.append(el("button",{type:"button",class:"link small mk-more",onclick:()=>{PINS.more=!PINS.more;renderMarketRow()}},PINS.more?"Show less":`Show ${shown.length-max} more`));
 }
 // Put a coin in the open chat's message box, chain first, so sending it starts a call on that chain.
 function shareCoin(x){
@@ -1660,7 +1674,7 @@ function setMView(v, scope) {
     pane?.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: "none" }], { duration: 280, easing: EASE });
   }
   if (v === "overview") { if (general) scrollTo(0, 0); applyScope(); }
-  const btns = [...$("m-nav").querySelectorAll("button")];
+  navWas = null; const btns = [...$("m-nav").querySelectorAll("button")];
   btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
   // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
   // grows to show its name, then shrinks back to an icon about 2 seconds later).
@@ -1761,10 +1775,29 @@ function syncHeadBtn(v) {
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v === "overview" && document.body.dataset.mview !== "overview") setMe(true); if (v) setMView(v, v === "overview" ? "all" : undefined); });
 // Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
-$("m-nav-swap").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "swap"); });
-queueMicrotask(() => { $("m-nav-swap").prepend(icon("swap", 24)); $("m-nav-trade").prepend(icon("lever", 24)); });
+$("m-nav-swap").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "swap"); });
+// The dock's own icons: a quiet outline, and a solid shape inside that fills in on the tab you're on.
+// Every tap answers: a short tick you can feel, and a movement that says what the button does.
+const DOCK = {
+  chats: ["M20.500 11.200c0 4.200-3.800 7.500-8.500 7.500-1 0-2-.2-2.900-.4L4.700 20l1.200-3.500c-1.500-1.400-2.400-3.200-2.400-5.300 0-4.200 3.800-7.500 8.500-7.500s8.500 3.300 8.500 7.500z", "M8.500 9.800h7", "M8.500 13h4.200"],
+  swap: ["M4 8.500h14.500", "M15 5l3.500 3.500L15 12", "M20 15.500H5.500", "M9 12l-3.500 3.500L9 19"],
+  trade: ["M3.500 16.500l5.200-5.200 3.600 3.600 7.700-7.900", "M15 7h5v5"],
+  overview: ["M5 13.500v5", "M10 9.500v9", "M15 12v6.500", "M20 5.500v13"],
+};
+const dockIcon = (k) => { const s = svgEl("svg", { viewBox: "0 0 24 24", width: 24, height: 24, fill: "none", stroke: "currentColor", "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "dk dk-" + k }); DOCK[k].forEach((d, i) => s.append(svgEl("path", { d, pathLength: 1, class: "dk-" + i }))); return s; };
+let navWas = null;
+/** Swap and Trade open a sheet: the highlight waits on them, then goes back where it was. */
+function navHold(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; navWas ??= all.find((x) => x.getAttribute("aria-current") === "true") || all[0]; navTo(b); showNavLabel(); }
+function navTo(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; all.forEach((x) => x.setAttribute("aria-current", String(x === b))); nav.style.setProperty("--ind-i", String(all.indexOf(b))); }
+function navBack() { if (!navWas) return; navTo(navWas); navWas = null; }
+queueMicrotask(() => {
+  const nav = $("m-nav"), of = { list: "chats", overview: "overview" };
+  for (const b of nav.querySelectorAll("button")) { b.querySelector("svg")?.remove(); b.prepend(dockIcon(b.dataset.i || of[b.dataset.v])); }
+  $("m-dock").addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) navigator.vibrate?.(8); });
+  $("m-dock").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b || !motionOk()) return; b.classList.remove("tap"); void b.offsetWidth; b.classList.add("tap"); setTimeout(() => b.classList.remove("tap"), 520); });
+});
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
-$("m-nav-trade").addEventListener("click", () => { showNavLabel(); openMarket(null, null, "trade"); });
+$("m-nav-trade").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "trade"); });
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
 queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
@@ -3221,6 +3254,11 @@ function linkify(text) {
     const href = /^https?:\/\//i.test(url) ? url : "https://" + url;
     let ok = false; try { ok = ["http:", "https:"].includes(new URL(href).protocol); } catch { /* not a link */ }
     if (!ok) continue;
+    if (/^https?:\/\/(?:www\.)?polymarket\.com\/(?:event|market|sports)\//i.test(href)) {
+      const before = text.slice(last, m.index).replace(/\n+$/, ""); if (before) out.push(before);
+      out.push(el("a", { class: "pm-out", href, target: "_blank", rel: "noopener noreferrer nofollow", "aria-label": "Open on Polymarket", title: "Open on Polymarket" }, pmLogo(16), "Polymarket", icon("out", 13)));
+      last = m.index + url.length; continue;
+    }
     if (m.index > last) out.push(text.slice(last, m.index));
     out.push(el("a", { class: "msg-link", href, target: "_blank", rel: "noopener noreferrer nofollow", text: url }));
     last = m.index + url.length;
@@ -3442,7 +3480,7 @@ function msgText(m) { return (m.body || "").split("\n").filter((l) => !l.startsW
 function clip(t, n = 120) { return t.length > n ? t.slice(0, n - 1).trimEnd() + "…" : t; }
 function drawAttach(pop) {
   pop.append(el("div", { class: "at-h" }, el("b", { text: "Attach" }), el("button", { type: "button", class: "icon-btn", "aria-label": "Close", title: "Close", onclick: (ev) => { ev.stopPropagation(); pop.hidden = true; } }, icon("chev", 20))));
-  const input = el("input", { type: "search", placeholder: "Search tokens or messages", autocomplete: "off", "aria-label": "Search tokens or messages" });
+  const input = el("input", { type: "search", placeholder: "Search coins, predictions, messages", autocomplete: "off", "aria-label": "Search coins, predictions and messages" });
   const list = el("div", { class: "at-list" });
   pop.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
   let t = null, seq = 0;
@@ -3457,8 +3495,8 @@ function drawAttach(pop) {
     const ql = q.toLowerCase();
     const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
     if (!q) {
-      const calls = S.calls.slice(0, 3);
-      if (calls.length) { list.append(head("Pinned calls")); for (const c of calls) list.append(el("button", { type: "button", class: "at-call", onclick: () => { quoteCall(c); pop.hidden = true; } }, tokenIcon(c.token, 28), el("b", {}, callTitle(c)), el("span", { class: "muted small", text: c.caller.isYou ? "you" : c.caller.name || "member" }))); }
+      const pins = pinSet().slice(0, 4);
+      if (pins.length) { list.append(head("Pinned calls")); for (const c of pins) list.append(el("button", { type: "button", class: "at-call", onclick: () => { c.pred ? quotePred(c.pred) : quoteCall(c); pop.hidden = true; } }, c.pred ? el("span", { class: "pin-pm cpic" }, pmLogo(28)) : tokenIcon(c.token, 28), el("b", { text: c.pred ? c.pred.question : callTitle(c) }), el("span", { class: "muted small", text: c.pred ? odd(c.pred.now) : c.caller.isYou ? "you" : c.caller.name || "member" }))); }
     }
     list.append(head(mine.length ? "In this chat" : q ? "Nothing in this chat matches" : "No tokens mentioned in this chat yet"));
     for (const x of mine.slice(0, q ? 4 : 6)) list.append(tokRow(x, x.said ? `${x.why} · said ${x.said}×` : x.why));
@@ -3469,21 +3507,27 @@ function drawAttach(pop) {
       for (const m of msgs) list.append(el("button", { type: "button", class: "at-msg", title: "Reply to this message", onclick: () => { pop.hidden = true; replyTo(m); } },
         el("span", { class: "qc-ic" }, icon("reply", 14)), el("span", { class: "at-t" }, el("b", { text: m.isYou ? "You" : m.senderName || "Member" }), el("span", { class: "muted small", text: clip(msgText(m), 90) }))));
     }
-    const all = el("div", {}, head("All tokens"), el("p", { class: "at-hint", text: "Searching…" }));
-    list.append(all);
+    const all = el("div", {}, head("All coins"), el("p", { class: "at-hint", text: "Searching…" })), preds = el("div");
+    list.append(all, preds);
+    if (predsOn() && !/^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q)) api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then(({ markets }) => {
+      if (my !== seq || !markets.length) return;
+      preds.replaceChildren(head("Predictions"), ...markets.slice(0, 5).map((m) => el("div", { class: "at-row" },
+        el("button", { type: "button", class: "at-main", title: "See this market", onclick: () => { pop.hidden = true; pmGo(m); } }, el("span", { class: "pin-pm cpic" }, pmLogo(28)), el("span", { class: "at-t" }, el("b", { text: m.title }), el("span", { class: "muted small", text: `${pmShort(pmLabel(m), 20)} ${pmFig(m)}` }))),
+        el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; sharePost(m.title, pmShare(m)); } }, "Send"))));
+    }).catch(() => {});
     try {
       const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
       if (my !== seq) return;
       const seen = new Set(mine.map((x) => x.address));
       const res = r.results.filter((x) => !seen.has(x.address)).slice(0, 5);
-      all.replaceChildren(head("All tokens"), ...(res.length ? res.map((x) => tokRow(x, (x.name || "") + (x.possibleCopy ? " · possible copy" : ""))) : [el("p", { class: "at-hint", text: "No other tokens found." })]));
-    } catch (e) { if (my === seq) all.replaceChildren(head("All tokens"), el("p", { class: "at-hint err", text: errText(e) })); }
+      all.replaceChildren(head("All coins"), ...(res.length ? res.map((x) => tokRow(x, (x.name || "") + (x.possibleCopy ? " · possible copy" : ""))) : [el("p", { class: "at-hint", text: "No other coins found." })]));
+    } catch (e) { if (my === seq) all.replaceChildren(head("All coins"), el("p", { class: "at-hint err", text: errText(e) })); }
   };
   input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => draw(input.value.trim()), 300); });
   input.addEventListener("click", (ev) => ev.stopPropagation());
   pop.addEventListener("click", (ev) => ev.stopPropagation());
   draw("");
-  pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, "Open Market to pin a call…"));
+  pop.append(el("button", { type: "button", class: "cpop-mk", onclick: () => { pop.hidden = true; openMarket(null, null, "pin"); } }, icon("pin", 16), el("span", { class: "grow", text: "Pin a call from Market" }), icon("chev", 15)));
   if (!phone.matches) input.focus();
 }
 // The token card is WhatsApp quote text too: ticker, price, 24h move, and the contract
@@ -3979,6 +4023,9 @@ const ICONS = {
   pin: ["M12 17v5", "M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"],
   quote: ["M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", "M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z"],
   lever: ["M3 17l6-6 4 4 8-8", "M15 7h6v6"],
+  coin: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 16.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9z"],
+  odds: ["M4 20V11", "M10 20V4", "M16 20v-7", "M21 20H3"],
+  nft: ["M4 5.500h16v13H4z", "M4 15.500l4.500-4.500 4 4 2.500-2.500 5 5", "M15.500 9.500h.01"],
   up: ["m18 15-6-6-6 6"], x: ["M18 6 6 18", "m6 6 12 12"], plus: ["M12 5v14", "M5 12h14"], check: ["M20 6 9 17l-5-5"],
   out: ["M7 17 17 7", "M7 7h10v10"], phone: ["M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z", "M11 18h2"], more: ["M12 4.5a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 10.8a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z", "M12 17.1a1.2 1.2 0 1 0 0 2.4 1.2 1.2 0 0 0 0-2.4z"],
   link: ["M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7", "M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"], scan: ["M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2", "M7 12h10"],
@@ -4013,7 +4060,10 @@ function icon(name, size = 18) {
 // while the ones behind step forward one by one. Tap a card for its actions. The stack can be
 // folded into a small "pinned" pill.
 const PIN_EASE = "cubic-bezier(.22,.9,.3,1)";
-function pinOrder() { const calls = S.calls.slice(0, 5); const n = calls.length; return calls.map((_, i) => calls[(pinIdx + i) % n]); }
+/** What the phone's card stack holds: the newest pins of every kind. */
+const pinSet = () => [...(enabledChain("solana") ? S.calls.slice(0, 5) : []), ...pinnedPreds(false).slice(0, 5).map((p) => ({ pred: p, calledAt: p.at, caller: {} }))].sort((a, b) => Date.parse(b.calledAt) - Date.parse(a.calledAt)).slice(0, 5);
+const pinKey = (c) => (c.pred ? "p" + c.pred.id : "c" + c.id);
+function pinOrder() { const calls = pinSet(); const n = calls.length; return calls.map((_, i) => calls[(pinIdx + i) % n]); }
 // Current risk when we have a fresh check, else the risk frozen at the call, said as such.
 function pinRisk(c) {
   const now = S.riskNow?.[c.token.address];
@@ -4026,8 +4076,21 @@ function pinRisk(c) {
   return b;
 }
 function pinCard(c, slot, total) {
-  const r = callResult(c); const n = S.calls.slice(0, 5).indexOf(c) + 1;
-  const card = el("div", { class: "pc", "data-slot": String(slot), "data-call": String(c.id ?? "") },
+  const n = pinSet().findIndex((x) => pinKey(x) === pinKey(c)) + 1;
+  const dots = () => total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) nextPin(); } },
+    ...Array.from({ length: total }, (_, i) => el("i", { class: i === n - 1 ? "on" : null }))) : "";
+  if (c.pred) {
+    const p = c.pred;
+    var card = el("div", { class: "pc", "data-slot": String(slot), "data-call": "" }, el("div", { class: "pc-row" },
+      el("button", { type: "button", class: "grow pc-open", "aria-label": `${p.question}: see the prediction`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openPrediction(p.id); } },
+        el("span", { class: "pin-pm cpic" }, pmLogo(34)), el("span", { class: "pc-t" }, el("b", { text: p.question })),
+        el("span", { class: "pb-sub" }, el("span", { class: "pc-res" + predTone(p), text: p.result != null ? predMoved(p) : `${odd(p.now)} now` }), el("span", { text: ` · ${ago(p.at)} · ${p.who}` })),
+        el("span", { class: "pb-sub pb-meta" }, el("span", { text: `Said ${pmShort(pmSaid(p), 14)} at ${odd(p.odds)}` }), p.result == null ? el("span", { class: "pb-exp" }, icon("clock", 11), `Ends ${pmDay(p.ends)}`) : "")),
+      dots(), el("button", { type: "button", class: "pb-quote", "aria-label": "Quote this prediction in chat", onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quotePred(p); } }, icon("quote", 17))));
+    return card;
+  }
+  const r = callResult(c);
+  var card = el("div", { class: "pc", "data-slot": String(slot), "data-call": String(c.id ?? "") },
     el("div", { class: "pc-row" },
       // Tapping the call opens that token in Market: price, chart, risk.
       el("button", { type: "button", class: "grow pc-open", "aria-label": `${callTitle(c)}, open in Market`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address); } },
@@ -4038,8 +4101,7 @@ function pinCard(c, slot, total) {
           c.priceAtCallUsd != null ? el("span", { text: "Entry " + price(c.priceAtCallUsd) }) : "",
           c.expiresAt ? el("span", { class: "pb-exp" }, icon("clock", 11), endsIn(c).replace(" · ends", "Ends")) : "") : "",
         c.note ? el("span", { class: "pb-note", text: "“" + c.note + "”" }) : ""),
-      total > 1 ? el("button", { type: "button", class: "pb-n", "aria-label": `Call ${n} of ${total}, show next`, onpointerdown: (ev) => ev.stopPropagation(), onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) nextPin(); } },
-        ...Array.from({ length: total }, (_, i) => el("i", { class: i === n - 1 ? "on" : null }))) : "",
+      dots(),
       el("button", { type: "button", class: "pb-quote pb-swap", "aria-label": `Swap ${c.token.symbol || "this token"}`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) openMarket(null, c.token.address, "swap"); } }, icon("swap", 17)),
       el("button", { type: "button", class: "pb-quote", "aria-label": `Quote ${callTitle(c)} in chat`, onclick: (ev) => { ev.stopPropagation(); if (!cardSwiped(card)) quoteCall(c); } }, icon("quote", 17))));
   return card;
@@ -4062,7 +4124,7 @@ function showFoldedToast() {
 }
 function setPinsHidden(h) { localStorage.setItem("maces.pinsHidden", h ? "1" : "0"); renderPinBar(); }
 function renderPinBar() {
-  const bar = $("pin-bar"); const order = enabledChain("solana")?pinOrder():[];
+  const bar = $("pin-bar"); const order = pinOrder();
   if (!order.length) { bar.hidden = true; return; }
   bar.hidden = false; pinBusy = false;
   if (localStorage.getItem("maces.pinsHidden") === "1") {
@@ -4671,7 +4733,7 @@ const perpItem = (m) => el("div", { class: "x-item" }, el("button", { type: "but
   el("span", {}, el("span", { class: "p5-nm" }, el("b", { text: m.coin }), el("span", { class: "muted", text: `up to ${m.maxLeverage}×` })), el("small", { text: `Funding ${hlRate(m.funding)}` }), el("small", { text: `Open interest ${money(m.openInterestUsd)}` }), m.calls ? el("small", { class: "p5-said", text: `${nOf(m.calls, "call")} in your chats` }) : ""),
   el("span", {}, el("b", { text: px5(m.price) }), el("span", { class: "p5-ch" + pctCls(m.change24hPct), text: m.change24hPct == null ? "" : `${signedPct(m.change24hPct)} 24h` }))),
   perpActs(m));
-const perpActs = (m) => (S.me?.judge ? "" : rowActs(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage on Phoenix`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`]));
+const perpActs = (m) => (S.me?.judge ? "" : rowActs(phxPerp(m) && ["lever", "Trade", () => openPerpTrade(m), `Trade ${m.coin} with leverage on Phoenix`], ["pin", "Pin", () => openPinPerp({ coin: m.coin }), `Pin a call on ${m.coin}`], ["bell", "Alert", () => openPerpAlerts(m, null, ovAll() ? null : S.convoId), `Price alert for ${m.coin}`], ["share", "Share", () => sharePerp(m), `Share ${m.coin} in a chat`], !phxPerp(m) && ["out", "Hyperliquid", () => window.open("https://app.hyperliquid.xyz/trade/" + encodeURIComponent(m.coin), "_blank", "noopener,noreferrer"), `Open ${m.coin} on Hyperliquid`]));
 /** Maces can't place orders on Hyperliquid. When Phoenix, which it does trade on, has the same coin at the same price, that is what Trade opens. */
 const phxPerp = (m) => { const x = (S.phxM || []).find((k) => k.assetClass === "crypto" && k.symbol === m.coin); return x && Math.abs(num(x.price) / m.price - 1) < .03 ? x : null; };
 function openPerpTrade(m, back) {
@@ -4925,7 +4987,7 @@ function predCard(row, mid) {
   const c = PM.cards.find((x) => x.mid === mid); if (!c) return;
   const chat = S.convoId, view = () => openPred(c.event, { chat, market: c.market }), live = c.market && c.status === "open", judge = S.me?.judge;
   const away = pmLink("Not this", async () => { try { await api("POST", "/api/predictions/dismiss", { message: mid }); PM.cards = PM.cards.filter((x) => x !== c); row.querySelector(".p6-card")?.remove(); } catch (e) { toast(errText(e)); } });
-  const card = el("div", { class: "p5-card p6-card" }, el("div", { class: "p5-hd" }, el("span", { class: "muted small", text: "Matching prediction" }), el("small", {}, pmLogo(14), "Polymarket")),
+  const card = el("div", { class: "p5-card p6-card" }, el("div", { class: "p5-hd" }, el("span", { class: "muted small", text: "Matching prediction" }), c.slug ? el("a", { class: "pm-out", href: "https://polymarket.com/event/" + c.slug, target: "_blank", rel: "noopener noreferrer", "aria-label": "Open on Polymarket", title: "Open on Polymarket" }, pmLogo(16), icon("out", 13)) : el("small", {}, pmLogo(14), "Polymarket")),
     el("p", { class: "p6-q", text: c.question || c.title }),
     ...(!c.market ? [el("p", { class: "muted small", text: "It has several answers to choose from." }), el("div", { class: "p5-act" }, el("button", { type: "button", class: "btn", onclick: view }, "See choices"))]
       : [c.result != null ? el("p", { class: "p6-done", text: c.result === .5 ? "No clear answer" : `Decided: ${c.result ? c.a : c.b}` }) : c.fresh ? pmSides(c.odds, c.a, c.b) : el("p", { class: "muted small", text: "Odds aren't up to date. Open the market to see them." }),
@@ -4949,6 +5011,33 @@ function sharePost(title, text, back, only) {
   say();
 }
 
+// Pinned predictions sit in the same list as pinned coins.
+const pinnedPreds = (all) => !predsOn() ? [] : all ? PM.mine || [] : PM.pinFor === S.convoId ? PM.pins || [] : [];
+async function loadPinnedPreds(id) {
+  if (id === 0 || !S.me?.predictions) return;
+  const d = await api("GET", "/api/predictions/pinned" + (id ? "?chat=" + id : "")).catch(() => null);
+  if (!d || (id && id !== S.convoId)) return;
+  if (id) { PM.pinFor = id; PM.pins = d.pinned; } else PM.mine = d.pinned;
+  if (S.gen) renderMarketRow();
+  if (id) renderPinBar();
+}
+const predTone = (p) => p.right != null ? (p.right ? " win" : " loss") : "";
+const predMoved = (p) => p.right != null ? (p.right ? "Right" : "Wrong") : p.result != null ? "No clear answer" : p.now == null || !p.fresh ? "" : `${points(p.now - p.odds)} since`;
+function predRow(p, all) {
+  const open = () => openPrediction(p.id), who = all ? S.convos.find((c) => c.id === p.chat)?.title || "A chat" : p.who;
+  const row = el("div", { class: "mpin x-able", role: "listitem" },
+    el("button", { type: "button", class: "mpin-main", "aria-label": `${pmSaid(p)}: ${p.question}. See the prediction`, onclick: open }, el("span", { class: "pin-pm cpic" }, pmLogo(34)), el("b", { class: "pin-q", text: p.question }),
+      el("span", { class: "mpin-sub", text: `${who} · ${ago(p.at)}` }), el("span", { class: "mpin-meta" }, el("span", { text: `Said ${pmShort(pmSaid(p), 18)} at ${odd(p.odds)}` }))),
+    el("span", { class: "mpin-spark", "aria-hidden": "true" }),
+    el("span", { class: "mpin-fig" }, el("span", { class: "mpin-now", text: p.result != null ? "Decided" : odd(p.now) }), el("span", { class: "mpin-pct" + predTone(p), text: predMoved(p) })),
+    el("span", { class: "pc-risk small muted", text: p.result != null ? "" : pmDay(p.ends) }),
+    el("span", { class: "mpin-end" }, el("button", { type: "button", class: "mpin-q", "aria-label": "Open the market", title: "Open the market", onclick: () => openPred(p.event, { chat: p.chat, market: p.market }) }, icon("chart", 15), el("span", { text: "Market" })),
+      all ? "" : el("button", { type: "button", class: "mpin-q", "aria-label": "Quote this prediction in chat", title: "Quote", onclick: () => quotePred(p) }, icon("quote", 15), el("span", { text: "Quote" }))));
+  row.addEventListener("click", (ev) => { if (!ev.target.closest("button, a")) open(); });
+  return row;
+}
+const quotePred = (p) => insertText(`${p.question}\n${p.isYou ? "I" : p.who} said ${pmSaid(p)} at ${odd(p.odds)}${p.result == null && p.now != null ? `, now ${odd(p.now)}` : ""}\n`);
+
 // 1. Predictions in Market.
 const pmMeta = (m, under) => [(m.league || PM_TOPICS[m.topic]) === under ? "" : m.league || PM_TOPICS[m.topic], m.result != null ? "decided" : pmWhen(m), `${money(m.volume)} traded`, m.choices > 1 && m.result == null ? `${m.choices} choices` : ""].filter(Boolean).join(" · ");
 const pmLabel = (m) => m.result === .5 ? "No clear answer" : m.result != null ? "Decided" : m.label ?? m.a;
@@ -4959,7 +5048,8 @@ const predItem = (m, under) => el("div", { class: "x-item" }, el("button", { typ
   el("span", {}, el("b", { text: pmFig(m) }), el("small", { text: pmShort(pmLabel(m), 26) }), m.change24h == null || m.result != null ? "" : el("small", { class: "p6-ch", text: `${points(m.change24h)} 24h` }))), predActs(m));
 /** The same actions as a coin. With several choices they are about the one shown, and each card names it. */
 const predActs = (m, tools) => { const t = { event: m.event, market: m.market }; return S.me?.judge || m.result != null || !m.market ? "" : rowActs(!tools && ptState() !== "none" && ["swap", m.choices > 1 ? "Buy" : `Buy ${pmShort(m.a, 12)}`, () => (m.choices > 1 ? pmGo(m) : ptGo({ ...t, side: "a" })), m.choices > 1 ? "See the choices to buy" : `Buy ${m.a}`],
-  ["pin", "Pin", () => openPredict({ ...t, side: "a" }), "Pin your prediction"], ["bell", "Alert", () => openPredAlert(t), "Set an alert"], ["share", "Share", () => sharePost(m.title, `${m.title}\n${m.choices > 1 && m.label ? m.label + " " : m.a + " "}${odd(m.odds)} on Polymarket\n${pmLinkOf(m)}`), "Share in a chat"]); };
+  ["pin", "Pin", () => openPredict({ ...t, side: "a" }), "Pin your prediction"], ["bell", "Alert", () => openPredAlert(t), "Set an alert"], ["share", "Share", () => sharePost(m.title, pmShare(m)), "Share in a chat"]); };
+const pmShare = (m) => `${m.title}\n${m.choices > 1 && m.label ? m.label : m.a}: ${odd(m.odds)} on Polymarket\n${pmLinkOf(m)}`;
 const pmLinkOf = (m) => (m.slug ? "https://polymarket.com/event/" + m.slug : "https://polymarket.com");
 /** Alerts on a market, whether or not you predicted anything. */
 async function openPredAlert({ event, market }, back) {
@@ -5107,7 +5197,7 @@ async function openPredict({ event, market, side, chat = ovAll() ? null : S.conv
   if (!c) return body.replaceChildren(cpNote("Polymarket doesn’t have that market any more."), cpFoot(cpBtn("Close", closeBig)));
   if (c.status !== "open") return openPred(event, { chat, market });
   let named = true, tell = true; const now = el("b"), err = el("p", { class: "err small", role: "alert" }), note = cpNote("");
-  const go = cpBtn("", async (b) => { err.textContent = ""; b.disabled = true; try { const r = await api("POST", "/api/predictions", { chat, event, market, side, named, tell }); PM.lists = {}; toast(`You said ${side === "a" ? c.a : c.b}`); loadPredCards(S.convoId); openPrediction(r.id); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true);
+  const go = cpBtn("", async (b) => { err.textContent = ""; b.disabled = true; try { const r = await api("POST", "/api/predictions", { chat, event, market, side, named, tell }); PM.lists = {}; toast(`Pinned: you said ${side === "a" ? c.a : c.b}`); loadPredCards(S.convoId); loadPinnedPreds(S.convoId); loadPinnedPreds(null); openPrediction(r.id); } catch (e) { err.textContent = errText(e); b.disabled = false; } }, true);
   const words = () => { go.textContent = `Predict ${pmShort(side === "a" ? c.a : c.b, 18)}`; now.textContent = odd(side === "a" ? c.odds : 1 - c.odds); note.textContent = "Free pick on your Maces account. No purchase or Polymarket login. " + (named ? "It counts in Top callers." : "Your name is hidden in chat and this pick is unranked.") + " Picks can’t be deleted."; };
   words();
   body.replaceChildren(el("p", { class: "p6-q", text: c.question }), cpSeg("Your side", [["a", pmShort(c.a, 24)], ["b", pmShort(c.b, 24)]], side, (v) => { side = v; words(); }),
@@ -5917,7 +6007,7 @@ function openDrawer() {
 function openDrawerRaw() { $("drawer")._out?.cancel(); undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; drawerNew = $("drawer").hidden; showDialog($("drawer")); return $("drawer-body"); }
 // Market keeps its place in the column while it fades, with the overview already back underneath.
 function closeDrawer() {
-  const d = $("drawer"), tidy = () => { undockDrawer(); d.classList.remove("settings"); giveBack(); };
+  const d = $("drawer"), tidy = () => { undockDrawer(); d.classList.remove("settings"); giveBack(); }; navBack();
   if (d.hidden || !motionOk()) tidy(); else { if (d.classList.contains("docked")) d._out = d.animate(foldBack(d), { duration: 260, easing: EASE }); $("workspace").classList.remove("mk-docked"); setTimeout(() => { if (d.hidden) tidy(); }, 300); }
   clearTimeout(timers.wa); clearTimeout(timers.tg); clearInterval(timers.tgTick); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog(d); drawerToken = null;
 }
@@ -6774,15 +6864,15 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (network === PERP && address) return openPerp(address);
   const body = openDrawer(); $("drawer").classList.add("market");
   if (wide.matches && !TERM.open) dockDrawer();
-  const trading = !address && focus === "trade";
+  const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = ["solana", ...EVM_CHAINS].filter(n => enabledChain(n) && canSwapOn({network:n}));
   const tabs = [["spot","Spot"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
-  let tab = "spot", activeChain = spotChains[0], searchChain = "";
+  let tab = "spot", levOn = "phx", activeChain = spotChains[0], searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
-  const input = el("input", { type: "search", value: query || "", placeholder: focus || !(perpsOn() || predsOn()) ? "Search by name, ticker or contract" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
+  const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn()) ? "Search by name, ticker or contract" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
   body.append(el("header", { class: "mk-head" },
-    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : "Market" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
+    el("div", { class: "mk-title" }, el("h2", { text: !address && focus === "swap" ? "Swap" : !address && focus === "alert" ? "Add coins" : !address && focus === "trade" ? "Trade" : pinning ? "Pin a call" : "Market" }), el("button", { class: "mk-close mk-away", "aria-label": "Close", title: "Close", onclick: closeDrawer }, icon("chev", 22))),
     el("label", { class: "mk-search" }, icon("search", 17), input,
       el("button", { type: "button", class: "mk-clear", "aria-label": "Clear search", hidden: !query, onclick: () => {
         input.value = "";
@@ -6803,8 +6893,13 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       searchBox.hidden=tab==="lev";
       input.placeholder=tab==="pred"?"Search prediction markets":"Search by name, ticker or contract";
       if(tab==="lev"){
-        const pane=el("div",{},cpNote("Loading Phoenix markets…"));
-        results.append(el("div",{class:"trade-venue"},chainLogo("solana"),"Phoenix · Solana USDC"),pane);
+        const pane=el("div",{},cpNote("Loading markets…"));
+        if(perpsOn())results.append(cpSeg("Where to trade",[["phx","Solana"],["hl","Hyperliquid"]],levOn,v=>{levOn=v;results.replaceChildren();quick()}));
+        if(perpsOn()&&levOn==="hl"){
+          results.append(cpNote("Live prices, calls and alerts for every Hyperliquid market. Trade opens on Phoenix when the coin is there too. The arrow opens Hyperliquid itself."),pane);
+          pane.replaceChildren(); return drawPerpList(pane);
+        }
+        results.append(el("div",{class:"trade-venue"},chainLogo("solana"),"Phoenix · paid in USDC on Solana"),pane);
         return phxMarkets().then(markets=>{
           if(!pane.isConnected)return;
           const f=phxForm(markets.some(m=>m.symbol==="SOL")?"SOL":null,ovAll()?null:S.convos.find(c=>c.id===S.convoId),null);
@@ -6876,7 +6971,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       called.length ? el("div", { class: "mk-chips" }, ...called.map(([a, sym]) => pick(sym || short(a), a))) : "",
       el("h3", { text: "Popular" }),
       el("div", { class: "mk-chips ps-pop" }, ...popular.map((x) => el("button", { type: "button", class: "mk-chip", onclick: () => open(x) }, tokenIcon(x), x.symbol)))));
-    if (focus) return results.append(shortcuts);
+    if (narrowed()) return results.append(shortcuts);
     const pane = el("div", { class: "ex-pane" });
     const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
       onclick: () => { EXP.view = v; results.textContent = ""; quick(); } }, label);
@@ -6908,21 +7003,23 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       list.replaceChildren(...visible.slice(0, EXP.shown).map((x) => {
         const tag = exploreRiskBadge(x);
         return el("div", { class: "ex-row", role: "listitem" },
-          el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, null) },
+          el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, pinning ? "pin" : null) },
             tokenIcon(x),
-            el("span", { class: "grow" }, el("b", { class: "mk-res-t" }, x.symbol || "?"), el("span", { class: "muted small ex-name", text: x.name || "" }),
+            el("span", { class: "grow" }, el("span", { class: "ex-id" }, el("b", { class: "mk-res-t" }, x.symbol || "?"), x.name && x.name !== x.symbol ? el("span", { class: "muted small ex-name", text: x.name }) : ""),
               x.chats ? el("span", { class: "small muted ex-figs" }, el("span", { text: chatTalk(x) }), el("span", { text: chatRank(x), title: x.rank ? `On ${networks[x.network || "solana"]}'s trending list` : null }), chatEarly(x)) : el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
             el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
           el("span", { class: "ex-acts" },
-            el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
-            el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
+            pinning ? el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "pin") }, icon("pin", 14), "Pin")
+              : el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
+            pinning ? "" : el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Price alert for ${x.symbol || "this token"}`, title: "Price alert", onclick: () => openFrom(x, "alert") }, icon("bell", 15)),
             el("button", { type: "button", class: "nt-tool", "aria-label": `Copy ${x.symbol || "token"} contract`, title: "Copy contract", onclick: copyContract(x.address) }, icon("copy", 15))));
       }), moreRows(visible.length, drawRows), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, full), panel, list);
+    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, phone.matches ? "" : full), panel, list);
+    if (phone.matches) panel.append(full);
     const key = exploreListUrl();
     const current = () => list.isConnected && !$("drawer").hidden && exploreListUrl() === key;
     const fetchRows = async () => {
@@ -6954,10 +7051,12 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   };
   // Market and spot search use enabled chains. Leverage uses the Phoenix market picker.
   const run = async (q) => {
-    const mine = ++asked, wide = mc.on && (!focus || spot());
-    if(trading||focus==="swap"){detail.replaceChildren();drawerToken=null}
+    const mine = ++asked, wide = mc.on && (!narrowed() || spot());
+    // A new search always starts clean: the last coin never stays under the results.
+    detail.replaceChildren(); drawerToken = null; address = null;
     results.textContent = "";
     if (q.length < 2) return quick();
+    $("drawer").scrollTop = 0;
     results.append(el("p", { class: "muted small", text: "Searching…" }));
     const top = (t) => el("div", { class: "mk-found" }, el("p", { class: "caps muted", text: t }), wide && !(trading&&tab==="pred") ? chainMenu(spot()?searchChain:EXP.chain, (n) => { if(spot())searchChain=n;else EXP.chain=n; run(q); }) : "");
     try {
@@ -6966,18 +7065,19 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         if(mine===asked)results.replaceChildren(top(markets.length?"Predictions":"No matching predictions"),...markets.map(m=>predItem(m)));
         return;
       }
-      const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !focus && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
+      const isAddress = /^(0x[a-f0-9]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/i.test(q), asking = !narrowed() && predsOn() && !isAddress ? api("GET", "/api/predictions/search?q=" + encodeURIComponent(q.slice(0, 80))).then((x) => x.markets).catch(() => []) : Promise.resolve([]);
       // Predictions come after the coins, or first when that's the tab you searched from. They never hold the coins up.
       const preds = el("div", { class: "p6-list p6-found" }); asking.then((ms) => { if (mine !== asked || !ms.length) return; let n = 4; const draw = () => preds.replaceChildren(el("p", { class: "caps muted", text: "Predictions" }), ...ms.slice(0, n).map((m) => predItem(m)), ms.length > n ? el("button", { type: "button", class: "link small", onclick: () => { n = 99; draw(); } }, `Show ${ms.length - n} more`) : ""); draw(); });
       const predsFirst = EXP.view === "preds"; if (predsFirst) results.prepend(preds);
-      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains="+(searchChain||mc.enabled.join(",")) : askChains() : "")), !focus && wide && perpsOn() ? perpMarkets().catch(() => null) : null]);
+      const [r] = await Promise.all([api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains="+(searchChain||mc.enabled.join(",")) : askChains() : "")), Promise.race([!narrowed() && wide && perpsOn() ? perpMarkets().catch(() => null) : null, new Promise((go) => setTimeout(go, 1500))])]);
       if (mine !== asked) return;
       results.replaceChildren(predsFirst ? preds : "", top(`${r.results.length} result${r.results.length === 1 ? "" : "s"} · verified first`));
-      if (!focus && wide) results.append(...perpMatches(q));
       if (r.missing?.length) results.append(el("p", { class: "muted small", text: missingText(r.missing) }));
-      for (const x of r.results) {
-        results.append(coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot()?"swap":focus, { network: x.network }); }));
-      }
+      const coin = (x) => coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot()?"swap":focus, { network: x.network }); });
+      const perps = !narrowed() && wide ? perpMatches(q) : [], first = perps.length || !narrowed() ? 6 : 20, rest = r.results.slice(first), found = el("div", { class: "mk-coins" }, ...r.results.slice(0, first).map(coin));
+      if (rest.length) { const more = el("button", { type: "button", class: "link small", onclick: () => more.replaceWith(...rest.map(coin)) }, `Show ${rest.length} more`); found.append(more); }
+      results.append(found);
+      if (perps.length) results.append(el("p", { class: "caps muted mk-sec", text: "Perps" }), ...perps);
       if (!r.results.length) results.append(el("p", { class: "muted", text: `Nothing found on ${!wide ? "Solana" : networks[spot()?searchChain:EXP.chain] || "your chains"}. Try the contract address.` }));
       if (!predsFirst) results.append(preds);
     } catch (e) { if (mine === asked) results.replaceChildren(top("Search"), el("p", { class: "err", text: errText(e) })); }
@@ -6987,7 +7087,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (address) showToken(detail, address, focus, { explore, network });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
-  if (!address && !trading && !(EXP.view !== "mine" && !query && !focus && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
+  if (!address && !trading && !(EXP.view !== "mine" && !query && !narrowed() && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
 }
 // $294.68M, $1.17B: short money for the stat tiles.
 function money(s) {

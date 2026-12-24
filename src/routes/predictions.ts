@@ -87,6 +87,13 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
     const id = ID.safeParse((req.params as { id?: string }).id);
     return id.success && (await follows(uid, id.data)) ? { cards: await p.cards(uid, id.data) } : reply.code(404).send({ error: "Chat not found" });
   }));
+  // The predictions pinned in a chat (or your own, across chats): the open ones, and decided ones for two days.
+  app.get("/api/predictions/pinned", route(async (uid, p, req, reply) => {
+    const q = z.object({ chat: ID.optional() }).safeParse(req.query);
+    if (!q.success || (q.data.chat && !(await follows(uid, q.data.chat)))) return reply.code(404).send({ error: "Chat not found" });
+    const rows = await p.list(uid, { chat: q.data.chat ?? null }), since = Date.now() - 2 * 86_400_000;
+    return { pinned: rows.filter((x) => (q.data.chat || x.isYou) && (x.result == null || new Date(x.ends ?? 0).getTime() > since)).slice(0, 40) };
+  }));
   app.get("/api/predictions/board/:id", route(async (uid, p, req, reply) => {
     const id = ID.safeParse((req.params as { id?: string }).id);
     return id.success && (await follows(uid, id.data)) ? { people: await p.board(uid, id.data) } : reply.code(404).send({ error: "Chat not found" });

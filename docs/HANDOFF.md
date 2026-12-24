@@ -311,3 +311,11 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - Info dots open with one tap; the About section is lean.
 - Search: chat list search and in-chat message search (`GET /api/conversations/:id/search`).
 - Phone sign-in for Phantom and Solflare (the user confirmed it works).
+
+## 24 Dec 2026: search, pins and the dock
+- Search keeps only coins whose name or ticker has the words typed (`matchesSearch` in `src/market/service.ts`). DEX Screener answers "Analos WETH" with every busy WETH pair, which is what people were seeing. One chain can hold a search up for 3.5 seconds at most.
+- The coin sources are Jupiter (Solana) and DEX Screener (the rest). CoinGecko's public token list only decides the "verified" tick on EVM chains and supplies pictures.
+- Predictions are in the pinned list (`/api/predictions/pinned`), the phone card stack and Attach. The Type filter (`PINS`, `PIN_KINDS`) has a place for NFTs.
+- A polymarket.com link in a message shows as an icon, or not at all when its card is there. The message sent to WhatsApp still has the address, or friends there couldn't open it.
+- Leverage has Solana (Phoenix) and Hyperliquid. Hyperliquid is prices, calls and alerts: orders need their own designs and the owner's OK.
+- The phone dock has its own icons (`DOCK`). The highlight waits on Swap or Trade while the sheet is open.

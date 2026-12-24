@@ -3,7 +3,7 @@ import { CoinGecko } from "../coingecko/client.js";
 import type { Db } from "../db/pool.js";
 import type { WalletSync } from "../trades/sync.js";
 import { parseNetworks } from "./networks.js";
-import { MarketService } from "./service.js";
+import { MarketService, matchesSearch } from "./service.js";
 
 const cake = "0x" + "c".repeat(40), wbnb = "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c", bonk = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 const token = (id: string, symbol: string, coin: string | null = null) => ({ id, type: "token", attributes: { address: id.split("_")[1], symbol, name: symbol, coingecko_coin_id: coin } });
@@ -52,6 +52,17 @@ describe("one market across chains", () => {
     expect(r.missing).toEqual(["ethereum"]);
     expect(r.results.map((x) => [x.network, x.symbol])).toEqual([["bsc", "WBNB"], ["bsc", "BNB"]]);
     expect(r.results[0]!.verified).toBe(true);
+  });
+
+  it("drops busy coins that have nothing to do with the search, and doesn't wait for a slow chain", async () => {
+    const analos = "0x" + "a".repeat(40);
+    const { svc } = market((u) => ({ data: u.searchParams.get("network") === "bsc" ? [pool("bsc_" + cake, "bsc_" + wbnb, "9999999"), pool("bsc_" + analos, "bsc_" + wbnb, "10")] : [], included: [token("bsc_" + cake, "SKYAI", "sky"), token("bsc_" + analos, "ANALOS")] }));
+    expect((await svc.searchAll(1, "Analos", ["bsc"])).results.map((x) => x.symbol)).toEqual(["ANALOS"]);
+    expect([matchesSearch("$wif", "WIF", null), matchesSearch("baby doge", "BD", "Baby Doge Coin"), matchesSearch("manchester", "KTA", "Keeta"), matchesSearch("币安", "币安人生", null)]).toEqual([true, true, false, true]);
+    vi.useFakeTimers();
+    const real = (svc as any).searchEvm.bind(svc); (svc as any).searchEvm = (q: string, n: string) => (n === "base" ? new Promise(() => {}) : real(q, n));
+    const asked = svc.searchAll(1, "Analos", ["bsc", "base"]); await vi.advanceTimersByTimeAsync(4000); vi.useRealTimers();
+    expect(await asked).toMatchObject({ missing: ["base"], results: [{ symbol: "ANALOS" }] });
   });
 
   it("sends a contract only to chains it can be on", async () => {

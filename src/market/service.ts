@@ -125,7 +125,25 @@ function matchScore(q: string, symbol: string | null, name: string | null): numb
   return 0;
 }
 
+const plain = (t: string | null | undefined) => (t ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+/**
+ * Whether a coin has anything to do with the search. The free sources answer "Analos WETH" with every
+ * busy WETH pair, so a coin only counts when each word typed is somewhere in its ticker or name.
+ */
+export function matchesSearch(q: string, symbol: string | null | undefined, name: string | null | undefined): boolean {
+  const sy = plain(symbol), nm = plain(name), whole = plain(q), words = q.trim().split(/\s+/).map(plain).filter(Boolean);
+  if (!words.length) return !!q.trim() && [symbol, name].some((t) => (t ?? "").toLowerCase().includes(q.trim().toLowerCase()));
+  return sy.includes(whole) || nm.includes(whole) || words.every((w) => sy.includes(w) || nm.includes(w));
+}
+
 export class RateLimited extends Error {}
+/** The longest one chain may hold up a search. Its answer is still kept for the next time it is asked. */
+const CHAIN_WAIT_MS = 3500;
+const inTime = <T>(p: Promise<T>, ms: number): Promise<T> => {
+  p.catch(() => {});
+  let t: NodeJS.Timeout;
+  return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(new Error("This chain is slow to answer")), ms); })]).finally(() => clearTimeout(t));
+};
 
 const RADAR_TTL_MS = 60_000;
 export const EXPLORE_TABS = ["trending", "new", "gainers", "volume"] as const;
@@ -279,7 +297,7 @@ export class MarketService {
     const on = networks.filter((n) => (n === "solana" ? !evm : !mint));
     if (!on.length) return { results: [], missing: [] };
     this.limit(userId);
-    const got = await Promise.allSettled(on.map((n) => (n === "solana" ? this.search(userId, q, false) : this.searchEvm(q, n))));
+    const got = await Promise.allSettled(on.map((n) => inTime(n === "solana" ? this.search(userId, q, false) : this.searchEvm(q, n), CHAIN_WAIT_MS)));
     const missing = on.filter((_, i) => got[i]!.status === "rejected");
     if (missing.length === on.length) throw (got[0] as PromiseRejectedResult).reason;
     const home = new Set(EVM_MAJORS.filter((m) => m.home).map((m) => m.network + ":" + m.address));
@@ -313,7 +331,7 @@ export class MarketService {
     const listed = new Set(by.keys());
     for (const p of pools) {
       const side = exact ? [p.base, p.quote].find((t) => t.address.toLowerCase() === exact)
-        : isEvmQuote(network, p.base.address.toLowerCase()) && !isEvmQuote(network, p.quote.address.toLowerCase()) ? p.quote : p.base;
+        : [isEvmQuote(network, p.base.address.toLowerCase()) && !isEvmQuote(network, p.quote.address.toLowerCase()) ? p.quote : p.base, p.quote].find((t) => matchesSearch(q, t.symbol, t.name));
       if (!side) continue;
       const address = side.address.toLowerCase();
       if (!EVM_KEY.test(address) || listed.has(address) || /^0x0{40}$/.test(address)) continue;
@@ -354,6 +372,7 @@ export class MarketService {
     const byToken = new Map<string, SearchResult & { liq: Decimal; vol: Decimal }>();
     for (const p of pools) {
       const t = QUOTES.has(p.base.address) && !QUOTES.has(p.quote.address) ? p.quote : p.base;
+      if (!matchesSearch(q, t.symbol, t.name)) continue;
       const cur = byToken.get(t.address) ?? {
         address: t.address, symbol: cleanTokenText(t.symbol, 16), name: cleanTokenText(t.name, 48),
         liquidityUsd: null, volume24hUsd: null, possibleCopy: false, imageUrl: safeImage((t as { image_url?: string | null }).image_url), liq: new Decimal(0), vol: new Decimal(0),
