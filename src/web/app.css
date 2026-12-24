@@ -5063,4 +5063,5 @@ button.tuck.tuck { width: 44px; height: 44px; flex: none; padding: 0; border: 0;
 @media (forced-colors: active) { .tuck i { border: 1px solid ButtonText; } .tuck i::before, .tuck i::after { background: ButtonText; } }
 .pl-hand { margin: 8px 0 0; }
 .aw .aw-sui { margin-top: 18px; }
-@media (max-width: 640px) { .mpin:has(.mpin-x) .mpin-end > button { width: 40px; min-width: 40px; } }
+/* Your own call has three buttons, so its risk bars take the free space under the name instead of touching them. */
+@container (max-width: 520px) { .mpin:has(.mpin-x) { grid-template-areas: "main spark fig" "risk act act"; } .mpin:has(.mpin-x) .pc-risk { grid-area: risk; } }
