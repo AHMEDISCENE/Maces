@@ -4821,7 +4821,17 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 @media (max-width: 640px) {
   :root, [data-theme="blue"], [data-theme="pistachio"] { --nav-bg: rgba(255,255,255,.9); }
   [data-theme="night"] { --nav-bg: rgba(19,32,58,.92); }
-  .m-dock .m-nav button, .m-dock > .m-search { transition: transform .16s ease-out, color .2s ease-out; -webkit-tap-highlight-color: transparent; }
+  /* Bar, tabs, word and highlight share one clock and one curve: anything left out of this list snaps while the rest glides.
+     The highlight moves with left, not transform, so a busy phone can't let it run ahead of the tabs. The icon never moves inside its tab. */
+  .m-dock .m-nav { --move: .4s cubic-bezier(.3, .45, .2, 1); }
+  .m-dock .m-nav button, .m-dock .m-nav button[aria-current="true"] { justify-content: flex-start; gap: 0; padding: 0 0 0 calc((var(--tab) - 24px) / 2); overflow: hidden;
+    transition: width var(--move), transform .16s ease-out, color .2s ease-out; }
+  .m-dock .m-nav button span, .m-dock .m-nav.labels button[aria-current="true"] span { position: absolute; left: calc((var(--tab) + 24px) / 2 + 8px); top: 50%; max-width: none; transform: translateY(-50%); transition: opacity .2s ease-out; transition-delay: 0s; }
+  .m-dock .m-nav.labels button[aria-current="true"] { width: calc(var(--tab) + var(--word, 60px)); }
+  .m-dock .m-nav .m-nav-ind { left: calc(4px + var(--tab) * var(--ind-i, 0)); transform: none; transition: left var(--move), width var(--move); }
+  .m-dock .m-nav.labels .m-nav-ind { width: calc(var(--tab) + var(--word, 60px)); }
+  .m-dock > .m-search { transition: transform .16s ease-out, color .2s ease-out; }
+  .m-dock .m-nav button, .m-dock > .m-search { -webkit-tap-highlight-color: transparent; }
   .m-dock .m-nav button:active { transform: scale(.9); }
   .dk path { transition: fill-opacity .22s ease-out; }
   .dk-chats .dk-0 { fill: currentColor; fill-opacity: 0; }
@@ -4985,3 +4995,5 @@ button.me-at:focus-visible, .ex-more:focus-visible { outline: 2px solid #087f76;
   .mpin { grid-template-areas: "main spark fig" "risk act act"; }
   .mpin .pc-risk { grid-area: risk; padding-left: 46px; }
 }
+/* Four tabs and an open word still leave a margin on 375px phones. */
+@media (max-width: 385px) and (min-width: 361px) { .m-dock .m-nav { --tab: 50px; } }

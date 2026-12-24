@@ -1694,22 +1694,35 @@ function setMView(v, scope) {
     pane?.animate([{ opacity: 0, transform: `translateX(${dx}px)` }, { opacity: 1, transform: "none" }], { duration: 280, easing: EASE });
   }
   if (v === "overview") { if (general) scrollTo(0, 0); applyScope(); }
-  navWas = null; const btns = [...$("m-nav").querySelectorAll("button")];
-  btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
-  // The highlight is one pill that glides to the chosen tab (tabs are 64px wide; the chosen one
-  // grows to show its name, then shrinks back to an icon about 2 seconds later).
-  const i = Math.max(0, btns.findIndex((b) => b.dataset.v === v));
-  $("m-nav").style.setProperty("--ind-i", String(i));
-  showNavLabel();
+  navWas = null;
+  // The highlight glides to the chosen tab, which opens to show its name and closes about 2 seconds later.
+  // It waits for the new page to be drawn: started before that, a busy phone skips half of the movement.
+  const move = () => {
+    if (document.body.dataset.mview !== v) return; // another tab was tapped meanwhile
+    const btns = [...$("m-nav").querySelectorAll("button")];
+    btns.forEach((b) => b.setAttribute("aria-current", String(b.dataset.v === v)));
+    $("m-nav").style.setProperty("--ind-i", String(Math.max(0, btns.findIndex((b) => b.dataset.v === v))));
+    showNavLabel();
+  };
+  if (was && was !== v && phone.matches && motionOk() && !document.hidden) whenCalm(move); else move();
   $("m-tab-chat").setAttribute("aria-selected", String(v === "chat"));
   $("m-tab-ov").setAttribute("aria-selected", String(v === "overview"));
   syncHeadBtn(v);
   if (v === "chat" && phone.matches) requestAnimationFrame(updateChatJump);
 }
+/** Runs work once the screen keeps up again: two frames in a row on time, or a quarter of a second at the latest. */
+function whenCalm(work) {
+  const t0 = performance.now(); let last = t0, good = 0;
+  const look = () => { const t = performance.now(); good = t - last < 34 ? good + 1 : 0; last = t; if (good >= 2 || t - t0 > 250) work(); else requestAnimationFrame(look); };
+  requestAnimationFrame(look);
+}
 let navLabelTimer = null;
 function showNavLabel() {
   // The search button follows the nav's width (body.nav-labels), so the gap and centring hold.
-  const nav = $("m-nav"); nav.classList.add("labels"); document.body.classList.add("nav-labels");
+  const nav = $("m-nav"), word = nav.querySelector('button[aria-current="true"] span');
+  // The chosen tab opens exactly as wide as its own word, so nothing is left to catch up at the end.
+  if (word?.offsetWidth) nav.style.setProperty("--word", word.offsetWidth + 12 + "px");
+  nav.classList.add("labels"); document.body.classList.add("nav-labels");
   clearTimeout(navLabelTimer); navLabelTimer = setTimeout(() => { nav.classList.remove("labels"); document.body.classList.remove("nav-labels"); }, 2000);
 }
 // ---- Scroll thumb, WhatsApp style ----
@@ -1794,16 +1807,19 @@ function syncHeadBtn(v) {
 }
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v === "overview" && document.body.dataset.mview !== "overview") setMe(true); if (v) setMView(v, v === "overview" ? "all" : undefined); });
+// Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
+$("m-nav-swap").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "swap"); });
 // The dock's own icons: a quiet outline, and a solid shape inside that fills in on the tab you're on.
 // Every tap answers: a short tick you can feel, and a movement that says what the button does.
 const DOCK = {
+  swap: ["M4 8.500h14.500", "M15 5l3.500 3.500L15 12", "M20 15.500H5.500", "M9 12l-3.500 3.500L9 19"],
   chats: ["M20.500 11.200c0 4.200-3.800 7.500-8.500 7.500-1 0-2-.2-2.900-.4L4.700 20l1.200-3.500c-1.500-1.400-2.400-3.200-2.400-5.300 0-4.200 3.800-7.500 8.500-7.500s8.500 3.300 8.500 7.500z", "M8.500 9.800h7", "M8.500 13h4.200"],
   trade: ["M3.500 16.500l5.200-5.200 3.600 3.600 7.700-7.900", "M15 7h5v5"],
   overview: ["M5 13.500v5", "M10 9.500v9", "M15 12v6.500", "M20 5.500v13"],
 };
 const dockIcon = (k) => { const s = svgEl("svg", { viewBox: "0 0 24 24", width: 24, height: 24, fill: "none", stroke: "currentColor", "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "dk dk-" + k }); DOCK[k].forEach((d, i) => s.append(svgEl("path", { d, pathLength: 1, class: "dk-" + i }))); return s; };
 let navWas = null;
-/** Trade opens a sheet: the highlight waits on them, then goes back where it was. */
+/** Swap and Trade open a sheet: the highlight waits on them, then goes back where it was. */
 function navHold(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; navWas ??= all.find((x) => x.getAttribute("aria-current") === "true") || all[0]; navTo(b); showNavLabel(); }
 function navTo(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; all.forEach((x) => x.setAttribute("aria-current", String(x === b))); nav.style.setProperty("--ind-i", String(all.indexOf(b))); }
 function navBack() { if (!navWas) return; navTo(navWas); navWas = null; }
@@ -1813,12 +1829,13 @@ queueMicrotask(() => {
   $("m-dock").addEventListener("pointerdown", (ev) => { if (ev.target.closest("button")) navigator.vibrate?.(8); });
   $("m-dock").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (!b || !motionOk()) return; b.classList.remove("tap"); void b.offsetWidth; b.classList.add("tap"); setTimeout(() => b.classList.remove("tap"), 520); });
 });
-// Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
+// Trade sits next to Swap: spot, leverage and predictions, one tab each.
 $("m-nav-trade").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "trade"); });
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
-queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-trade").prepend(icon("lever", 16)); });
+queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
 $("mk-explore").addEventListener("click", () => { EXP.view = "explore"; TERM.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
+$("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
@@ -7554,7 +7571,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (wide.matches && !TERM.open) dockDrawer();
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = ["solana", ...EVM_CHAINS].filter(n => enabledChain(n) && canSwapOn({network:n}));
-  const tabs = [["spot","Swap"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  const tabs = [["spot","Spot"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
   let tab = "spot", levOn = "phx", activeChain = spotChains[0], searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
@@ -10961,6 +10978,7 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
+  ["Discord", "The same calls, checks and trades for Discord servers."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Money and cards", "Send money to people in your chats, and buy with your card."],
   ["Tax export", "Your swaps and trades as a file for your accountant."],
