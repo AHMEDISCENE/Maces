@@ -8,7 +8,7 @@ import { loadConfig } from "./config.js";
 import { migrate } from "./db/migrate.js";
 import { createPool, type Db } from "./db/pool.js";
 import { marketLink, matchMessage } from "./predictions/match.js";
-import { alike, lead, Polymarket, readChoice, readEvent, worth, type PolyEvent } from "./predictions/polymarket.js";
+import { alike, lead, Polymarket, readChoice, matchOf, readEvent, worth, type PolyEvent } from "./predictions/polymarket.js";
 import { Predictions } from "./predictions/service.js";
 import { WalletSync } from "./trades/sync.js";
 
@@ -42,6 +42,17 @@ describe("what a list shows", () => {
     expect(worth(game("2026-06-10 11:30:00+00"), now)).toBe(false);
     expect(game("2026-06-10 12:30:00+00").league).toBe("NBA");
     expect(alike(game("2026-06-10 12:30:00+00"))).toBeNull();
+  });
+  it("puts a match's two teams side by side, with the draw apart", () => {
+    const fee = { feesEnabled: true, feeSchedule: { rate: .05, exponent: 1 } }, k = { sportsMarketType: "moneyline", gameStartTime: "2026-06-12 12:30:00+00", ...fee };
+    const nba = matchOf(readEvent(ev("Spurs vs. Knicks", [mk("Spurs vs. Knicks", { outcomes: '["Spurs","Knicks"]', ...k })]))!)!;
+    expect(nba.teams.map((t) => [t.name, t.side, Math.round(t.odds * 100)])).toEqual([["Spurs", "a", 34], ["Knicks", "b", 66]]);
+    expect([nba.draw, nba.teams[0].fee]).toEqual([null, { r: .05, e: 1 }]);
+    const cup = readEvent(ev("Hull City AFC vs. Liverpool FC", [mk("Liverpool?", { groupItemTitle: "Liverpool FC", outcomePrices: '["0.7","0.3"]', ...k }), mk("Draw?", { groupItemTitle: "Draw (Hull City AFC vs. Liverpool FC)", outcomePrices: '["0.2","0.8"]', ...k }), mk("Hull?", { groupItemTitle: "Hull City AFC", outcomePrices: '["0.1","0.9"]', ...k })], { negRisk: true }))!;
+    expect(matchOf(cup)!.teams.map((t) => t.name)).toEqual(["Hull City AFC", "Liverpool FC"]);
+    expect(matchOf(cup)!.draw!.odds).toBe(.2);
+    expect(EVENTS.filter((e) => !e.kickoff).map(matchOf).every((x) => x === null)).toBe(true);
+    expect(one({}).choices[0]!.fee).toBeNull();
   });
   it("puts the same question for other days together, and no others", () => {
     const k = (t: string) => alike({ ...one({}), title: t });

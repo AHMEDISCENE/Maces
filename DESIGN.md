@@ -257,6 +257,10 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - **Do** dim evenly behind a card, over the whole area it covers, with a soft dark tint. Never a pale wash over half the screen.
 - **Do** keep the Market size people chose. Tokens, Perps and Predictions each work full screen and in the side panel, each with search; only the Compact switch moves between the two.
 - **Do** keep motion short (about 0.2 to 0.36s), ease-out with no bounce, and respect reduced-motion settings. Three authored moments are longer on purpose: the phone nav's label glide (0.6s), the theme switch (a circle that grows from the pressed button over about 0.6s), and each theme icon's entrance (sun rises, glass tips, moon swings, with a small overshoot). The chat scroll thumb grows with scroll speed and fades when still.
+- **Do** let a number roll only when it really changed: up when it rises, down when it falls, back to plain text at rest (`roll`). Lists slide to a new order (`glide`, rank numbers stay put), lines bend into their new shape (`morph`), and lines that matter equally may take turns (`turns`). Nothing moves between refreshes to look busy, and reduced motion gets plain numbers.
+- **Do** keep some things still: chat messages, everything on a Review, Sign or Confirm screen, and every warning. Warnings never take turns. If the price moves while someone is checking an order, say "The price moved", give the new figure and offer "Use new price".
+- **Do** give the two sides of a match navy and `--team2` teal, each with its name or badge letters beside it. Never green and red.
+- **Do** show open trades with a bar from liquidation to take profit, and an amber note when the price is as close as the liquidation alert's own rule (`nearLiq`).
 - **Do** label all demo and design data as sample data.
 
 ### Don't:

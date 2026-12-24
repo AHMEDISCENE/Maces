@@ -327,3 +327,9 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - `docs/OPERATIONS.md`: crashes, uptime check, backups. `src/lib/watchdog.ts`, `src/perps/phoenix-watch.ts` and `src/safety.test.ts`.
 - Alert notifications open what they are about: `/?alert=<the token key given to deliver()>`, read by `openAlertLink`. New alert kinds need a line there.
 - Phoenix opens with the slippage from Settings and closes with at least 4%.
+
+## Moving numbers and matches, 24 December 2026
+- Shared pieces in `src/web/app.js`, just before `feedback()`: `roll`, `pctRoll`, `glide` (rows need `data-g`, still parts `data-still`), `turns`, `morph`. Each number has a key, so it compares with what was last shown.
+- Predictions: `GET /api/predictions/matches`, `matchOf` in `src/predictions/polymarket.ts`, `predMatch` and `raceChart` in the app. The payout line uses Polymarket's own fee for that market and is left out when the fee is unknown. "Up or down" five minute markets stay hidden (`noise()`); quick rounds are not approved yet.
+- `nearLiq` in the app repeats `nearPct` and `awayPct` from `src/perps/calls.ts`. Change both together.
+- Swap keeps the last answer on screen, faded and not usable, while the next price loads. The review on Ethereum, Base, BNB and HyperEVM looks again every 15 seconds and says when the price moved. Hyperliquid's order check does the same every 12.

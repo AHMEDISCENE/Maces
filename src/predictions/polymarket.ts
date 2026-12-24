@@ -20,7 +20,7 @@ export interface Choice {
   id: string; slug: string | null; question: string; /** Its name among several choices, like a date or a team. */ name: string | null;
   /** The two sides, normally Yes and No. Odds are always for the first. */
   a: string; b: string; odds: number; change24h: number | null; volumeUsd: number; ends: string | null; starts: string | null;
-  status: Status; /** 1: side a was right. 0: side b. */ result: number | null; token: string; /** Side b's token, and the market's own id on the chain. Only needed to trade. */ tokenB?: string; condition?: string; rules: string;
+  status: Status; /** 1: side a was right. 0: side b. */ result: number | null; token: string; /** Side b's token, and the market's own id on the chain. Only needed to trade. */ tokenB?: string; condition?: string; /** Polymarket's own fee for buying: rate, and how sharply it falls away from 50/50. */ fee: { r: number; e: number } | null; rules: string;
 }
 export interface PolyEvent { id: string; slug: string; title: string; topic: Topic | null; volumeUsd: number; volume24hUsd: number; ends: string | null; created: string | null; /** Only one choice can win. */ exclusive: boolean; /** Matches only: when it starts, and the league. */ kickoff?: string | null; league?: string | null; choices: Choice[] }
 export type Sort = "popular" | "new" | "ending";
@@ -36,6 +36,12 @@ const text = (v: unknown, max: number) => cleanTokenText(typeof v === "string" ?
 const prose = (v: unknown) => (typeof v === "string" ? v : "").split(/\r?\n/).map((l) => text(l, 2000)).join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
 const ID = /^\d{1,12}$/, TOKEN = /^\d{1,90}$/, SLUG = /^[a-z0-9-]{1,200}$/;
 
+/** Null when Polymarket doesn't say, so nobody is promised a payout from a guessed fee. */
+function readFee(m: any): Choice["fee"] {
+  if (m?.feesEnabled === false) return { r: 0, e: 1 };
+  const r = num(m?.feeSchedule?.rate), e = num(m?.feeSchedule?.exponent);
+  return r != null && e != null && r >= 0 && r < .5 && e >= 0 && e <= 5 ? { r, e } : null;
+}
 export function readChoice(m: any): Choice | null {
   const sides = list(m?.outcomes), prices = list(m?.outcomePrices).map(num), [token = "", tokenB = ""] = list(m?.clobTokenIds), odds = prices[0];
   if (!ID.test(String(m?.id ?? "")) || sides.length !== 2 || odds == null || odds < 0 || odds > 1 || !TOKEN.test(token)) return null;
@@ -44,7 +50,7 @@ export function readChoice(m: any): Choice | null {
   const status: Status = final && (odds === 0 || odds === 1) ? "decided" : final && odds === 0.5 && uma === "resolved" ? "split" : uma === "disputed" ? "disputed" : over || uma === "proposed" || m.acceptingOrders === false ? "checking" : "open";
   const change = num(m.oneDayPriceChange);
   return { id: String(m.id), slug: SLUG.test(m.slug ?? "") ? m.slug : null, question: text(m.question, 300), name: text(m.groupItemTitle, 80) || null, a: text(sides[0], 60) || "Yes", b: text(sides[1], 60) || "No", odds, change24h: change, volumeUsd: num(m.volumeNum ?? m.volume) ?? 0,
-    ends: when(m.endDate), starts: when(m.startDate ?? m.createdAt), status, result: status === "decided" ? odds : status === "split" ? 0.5 : null, token, ...(TOKEN.test(tokenB) && /^0x[0-9a-f]{64}$/i.test(m.conditionId ?? "") ? { tokenB, condition: m.conditionId } : {}), rules: prose(m.description) };
+    ends: when(m.endDate), starts: when(m.startDate ?? m.createdAt), status, result: status === "decided" ? odds : status === "split" ? 0.5 : null, token, ...(TOKEN.test(tokenB) && /^0x[0-9a-f]{64}$/i.test(m.conditionId ?? "") ? { tokenB, condition: m.conditionId } : {}), fee: readFee(m), rules: prose(m.description) };
 }
 export function readEvent(e: any): PolyEvent | null {
   if (!ID.test(String(e?.id ?? "")) || !SLUG.test(e?.slug ?? "")) return null;
@@ -57,6 +63,20 @@ export function readEvent(e: any): PolyEvent | null {
   choices.sort((x: Choice, y: Choice) => exclusive ? y.odds - x.odds : at.get(x.id)! - at.get(y.id)!);
   const match = all.find((m: any) => m.sportsMarketType === "moneyline"), kickoff = match ? when(match.gameStartTime ?? e.startTime) : null;
   return { id: String(e.id), slug: e.slug, title, kickoff, league: kickoff ? text(e.series?.[0]?.title, 40).replace(/\s*20\d\d(?:[-/]\d+)?$/, "") || null : null, topic: ORDER.find((t) => tags.has(TOPICS[t][1])) ?? (tags.has(GEOPOLITICS) ? "politics" : (e.tags ?? []).some((t: any) => MONEY.has(t?.slug)) ? "economics" : null), volumeUsd: num(e.volume) ?? 0, volume24hUsd: num(e.volume24hr) ?? 0, ends: when(e.endDate), created: when(e.startDate ?? e.createdAt), exclusive, choices };
+}
+/** One side of a match: which market and side to buy, and the chance it wins. */
+export interface Team { market: string; side: "a" | "b"; name: string; odds: number; fee: Choice["fee"]; tradable: boolean; status: Status }
+/** A match with exactly two teams, home side first, plus the draw where there is one. Anything else is shown as a normal list of choices. */
+export function matchOf(e: PolyEvent): { league: string | null; kickoff: string; teams: [Team, Team]; draw: Team | null } | null {
+  if (!e.kickoff) return null;
+  const side = (c: Choice, s: "a" | "b", name: string): Team => ({ market: c.id, side: s, name, odds: s === "a" ? c.odds : 1 - c.odds, fee: c.fee, tradable: !!c.tokenB, status: c.status }), base = { league: e.league ?? null, kickoff: e.kickoff };
+  const one = e.choices[0]!;
+  if (e.choices.length === 1) return one.a === "Yes" ? null : { ...base, teams: [side(one, "a", one.a), side(one, "b", one.b)], draw: null };
+  if (!e.exclusive || e.choices.some((c) => c.a !== "Yes" || !c.name)) return null;
+  const even = e.choices.filter((c) => /^draw\b/i.test(c.name!)), teams = e.choices.filter((c) => !even.includes(c)), at = (c: Choice) => { const i = e.title.toLowerCase().indexOf(c.name!.toLowerCase()); return i < 0 ? 999 : i; };
+  if (teams.length !== 2 || even.length > 1) return null;
+  const [x, y] = teams.sort((p, q) => at(p) - at(q)) as [Choice, Choice];
+  return { ...base, teams: [side(x, "a", x.name!), side(y, "a", y.name!)], draw: even[0] ? side(even[0], "a", "Draw") : null };
 }
 /** The choice a list shows. With one winner it's the favourite; otherwise the busiest one that isn't settled in all but name. */
 export function lead(e: PolyEvent, now = Date.now()): Choice {
@@ -133,6 +153,8 @@ export class Polymarket {
   }
   /** One topic, or all six. Weather and the rest of what Polymarket has can still be searched for. */
   async markets(sort: Sort, topic: Topic | null): Promise<PolyEvent[]> { return (await this.sorted(sort, topic)).filter((e) => e.topic && worth(e, this.now(), sort)); }
+  /** Matches still to start, the busiest first. */
+  async matches(): Promise<PolyEvent[]> { return (await this.games("popular")).filter((e) => matchOf(e) && worth(e, this.now())); }
   private async sorted(sort: Sort, topic: Topic | null): Promise<PolyEvent[]> {
     const order = sort === "popular" ? "order=volume24hr&ascending=false" : sort === "new" ? "order=startDate&ascending=false&volume_min=5000" : `order=endDate&ascending=true&volume_min=5000&end_date_min=${new Date(this.now()).toISOString()}`;
     const plain = this.keep(`l|${sort}|${topic}`, 3 * MIN, () => this.events(`limit=${topic ? 50 : 100}&exclude_tag_id=${GAMES}&${order}${topic ? "&tag_id=" + TOPICS[topic][1] : ""}`), 30 * MIN);

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
-import { alike, lead, PolyError, SPANS, TOPIC_KEYS, type PolyEvent, type Span } from "../predictions/polymarket.js";
+import { alike, lead, matchOf, PolyError, SPANS, TOPIC_KEYS, type PolyEvent, type Span } from "../predictions/polymarket.js";
 import type { Predictions, Split } from "../predictions/service.js";
 import type { SocialService } from "../social/service.js";
 
@@ -44,6 +44,11 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
     // Dozens of small matches open every hour; under New they only show when Sports is picked.
     return { markets: await rows(uid, p, list.filter((e) => q.data.topic || ((!e.topic || !prefs.hidden.includes(e.topic)) && (q.data.sort !== "new" || e.choices[0]!.a === "Yes"))).slice(0, 100)) };
   }));
+  // Two teams side by side, for Trade. Someone who hid Sports doesn't get them.
+  app.get("/api/predictions/matches", route(async (uid, p) => {
+    const [list, prefs] = await Promise.all([p.poly.matches(), p.prefs(uid)]);
+    return { matches: prefs.hidden.includes("sports") ? [] : list.slice(0, 12).map((e) => ({ event: e.id, title: e.title, volume: e.volumeUsd, ...matchOf(e)! })) };
+  }));
   app.get("/api/predictions/mine", route(async (uid, p) => { const markets = await p.inChats(uid), splits = await p.splits(uid, null, markets.map((m) => m.market)); return { markets: markets.map((m) => ({ ...m, split: splits[m.market] ?? null })) }; }));
   app.get("/api/predictions/search", route(async (uid, p, req, reply) => {
     const q = z.object({ q: z.string().trim().min(2).max(80) }).safeParse(req.query);
@@ -63,7 +68,7 @@ export async function registerPredictionRoutes(app: FastifyInstance, ctx: { db: 
     const e = await p.poly.event(q.data.id);
     if (!e) return reply.code(404).send({ error: "Polymarket doesn't have that market any more" });
     const ids = e.choices.map((c) => c.id), [splits, said] = await Promise.all([p.splits(uid, q.data.chat ?? null, ids), p.list(uid, { chat: q.data.chat ?? null, markets: ids })]);
-    return { event: { id: e.id, title: e.title, topic: e.topic, volume: e.volumeUsd, ends: e.ends, url: "https://polymarket.com/event/" + e.slug, choices: e.choices.map(({ token: _t, tokenB, condition: _c, starts: _s, ...c }) => ({ ...c, tradable: !!tokenB, split: splits[c.id] ?? null })) }, said };
+    return { event: { id: e.id, title: e.title, topic: e.topic, volume: e.volumeUsd, ends: e.ends, match: matchOf(e), url: "https://polymarket.com/event/" + e.slug, choices: e.choices.map(({ token: _t, tokenB, condition: _c, starts: _s, ...c }) => ({ ...c, tradable: !!tokenB, split: splits[c.id] ?? null })) }, said };
   }));
   app.get("/api/predictions/events/:id/history", route(async (_uid, p, req, reply) => {
     const q = z.object({ id: MARKET, market: MARKET, span: z.enum(Object.keys(SPANS) as [Span, ...Span[]]).default("30d") }).safeParse({ ...(req.params as object), ...(req.query as object) });

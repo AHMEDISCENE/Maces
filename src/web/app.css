@@ -3002,7 +3002,7 @@ body[data-ov="all"] .data .section-head, body[data-ov="all"] #members { display:
 .xc-body { overflow-y: auto; overscroll-behavior: contain; margin: 0 -24px; padding: 0 24px 4px; }
 .xb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .xb-row { padding: 14px; border-radius: var(--mr-card, 14px); border: 1px solid var(--border); display: grid; gap: 10px; }
-.xb-row.you { background: color-mix(in srgb, #087f76 7%, transparent); }
+.xb-row { background: var(--card); } .xb-row.you { background: color-mix(in srgb, #087f76 7%, var(--card)); }
 .xb-head { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 10px; }
 .xb-head .board-who { display: flex; flex-direction: column; min-width: 0; }
 .xb-head .board-avg { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -4997,3 +4997,52 @@ button.me-at:focus-visible, .ex-more:focus-visible { outline: 2px solid #087f76;
 }
 /* Four tabs and an open word still leave a margin on 375px phones. */
 @media (max-width: 385px) and (min-width: 361px) { .m-dock .m-nav { --tab: 50px; } }
+
+/* ---- Numbers and lists that move (roll, glide and turns in app.js) ---- */
+.rl { display: inline-block; white-space: pre; clip-path: inset(0 -1px); }
+.rl rl-c { display: inline-block; position: relative; animation: rl-up .34s cubic-bezier(.32,.72,0,1); }
+.rl rl-c::before { content: attr(data-was); position: absolute; left: 0; top: -100%; }
+.rl.down rl-c { animation-name: rl-down; } .rl.down rl-c::before { top: 100%; }
+@keyframes rl-up { from { transform: translateY(100%); } }
+@keyframes rl-down { from { transform: translateY(-100%); } }
+.gl-up { position: relative; z-index: 1; }
+.tn { position: relative; min-width: 0; } .tn.on { overflow: hidden; } .tn-out { position: absolute; inset: 0 0 auto; }
+
+/* Matches: the first team is navy, the second teal, everywhere they meet. Never green and red. */
+:root { --team2: #0c7f78; --team2-ink: #fff; } [data-theme="night"] { --team2: #2f9e93; --team2-ink: #06201d; }
+.mt-rail { display: grid; grid-auto-flow: column; grid-auto-columns: min(272px, 82%); gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; padding: 2px; margin: 0 -2px; }
+.mt-rail::-webkit-scrollbar { display: none; } .mt-rail > div { min-width: 0; scroll-snap-align: start; }
+.mt-card { display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; padding: 14px; border: 1px solid var(--border); border-radius: var(--mr-card, 14px); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.mt-card:hover { border-color: color-mix(in srgb, var(--ink) 35%, transparent); } .mt-card small { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mt-hd { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12.5px; } .mt-hd span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mt-hd span + span { flex: none; font-variant-numeric: tabular-nums; }
+.mt-row { display: flex; align-items: center; gap: 10px; min-width: 0; } .mt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; font-weight: 600; } .mt-row b { flex: none; font-size: 18px; font-variant-numeric: tabular-nums; }
+.mt-pic { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; font-size: 10.5px; font-weight: 800; letter-spacing: .02em; }
+.mt-pic.t1 { background: var(--navy); color: var(--card); } .mt-pic.t2 { background: var(--team2); color: var(--team2-ink); }
+.mt-top { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 2px 0 14px; } .mt-team { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 10px; min-width: 0; }
+.mt-team > span:nth-child(2) { font-size: 14px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } .mt-team b { grid-column: 1 / -1; font-size: 30px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.mt-l.t1 { stroke: var(--navy); } .mt-l.t2 { stroke: var(--team2); } .mt-dot { stroke: var(--card); stroke-width: 2; } .mt-dot.t1 { fill: var(--navy); } .mt-dot.t2 { fill: var(--team2); } .mt-n { fill: var(--ink); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mt-tip { display: grid; gap: 2px; padding: 6px 9px; } .mt-tip small { color: var(--muted); } .mt-k { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--navy); } .mt-k.t2 { background: var(--team2); }
+.mt-faces { display: flex; flex: none; } .mt-faces > * + * { margin-left: -9px; } .mt-faces > * { box-shadow: 0 0 0 2px var(--card); border-radius: 50%; }
+.mt-split { padding: 10px 0 12px; border-top: 1px solid var(--border); } .mt-split .p6-bar { margin-bottom: 0; }
+.so-row[aria-expanded] > svg:last-child { transition: transform .2s ease-out; } .so-row[aria-expanded="true"] > svg:last-child { transform: rotate(180deg); }
+/* Buying stays in reach at the foot of the card, however far down you read. */
+.mt-foot { box-shadow: 0 14px 0 var(--card); position: sticky; bottom: -4px; z-index: 2; margin: 12px -1px 0; padding: 10px 1px 6px; background: var(--card); border-top: 1px solid var(--border); }
+.pw { margin: 0 0 9px; text-align: center; } .pw p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pw b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.btn.mt-b.t1:not(.locked) { background: var(--navy); border-color: var(--navy); color: var(--card); } .btn.mt-b.t2:not(.locked) { background: var(--team2); border-color: var(--team2); color: var(--team2-ink); }
+
+/* Waiting for newer numbers: the old ones stay, faded, so nothing blinks. */
+.ps-wait, .me-pnl[aria-busy] :is(.me-pnl-top, .pnl-chart, .pnl-tiles), .xc-body [aria-busy] .xb-row { opacity: .5; transition: opacity .15s ease-out; }
+/* What stands out in your portfolio: one line at a time, all four behind the arrow. */
+.me-money { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.me-glance { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 10px 10px 10px 16px; } .me-glance.open { align-items: start; padding: 12px 10px 12px 12px; }
+.me-glance .me-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } @container (min-width: 620px) { .me-glance .me-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.me-glance [hidden] { display: none; } .me-facts { display: grid; gap: 6px; min-width: 0; } .me-fact { margin: 0; font-size: 14.5px; line-height: 1.45; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .me-fact b { font-variant-numeric: tabular-nums; }
+.me-fact.t-warn b, .me-still svg { color: var(--caution-text); } .me-fact.t-danger b { color: var(--danger-text); } .me-still { display: flex; align-items: center; gap: 8px; min-width: 0; } .me-still svg { flex: none; } .me-still .me-fact { min-width: 0; }
+.me-more { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--panel); color: var(--ink); cursor: pointer; } .me-more svg { transition: transform .2s ease-out; } .me-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* Open trades: how far the price is from liquidation, and an amber note when it is close. */
+.lq-row { flex-wrap: wrap; row-gap: 8px; } .lq-row.lq-row > svg:last-child { display: none; }
+.lq-mini { flex: 1 0 100%; display: block; } .lq-tr { display: block; position: relative; height: 5px; margin: 5px 2px 7px; border-radius: 9px; background: color-mix(in srgb, var(--ink) 16%, transparent); } .lq-tr i { position: absolute; top: -4px; width: 4px; height: 13px; margin-left: -2px; border-radius: 3px; background: var(--navy); }
+.lq-mini small { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; } :is(.lq-mini, .hq-bar).near i { background: var(--caution-bar); }
+.hq-tb .lq-mini { width: 150px; margin-left: auto; } .lq-near { display: inline-flex; align-items: center; gap: 4px; color: var(--caution-text); font-size: 12px; }
+.lq-warn, .rv-moved { display: flex; align-items: center; gap: 9px; margin: 4px 0; padding: 10px 12px; border-radius: 12px; background: var(--caution-bg); color: var(--caution-text); font-size: 13.5px; line-height: 1.4; } .lq-row .lq-warn { flex: 1 0 100%; text-align: left; } .lq-warn svg { flex: none; } .lq-warn span, .rv-moved span { min-width: 0; }
+.rv-moved { flex-wrap: wrap; justify-content: space-between; margin: 10px 0; } .rv-moved span { flex: 1 1 190px; } .rv-moved[hidden] { display: none; }
