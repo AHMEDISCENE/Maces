@@ -327,7 +327,9 @@ export class AlertService {
     const wa = this.wa?.status(userId);
     const tg = this.tg?.status(userId);
     try {
-      if (this.wa && wa?.me?.pn) delivery = await this.wa.sendText(userId, wa.me.pn, body, "alert");
+      const quiet = (await this.db.query<{ on: boolean }>("SELECT alert_to_chat AS on FROM users WHERE id = $1", [userId])).rows[0]?.on === false;
+      if (quiet) delivery = "not_linked";
+      else if (this.wa && wa?.me?.pn) delivery = await this.wa.sendText(userId, wa.me.pn, body, "alert");
       else if (this.tg && tg?.me?.pn) delivery = await this.tg.sendText(userId, tg.me.pn, body, "alert");
     } catch (err) {
       this.log.warn({ err: String(err), userId }, "alert not sent");

@@ -1794,19 +1794,16 @@ function syncHeadBtn(v) {
 }
 $("m-search").addEventListener("click", () => openMarket());
 $("m-nav").addEventListener("click", (ev) => { const v = ev.target.closest("button")?.dataset.v; if (v === "overview" && document.body.dataset.mview !== "overview") setMe(true); if (v) setMView(v, v === "overview" ? "all" : undefined); });
-// Swap sits in the nav: it opens Market ready to swap whichever coin you pick.
-$("m-nav-swap").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "swap"); });
 // The dock's own icons: a quiet outline, and a solid shape inside that fills in on the tab you're on.
 // Every tap answers: a short tick you can feel, and a movement that says what the button does.
 const DOCK = {
   chats: ["M20.500 11.200c0 4.200-3.800 7.500-8.500 7.500-1 0-2-.2-2.900-.4L4.700 20l1.200-3.500c-1.500-1.400-2.400-3.200-2.400-5.300 0-4.200 3.800-7.500 8.500-7.500s8.500 3.300 8.500 7.500z", "M8.500 9.800h7", "M8.500 13h4.200"],
-  swap: ["M4 8.500h14.500", "M15 5l3.500 3.500L15 12", "M20 15.500H5.500", "M9 12l-3.500 3.500L9 19"],
   trade: ["M3.500 16.500l5.200-5.200 3.600 3.600 7.700-7.900", "M15 7h5v5"],
   overview: ["M5 13.500v5", "M10 9.500v9", "M15 12v6.500", "M20 5.500v13"],
 };
 const dockIcon = (k) => { const s = svgEl("svg", { viewBox: "0 0 24 24", width: 24, height: 24, fill: "none", stroke: "currentColor", "stroke-width": 1.9, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "dk dk-" + k }); DOCK[k].forEach((d, i) => s.append(svgEl("path", { d, pathLength: 1, class: "dk-" + i }))); return s; };
 let navWas = null;
-/** Swap and Trade open a sheet: the highlight waits on them, then goes back where it was. */
+/** Trade opens a sheet: the highlight waits on them, then goes back where it was. */
 function navHold(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; navWas ??= all.find((x) => x.getAttribute("aria-current") === "true") || all[0]; navTo(b); showNavLabel(); }
 function navTo(b) { const nav = $("m-nav"), all = [...nav.querySelectorAll("button")]; all.forEach((x) => x.setAttribute("aria-current", String(x === b))); nav.style.setProperty("--ind-i", String(all.indexOf(b))); }
 function navBack() { if (!navWas) return; navTo(navWas); navWas = null; }
@@ -1819,10 +1816,9 @@ queueMicrotask(() => {
 // Trade sits next to Swap: Market opens on the leverage picks (SOL, ETH, BTC).
 $("m-nav-trade").addEventListener("click", (ev) => { navHold(ev.currentTarget); openMarket(null, null, "trade"); });
 // Desktop: the same Swap and Trade as the phone's bottom bar, in the Overview header.
-queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-swap").prepend(icon("swap", 16)); $("ov-trade").prepend(icon("lever", 16)); });
+queueMicrotask(() => { $("mk-explore").prepend(icon("chart", 14)); $("ov-trade").prepend(icon("lever", 16)); });
 // Explore: browse trending, new, gainers and volume without searching.
 $("mk-explore").addEventListener("click", () => { EXP.view = "explore"; TERM.view = "explore"; if (exploreCompact()) openMarket(); else openTerminal(); });
-$("ov-swap").addEventListener("click", () => openMarket(null, null, "swap"));
 $("ov-trade").addEventListener("click", () => openMarket(null, null, "trade"));
 $("m-tab-chat").addEventListener("click", () => setMView("chat"));
 $("m-tab-ov").addEventListener("click", () => setMView("overview", "chat"));
@@ -7558,7 +7554,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (wide.matches && !TERM.open) dockDrawer();
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = ["solana", ...EVM_CHAINS].filter(n => enabledChain(n) && canSwapOn({network:n}));
-  const tabs = [["spot","Spot"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  const tabs = [["spot","Swap"], ...(enabledChain("solana") ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
   let tab = "spot", levOn = "phx", activeChain = spotChains[0], searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
@@ -7667,7 +7663,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
     const pane = el("div", { class: "ex-pane" });
     const viewBtn = (v, label) => el("button", { type: "button", role: "tab", class: "cf-tab" + (EXP.view === v ? " on" : ""), "aria-selected": String(EXP.view === v),
       onclick: () => { EXP.view = v; results.textContent = ""; quick(); } }, label);
-    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Tokens"), perpsOn() ? viewBtn("perps", "Perps") : "", predsOn() ? viewBtn("preds", "Predictions") : "", nftsOn() ? viewBtn("nfts", "NFTs") : "", viewBtn("mine", "Shortcuts")), pane);
+    results.append(el("div", { class: "cf-tabs set-app-tabs ex-views", role: "tablist", "aria-label": "Market view" }, viewBtn("explore", "Tokens"), perpsOn() ? viewBtn("perps", "Perps") : "", predsOn() ? viewBtn("preds", "Predictions") : "", nftsOn() ? viewBtn("nfts", "NFTs") : "", viewBtn("mine", "Yours")), pane);
     if (EXP.view === "mine") pane.append(shortcuts); else if (EXP.view === "perps" && perpsOn()) drawPerpList(pane); else if (EXP.view === "preds" && predsOn()) drawPredList(pane); else if (EXP.view === "nfts" && nftsOn()) drawNftList(pane); else drawExplore(pane);
   };
   // Explore: trending, new, gainers or volume. Every row can be bought,
@@ -7685,23 +7681,29 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       el("button", { type: "button", class: exploreWindow() === w ? "on" : null, "aria-pressed": String(exploreWindow() === w), onclick: () => { setExploreWindow(w); redraw(); } }, w))) : "";
     const list = el("div", { class: "ex-list", role: "list", "aria-live": "polite" }, exploreSkeleton());
     const full = compactSwitch(true, () => { closeDrawer(); openTerminal(); });
+    // Phones: which list and how far back are two small menus, so coins start near the top.
+    const small = phone.matches, listPick = small ? pickMenu({ label: "List", menu: "Show", value: EXP.tab, change: (t) => { EXP.tab = t; redraw(); }, items: EXPLORE_LIST_TABS }) : "";
+    const winPick = small && timed ? pickMenu({ label: "Time window", menu: "Change over", value: exploreWindow(), change: (w) => { setExploreWindow(w); redraw(); }, items: ["5m", "1h", "6h", "24h"].map((w) => [w, w]) }) : "";
     const panel = el("div", { id: "compact-explore-filters" });
     let rows;
     const win = exploreWindow();
+    const fillActs = (box, ...kids) => { box.append(...kids); return box; };
     const drawRows = () => {
       if (!rows) return;
       const visible = filterExploreRows(rows);
       if (!visible.length) return list.replaceChildren(el("p", { class: "muted", text: exploreEmptyText() }));
       list.replaceChildren(...visible.slice(0, EXP.shown).map((x) => {
         const tag = exploreRiskBadge(x);
-        return el("div", { class: "ex-row", role: "listitem" },
-          el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, pinning ? "pin" : null) },
+        const acts = el("span", { class: "ex-acts", hidden: small });
+        const more = small ? el("button", { type: "button", class: "ex-more", "aria-expanded": "false", "aria-label": `${pinning ? "Pin" : "Buy"}, alert and more for ${x.symbol || "this token"}`, onclick: () => { acts.hidden = !acts.hidden; more.setAttribute("aria-expanded", String(!acts.hidden)); } }, icon("chev", 16)) : "";
+        return el("div", { class: "ex-row" + (small ? " lean" : ""), role: "listitem" },
+          el("div", { class: "ex-line" }, el("button", { type: "button", class: "ex-main", "aria-label": `Open ${x.symbol || "token"}`, onclick: () => openFrom(x, pinning ? "pin" : null) },
             tokenIcon(x),
             el("span", { class: "grow" }, el("span", { class: "ex-id" }, el("b", { class: "mk-res-t" }, x.symbol || "?"), x.name && x.name !== x.symbol ? el("span", { class: "muted small ex-name", text: x.name }) : ""),
-              x.chats ? el("span", { class: "small muted ex-figs" }, el("span", { text: chatTalk(x) }), el("span", { text: chatRank(x), title: x.rank ? `On ${networks[x.network || "solana"]}'s trending list` : null }), chatEarly(x)) : el("span", { class: "small muted ex-figs" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
+              x.chats ? el("span", { class: "small muted ex-figs" }, el("span", { text: chatTalk(x) }), el("span", { text: chatRank(x), title: x.rank ? `On ${networks[x.network || "solana"]}'s trending list` : null }), chatEarly(x)) : el("span", { class: "small muted ex-figs ex-std" }, el("span", { text: x.createdAt ? ago(x.createdAt).replace(" ago", " old") : "" }), el("span", { text: `Liq ${money(x.liquidityUsd)}` }),
                 el("span", { text: `Vol ${money(x.volumeUsd)}` }), x.buys != null ? el("span", { text: `${x.buys}/${x.sells ?? 0} buys/sells` }) : "")),
-            el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), " " + win) : "", tag)),
-          el("span", { class: "ex-acts" },
+            el("span", { class: "ex-side" }, el("b", { text: x.priceUsd ? price(x.priceUsd) : "" }), x.changePct != null ? el("span", { class: "small" }, pctEl(x.changePct), small ? "" : " " + win) : "", tag)), more),
+          fillActs(acts,
             pinning ? el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "pin") }, icon("pin", 14), "Pin")
               : el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => openFrom(x, "swap") }, icon("swap", 14), "Buy"),
             pinning ? "" : el("button", { type: "button", class: "nt-tool", "aria-label": `Pin a call on ${x.symbol || "this token"}`, title: "Pin call", onclick: () => openFrom(x, "pin") }, icon("pin", 15)),
@@ -7710,7 +7712,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       }), moreRows(visible.length, drawRows), missingNote(exploreListUrl()), el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
     };
     const filters = exploreFilterControls(panel, drawRows);
-    pane.append(tabEl, el("div", { class: "ex-bar" }, winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, phone.matches ? "" : full), panel, list);
+    pane.append(small ? "" : tabEl, el("div", { class: "ex-bar" }, small ? listPick : "", small ? winPick : winEl, chainMenu(EXP.chain, (n) => { EXP.chain = n; redraw(); }), filters, phone.matches ? "" : full), panel, list);
     if (phone.matches) panel.append(full);
     const key = exploreListUrl();
     const current = () => list.isConnected && !$("drawer").hidden && exploreListUrl() === key;
@@ -10160,9 +10162,11 @@ async function loadMyPortfolio() {
   }
   const total = num(p.totalValueUsd) || 0;
   const top = [...p.holdings].filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd)).slice(0, 5);
+  const big = el("span", { class: "pf-big", text: usd(total) }), at = el("div", { class: "me-ats", hidden: true });
+  oneTotal(big, at, total);
   box.replaceChildren(head,
-    el("div", { class: "pf-total" }, el("span", { class: "pf-big", text: usd(total) }),
-      p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""),
+    el("div", { class: "pf-total" }, big,
+      p.unrealizedPnlPct != null ? el("span", { class: "pf-chg" }, pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : ""), at,
     top.length ? el("ul", { class: "pf-list" }, ...top.map((x) => el("li", {},
       el("button", { type: "button", class: "pf-row", onclick: () => openMarket(null, addrOf(x), null, { network: x.network }) },
         tokenIcon(x),
@@ -10192,6 +10196,44 @@ async function loadMeFull() {
   if (pf?.error) { box.replaceChildren(el("p", { class: "err small", text: errText(pf.error) })); return; }
   box.replaceChildren(...meSections(pf, perW));
 }
+// Money you keep on Phoenix, Hyperliquid and Polymarket, for the one total. Asked for by your own browser, only for you.
+// A place that didn't answer is named and left out of the total. It never counts as zero in silence.
+const ELSE = { rows: null, at: 0, ask: null };
+function meElse() {
+  if (ELSE.rows && Date.now() - ELSE.at < 60_000) return Promise.resolve(ELSE.rows);
+  const add = (id, name, open, work) => work().then((usd) => (usd === undefined ? null : { id, name, usd, open }), (e) => ([401, 403, 503].includes(e?.status) ? null : { id, name, usd: null, open }));
+  const sol = (S.me?.wallets || []).filter((w) => w.enabled !== false && w.network === "solana");
+  ELSE.ask ??= Promise.all([
+    add("solana", "Phoenix", () => document.getElementById("perps")?.scrollIntoView({ block: "start" }), async () => {
+      const all = (await Promise.all(sol.map((w) => api("GET", "/api/phoenix/state?walletId=" + w.id)))).filter((x) => x.registered);
+      return all.length ? all.reduce((t, x) => t + (num(x.balanceUsd) || 0) + x.positions.reduce((n, p) => n + (p.subaccountIndex > 0 ? num(p.collateralUsd) : num(p.pnlUsd) || 0), 0), 0) : undefined;
+    }),
+    perpsOn() && evmWallets().length ? add(PERP, "Hyperliquid", openHlPositions, async () => {
+      const as = (await api("GET", "/api/hl/positions")).accounts; if (!as.length) return undefined;
+      return as.some((a) => a.account?.valueUsd == null) ? null : as.reduce((t, a) => t + a.account.valueUsd, 0);
+    }) : null,
+    S.me?.predictionTrades && predsOn() ? add("polymarket", "Polymarket", openPtTrades, async () => {
+      if (!PM.trade) PM.trade = (await api("GET", "/api/predictions/trade")).trade;
+      if (!PM.trade?.wallet) return undefined;
+      const a = await ptAccount(); return a.balance == null || a.trades == null ? null : a.balance + a.trades.reduce((t, x) => t + x.value, 0);
+    }) : null,
+  ]).then((rows) => { ELSE.rows = rows.filter((x) => x && (x.usd == null || x.usd >= .01)); ELSE.at = Date.now(); return ELSE.rows; }).finally(() => { ELSE.ask = null; });
+  return ELSE.ask;
+}
+/** Fills in the big number and where it sits. Until the other places answer, the number says it covers coins only. */
+function oneTotal(big, box, coins) {
+  const draw = (rows) => {
+    const known = rows.filter((x) => x.usd != null), silent = rows.filter((x) => x.usd == null);
+    big.textContent = usd(coins + known.reduce((t, x) => t + x.usd, 0));
+    box.hidden = !rows.length; if (!rows.length) return;
+    const line = (pic, name, v, onclick) => el(onclick ? "button" : "div", { class: "me-at", ...(onclick ? { type: "button", onclick } : {}) }, pic, el("span", { text: name }), el("b", { class: v == null ? "muted" : "", text: v == null ? "—" : usd(v) }));
+    box.replaceChildren(line(icon("wallet", 18), "Coins in your wallets", coins),
+      ...rows.map((x) => line(x.id === "polymarket" ? pmLogo(18) : chainLogo(x.id), x.name, x.usd, x.open)),
+      silent.length ? el("p", { class: "muted small", text: `${silent.map((x) => x.name).join(" and ")} couldn’t give a balance just now, so ${silent.length > 1 ? "they aren’t" : "it isn’t"} in the total.` }) : "");
+  };
+  if (ELSE.rows) draw(ELSE.rows); else { big.textContent = usd(coins); box.hidden = false; box.replaceChildren(el("p", { class: "muted small", role: "status", text: "Coins in your wallets. Adding your trading balances…" })); }
+  meElse().then(draw, () => draw([]));
+}
 // Friends who share with you, from your chats (one row per person, their biggest view).
 async function meFriends() {
   const chats = (S.convos || []).slice(0, 12);
@@ -10212,7 +10254,7 @@ function meDonut(segs, total) {
   const R = 54, r = 34, C = 64, svg = svgEl("svg", { viewBox: "0 0 128 128", width: 128, height: 128, class: "me-pie", "aria-hidden": "true" });
   let a0 = -Math.PI / 2;
   const tip = el("div", { class: "me-pie-tip", hidden: true });
-  const center = el("div", { class: "me-pie-c" }, el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "total" }));
+  const center = el("div", { class: "me-pie-c" }, el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "in coins" }));
   for (const g of segs) {
     const sweep = Math.max(0.0001, (g.pct / 100) * Math.PI * 2), a1 = a0 + sweep, big = sweep > Math.PI ? 1 : 0;
     const p = (rad, a) => `${(C + rad * Math.cos(a)).toFixed(2)} ${(C + rad * Math.sin(a)).toFixed(2)}`;
@@ -10220,7 +10262,7 @@ function meDonut(segs, total) {
       : `M${p(R, a0)} A${R} ${R} 0 ${big} 1 ${p(R, a1)} L${p(r, a1)} A${r} ${r} 0 ${big} 0 ${p(r, a0)} Z`;
     const path = svgEl("path", { d, fill: g.color, class: "me-slice" });
     path.addEventListener("pointerenter", () => { center.replaceChildren(el("b", { text: `${g.pct < 1 ? g.pct.toFixed(1) : Math.round(g.pct)}%` }), el("small", { class: "muted", text: g.label })); });
-    path.addEventListener("pointerleave", () => { center.replaceChildren(el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "total" })); });
+    path.addEventListener("pointerleave", () => { center.replaceChildren(el("b", { text: usd(total, { whole: true }) }), el("small", { class: "muted", text: "in coins" })); });
     svg.append(path);
     a0 = a1;
   }
@@ -10288,13 +10330,16 @@ function meSections(all, perW) {
 
   // 1. The total
   const onWs = (S.me?.wallets || []).filter((w) => w.enabled !== false).length;
+  const bigEl = el("span", { class: "me-big", text: usd(total) }), atBox = el("div", { class: "me-ats", hidden: true });
+  if (!p.oneChain) oneTotal(bigEl, atBox, total);
   const hero = el("section", { class: "card me-hero" },
     el("div", { class: "me-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "note-priv" }, icon("lock", 12), "Only you see this")),
-    el("div", { class: "me-total" }, el("span", { class: "me-big", text: usd(total) }),
+    el("div", { class: "me-total" }, bigEl,
       el("span", { class: "me-chgs" },
-        d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: signed(d24) }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today" })) : "",
+        d24 != null ? el("span", { class: "me-chg" }, el("b", { class: d24 < 0 ? "neg" : "", text: signed(d24) }), " ", pctEl(String(d24p)), el("small", { class: "muted", text: " today, coins" })) : "",
         p.unrealizedPnlPct != null ? el("span", { class: "me-chg" }, el("b", { class: num(p.unrealizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.unrealizedPnlUsd)) }), " ", pctEl(p.unrealizedPnlPct), el("small", { class: "muted", text: " since entry" })) : "",
         p.realizedPnlUsd != null && num(p.realizedPnlUsd) ? el("span", { class: "me-chg" }, el("b", { class: num(p.realizedPnlUsd) < 0 ? "neg" : "", text: signed(num(p.realizedPnlUsd)) }), el("small", { class: "muted", text: " taken as profit" })) : "")),
+    atBox,
     manyChains() && S.me?.evm ? el("div", { class: "mc-bar" }, el("span", { class: "muted small", text: `${meChain ? `1 of ${mc.enabled.length}` : mc.enabled.length} chains · ${onWs} wallet${onWs === 1 ? "" : "s"}` }), chainMenu(meChain, (n) => { meChain = n; $("me-full").replaceChildren(...meSections(all, perW)); })) : "",
     p.missing?.length ? el("p", { class: "small muted", text: `Couldn't read ${p.missing.map((n) => networks[n]).join(" or ")} just now, so its coins are from the last time it answered.` }) : "",
     p.oneChain ? "" : el("p", { class: "small me-risk lvl-" + p.level, text: `${LEVEL[p.level] || p.level} · ${p.summary}` }));
@@ -10916,7 +10961,6 @@ function openRiskHelp() {
 
 // ---- Coming next: planned features, kept out of the main screens ----
 const ROADMAP = [
-  ["Discord", "The same calls, checks and trades for Discord servers."],
   ["Bitcoin and Ordinals", "BTC and Ordinals calls, priced and tracked like Solana tokens."],
   ["Money and cards", "Send money to people in your chats, and buy with your card."],
   ["Tax export", "Your swaps and trades as a file for your accountant."],
@@ -10930,8 +10974,10 @@ function openRoadmap() {
 
 // ---- Settings ----
 
-// ---- Settings: one page, grouped sections, a jump row; reopens where you left off ----
-const SETTINGS_SECTIONS = [["profile", "Profile"], ["privacy", "Sharing"], ["chats", "Chats"], ["notifications", "Notifications"], ["alerts", "Alerts"], ["trading", "Trading"], ["predictions", "Predictions"], ["chains", "Chains"], ["appearance", "Look"], ["widgets", "Widgets"], ["accounts", "Accounts"], ["about", "About"]];
+// ---- Settings: six tabs, one shown at a time; reopens on the tab you left ----
+const SETTINGS_SECTIONS = [["profile", "You"], ["privacy", "Sharing"], ["alerts", "Alerts"], ["trading", "Trading"], ["appearance", "Look"], ["accounts", "Accounts"]];
+// Older links and buttons ask for a smaller section: the tab it lives in now.
+const SETTINGS_IN = { chats: "privacy", notifications: "alerts", predictions: "trading", chains: "trading", widgets: "appearance", about: "profile" };
 // A small "Saved" tick beside the setting you changed, instead of a pop-up for every switch.
 function savedTick(row) {
   if (!row) return;
@@ -11210,13 +11256,15 @@ async function openSettings(goTo = null) {
   body.append(el("header", { class: "set-head" },
     el("button", { type: "button", class: "m-back set-x", "aria-label": "Back", onclick: closeDrawer }, icon("back", 22)),
     el("h2", { text: "Settings" })));
+  // Everything below goes into its tab; only the chosen tab shows.
+  const panes = Object.fromEntries(SETTINGS_SECTIONS.map(([id]) => [id, el("div", { class: "set-pane", hidden: true })]));
   // The sticky bar spans the sheet; the chips scroll inside a rounded track that stays within its edges.
   const jump = el("nav", { class: "set-jump-in", "aria-label": "Settings sections" });
   const jumpBar = el("div", { class: "set-jump" }, jump);
   body.append(jumpBar);
   const sec = (id, title, ...kids) => el("section", { class: "set-sec", id: "set-" + id, "aria-labelledby": "set-h-" + id }, el("h3", { id: "set-h-" + id, text: title }), ...kids);
-  const [sh, al, wa, packs, prefs, pf] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null),
-    api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null), loadTg()]);
+  const [sh, al, wa, packs, prefs, pf, hlp] = await Promise.all([api("GET", "/api/sharing").catch(() => null), api("GET", "/api/alerts").catch(() => null),
+    api("GET", "/api/whatsapp/status").catch(() => null), api("GET", "/api/avatars").catch(() => null), api("GET", "/api/me/prefs").catch(() => null), api("GET", "/api/me/portfolio").catch(() => null), perpsOn() && !S.me?.judge ? api("GET", "/api/hl/prefs").then((x) => x.prefs).catch(() => null) : null, loadTg()]);
   if ($("drawer").hidden || !$("drawer").classList.contains("settings")) return; // closed while loading
   if (prefs) S.prefs = prefs;
   const judge = !!S.me?.judge;
@@ -11303,8 +11351,8 @@ async function openSettings(goTo = null) {
     }},label));
   }
   selectRing(prefs?.ringMode||"smart");
-  body.append(sec("profile", "Profile",
-    el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("div", { class: "set-lbl" }, el("b", { class: "set-name", text: name }), infoDot("About your name", "Your WhatsApp name. Others see you under the name they saved you as.")), judge ? "" : pickBtn)),
+  panes.profile.append(sec("profile", "Your profile",
+    el("div", { class: "set-me" }, preview, el("div", { class: "set-me-t" }, el("div", { class: "set-lbl" }, el("b", { class: "set-name", text: name }), infoDot("About your name", "It comes from the WhatsApp or Telegram you linked. Others see you under the name they saved you as.")), judge ? "" : pickBtn)),
     picker));
 
   // ---- Sharing: the rules, then every chat with its own switch, then coins you keep to yourself ----
@@ -11361,7 +11409,9 @@ async function openSettings(goTo = null) {
   };
   privacy.append(el("div", { class: "setting" }, el("div", {}, el("b", { text: "Portfolio" }), el("div", { class: "d" }, sum)),
     el("button", { class: "btn small", text: "Choose coins", onclick: pickCoins })));
-  body.append(privacy);
+  const hlPref = (k, label, info) => { const box = el("input", { type: "checkbox", role: "switch", "aria-label": label, checked: !!hlp?.[k], onchange: async () => { box.disabled = true; try { await api("PUT", "/api/hl/prefs", { [k]: box.checked }); savedTick(r); } catch (e) { box.checked = !box.checked; toast(errText(e)); } box.disabled = false; } }), r = row(label, info, box); return r; };
+  if (hlp && !judge) privacy.append(hlPref("share", "Show my Hyperliquid trades", "In chats that already see your portfolio: the coin, long or short, the leverage and the percent. Never dollars or your address."));
+  panes.privacy.append(privacy);
 
   // ---- Chats: every chat you follow. Its switch shares your portfolio there; open it for that chat's options. ----
   const chats = sec("chats", "Chats");
@@ -11419,30 +11469,37 @@ async function openSettings(goTo = null) {
       judge ? "" : row("Follow more chats", tgOn() ? "Pick more WhatsApp or Telegram chats to show in Maces." : "Pick more WhatsApp chats to show in Maces.", el("button", { class: "btn small", text: "Pick chats", onclick: () => { if (tgOn()) setApp(setApp_); openAddChats(); } })),
       judge ? "" : row("Unpin all my calls", "Removes every call you made, in every chat, from Maces. Nothing is sent to WhatsApp.", unpinAllBtn(null, "Unpin all")));
   }
-  body.append(chats);
+  if ((S.convos || []).length <= 6) expandChats(true); // a short list needs no extra tap
+  panes.privacy.append(chats);
 
   // ---- Notifications ----
-  if (!judge) body.append(notifySection(sec, row));
+  if (!judge) panes.alerts.append(notifySection(sec, row));
 
   // ---- Alerts ----
-  const alerts = sec("alerts", "Alerts");
+  const alerts = sec("alerts", "What Maces watches");
   if (al) {
-    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Alerts to yourself", checked: al.settings.enabled, disabled: judge });
-    const r1 = row("Alerts to yourself", "Messages your own chat about big price moves, worsening risk and sampled developer or top 10 sales across your holdings. Checks rotate and may miss sales. Delivery via WhatsApp 'Message yourself', or Telegram Saved Messages if you only use Telegram.", on);
+    const on = el("input", { type: "checkbox", role: "switch", "aria-label": "Coins I hold", checked: al.settings.enabled, disabled: judge });
+    const r1 = row("Coins I hold", "Big price moves, worsening risk, and sales by a coin's developer or top 10 holders. Checks take turns, so a sale can be missed.", on);
     on.addEventListener("change", () => api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: al.settings.movePct }).then(() => savedTick(r1)).catch((e) => { on.checked = !on.checked; toast(errText(e)); }));
-    alerts.append(r1, row("What counts as a big move", "For the coins you hold, within a day.",
+    alerts.append(r1, row("A big move is", "For the coins you hold, within a day.",
       numField({ value: al.settings.movePct, min: 5, max: 90, unit: "%", label: "Big move in percent", onSave: async (v) => { await api("PATCH", "/api/alerts/settings", { enabled: on.checked, movePct: v }); al.settings.movePct = v; } })));
   } else alerts.append(el("p", { class: "muted small", text: "Couldn't load your alert settings." }));
-  if (prefs) alerts.append(row("New price alerts", "How far a coin moves, up or down, before a new alert fires. Pinned calls and coins you add start here; change any one from its card.",
+  if (prefs) alerts.append(row("New price alerts start at", "How far a coin moves, up or down, before a new alert fires. Pinned calls and coins you add start here; change any one from its card.",
     numField({ value: prefs.alertMovePct, min: 1, max: 500, unit: "%", label: "Default price alert in percent", onSave: async (v) => { await api("PATCH", "/api/me/prefs", { alertMovePct: v }); S.prefs.alertMovePct = v; } })));
-  body.append(alerts);
+  if (hlp && !judge) alerts.append(hlPref("warn", "Near liquidation", "When a trade of yours on Phoenix or Hyperliquid comes within 10% of being closed by the exchange."));
+  if (prefs && !judge) {
+    const chatBox = el("input", { type: "checkbox", role: "switch", "aria-label": "Also message me", checked: prefs.alertToChat !== false, onchange: async () => { try { await api("PATCH", "/api/me/prefs", { alertToChat: chatBox.checked }); savedTick(chatRow); } catch (e) { chatBox.checked = !chatBox.checked; toast(errText(e)); } } });
+    const chatRow = row("Also message me", "Every alert goes to your own chat too: WhatsApp's Message yourself, or Telegram's Saved Messages. Switched off, alerts come only as notifications, so turn those on above.", chatBox);
+    alerts.append(chatRow);
+  }
+  panes.alerts.append(alerts);
 
   // ---- Trading ----
   const trading = sec("trading", "Trading");
   if (prefs) {
     const steps = [50, 100, 200, 300];
     const seg = el("div", { class: "set-seg", role: "radiogroup", "aria-label": "Slippage for leveraged trades" });
-    const r = row("Slippage on leveraged trades", "How far the price may move while a trade on Phoenix opens. Lower is safer; higher fails less in fast markets. Closing always allows at least 4%, so you can get out. Hyperliquid trades use 0.5%.", seg, "set-col");
+    const r = row("Slippage on Phoenix", "How far the price may move while a trade on Phoenix opens. Lower is safer; higher fails less in fast markets. Closing always allows at least 4%, so you can get out. Hyperliquid trades use 0.5%.", seg, "set-col");
     const draw = () => seg.replaceChildren(...steps.map((bps) => el("button", { type: "button", role: "radio", class: "set-seg-o" + (S.prefs.perpSlippageBps === bps ? " on" : ""), "aria-checked": String(S.prefs.perpSlippageBps === bps), disabled: judge,
       onclick: async () => { try { await api("PATCH", "/api/me/prefs", { perpSlippageBps: bps }); S.prefs.perpSlippageBps = bps; draw(); savedTick(r); } catch (e) { toast(errText(e)); } } }, `${bps / 100}%`)));
     draw();
@@ -11450,9 +11507,17 @@ async function openSettings(goTo = null) {
       onchange: () => { localStorage.setItem("maces.tradeAfterPin", afterPin.checked ? "1" : "0"); savedTick(afterPinRow); } });
     const afterPinRow = row("Offer to buy after pinning", "After you pin a Buy or Sell call, the swap opens so you can do the trade too. Switch off to just pin.", afterPin);
     trading.append(afterPinRow);
-    trading.append(r, row("Slippage on swaps", "Set by Jupiter for each swap, from the coin and the market at that moment. The quote shows it before you sign.", el("span", { class: "set-tag", text: "Automatic" })));
+    trading.append(row("Slippage on swaps", "On Solana, Jupiter sets it from the coin and the market at that moment. On other chains it starts at 1%, and you can change it on the swap.", el("span", { class: "set-tag", text: "On each swap" })), r);
   } else trading.append(el("p", { class: "muted small", text: "Couldn't load your trading settings." }));
-  body.append(trading);
+  panes.trading.append(trading);
+  // Everything that has its own screen: what it is, whether it's on, and one button in.
+  if (!judge) {
+    const go = (t, on) => el("button", { type: "button", class: "btn small", onclick: on }, t);
+    panes.trading.append(sec("places", "Where you trade",
+      htOn() || perpsOn() ? row("Hyperliquid", [htOn() ? "Trades, balance and trading key" : "View only"], go("Open", openHlPositions)) : "",
+      S.me?.predictions ? row("Predictions", [ptState() === "on" ? "Real money is on" : "Free picks. Real money is off"], go("Choose", openPredSettings)) : "",
+      row("Copy trading", ["Who you copy, and your limits"], go("Open", openCopying))));
+  }
 
   // ---- Appearance ----
   const cur = document.documentElement.dataset.theme;
@@ -11465,12 +11530,11 @@ async function openSettings(goTo = null) {
   const drawFs = (v) => fsSeg.replaceChildren(...TEXT_SIZES.map(([z, label]) => el("button", { type: "button", role: "radio", class: "cf-tab" + (z === v ? " on" : ""), "aria-checked": String(z === v),
     onclick: () => { applyTextSize(z); drawFs(z); } }, label)));
   drawFs(curFs);
-  if (S.me?.predictions && !judge) body.append(sec("predictions", "Predictions", row("Prediction markets", S.me.predictionTrades ? "Odds from Polymarket, trading with real money, and the topics you want to see." : "Odds from Polymarket, cards under matching messages, and the topics you want to see.", el("button", { type: "button", class: "btn small", text: "Choose", onclick: openPredSettings }))));
-  if(mc.on&&!judge)body.append(chainSettings(sec,row));
-  body.append(sec("appearance", "Appearance", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
+  if(mc.on&&!judge)panes.trading.append(chainSettings(sec,row));
+  panes.appearance.append(sec("appearance", "Theme", themeSeg, row("Text size", "Makes everything in Maces bigger or smaller on this device.", fsSeg, "set-col"),
     judge?"":row("Profile rings",["Smart shows shared portfolios first, then calls.","Tap a photo to see the source and breakdown. Long-press a direct chat to override this choice. Portfolio alone leaves the photo plain when unavailable. Manage your own access rules under Sharing."],ringOptions,"set-col")));
 
-  if (!judge) body.append(sec("widgets", "Widgets", widgetSettings(row)));
+  if (!judge) panes.appearance.append(sec("widgets", "Widgets", widgetSettings(row)));
 
   // ---- Accounts ----
   const syncBtn = el("button", { class: "btn small", text: "Sync now", disabled: judge, onclick: async (ev) => {
@@ -11501,10 +11565,10 @@ async function openSettings(goTo = null) {
     };
     void loadDevices();
   }
-  body.append(sec("accounts", "Accounts",
+  panes.accounts.append(sec("accounts", "Wallets",
     walletList(),
     row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next check.", syncBtn),
-    row("Read past swaps", "Look back through older transactions for swaps made before you joined.", pastBtn),
+    row("Read past swaps", "Look back through older transactions for swaps made before you joined.", pastBtn)), sec("apps", "Chat apps",
     row("WhatsApp", wa?.status === "connected" ? ["Linked", "Maces reads only the chats you follow."] : ["Not linked"],
       wa?.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink WhatsApp?", body: "Maces stops reading your chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; try { await api("POST", "/api/whatsapp/disconnect"); } catch (e) { return toast(errText(e)); } S.wa = { status: "logged_out" }; renderWaWarn(); openSettings("accounts"); } })
@@ -11513,38 +11577,33 @@ async function openSettings(goTo = null) {
       S.tg.status === "connected"
         ? el("button", { class: "btn small", text: "Unlink", disabled: judge, onclick: async () => { if (!(await confirmBox({ title: "Unlink Telegram?", body: "Maces signs out of your Telegram and stops reading those chats until you link again. Your calls and settings stay.", ok: "Unlink" }))) return; try { await api("POST", "/api/telegram/disconnect"); } catch (e) { return toast(errText(e)); } S.tg = { status: "logged_out" }; renderChatList(); renderWaWarn(); openSettings("accounts"); } })
         : el("button", { class: "btn small", text: "Link", disabled: judge, onclick: openLinkTg })) : "",
-    el("h4", { text: "Active devices" }),
+    judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))), sec("devices", "Signed-in devices",
     judge ? row("This device", "Judge sessions last up to two hours.", el("button", { class: "btn small", text: "Sign out", onclick: signOut })) : deviceList,
     judge ? "" : row("All devices", "Ends every Maces session, including this one. Chat apps stay linked.", el("button", {
       class: "btn small", text: "Sign out all", onclick: async () => {
         if (!(await confirmBox({ title: "Sign out everywhere?", body: "This signs you out of Maces on every device, including this one. WhatsApp and Telegram will stay linked.", ok: "Sign out all" }))) return;
         try { await api("DELETE", "/api/me/devices/all"); htForget(); location.replace("/"); } catch (e) { toast(errText(e)); }
       }
-    })),
-    judge ? "" : row("Link on another phone", "A new QR code or phone-number code, for example after a new phone.", el("button", { class: "btn small", text: "Show code", onclick: openLinkWa }))));
+    }))));
 
   // ---- About ----
-  body.append(sec("about", "About",
-    row("Coming next", "What we're building after the hackathon.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
+  panes.profile.append(sec("about", "About Maces",
+    row("Coming next", "Planned, not live yet.", el("button", { class: "btn small", text: "See", onclick: openRoadmap })),
     row("How risk checks work", "What each warning means and where the data comes from.", el("button", { class: "btn small", text: "Read", onclick: openRiskHelp })),
-    row("Data", null, el("span", { class: "set-val", text: "Jupiter, DEX Screener, DefiLlama, GoPlus, GeckoTerminal, CoinGecko" })),
-    row("Swaps", null, el("span", { class: "set-val", text: "Jupiter" })),
-    row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: "Phoenix · Jupiter Perps" })),
+    row("Data", null, el("span", { class: "set-val", text: ["Jupiter, DEX Screener, GoPlus, GeckoTerminal, DefiLlama, CoinGecko", perpsOn() ? "Hyperliquid" : "", predsOn() ? "Polymarket" : "", nftsOn() ? "Magic Eden, OpenSea" : ""].filter(Boolean).join(", ") })),
+    row("Swaps", null, el("span", { class: "set-val", text: S.me?.evmSwaps ? "Jupiter, KyberSwap" : "Jupiter" })),
+    row("Leveraged trades", "Signed by your own wallet.", el("span", { class: "set-val", text: htOn() ? "Phoenix, Hyperliquid" : "Phoenix" })),
     row("Privacy", "Only you see your wallet addresses. Your portfolio shows only in chats you choose, and hidden coins never show.", ""),
     el("p", { class: "set-nfa" }, el("b", { text: "Not financial advice." }))));
 
   // ---- Leaving: sign out, or delete everything ----
-  body.append(el("section", { class: "set-sec set-leave", "aria-label": "Account deletion" },
-    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: async () => { if (await requireRecentWallet()) deleteAccount(); } })),
-    el("p", { class: "drawer-foot", text: credit })));
+  panes.accounts.append(el("section", { class: "set-sec set-leave", "aria-label": "Account deletion" },
+    judge ? "" : row("Delete my account", "Removes your wallets, calls, notes, alerts and settings from Maces, and unlinks WhatsApp and Telegram.", el("button", { class: "btn small danger-ghost", text: "Delete", onclick: async () => { if (await requireRecentWallet()) deleteAccount(); } }))));
+  body.append(...Object.values(panes), el("p", { class: "drawer-foot", text: credit }));
 
-  // Jump row: chips scroll to a section; the one in view is marked and remembered.
-  const scroller = $("drawer");
-  const sections = SETTINGS_SECTIONS.filter(([id]) => $("set-" + id));
-  for (const [id, label] of sections) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => {
-    if(id==="chats")expandChats(true);
-    const t = $("set-" + id); scroller.scrollTo({ top: t.offsetTop - jumpBar.offsetHeight - 8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); mark(id);
-  } }, label));
+  // Tabs: one group at a time, and the one you left is remembered.
+  const scroller = $("drawer"), sections = SETTINGS_SECTIONS;
+  for (const [id, label] of sections) jump.append(el("button", { type: "button", class: "set-chip", "data-s": id, onclick: () => { scroller.scrollTop = 0; mark(id); } }, label));
   // One pill glides behind the chosen section; the row scrolls to keep it near the middle.
   const pill = el("span", { class: "set-pill", "aria-hidden": "true" });
   jump.prepend(pill);
@@ -11559,6 +11618,7 @@ async function openSettings(goTo = null) {
   let placed = false;
   const mark = (id) => {
     localStorage.setItem("maces.settings", id);
+    for (const [k, pane] of Object.entries(panes)) pane.hidden = k !== id;
     jump.querySelectorAll(".set-chip").forEach((b) => { const on = b.dataset.s === id; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current"); });
     place(jump.querySelector(".set-chip.on"), placed); placed = true;
   };
@@ -11566,19 +11626,11 @@ async function openSettings(goTo = null) {
   // Fade whichever end has more chips past it.
   const ends = () => { const max = jump.scrollWidth - jump.clientWidth; jump.classList.toggle("fade-l", jump.scrollLeft > 2); jump.classList.toggle("fade-r", jump.scrollLeft < max - 2); };
   jump.addEventListener("scroll", ends, { passive: true }); requestAnimationFrame(ends);
-  const onScroll = () => {
-    if ($("drawer").hidden || !$("drawer").classList.contains("settings")) return scroller.removeEventListener("scroll", onScroll);
-    const y = scroller.scrollTop + jumpBar.offsetHeight + 24;
-    let curId = SETTINGS_SECTIONS[0][0];
-    for (const [id] of sections) if ($("set-" + id).offsetTop <= y) curId = id;
-    if (!jump.querySelector(`.set-chip.on[data-s="${curId}"]`)) mark(curId);
-  };
-  scroller.addEventListener("scroll", onScroll, { passive: true });
-  const start = goTo || localStorage.getItem("maces.settings") || "profile";
-  if(goTo==="chats")expandChats(true);
-  const target = $("set-" + start);
-  mark(target ? start : "profile");
-  if (target && start !== "profile") scroller.scrollTop = target.offsetTop - jumpBar.offsetHeight - 8;
+  const start = goTo || localStorage.getItem("maces.settings") || "profile", tab = SETTINGS_IN[start] || start;
+  mark(panes[tab] ? tab : "profile");
+  if (goTo === "chats") expandChats(true);
+  const target = goTo && SETTINGS_IN[goTo] ? $("set-" + goTo) : null;
+  if (target) scroller.scrollTop = target.offsetTop - jumpBar.offsetHeight - 8;
 }
 
 {

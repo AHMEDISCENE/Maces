@@ -134,6 +134,7 @@ export async function registerHyperliquidRoutes(app: FastifyInstance, ctx: { db:
     return { ok: true };
   }));
   app.get("/api/hl/positions", route(async (uid, p) => ({ accounts: await p.positions(uid), prefs: await p.prefs(uid) })));
+  app.get("/api/hl/prefs", route(async (uid, p) => ({ prefs: await p.prefs(uid) })));
   app.put("/api/hl/prefs", route(async (uid, p, req, reply) => {
     const b = z.object({ warn: z.boolean().optional(), share: z.boolean().optional() }).strict().safeParse(req.body);
     return b.success ? { prefs: await p.setPrefs(uid, b.data) } : bad(reply);

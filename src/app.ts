@@ -445,17 +445,17 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
-    const { rows } = await db.query<{ m: string; s: number; ring_view:string; cap: number | null }>("SELECT ring_view, alert_move_pct::text AS m, perp_slippage_bps AS s, hl_cap_usd AS cap FROM users WHERE id = $1", [uid]);
-    return { ringMode: rows[0]?.ring_view ?? "smart", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100, hlCapUsd: rows[0]?.cap ?? null };
+    const { rows } = await db.query<{ m: string; s: number; ring_view:string; cap: number | null; chat: boolean }>("SELECT ring_view, alert_move_pct::text AS m, perp_slippage_bps AS s, hl_cap_usd AS cap, alert_to_chat AS chat FROM users WHERE id = $1", [uid]);
+    return { ringMode: rows[0]?.ring_view ?? "smart", alertMovePct: Number(rows[0]?.m ?? 10), perpSlippageBps: rows[0]?.s ?? 100, hlCapUsd: rows[0]?.cap ?? null, alertToChat: rows[0]?.chat ?? true };
   });
   app.patch("/api/me/prefs", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     if (judgeId(req) != null) return reply.code(403).send({ error: "The judge account can't change settings" });
-    const b = z.object({ ringMode:z.enum(["calls","portfolio","smart"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional(), hlCapUsd: z.number().int().min(10).max(100_000).optional() }).strict().safeParse(req.body);
+    const b = z.object({ ringMode:z.enum(["calls","portfolio","smart"]).optional(), alertMovePct: z.number().min(1).max(500).optional(), perpSlippageBps: z.number().int().min(10).max(1000).optional(), hlCapUsd: z.number().int().min(10).max(100_000).optional(), alertToChat: z.boolean().optional() }).strict().safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "Alerts can be 1% to 500%, slippage 0.1% to 10%, the biggest position $10 to $100,000" });
-    await db.query("UPDATE users SET ring_view=COALESCE($4,ring_view), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps), hl_cap_usd = COALESCE($5, hl_cap_usd) WHERE id = $1",
-      [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null,b.data.ringMode ?? null, b.data.hlCapUsd ?? null]);
+    await db.query("UPDATE users SET ring_view=COALESCE($4,ring_view), alert_move_pct = COALESCE($2, alert_move_pct), perp_slippage_bps = COALESCE($3, perp_slippage_bps), hl_cap_usd = COALESCE($5, hl_cap_usd), alert_to_chat = COALESCE($6, alert_to_chat) WHERE id = $1",
+      [uid, b.data.alertMovePct ?? null, b.data.perpSlippageBps ?? null,b.data.ringMode ?? null, b.data.hlCapUsd ?? null, b.data.alertToChat ?? null]);
     return { ok: true };
   });
 

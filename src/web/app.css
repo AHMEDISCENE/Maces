@@ -4814,7 +4814,7 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
   .drawer.market .ex-bar .mc-dots .mc-logo + .mc-logo { margin-left: -5px; }
   .drawer.market .ex-bar .mc-dots .mc-logo { background: var(--card, var(--surface)); }
   .drawer.market .ex-bar .mc-dots .mc-logo:nth-child(n+4) { display: none; }
-  .mpin { row-gap: 0; padding: 12px 2px 2px; }
+  .mpin { row-gap: 0; padding: 12px 2px 4px; }
 }
 
 /* ---- The dock: solid enough to read, and it answers your finger ---- */
@@ -4934,3 +4934,54 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; a
 .hq-am{display:flex;align-items:baseline;font-weight:700;font-size:28px;cursor:text}.hq-am i{font-style:normal;font-size:20px;color:var(--muted);margin-right:2px}.hq-am input{width:7ch;min-width:0;padding:0;margin:0;border:0;background:none;color:var(--ink);font:inherit;font-variant-numeric:tabular-nums}.hq-am input:focus{outline:none}.hq-in:focus-within{border-color:var(--navy)}
 .hq-in .hq-av b{font-size:16px}.xcard .so-row[hidden]{display:none}.hq-sc{overflow-x:auto}button.hq-c{padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}.hq-full{align-items:start;height:auto;min-height:100%;padding:0 0 18px}.hq-top{flex-wrap:wrap}
 .hq-r .so-n{display:block}
+
+/* Settings tabs, the one total, and lean phone lists */
+.set-pane > .set-sec:first-child { border-top: 0 !important; margin-top: 0; }
+.set-pane > .set-sec:first-child > h3 { margin-top: 8px; }
+.me-ats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 0 24px; margin: 4px 0 8px; }
+.me-ats[hidden] { display: none; }
+.me-ats > p { grid-column: 1 / -1; margin: 6px 0 0; }
+.me-at { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; border-top: 1px solid var(--divider, var(--border)); background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
+.me-at > :first-child { width: 18px; height: 18px; flex: none; margin: 0; }
+.me-at > span:not(:first-child) { flex: 1; min-width: 0; }
+.me-at > b { font-variant-numeric: tabular-nums; }
+button.me-at { cursor: pointer; } button.me-at:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+button.me-at:focus-visible, .ex-more:focus-visible { outline: 2px solid #087f76; outline-offset: 2px; border-radius: 8px; }
+.ex-acts[hidden] { display: none; }
+.ex-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ex-line .ex-main { flex: 1; min-width: 0; }
+.ex-more { flex: none; width: 44px; height: 44px; margin-right: -14px; display: grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.ex-more svg { transition: transform .16s ease-out; }
+.ex-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+/* A number that doesn't fit drops out whole. Half a number reads as a different one. */
+.ex-row.lean .ex-std { flex-wrap: wrap; height: 1.45em; overflow: hidden; white-space: nowrap; }
+.ex-row.lean .ex-std > :nth-child(1), .ex-row.lean .ex-std > :nth-child(4) { display: none; }
+.ex-row.lean .ex-id { display: flex; gap: 6px; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .ex-more svg { transition: none; } }
+@container (max-width: 520px) {
+  .mpin { grid-template-areas: "main spark fig" "main act act"; }
+  .mpin .pc-risk { grid-area: act; justify-self: start; align-self: center; }
+  .mpin-end { margin-top: -4px; }
+}
+@media (max-width: 480px) {
+  .mc-bar { flex-wrap: nowrap; } .mc-picks { flex-wrap: nowrap; flex: none; }
+  .mc-bar .mc-pick:not(.on) > span:not(.mc-dots) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .mc-bar .mc-pick .mc-dots { display: inline-flex; }
+}
+.set-jump-in .set-chip { flex: 1 0 auto; }
+.ex-row.lean .ex-id .ex-name { flex: 0 1 auto; min-width: 0; }
+@container (max-width: 520px) {
+  .mpin .pc-risk { padding-left: 6px; }
+  .mpin:has(> .mpin-spark:empty) { grid-template-areas: "main spark fig" "risk act act"; }
+  .mpin:has(> .mpin-spark:empty) .pc-risk { grid-area: risk; padding-left: 46px; }
+}
+@media (max-width: 480px) {
+  .drawer.settings .set-jump-in .set-chip { padding: 0 7px; letter-spacing: 0; }
+  .drawer.market .ex-bar:has(> .mc-pick) { justify-content: flex-start; flex-wrap: nowrap; gap: 8px; }
+  .drawer.market .ex-bar > .ex-filter-actions { margin-left: auto; }
+}
+/* The narrowest phones: names keep their room, and the buttons go back under the call. */
+@container (max-width: 310px) {
+  .mpin { grid-template-areas: "main spark fig" "risk act act"; }
+  .mpin .pc-risk { grid-area: risk; padding-left: 46px; }
+}
