@@ -84,7 +84,9 @@ Open a token to copy its contract address or inspect it on GeckoTerminal, DexScr
 
 ### Trade plans and recurring buys
 
-A Buy, Long or Short call can carry a plan. Choose **Follow plan**, **Edit plan** or trade without it. For a spot purchase, split take profit into up to four steps and stop loss into up to three. Schedule extra buys on dips or rises, then review **Update targets** if your average entry changes. Open **Your plan** on the token page to review orders or stop the plan.
+A Buy, Long or Short call can carry a plan. Choose **Follow plan**, **Edit plan** or trade without it. For a Solana spot purchase, split take profit into up to four steps and stop loss into up to three. Schedule extra buys on dips or rises, then review **Update targets** if your average entry changes. Open **Your plan** on the token page to review orders or stop the plan.
+
+On Ethereum, Base and BNB Chain, each signed CoW limit order expires after 24 hours. Targets stay fixed to the chosen reference price. Downside levels and upward buy triggers send alerts only. Fills are never guaranteed.
 
 **Spread it** divides a SOL or USDC purchase into 2 to 100 parts. For example, a $100 budget can fund ten daily $10 purchases. Other intervals are hourly, every four hours or weekly. Each scheduled part or Jupiter trigger order needs at least $10.
 

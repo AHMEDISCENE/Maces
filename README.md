@@ -65,7 +65,7 @@ In **Settings → Chains**, choose Solana, Ethereum, Base and BNB Chain. All fou
 - Paste a contract in Maces and choose its network above the composer, or include the network in the message, for example `BNB 0x…`. Put different contracts on separate lines. Maces checks up to three EVM mentions per message.
 - For an ambiguous address, the sender can use **Confirm chain**. This posts a confirmation to the chat. In WhatsApp or Telegram the original sender can also reply directly to a single pending contract with the network name. An unresolved mention earns no performance credit.
 - EVM calls use DEX Screener prices and sampled charts. Entry starts at the first available observation after confirmation. **EVM callers** averages price changes on priced calls over the last 30 days within the latest 100 visible records. These are separate from directional Solana scores. Quotes can be delayed or missing.
-- Open an EVM call for on-demand GoPlus checks or a one-time movement alert. Unknown checks cannot establish safety. Explore supports EVM ticker and contract search. You can swap on these chains from Maces. Trade plans, repeat buys, payments, price alerts and leverage remain Solana features.
+- Open an EVM call for on-demand GoPlus checks or a one-time movement alert. Unknown checks cannot establish safety. Explore supports EVM ticker and contract search. You can swap on these chains from Maces. On Ethereum, Base and BNB Chain, open a token’s **Swap** panel and choose **Trade plan**, or select **Follow plan** on a Buy call. Review and sign each CoW limit separately. Stop levels and buys above the market send private alerts only.
 
 ### Explore the market
 
