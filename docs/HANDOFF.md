@@ -53,7 +53,9 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
-- Ethereum, Base and BNB Chain support individual CoW limit orders from token Swap or a pinned Buy plan. USDC on Ethereum and Base, USDT on BNB Chain. Wallet signs each order separately. Check Orders and alerts before replacing. Automatic stop sales are unsupported. Above-market buys and stops are private alerts. No new contract or API key. A wallet with 1,000 or more CoW orders cannot pass the current history check. Tested with sample wallets and read-only public orders. Live approvals, order acceptance, fills and cancellations remain unverified.
+- CoW now reads all pages before reviewing orders. Repeated IDs, a changed first order or a failed page block review. Read-only offset checks passed on Ethereum, Base, BNB Chain and Sepolia. Large histories and signed actions tested with simulated data only. See [stop order research](STOP_ORDERS.md).
+
+- Ethereum, Base and BNB Chain support individual CoW limit orders from token Swap or a pinned Buy plan. USDC on Ethereum and Base, USDT on BNB Chain. Wallet signs each order separately. Check Orders and alerts before replacing. Automatic stop sales are unsupported. Above-market buys and stops are private alerts. No new contract or API key. Tested with sample wallets and read-only public orders. Live approvals, order acceptance, fills and cancellations remain unverified.
 
 - Hyperliquid Add funds compares quoted transfer fees for the amount on Base, Ethereum and HyperEVM. Requires enough USDC and a network fee balance. The wallet shows the separate network cost. A manual choice stays selected through edits. Checked live Circle fee responses and simulated phone and desktop choices. No funds moved.
 

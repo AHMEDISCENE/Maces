@@ -62,7 +62,7 @@ export function steps(plan,base,quantity,budget,decimals,net){
 }
 async function request(net,path,method="GET",body){
   const res=await fetch("https://api.cow.fi/"+chains[net][1]+"/api/v1/"+path,{method,credentials:"omit",redirect:"error",
-    signal:AbortSignal.timeout(20000),...(body?{headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{})});
+    cache:"no-store",signal:AbortSignal.timeout(20000),...(body?{headers:{"content-type":"application/json"},body:JSON.stringify(body)}:{})});
   const json=await res.json().catch(()=>null);
   check(res.ok,res.status===429?"CoW is busy. Wait before refreshing.":json?.errorType||"Could not confirm the order on CoW.");
   return json;
@@ -81,12 +81,15 @@ async function sign(w,net,a,data,active){
 export async function inspect(w,t,active) {
   const {net,owner,data:{message:m}}=t;
   await same(w,net,owner,active);
-  const [snapshot,orders]=await Promise.all([w.funds(m.sellToken),accountOrders(net,owner)]);
+  const orders=await accountOrders(net,owner,o=>
+    o.sellToken===m.sellToken && ["open","presignaturePending"].includes(o.status),active);
+  // A long history can take several seconds. Read current funds last.
+  await same(w,net,owner,active);
+  const snapshot=await w.funds(m.sellToken);
   check(snapshot.owner===owner && snapshot.relayer===spender,"Review your wallet and approval.");
   const balance=BigInt(snapshot.balance), allowed=BigInt(snapshot.allowed);
   let required=BigInt(m.sellAmount);
   for(const o of orders){
-    if(o.sellToken!==m.sellToken || !["open","presignaturePending"].includes(o.status))continue;
     check(o.buyToken!==m.buyToken || BigInt(o.buyAmount)*BigInt(m.sellAmount)!==BigInt(m.buyAmount)*BigInt(o.sellAmount),
       "You have an open order at this price. Check Orders and alerts first.");
     // Count even a partially filled order in full rather than understate what it could spend.
@@ -128,12 +131,35 @@ export async function cancel(w,net,owner,uid,active){
   await request(net,"orders","DELETE",{orderUids,signature,signingScheme:"eip712"});
   return status(net,owner,uid);
 }
-async function accountOrders(net,owner){
-  const list=await request(net,"account/"+owner+"/orders?limit=1000");
-  check(Array.isArray(list) && list.length<1000 && list.every(o=>o.owner===owner),"Could not check all CoW orders. Review them on CoW.");
-  return list;
+// CoW returns newest first. Keep only relevant rows and check the head
+// again after paging so a new order cannot silently shift the offsets.
+async function accountOrders(net,owner,keep,active=()=>true){
+  const path="account/"+owner+"/orders?limit=", seen=new Set(), rows=[];
+  const error="Could not check all CoW orders. Refresh and try again.";
+  let first;
+  for(let offset=0;;offset+=1000){
+    check(active(),"Wallet or network changed. Review again.");
+    const page=await request(net,path+"1000&offset="+offset);
+    check(Array.isArray(page) && page.length<=1000,error);
+    for(const o of page){
+      check(o?.owner===owner && /^0x[a-f0-9]{112}$/.test(o.uid) && !seen.has(o.uid) &&
+        ["open","presignaturePending","expired","cancelled","fulfilled"].includes(o.status),error);
+      seen.add(o.uid);
+      first??=o.uid;
+      if(keep(o))rows.push(o);
+    }
+    if(page.length<1000){
+      if(offset){
+        const head=await request(net,path+"1&offset=0");
+        check(Array.isArray(head) && head.length===1 && head[0]?.owner===owner && head[0].uid===first,error);
+      }
+      check(active(),"Wallet or network changed. Review again.");
+      return rows;
+    }
+  }
 }
 export async function recent(net,owner,token){
-  const list=await accountOrders(net,owner);
-  return list.filter(o=>o.owner===owner && o.appData===tag && ((o.sellToken===token && o.buyToken===chains[net][2]) || (o.buyToken===token && o.sellToken===chains[net][2])));
+  const stable=chains[net][2];
+  return accountOrders(net,owner,o=>o.appData===tag &&
+    ((o.sellToken===token && o.buyToken===stable) || (o.buyToken===token && o.sellToken===stable)));
 }

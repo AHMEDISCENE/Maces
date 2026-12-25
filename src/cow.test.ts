@@ -58,7 +58,7 @@ it("sends the reviewed order once and saves its ID before a lost response",async
   expect(w.send).not.toHaveBeenCalled();
 });
 it("counts open sales, fails on duplicates or changed allowance and never signs on another chain",async()=>{
-  const t=ticket(),w=wallet(),o={...t.data.message,owner,status:"open",buyAmount:"160000000"};
+  const t=ticket(),w=wallet(),o={...t.data.message,owner,uid:t.uid,status:"open",buyAmount:"160000000"};
   vi.stubGlobal("fetch",async()=>Response.json([o]));
   expect((await C.inspect(w,t,active)).required).toBe(10n**17n);
   await expect(C.inspect(wallet(0n,6n*10n**16n),t,active)).rejects.toThrow(/balance|enough/);
@@ -85,4 +85,43 @@ it("checks for a fill racing a signed cancellation",async()=>{
     return Response.json({owner,uid:t.uid,appData:C.tag,status:sent?"fulfilled":"open"});
   });
   expect((await C.cancel(w,"base",owner,t.uid,active)).status).toBe("fulfilled");
+});
+const history=()=>Array.from({length:1000},(_,i)=>({owner,status:"expired",uid:"0x"+i.toString(16).padStart(112,"0")}));
+it("checks exact page boundaries and reserves older orders even outside Maces",async()=>{
+  const t=ticket(),rows=history(),w=wallet();
+  const old={...t.data.message,owner,uid:t.uid,status:"open",buyAmount:"160000000",appData:C.tag};
+  const data=[...rows] as any[];
+  vi.stubGlobal("fetch",async(url:string)=>{
+    const q=new URL(url).searchParams,start=Number(q.get("offset"));
+    return Response.json(data.slice(start,start+Number(q.get("limit"))));
+  });
+  expect((await C.inspect(w,t,active)).required).toBe(5n*10n**16n);
+  data.push(old);
+  expect(await C.recent("base",owner,token.address)).toEqual([old]);
+  old.appData="external";
+  expect((await C.inspect(w,t,active)).required).toBe(10n**17n);
+  old.buyAmount=t.data.message.buyAmount;
+  await expect(C.inspect(w,t,active)).rejects.toThrow(/open order/);
+});
+it("blocks incomplete, repeated or shifted pages",async()=>{
+  const rows=history();
+  for(const next of [[rows[0]],null,[{...rows[1],owner:"wrong"}],[]]){
+    const fetch=vi.fn().mockResolvedValueOnce(Response.json(rows)).mockResolvedValueOnce(Response.json(next)).mockResolvedValueOnce(Response.json([rows[1]]));
+    vi.stubGlobal("fetch",fetch);
+    await expect(C.inspect(wallet(),ticket(),active)).rejects.toThrow(/check all/);
+  }
+});
+it("reviews, submits and confirms cancellation with a simulated order book",async()=>{
+  const t=ticket(),w=wallet();
+  let status="new";
+  vi.stubGlobal("fetch",async(url:string,init:RequestInit)=>{
+    if(url.includes("/account/"))return Response.json([]);
+    if(init.method==="POST"){status="open";return Response.json(t.uid);}
+    if(init.method==="DELETE"){status="cancelled";return Response.json({});}
+    return Response.json({uid:t.uid,owner,appData:C.tag,status});
+  });
+  expect(await C.submit(w,t,active,vi.fn(),await C.inspect(w,t,active))).toBe(t.uid);
+  expect((await C.cancel(w,"base",owner,t.uid,active)).status).toBe("cancelled");
+  status="expired";
+  await expect(C.cancel(w,"base",owner,t.uid,active)).rejects.toThrow(/Refresh/);
 });
