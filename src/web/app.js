@@ -397,7 +397,7 @@ function showOnboarding(step, fromWorkspace = false) {
 }
 // Step 2 starts with a choice: WhatsApp or Telegram, side by side. Nothing links until one is picked.
 let obApp = null;
-const OB_LEAD = "Maces links as a device on your WhatsApp, like WhatsApp Web. Your chats stay in WhatsApp.";
+const OB_LEAD = "Maces links like WhatsApp Web. Your chats stay in WhatsApp.";
 async function renderObPick() {
   const pick = $("ob-pick");
   if (!S.tg) await loadTg();
@@ -414,7 +414,7 @@ async function renderObPick() {
   } }, el("span", { class: "ob-app-ic" }, icon(key, 26)), el("span", { class: "ob-app-t" }, el("b", { text: name }), el("small", { text: how })), icon("chev", 16));
   pick.replaceChildren(
     el("div", { class: "ob-apps" }, opt("wa", "WhatsApp", "Scan a QR code or use a phone code"), opt("tg", "Telegram", "Scan a QR code or sign in with your number")),
-    el("p", { class: "ob-nudge" }, icon("plus", 14), el("span", { text: "Use both? Start with one, then add the other any time in Settings." })));
+    el("p", { class: "ob-nudge" }, icon("plus", 14), el("span", { text: "Add the other any time in Settings" })));
 }
 // Phone sign-in through the Phantom or Solflare app (see /api/auth/mobile). The wallet returns with
 // ?mw=<attempt> after connecting, or ?mw_err=<reason>; a finished sign-in returns to / signed in.
@@ -756,7 +756,7 @@ function openLinkTg() {
   const body = openDrawer(); $("drawer").classList.add("wa-link");
   const box = el("div", { class: "tg-link" });
   body.append(el("h2", { text: "Link Telegram" }), box,
-    el("div", { class: "note", text: "Maces only reads the Telegram chats you choose. Everything else is ignored and never stored. Unlink any time." }));
+    el("div", { class: "note", text: "Maces only reads the Telegram chats you choose. Everything else is ignored and never stored." }));
   tgMode = "qr"; tgAuto = false;
   drawTg(box, () => {
     renderChatList(); renderWaWarn();
@@ -784,7 +784,7 @@ async function loadObChats(keep = false) {
   try {
     const { chats } = await api("GET", tg ? "/api/telegram/chats" : "/api/whatsapp/chats");
     obAll = chats;
-    if (!chats.length) { box.textContent = ""; box.append(el("p", { class: "muted small", text: `No chats found yet. ${app} can take a minute to send them after linking.` }), el("button", { class: "btn small", text: "Try again", onclick: () => loadObChats(true) })); return; }
+    if (!chats.length) { box.textContent = ""; box.append(el("p", { class: "muted small", text: `No chats yet. ${app} can take a minute to send them.` }), el("button", { class: "btn small", text: "Try again", onclick: () => loadObChats(true) })); return; }
     renderObList();
     updateContinue();
   } catch (e) { box.textContent = ""; $("ob-3-err").textContent = errText(e); }
@@ -1671,7 +1671,7 @@ function chooseChatRing(c){
       }catch(e){toast(errText(e));for(const b of box.children)b.disabled=false;}
     }},label,chosen?icon("check",18):""));
   }
-  box.append(el("p",{class:"muted small",text:"Portfolio shows a plain photo when performance isn’t shared."}));
+  box.append("");
   panel.append(box);document.body.append(panel);panel.showModal();
 }
 const ringText=n=>(n>0?"+":"")+n.toFixed(1)+"%";
@@ -2309,7 +2309,7 @@ function renderMembers() {
     }
   }
   box.append(t);
-  if (!onMaces) box.append(el("p", { class: "muted small", text: "Nobody here is on Maces yet. Invite someone to see each other's trades." }));
+  if (!onMaces) box.append(el("p", { class: "muted small", text: "Nobody here is on Maces yet" }));
   if (!c.members.some((m) => m.summary || m.onMaces)) t.querySelector("tr")?.remove();
   if (fetched) { S.lastFetch = fetched; renderFetched(); }
 }
@@ -2470,7 +2470,7 @@ function renderMessages(messages, latest = true) {
   const notices = S.activity.filter((a) => !a.isYou && (a.risk.level === "danger" || a.risk.level === "caution")).map((a) => ({ notice: a, sentAt: a.at }));
   const pays = (S.payments || []).map((p) => ({ pay: p, sentAt: p.createdAt }));
   const items = [...messages, ...notices, ...pays].sort((a, b) => new Date(a.sentAt) - new Date(b.sentAt));
-  if (!items.length) { box.append(el("div", { class: "empty", text: "Messages since you followed this chat will appear here." })); return; }
+  if (!items.length) { box.append(el("div", { class: "empty", text: "No messages yet" })); return; }
   let day = "";
   // A bot's reply keyboard is the one from its newest message that has one (as in Telegram).
   const lastKb = [...messages].reverse().find((x) => x.buttons?.reply?.length || x.buttons?.hide);
@@ -2619,7 +2619,7 @@ function payPinMenu(p, anchor) {
   const away = (ev) => { if (!menu.contains(ev.target)) close(); };
   const item = (days, label) => el("button", { type: "button", role: "menuitem", class: "ci-mi", onclick: () => { close(); pinPay(p, days); } }, icon("clock", 16), el("span", { text: label }));
   const menu = el("div", { class: "ci-menu", role: "menu", "aria-label": "Pin payment" },
-    el("div", { class: "ci-hint" }, el("b", { text: "Pin for you" }), el("small", { text: "Payments stay private, so only you see this pin." })),
+    el("div", { class: "ci-hint" }, el("b", { text: "Pin for you" }), el("small", { text: "Only you see this pin" })),
     item(1, "24 hours"), item(7, "7 days"), item(30, "30 days"));
   document.body.append(menu);
   const r = anchor.getBoundingClientRect();
@@ -2871,7 +2871,7 @@ function openPay(mode = "send") {
   const active = () => visible() && S.convoId === convo;
   const closeModal = () => { card.hidden = true; };
   const unavailable = () => el("div", {},
-    el("p", { class: "err small", text: "This chat is no longer available for payments. Choose a chat you follow in Maces." }),
+    el("p", { class: "err small", text: "Payments are off for this chat. Choose a chat you follow." }),
     el("button", { type: "button", class: "link small", text: "Back to chats", onclick: () => {
       closeModal();
       if (phone.matches) setMView("list"); else openConvo(null);
@@ -2917,7 +2917,7 @@ function openPay(mode = "send") {
       else if (people.error) parts.push(el("p", { class: "err small", text: errText(people.error) }));
       else if (!list.length) {
         const miss = people?.missing || [];
-        parts.push(el("p", { class: "pay-empty", text: !miss.length ? "Nobody else in this chat uses Maces yet. Ask them to join, or post a request instead."
+        parts.push(el("p", { class: "pay-empty", text: !miss.length ? "Nobody else here uses Maces yet. Post a request instead."
           : miss.map((x) => x.why === "other_copy" ? `${x.name} uses Maces, but Maces filed this chat twice, so it can't send here yet. Post a request instead.`
             : `${x.name} uses Maces but doesn't follow this chat in Maces yet. Ask them to follow it, or post a request.`).join(" ") }));
       }
@@ -3501,7 +3501,7 @@ async function drawStickers(pop, host) {
         try { await api("DELETE", `/api/stickers/saved/${k.id}`); toast("Removed from saved"); redraw(); } catch (e) { toast(errText(e)); }
       }))] : []),
       ...(recent.length ? [saved.length ? head("Recent") : "", ...recent.map((k) => stickerBtn(k, false, async () => { if (await saveSticker(k.id)) redraw(); }))] : []),
-      ...(!saved.length && !recent.length ? [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days, ready to send again. Press and hold one to save it for good." })]
+      ...(!saved.length && !recent.length ? [el("p", { class: "muted small em-none", text: "Stickers sent in your chats show here for 3 days. Press and hold one to save it." })]
         : !saved.length ? [el("p", { class: "muted small stk-tip", text: matchMedia("(hover: hover)").matches ? "Hover a sticker and tap the star to save it." : "Press and hold a sticker to save it." })] : []));
   } catch (e) { grid.replaceChildren(el("p", { class: "muted small em-none", text: errText(e) })); }
 }
@@ -3918,7 +3918,7 @@ function renderStrip() {
   if (ovAll()) return renderMyTrades();
   const box = $("risk-strip"); box.textContent = "";
   const a = S.activity[0];
-  if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from members in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
+  if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades in the last two weeks" }))); return; }
   box.append(withTradesBig(stripCard(a), S.activity));
 }
 function stripCard(a) {
@@ -3987,7 +3987,7 @@ function renderMarketRow() {
   // Pin call sits in the card's header row, beside the search. ("Add coins" lives on the Alerts card.)
   $("market-acts").replaceChildren(el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"));
   drawCalls(box, S.calls, false, { label: "Pinned calls in this chat", max: 5,
-    empty: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." });
+    empty: "No calls yet" });
 }
 // One pinned call row: in a chat it can be quoted or unpinned; in General it says which chat.
 function callRow(c, all) {
@@ -4734,7 +4734,7 @@ function cpSign({ body, kind, id, q, w, coin, again, no, done }) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)), path = `/api/copy/${kind}/${id}`;
   // A phone's normal browser can't reach an Ethereum wallet app: open this same offer inside it.
   if (n && handset && !evmFound().length && localStorage.getItem("maces.evm." + w.address) !== "walletconnect")
-    return [cpNote("Your wallet lives in its own app. Open this offer there and sign in with it."), el("div", { class: "aw-list" }, ...WALLET_APPS.filter((a) => a.open).map((a) => el("a", { class: "aw-row", href: a.open(`${location.origin}/?${kind === "sales" ? "sale" : "copy"}=${id}`) }, el("img", { src: a.img, alt: "", width: 36, height: 36 }), el("span", { class: "grow" }, el("b", { text: `Open in ${a.name}` }))))), cpFoot(no)];
+    return [cpNote("Open this offer in your wallet app."), el("div", { class: "aw-list" }, ...WALLET_APPS.filter((a) => a.open).map((a) => el("a", { class: "aw-row", href: a.open(`${location.origin}/?${kind === "sales" ? "sale" : "copy"}=${id}`) }, el("img", { src: a.img, alt: "", width: 36, height: 36 }), el("span", { class: "grow" }, el("b", { text: `Open in ${a.name}` }))))), cpFoot(no)];
   let spent = false; // after a try that may have reached the network, look again before signing again
   const go = cpBtn("Sign in wallet", async (b) => {
     if (spent) return again();
@@ -4794,7 +4794,7 @@ async function openCopying() {
   const d = await loadCopy(true); if (!body.isConnected) return;
   if (!d) { cpHead(body, "Copying", " "); return body.append(el("p", { class: "err small", text: "Couldn't load this." }), cpFoot(cpBtn("Try again", () => openCopying()))); }
   cpHead(body, "Copying", d.paused ? "Paused" : nOf(d.rules.length, "caller"));
-  if (!d.rules.length) return body.append(cpNote("You aren't copying anyone. Open Top callers in a chat and tap someone's name to see their record first."));
+  if (!d.rules.length) return body.append(cpNote("You aren't copying anyone yet. Pick someone from Top callers in a chat."));
   const ask = (o, title, open) => el("button", { type: "button", class: "so-row", onclick: open }, tokenIcon(o, 32), el("span", { class: "so-t" }, el("b", { text: title }), el("small", { text: o.expiresAt ? `${Math.max(1, Math.round((new Date(o.expiresAt) - Date.now()) / 60000))} min left` : ago(o.at) })), el("span", { class: "so-n", text: "Review" }));
   if (d.offers.length || d.sales.length) body.append(el("h3", { class: "cp-l", text: "Waiting for you" }), cpBox(...d.sales.map((o) => ask(o, `${o.name} ${soldWord(o)}${coinWord(o)}`, () => openSale(o.id))), ...d.offers.map((o) => ask(o, `${o.name} ${o.source === "buy" ? "bought" : "called"} ${coinWord(o)}`, () => openOffer(o.id)))));
   for (const r of d.rules) {
@@ -4842,7 +4842,7 @@ function renderBoard() {
     el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
-  if (!b.callers.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short from Market, or paste a token link in the chat. Every call's result counts here." })); return; }
+  if (!b.callers.length) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "No calls yet" })); return; }
   const list = el("ol", { class: "board", "aria-label": "Top callers" });
   b.callers.slice(0, 6).forEach((c, i) => {
     const avg = Number(c.avgPct);
@@ -5128,14 +5128,14 @@ async function openHlPositions() {
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   let d; try { d = await api("GET", "/api/hl/positions"); } catch (e) { return body.isConnected && hlFail(body, e, openHlPositions); }
   if (!body.isConnected) return;
-  if (!d.accounts.length) return body.replaceChildren(cpNote("Link the wallet you use on Hyperliquid and your open positions show here. You sign once to prove it’s yours. Maces can’t trade with it."), S.me?.judge ? "" : cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
+  if (!d.accounts.length) return body.replaceChildren(cpNote("Link the wallet you use on Hyperliquid. You sign once to prove it’s yours. Maces can’t trade with it."), S.me?.judge ? "" : cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
   const pref = (k) => async (on, sw) => { sw.disabled = true; try { await api("PUT", "/api/hl/prefs", { [k]: on }); } catch (e) { sw.checked = !on; toast(errText(e)); } sw.disabled = false; };
   const one = (p) => { const off = p.liquidation && p.price ? (p.liquidation / p.price - 1) * 100 : null; return cpBox(cpRow([perpIcon(p.coin, 24), " ", hlSide(p.side, p.leverage), " " + p.coin], `${usd(p.sizeUsd, { whole: p.sizeUsd >= 100 })} position · in at ${px5(p.entry)}`, cpUsd(p.pnlUsd), pctCls(p.pnlUsd)),
     cpRow("Liquidation", off == null ? "None right now" : `${Math.abs(off).toFixed(0)}% ${off < 0 ? "below" : "above"} the price now`, p.liquidation ? px5(p.liquidation) : "—"), cpRow("Funding so far", null, cpUsd(-p.fundingUsd))); };
   if (d.accounts.length === 1) cpHead(body, "Hyperliquid", `${d.accounts[0].address.slice(0, 4)}…${d.accounts[0].address.slice(-4)} · view only`);
   body.replaceChildren(...d.accounts.flatMap(({ address, account: a }) => [d.accounts.length > 1 ? el("h3", { class: "cp-l", text: short(address) }) : "",
     !a ? el("p", { class: "muted small", text: "Hyperliquid didn’t answer for this wallet. Try again in a moment." }) : a.valueUsd != null ? el("div", { class: "p5-px" }, el("b", { class: "p5-big xl", text: "$" + a.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }), el("span", { class: "muted small", text: "account value" }))
-      : el("p", { class: "muted small", text: a.shared ? "This account keeps one balance across all of Hyperliquid, so its total is only right there." : "The account value couldn’t be read right now." })]), el("div", { class: "p5-lock" }, cpTag("Maces can’t trade or move this", "lock")),
+      : el("p", { class: "muted small", text: a.shared ? "This account keeps one balance across all of Hyperliquid. See the full total there." : "The account value couldn’t be read right now." })]), el("div", { class: "p5-lock" }, cpTag("Maces can’t trade or move this", "lock")),
     ...d.accounts.flatMap(({ account: a }) => a?.positions.map(one) || []), d.accounts.every(({ account: a }) => a && !a.positions.length) ? cpNote("No open positions.") : "",
     S.me?.judge ? "" : cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Off until you turn it on", d.prefs.share, pref("share"))),
     cpFoot(el("a", { class: "btn", href: "https://app.hyperliquid.xyz/portfolio", target: "_blank", rel: "noopener noreferrer" }, "Manage on Hyperliquid", icon("out", 13))));
@@ -5178,7 +5178,7 @@ async function htHere() {
 }
 function htClosed(coin) {
   const c = HT.trade?.country, body = cpCard("Not available here", "Hyperliquid", "Hyperliquid’s terms leave out the US, Ontario in Canada, and places under sanctions, wherever you’re a citizen. Your own browser reads your location before every new trade, and Maces closes trading when it can’t be sure.");
-  body.append(cpBox(cpRow("Trading on Hyperliquid", c ? `Closed where you are: ${ptPlace(c)}` : "Closed where you are", cpTag("Locked", "lock"))), cpNote("Prices, calls and alerts still work. If you have open trades, you can still close them and withdraw."),
+  body.append(cpBox(cpRow("Trading on Hyperliquid", c ? `Closed where you are: ${ptPlace(c)}` : "Closed where you are", cpTag("Locked", "lock"))), cpNote("You can still close open trades and withdraw."),
     cpFoot(evmWallets().length ? cpBtn("Your trades", () => openHlAccount(), true) : cpBtn("Pin a call instead", () => openPinPerp({ coin }), true), cpBtn("Close", closeBig)));
 }
 /** The trading key on this device, or the screen that makes one. `back` runs once it's there. */
@@ -5190,7 +5190,7 @@ async function htKey(back, opening) {
 // Turning on: location and the risks (only for opening trades), then one approval in the wallet.
 async function openHlOn(back, opening = true) {
   const a = htAddr(), body = cpCard("Turn on Hyperliquid", "Once a week, on each device", "Hyperliquid’s order messages can’t be read in a wallet, so a trading key places them instead.\nThe key is made in this browser and stays here. Maces’ server never gets it. It can trade, but it can’t send your money anywhere.\nTurning it on here replaces the key on your other device.\nYour location comes from Polymarket’s public checker, because Hyperliquid has none. Maces keeps only the country.");
-  if (!a) return void body.append(el("p", { class: "p6-q", text: "You need an Ethereum-type wallet for this." }), cpNote("Phantom has one next to its Solana one: add its Ethereum address and you’re set."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true), cpBtn("Later", closeBig)));
+  if (!a) return void body.append(el("p", { class: "p6-q", text: "You need an Ethereum wallet for this." }), cpNote("If you use Phantom, add its Ethereum address."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true), cpBtn("Later", closeBig)));
   body.append(el("p", { class: "muted small", text: opening ? "Checking where you are…" : "Loading…" }));
   let at = null, lib, has, st; try { lib = await htLib(); st = await htState(true); if (opening) { at = await htHere(); if (!at) return; } has = await lib.known(a); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlOn(back, opening)); }
   if (!body.isConnected) return;
@@ -5560,7 +5560,7 @@ async function openHlMargin(coin) {
 // ---- Your account ----
 async function openHlAccount() {
   const a = htAddr(), body = cpCard("Hyperliquid", " ", "Your account belongs to your wallet. You can always open it on Hyperliquid without Maces.\nThe warning comes when the price is within 10% of your liquidation price, or halfway there if you started closer than that.\nSharing shows your chats the coin, side, leverage and percent, never dollars or your address, and only where you already share your portfolio.");
-  if (!a) return void body.append(cpNote("Link an Ethereum-type wallet, and your Hyperliquid account shows here."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
+  if (!a) return void body.append(cpNote("Link an Ethereum wallet to see your account."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true)));
   body.append(el("p", { class: "muted small", text: "Loading…" }));
   const load = async () => {
     const lib = await htLib(), [acct, key, d] = await Promise.all([htAcct(true), lib.loadKey(htId(a)), api("GET", "/api/hl/positions").catch(() => null), htState()]); if (!body.isConnected) return; const ts = acct.trades, ws = evmWallets(), err = el("p", { class: "err small", role: "alert" });
@@ -5573,7 +5573,7 @@ async function openHlAccount() {
     const capRow = cpNumber("Biggest position", "New trades can’t be bigger", cap, "usd", { pre: "$", min: 10, max: 100000 }); capRow.querySelector("input").addEventListener("blur", () => cap.usd !== htCap() && htSetCap(cap.usd).catch((e) => toast(errText(e))));
     cpHead(body, "Hyperliquid", ts.length ? nOf(ts.length, "open trade") : "No open trades");
     body.replaceChildren(ws.length > 1 ? cpBox(cpRow("Wallet", null, htPick(() => openHlAccount()))) : "", el("div", { class: "pt-bal" }, el("span", {}, el("small", { text: acct.value == null ? "Free to use" : "Account value" }), roll(el("b", { class: "pt-t" }), "hacct|" + a, usd2(acct.value ?? acct.free), acct.value ?? acct.free), acct.value == null ? "" : el("small", { text: `${usd2(acct.free)} free to use` })), cpBtn("Add funds", () => openHlAdd(() => openHlAccount()), true), acct.free >= 1 ? cpBtn("Withdraw", () => openHlOut()) : ""),
-      acct.spot >= 1 ? cpNote(`You also have ${usd2(acct.spot)} USDC in Spot on Hyperliquid. Move it to Perps there to trade with it here.`) : "", ts.length ? open : cpNote("Pick a coin in Market, Perps, and tap Trade."), acct.waiting.length ? cpBox(...acct.waiting.map(wait)) : "", err,
+      acct.spot >= 1 ? cpNote(`You also have ${usd2(acct.spot)} USDC in Spot on Hyperliquid. Move it to Perps there to trade with it here.`) : "", ts.length ? open : cpNote("No open trades"), acct.waiting.length ? cpBox(...acct.waiting.map(wait)) : "", err,
       d ? cpBox(cpSwitch("Warn me near liquidation", "Within 10% of it", d.prefs.warn, pref("warn")), cpSwitch("Share with my chats", "Never dollars or your address", d.prefs.share, pref("share"))) : "",
       cpBox(cpRow("Trading on this device", key ? `Ends in ${nOf(days, "day")}` : "Off", swap), capRow));
     if (ts.length) { open.append(...ts.map(row)); setTimeout(fresh, 10_000); }
@@ -5845,7 +5845,7 @@ async function openPred(event, { chat = ovAll() ? null : S.convoId, market = nul
   if (e.match && (!market || e.choices.length === 1) && e.match.teams.every((x) => x.status === "open")) return predMatch(body, e, d.said, chat);
   return c ? predOne(body, e, c, d.said.filter((p) => p.market === c.id), chat, sub) : predChoices(body, e, chat, sub);
 }
-const pmRules = (text) => { const more = el("div", { class: "p6-rules", hidden: true, text: text || "Polymarket gives no rules for this one." }), b = el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { more.hidden = !more.hidden; b.setAttribute("aria-expanded", String(!more.hidden)); } }, el("span", { class: "so-t" }, el("b", { text: "How it’s decided" }), el("small", { text: "Polymarket’s exact rules for this market" })), icon("chev", 16)); return [b, more]; };
+const pmRules = (text) => { const more = el("div", { class: "p6-rules", hidden: true, text: text || "Polymarket gives no rules for this one." }), b = el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { more.hidden = !more.hidden; b.setAttribute("aria-expanded", String(!more.hidden)); } }, el("span", { class: "so-t" }, el("b", { text: "How it’s decided" }), el("small", { text: "Polymarket’s rules" })), icon("chev", 16)); return [b, more]; };
 const pmOut = (url) => el("a", { class: "link", href: url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13));
 const pmTraded = (v) => cpRow("Traded so far", "Little money means odds move easily", money(v));
 const pmPeople = (list) => list.map((p) => el("button", { type: "button", class: "so-row", onclick: () => openPrediction(p.id) }, avatar(p.who, "sm", false, p.isYou ? S.me?.pic : p.pic), el("span", { class: "so-t" }, el("b", { text: p.who }), el("small", { text: `Said ${pmSaid(p)} at ${odd(p.odds)} · ${ago(p.at)}` })), p.right != null ? el("span", { class: "so-n" + (p.right ? " win" : " loss"), text: p.right ? "Right" : "Wrong" }) : el("span", { class: "so-n", text: p.result != null || !p.fresh || p.status !== "open" ? "" : points(p.now - p.odds) })));
@@ -5938,7 +5938,7 @@ function predChoices(body, e, chat, sub) {
     el("span", {}, el("b", { text: pmFig(c) }), el("small", { class: "p6-ch", text: c.result != null ? "Decided" : c.status !== "open" ? "Being checked" : c.change24h == null ? "" : `${points(c.change24h)} 24h` })))));
     more.hidden = shown >= all.length; more.textContent = shown >= real.length && rest.length ? `Show ${Math.min(10, all.length - shown)} that are nearly decided` : `Show ${Math.min(10, all.length - shown)} more`; };
   draw();
-  body.replaceChildren(cpNote("Each one is its own Yes or No. Tap one to buy it, pin a call or set an alert."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
+  body.replaceChildren(cpNote("Tap one to buy, pin or set an alert."), box, more, cpBox(pmTraded(e.volume), ...pmRules(e.choices[0].rules)),
     cpFoot(el("a", { class: "btn primary", href: e.url, target: "_blank", rel: "noopener noreferrer" }, "View on Polymarket", icon("out", 13)), S.me?.judge ? "" : cpBtn("Share", () => sharePost(e.title, `${e.title}\n${all.slice(0, 3).map((c) => `${c.name || c.a} ${odd(c.odds)}`).join(", ")} on Polymarket\n${e.url}`, () => openPred(e.id, { chat })))));
 }
 
@@ -5997,7 +5997,7 @@ async function drawPredBoard(box, chat) {
   let d; try { d = await api("GET", `/api/predictions/board/${chat}`); } catch (e) { return box.isConnected && box.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => drawPredBoard(box, chat)))); }
   if (!box.isConnected) return;
   const NEED = 5, top = d.people[0], edge = (x) => { const n = Math.round(x.vsOdds); return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n)}`; }, of = (x) => `${x.right} of ${x.decided} right`;
-  if (!top) return box.replaceChildren(el("p", { class: "muted", text: "No predictions in this chat yet. Open Market, then Predictions, and tap Predict on one." }), cpFoot(cpBtn("Open Predictions", () => { closeBig(); openMarketView("preds"); }, true)));
+  if (!top) return box.replaceChildren(el("p", { class: "muted", text: "No predictions yet" }), cpFoot(cpBtn("Open Predictions", () => { closeBig(); openMarketView("preds"); }, true)));
   const ranked = top.decided >= NEED, st = (v, t, cls = "") => el("div", {}, el("b", { class: "so-n" + cls, text: v }), el("span", { text: t }));
   const row = (x, i) => cpRow(x.decided >= NEED ? `${i + 1}  ${x.who}` : x.who, x.decided ? of(x) + (x.safe ? ", mostly safe picks" : "") : `${nOf(x.open, "prediction")} still open`, x.decided >= NEED ? edge(x) : `Needs ${NEED - x.decided} more`, "", avatar(x.who, "sm", false, x.isYou ? S.me?.pic : x.pic));
   const got = top.right - Math.round(top.vsOdds);
@@ -6016,9 +6016,9 @@ function openPredSettings() {
   const lock = () => { for (const sw of [...body.querySelectorAll('[role="switch"]')].slice(2)) sw.disabled = !PM.prefs.shown; };
   const real = S.me?.predictionTrades, st = ptState();
   const money = !real ? cpRow("Trade with real money", "Not available on this server yet", el("input", { type: "checkbox", role: "switch", "aria-label": "Trade with real money", disabled: true })) : cpSwitch("Trade with real money", st === "closed" ? `Polymarket doesn’t allow it in ${ptPlace(PM.trade.country)}` : st === "on" ? `Buy and sell on Polymarket. On in ${ptPlace(PM.trade.country)}` : "Off. Checks your country, then shows the risks", st === "on", async (on, sw) => { if (on) { sw.checked = false; return openPtStart(() => openPredSettings()); } sw.disabled = true; try { PM.trade = (await api("PUT", "/api/predictions/trade", { on: false })).trade; ptRedraw(); toast("Trading is off. You can still sell and take money out."); openPredSettings(); } catch (e) { sw.checked = true; sw.disabled = false; toast(errText(e)); } });
-  body.append(cpBox(money, real && PM.trade?.wallet ? el("button", { type: "button", class: "so-row pt-go", onclick: openPtTrades }, el("span", { class: "so-t" }, el("b", { text: "Your trades and balance" }), el("small", { text: "Sell, collect wins, or take money out" })), icon("chev", 16)) : ""), cpBox(cpSwitch("Predictions in Maces", "Markets, cards and records", p.shown, save((on) => ({ shown: on }))), cpSwitch("Suggest under messages", "Only when a message clearly matches a market", p.suggest, save((on) => ({ suggest: on })))),
+  body.append(cpBox(money, real && PM.trade?.wallet ? el("button", { type: "button", class: "so-row pt-go", onclick: openPtTrades }, el("span", { class: "so-t" }, el("b", { text: "Your trades and balance" }), ""), icon("chev", 16)) : ""), cpBox(cpSwitch("Predictions in Maces", "Markets, cards and records", p.shown, save((on) => ({ shown: on }))), cpSwitch("Suggest under messages", "Only when a message clearly matches a market", p.suggest, save((on) => ({ suggest: on })))),
     el("h3", { class: "cp-l", text: "Topics you want to see" }), cpBox(...Object.entries(PM_TOPICS).map(([k, t]) => cpSwitch(t, null, !p.hidden.includes(k), save((on) => ({ hidden: on ? PM.prefs.hidden.filter((x) => x !== k) : [...new Set([...PM.prefs.hidden, k])] }))))),
-    cpNote("Predicting is free: Maces shows odds and keeps score. Buying is separate, and off until you turn it on."), cpFoot(cpBtn("Done", closeBig, true)));
+    cpNote("Predicting is free. Buying uses real money, and is off until you turn it on."), cpFoot(cpBtn("Done", closeBig, true)));
   lock();
 }
 
@@ -6110,7 +6110,7 @@ async function openNft(c, { chat = ovAll() ? null : S.convoId } = {}) {
     const want = span; plot.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
     let h; try { h = await api("GET", `${nfPath(c)}/history?span=${want}`); } catch { h = { points: [] }; }
     if (!plot.isConnected || want !== span) return;
-    if (h.points.length < 3) return plot.replaceChildren(el("div", { class: "nf-empty" }, el("b", { text: "Not enough floor history yet" }), el("small", { text: "Maces keeps it from the day someone here first looked." })));
+    if (h.points.length < 3) return plot.replaceChildren(el("div", { class: "nf-empty" }, el("b", { text: "Not enough floor history yet" }), ""));
     const last = d.calls.filter((x) => x.pct != null).slice(0, 1);
     lineChart(plot, h.points, { name: "Floor", show: (v) => nfC(v, c.coin), clock: want === "24h", marks: last.map((x) => ({ v: x.calledAt, text: `${x.who}, ${nfAmt(x.calledAt)}` })) });
     facts(since, `${nfFrom(c)}${h.ours ? " · history kept by Maces" : ""}`);
@@ -6195,7 +6195,7 @@ async function drawNftBoard(box, chat) {
   box.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
   let d; try { d = await api("GET", "/api/nfts/board/" + chat); } catch (e) { return box.isConnected && box.replaceChildren(el("p", { class: "err small", text: errText(e) }), cpFoot(cpBtn("Try again", () => drawNftBoard(box, chat)))); }
   if (!box.isConnected) return;
-  if (!d.people.length) return box.replaceChildren(el("p", { class: "muted", text: "No NFT calls in this chat in the last 30 days. Open Market, then NFTs, and tap Pin on one." }), cpFoot(cpBtn("Open NFTs", () => { closeBig(); openMarketView("nfts"); }, true)));
+  if (!d.people.length) return box.replaceChildren(el("p", { class: "muted", text: "No NFT calls in the last 30 days" }), cpFoot(cpBtn("Open NFTs", () => { closeBig(); openMarketView("nfts"); }, true)));
   box.replaceChildren(cpBox(...d.people.map((x, i) => cpRow(`${i + 1}  ${x.who}`, `${nOf(x.calls, "call")} · ${x.up} up`, nfW(x.avgPct == null ? "No floor" : nfPct(x.avgPct), nfTone(x.avgPct)), null, avatar(x.who, "sm", false, x.isYou ? S.me?.pic : x.pic)))), cpNote("Average floor change since each call, in the collection’s own coin. A higher floor doesn’t mean anyone could sell at that price."));
 }
 
@@ -6217,8 +6217,8 @@ async function openMyNfts(hiddenOnly = false) {
     d.missing.length ? cpNote(`Couldn’t read ${d.missing.map((n) => NF_NETS[n]).join(" and ")} just now, so those aren’t shown.`) : "",
     ...groups.flatMap((g) => { let n = 9; const grid = el("div", { class: "nf-gal" }), more = el("button", { type: "button", class: "link small", onclick: () => { n = 999; fill(); } }, `Show ${g.pieces.length - 9} more`), fill = () => { grid.replaceChildren(...g.pieces.slice(0, n).map((p) => nfThumb(p, g, back))); more.hidden = g.pieces.length <= n; }; fill();
       return [el("div", { class: "nf-gh" }, el(g.c ? "button" : "span", g.c ? { type: "button", class: "nf-gn", onclick: () => openNft(g.c) } : { class: "nf-gn" }, el("b", {}, g.c?.name || g.name, g.c ? nfOk(g.c) : ""), el("small", {}, chainLogo(g.network), ` You own ${g.pieces.reduce((a, p) => a + p.quantity, 0)}`)), el("span", { class: "nf-fl" }, el("small", { text: "Floor" }), el("b", { text: g.c?.floor ? nfC(g.c.floor, g.c.coin) : "Not known" }))), grid, more]; }),
-    groups.length ? "" : el("div", { class: "nf-empty" }, el("b", { text: hiddenOnly ? "Nothing hidden" : "No NFTs in your wallets" }), el("small", { text: hiddenOnly ? "Anything that looks like spam ends up here." : "Tap Receive to get an address someone can send one to." })),
-    d.more ? cpNote("You have more than Maces shows here. The rest are safe in your wallet.") : "",
+    groups.length ? "" : el("div", { class: "nf-empty" }, el("b", { text: hiddenOnly ? "Nothing hidden" : "No NFTs in your wallets" }), hiddenOnly ? "" : el("small", { text: "Tap Receive to get an address." })),
+    d.more ? cpNote("Some aren’t shown. They are safe in your wallet.") : "",
     hid && !hiddenOnly ? el("button", { type: "button", class: "so-row pt-go nf-hid", onclick: () => openMyNfts(true) }, el("span", { class: "pt-ic" }, icon("eyeoff", 17)), el("span", { class: "so-t" }, el("b", { text: `${hid} hidden` }), el("small", { text: "Looks like spam. Never open links in them" })), icon("chev", 16)) : "", hiddenOnly ? cpFoot(cpBtn("Back", () => openMyNfts())) : "");
 }
 async function openMyNft(p, g, back) {
@@ -6290,7 +6290,7 @@ async function openNftReceive(back, pick) {
   const nets = Object.keys(NF_NETS); let net = pick || nets.find((n) => d.wallets.some((w) => w.network === n)) || "solana"; const pane = el("div");
   const draw = async (wallet) => {
     const ws = d.wallets.filter((w) => w.network === net), w = ws.find((x) => x.id === wallet) || ws[0], want = net;
-    if (!w) return pane.replaceChildren(el("div", { class: "nf-empty" }, el("b", { text: `No ${NF_NETS[net]} wallet yet` }), el("small", { text: "Add yours, and its address shows here." })), cpFoot(cpBtn(net === "sui" ? "Add a Sui wallet" : "Add a wallet", () => (net === "sui" ? openNftSui(() => openNftReceive(back, "sui")) : (closeBig(), openAddWallet())), true)));
+    if (!w) return pane.replaceChildren(el("div", { class: "nf-empty" }, el("b", { text: `No ${NF_NETS[net]} wallet yet` }), ""), cpFoot(cpBtn(net === "sui" ? "Add a Sui wallet" : "Add a wallet", () => (net === "sui" ? openNftSui(() => openNftReceive(back, "sui")) : (closeBig(), openAddWallet())), true)));
     pane.replaceChildren(el("p", { class: "muted small", text: "Loading…" }));
     let r; try { r = await api("GET", `/api/nfts/receive?network=${net}&wallet=${w.id}`); } catch (e) { return pane.isConnected && pane.replaceChildren(el("p", { class: "err small", text: errText(e) })); }
     if (!pane.isConnected || want !== net) return;
@@ -6418,7 +6418,7 @@ async function openPtStart(back) {
 function openPtWallet(back) {
   const ws = evmWallets(); let w = ws.find((x) => x.address.toLowerCase() === PM.trade?.signer) || ws[0];
   const body = cpCard("Set up your wallet", "Once only", "Polymarket makes a wallet that only yours controls. Your balance and shares live there.\nYou sign a few messages: one to sign in, and one to let Polymarket’s own contracts trade that balance. They can’t touch your other coins.");
-  if (!w) return void body.append(el("p", { class: "p6-q", text: "You need an Ethereum-type wallet for this." }), cpNote("Polymarket runs on Polygon, so a Solana address alone can’t sign in. Phantom has both: add its Ethereum address and you’re set. You can still pay with SOL."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true), cpBtn("Later", closeBig)));
+  if (!w) return void body.append(el("p", { class: "p6-q", text: "You need an Ethereum wallet for this." }), cpNote("If you use Phantom, add its Ethereum address. You can still pay with SOL."), cpFoot(cpBtn("Add a wallet", () => { closeBig(); openAddWallet(); }, true), cpBtn("Later", closeBig)));
   const err = el("p", { class: "err small", role: "alert" }), addr = (x) => x.address.toLowerCase();
   const go = cpBtn("Set up with your wallet", async (b) => {
     err.textContent = ""; ptBusy(b, "Approve in your wallet…");
@@ -6429,7 +6429,7 @@ function openPtWallet(back) {
       if (body.isConnected) back ? back() : openPtAdd();
     } catch (e) { err.textContent = ptErr(e); b.disabled = false; b.textContent = "Set up with your wallet"; }
   }, true);
-  body.append(el("p", { class: "p6-q", text: "Your wallet is your account. No email, no password." }),
+  body.append("",
     cpBox(cpRow("Your wallet", ws.length > 1 ? "This one signs your trades" : null, ws.length > 1 ? el("select", { class: "field p5-pick", "aria-label": "Your wallet", onchange: (ev) => { w = ws[Number(ev.target.value)]; } }, ...ws.map((x, i) => el("option", { value: String(i), text: x.label || short(x.address), selected: x === w }))) : short(w.address)), cpRow("Network costs", "Polymarket pays them", "$0")), err, cpFoot(go, cpBtn("Later", closeBig)));
 }
 
@@ -6510,7 +6510,7 @@ async function openPtAdd(back) {
   const open = PT_WAYS.filter((w) => ways.mins[w[0]]), main = open.filter((w) => w[2] === "solana"), other = open.filter((w) => w[2] !== "solana").sort((a, b) => !!held(b) - !!held(a)), more = el("div", { hidden: true }, ...other.map(row)), flip = el("button", { type: "button", class: "so-row", "aria-expanded": "false", onclick: () => { more.hidden = !more.hidden; flip.setAttribute("aria-expanded", String(!more.hidden)); } }, el("span", { class: "pt-ic" }, icon("coin", 17)), el("span", { class: "so-t" }, el("b", { text: "Other chains" }), el("small", { text: "Base, Ethereum, BNB Chain" })), icon("chev", 16));
   body.replaceChildren(el("h3", { class: "cp-l", text: "From your wallet" }), main.length + other.length ? cpBox(...main.map(row), other.length ? flip : "", more) : cpNote("Polymarket isn’t taking deposits right now. Try again later."),
     ...(card && ways.into ? [el("h3", { class: "cp-l", text: "With a card" }), cpBox(cardRow(card, ways.mins, back))] : []),
-    ways.into ? el("h3", { class: "cp-l", text: "From an exchange" }) : "", ways.into ? cpBox(el("button", { type: "button", class: "so-row pt-go", onclick: () => ptAddress(ways, back) }, el("span", { class: "pt-ic" }, icon("copy", 17)), el("span", { class: "so-t" }, el("b", { text: "Your deposit address" }), el("small", { text: "Buy USDC on an exchange that takes your currency, then send it here" })), icon("chev", 16))) : "",
+    ways.into ? el("h3", { class: "cp-l", text: "From an exchange" }) : "", ways.into ? cpBox(el("button", { type: "button", class: "so-row pt-go", onclick: () => ptAddress(ways, back) }, el("span", { class: "pt-ic" }, icon("copy", 17)), el("span", { class: "so-t" }, el("b", { text: "Your deposit address" }), el("small", { text: "Send USDC from any exchange" })), icon("chev", 16))) : "",
     cpNote("The money goes to your own Polymarket wallet. Maces can’t move it, and you can take it out at any time."), back ? cpFoot(cpBtn("Back", back)) : "");
 }
 // Buy with card: Stripe's own page sells the coin and sends it to the person's own wallet. Maces never sees a card.
@@ -6927,7 +6927,7 @@ function renderPriceAlerts(big) {
     box.append(el("div", { class: "al-top" }, el("div", {}, el("h4", {}, xTitle(box, "Price alerts", total ? openAlertsBig : null, "Price alerts")), el("p", { class: "muted small", text: total ? `${total} coin${total === 1 ? "" : "s"} · alerts on ${platformLabel()}` : `Alerts on ${platformLabel()}` })), addBtn));
   }
   if (!total) {
-    box.append(el("p", { class: "muted al-empty", text: ovAll() ? "Coins pinned in your chats show up here on their own. Add any other coin to watch it too." : "Coins pinned in this chat show up here on their own. Add any other coin to watch it too." }));
+    box.append(el("p", { class: "muted al-empty", text: "Coins pinned in " + (ovAll() ? "your chats" : "this chat") + " are added for you." }));
     return;
   }
   const list = el("ul", { class: "al-rows", "aria-label": "Price alert coins" });
@@ -7240,7 +7240,7 @@ async function openHoldings(m) {
   body.textContent = "";
   const chat = S.convos.find((c) => c.id === S.convoId);
   body.append(el("div", { class: "head" }, m.userId ? profileFace(m,"lg",S.convoId,m.userId) : avatar(m.name, "lg", false, m.pic), el("div", {}, el("h2", { text: (m.name || "Member") + (m.isYou ? " (you)" : "") }),
-    el("div", { class: "muted small", text: m.isYou ? "What this chat sees of your portfolio · your wallet address is hidden from them" : `Shared with ${chat?.title || "this chat"} · wallet address hidden` }))));
+    el("div", { class: "muted small", text: m.isYou ? "What this chat sees. Your wallet address is hidden." : `Shared with ${chat?.title || "this chat"}. Wallet address hidden.` }))));
 
   const hero = el("section", { class: "pnl-hero", "aria-label": "Profit and loss" });
   const tiles = el("div", { class: "pnl-tiles" });
@@ -7335,7 +7335,7 @@ async function openHoldings(m) {
     row.append(el("button", { class: "btn", text: "Sync now", onclick: async (ev) => { ev.target.disabled = true; try { for (const w of ids) await api("POST", `/api/wallets/${w}/sync`); await loadConvo(); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }),
       el("button", { class: "btn", text: "Read past swaps", onclick: async (ev) => { ev.target.disabled = true; try { let n = 0; for (const w of ids) n += (await api("POST", `/api/wallets/${w}/backfill`)).added; toast(n + " past swaps added"); openHoldings(m); } catch (e) { toast(errText(e)); ev.target.disabled = false; } } }));
   }
-  body.append(row, el("p", { class: "drawer-foot", text: `Amounts from ${m.isYou ? "your" : (m.name || "their") + "'s"} linked wallets · prices and risk by ${dataSrc()}, fetched ${ago(p.fetchedAt)} · the P&L line replays swaps, transfers in or out are not counted` }));
+  body.append(row, el("p", { class: "drawer-foot rk-wrap" }, `Updated ${ago(p.fetchedAt)}`, infoDot("About these numbers", `Prices and risk by ${dataSrc()}. The P&L line replays swaps. Transfers in or out are not counted.`)));
 }
 
 // Only the linked WhatsApp nickname is eligible. Account labels can contain phone numbers.
@@ -7549,8 +7549,8 @@ function openTerminal() {
   const wrap = el("div", { class: "tm-wrap" });
   const bar = el("div", { class: "tm-cmpbar", hidden: true });
   const root = el("div", { class: "term", id: "term", role: "dialog", "aria-modal": "true", "aria-label": "Market terminal" }, head, wrap, bar,
-    el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick the box beside up to 3 coins to compare them. " }),
-      el("span", { class: "tm-foot-phone", text: "Tap a coin for Pin, Alert, Copy, Watchlist and Compare. " }), "Live from " + dataSrc() + ", refreshed every 30 seconds. Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true }));
+    el("p", { class: "tm-foot muted small" }, el("span", { class: "tm-foot-wide", text: "Tick up to 3 coins to compare. " }),
+      "", "Not financial advice."), el("p", { class: "tm-foot tm-foot2 muted small", hidden: true }));
   TERM.el = { root, head, wrap, bar, live, filterPanel, ctrl: head.querySelector(".tm-ctrl-l") };
   document.body.append(root); document.body.classList.add("term-on"); unfold(root);
   TERM.onKey = (ev) => { if (ev.key === "Escape" && $("drawer").hidden && $("modal").hidden) { const sh = root.querySelector(".tm-sheet-wrap"), c = root.querySelector(".tc"); if (sh) sh.remove(); else if (c) c.remove(); else if (root.querySelector(".tm-search input").value) root.querySelector(".tm-search .mk-clear").click(); else closeTerminal(); } };
@@ -7756,7 +7756,7 @@ async function openCompare() {
       stat("", (x) => el("button", { type: "button", class: "btn small primary ex-buy", onclick: () => (canSwapOn(x) ? buyCoin(x) : shareCoin(x)) }, icon(canSwapOn(x) ? "swap" : "share", 13), canSwapOn(x) ? "Buy" : "Share"))));
   const panel = el("section", { class: "tc", "aria-label": "Compare coins" },
     el("div", { class: "tc-top" }, el("h3", { text: "Compare" }), frames, tuck(() => panel.remove() , { label: "Close compare" })),
-    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: "Lines show each coin's % change from the start of the range, so very different prices share one scale. " + credit + "." }));
+    chart, el("div", { class: "tc-tablewrap" }, table), el("p", { class: "muted small", text: credit }));
   TERM.el.root.append(panel);
   async function load() {
     chart.replaceChildren(el("p", { class: "muted small", text: "Loading charts…" }));
@@ -7987,7 +7987,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       }
       if(tab==="pred"){
         const pane=el("div",{class:"pt-pane"});
-        results.append(cpNote("Free picks use your Maces account. Buying shares requires a wallet sign-in to Polymarket."),pane);
+        results.append("",pane);
         if(ptState()==="none")return drawPredList(pane);
         return drawPtTab(pane,()=>openMarket("",null,null,{preds:true}));
       }
@@ -8006,7 +8006,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       const networksRow=()=>el("div",{class:"sw-chains",role:"radiogroup","aria-label":"Swap on"},...spotChains.map(c=>
           el("button",{type:"button",role:"radio",class:"sw-chain"+(c===activeChain?" on":""),"aria-checked":String(c===activeChain),onclick:()=>{if(c!==activeChain)swapOn(c)}},chainLogo(c),c==="bsc"?"BNB":networks[c])));
       if (activeChain) swapOn(activeChain);
-      else formBox.replaceChildren(networksRow(), cpNote("Choose a network or pick a coin below."));
+      else formBox.replaceChildren(networksRow(), cpNote("Pick a coin below."));
       results.append(el("div",{class:"mk-quick"},formBox,el("h3",{text:"Your coins"}),mine));
       allCoins().then(cs=>{
         const coins=cs.filter(x=>spotChains.includes(x.network||"solana"));
@@ -8542,9 +8542,9 @@ function coinAlertForm(tk) {
   } });
   syncAl();
   const alertForm = el("section", { class: "mk-form", hidden: true }, el("h3", { text: inList ? `${tk.symbol || "This coin"} is in your price alerts` : `Add ${tk.symbol || "this coin"} to price alerts` }),
-    el("p", { class: "small muted al-q", text: inList?.callId ? "It's here because it's pinned in this chat. Change how much it has to move:" : "Alert me when it moves up or down by:" }),
+    el("p", { class: "small muted al-q", text: inList?.callId ? "Alert me when it moves up or down by:" : "Alert me when it moves up or down by:" }),
     steps, alPreview, el("div", { class: "row al-foot" }, saveAl),
-    el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "Measured from today's price.") + (evmNet(tk) ? " Up to 10 coins." : " Coins pinned in your chats join your list on their own and don't count toward your 10.") }));
+    el("p", { class: "mk-sub", text: (inList?.callId ? "Measured from the price when it was pinned." : inList ? "Measured from the price when you added it." : "") + (evmNet(tk) ? " Up to 10 coins." : " Up to 10 coins. Pinned ones don’t count.") }));
   return { form: alertForm, steps };
 }
 
@@ -8701,9 +8701,9 @@ function callPinForm(tk, chat, after) {
   const seg = el("div", { class: "seg pin-seg", role: "radiogroup", "aria-label": "Call type" });
   for (const d of ["buy", "long", "short", "sell"]) seg.append(el("button", { type: "button", role: "radio", "aria-checked": String(d === dir), class: d === dir ? "on" : null, text: dirLabel(d), onclick: (ev) => {
     dir = d; drawPlanPick(); seg.querySelectorAll("button").forEach((b) => { b.classList.remove("on"); b.setAttribute("aria-checked", "false"); }); ev.currentTarget.classList.add("on"); ev.currentTarget.setAttribute("aria-checked", "true");
-    pinHint.textContent = d === "buy" ? `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` : d === "sell" ? `After pinning you can sell your ${tk.symbol || "tokens"} for ${payWith}.` : "Long and Short are calls. Nothing is traded unless members choose to, with your plan or their own.";
+    pinHint.hidden = d === "buy" || d === "sell";
   } }));
-  const pinHint = el("p", { class: "small muted pin-hint", text: `After pinning you can buy ${tk.symbol || "it"} with ${payWith} from your wallet.` });
+  const pinHint = el("p", { class: "small muted pin-hint", hidden: true, text: "Pinning doesn’t open a trade." });
   // Buy, Long and Short calls can carry a plan: members see it and choose to follow it, change it,
   // or just buy or trade. Long and Short plans are exits only, in profit on the money put in.
   let planOn = false;
@@ -8713,7 +8713,7 @@ function callPinForm(tk, chat, after) {
   const kind = () => (dir === "buy" ? "buy" : dir === "long" || dir === "short" ? "lev" : null);
   const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { planOn = !planOn; drawPlanPick(); } }, icon("target", 13), el("span"));
   // Orders that fire by themselves only exist for Solana coins here, so a plan elsewhere says who carries it out.
-  const byHand = net ? el("p", { class: "small muted pl-hand", hidden: true, text: `Members see these steps with your call. On ${networks[net]} each person buys and sells by hand, Maces can’t place the orders there yet.` }) : "";
+  const byHand = net ? el("p", { class: "small muted pl-hand", hidden: true, text: `On ${networks[net]} each person buys and sells by hand. Maces can’t place these orders yet.` }) : "";
   const planWrap = el("div", { class: "pl-pin" }, planTog, eds.buy.el, eds.lev.el, byHand);
   function drawPlanPick() {
     planWrap.hidden = !kind();
@@ -8753,7 +8753,7 @@ function callPinForm(tk, chat, after) {
   } }, ...label());
   const form = el("section", { class: "mk-form", hidden: true }, el("h3", { text: `Pin a call on ${tk.symbol || "this token"}` }),
     seg, pinHint, planWrap, el("div", { class: "row pin-row" }, note, expiry, el("span", { class: "pin-go" }, pinGo, moreBtn)), others,
-    el("p", { class: "mk-sub", text: chat ? "Price and risk are saved with the call and can't be edited. You can unpin your own call any time; nothing is posted in the chat. Calls are opinions, not financial advice." : "Follow a chat to pin calls." }));
+    chat ? el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How pinned calls work", "The price and risk are saved with the call and can't be edited. You can unpin your own call any time. Nothing is posted in the chat.")) : el("p", { class: "mk-sub", text: "Follow a chat to pin calls." }));
   return { form, note };
 }
 // Pin a call, buy, or trade with leverage, straight from a token card in the chat. Opens over the
@@ -8858,7 +8858,7 @@ async function signWithWallet(txB64, want = swapWallet()?.address) {
 function walletList() {
   const ws = S.me?.wallets || [];
   const box = el("div", { class: "wl" }, el("div", { class: "wl-h" }, el("b", { text: "Your wallets" }),
-    el("span", { class: "muted small", text: ws.length > 1 ? "Switched-on wallets add up into one portfolio. Only you see addresses." : "Only you see the address." })));
+    el("span", { class: "muted small", text: ws.length > 1 ? "Only you see the addresses." : "Only you see the address." })));
   const reload = async () => { S.me = await api("GET", "/api/me"); openSettings("accounts"); };
   ws.forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `Count ${walletName(w, i)} in my portfolio` }); sw.checked = w.enabled !== false;
@@ -8888,7 +8888,7 @@ function walletList() {
   box.append(el("button", { type: "button", class: "btn small wl-add", onclick: async () => { if (await requireRecentWallet("add")) openAddWallet(); } }, icon("plus", 15), "Add a wallet"));
   // Receiving payments: only you choose which wallets friends can pay. They never see an address.
   const rc = el("div", { class: "wl rc" }, el("div", { class: "wl-h" }, el("b", { text: "Receiving payments" }),
-    el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends pay into a wallet you choose. Set a default to skip choosing each time." : "Friends in your chats can send to this wallet. They never see the address." })));
+    el("span", { class: "muted small", text: solWallets().length > 1 ? "Friends never see the address." : "Friends never see the address." })));
   const put = async (w, body) => { try { if (!(await requireRecentWallet())) { await reload(); return; } await api("PUT", "/api/pay/receiving", { walletId: w.id, ...body }); await reload(); } catch (e) { toast(errText(e)); await reload(); } };
   solWallets().forEach((w, i) => {
     const sw = el("input", { type: "checkbox", role: "switch", "aria-label": `${walletName(w, i)} can receive payments`, checked: w.canReceive !== false, disabled: !!S.me?.judge,
@@ -8924,7 +8924,7 @@ const EVM_NATIVE = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 const solWallets = () => (S.me?.wallets || []).filter((w) => w.network !== "evm");
 const evmWallets = () => (S.me?.wallets || []).filter((w) => w.network === "evm");
 const walletChains = (w) => w.network === "evm" ? EVM_CHAINS : ["solana"];
-const chainLogos = (ns) => el("span", { class: "lg" }, ...ns.map(chainLogo));
+const chainLogos = (ns) => (ns.length > 1 ? el("span", { class: "lg pf-face" }, ...ns.map(pinDisc)) : el("span", { class: "lg" }, ...ns.map(chainLogo)));
 // The wallets offered by name, in this order. Any other wallet in the browser is listed after them.
 const encU = encodeURIComponent;
 const WALLET_APPS = [
@@ -8985,7 +8985,7 @@ async function connectWc(box, app, onWallet, onError) {
       const copy = el("button", { type: "button", class: "btn small", onclick: () => navigator.clipboard.writeText(uri).then(() => toast("Code copied. Paste it in your wallet's WalletConnect screen."), () => toast("Couldn't copy the code")) }, icon("copy", 14), "Copy code");
       if (handset) box.replaceChildren(el("p", { class: "small", text: app ? `Approve Maces in ${app.name}, then come back here.` : "Approve Maces in your wallet, then come back here." }),
         el("div", { class: "row" }, el("a", { class: "btn primary", href: app ? app.wc(uri) : uri }, app ? `Open ${app.name}` : "Open my wallet"), copy));
-      else box.replaceChildren(el("img", { class: "aw-qr", src: await wc.qr(uri), alt: "WalletConnect code", width: 220, height: 220 }), el("p", { class: "small", text: "Scan this with your phone wallet, then approve Maces there." }), copy);
+      else box.replaceChildren(el("img", { class: "aw-qr", src: await wc.qr(uri), alt: "WalletConnect code", width: 220, height: 220 }), el("p", { class: "small", text: "Scan with your phone wallet" }), copy);
     });
     if (!box.isConnected) return;
     box.replaceChildren(el("p", { class: "small", text: "Connected. Now approve the message in your wallet." }));
@@ -9040,7 +9040,7 @@ function openAddWallet(mode, next) {
     try { await finish(await link()); } catch (e) { err.textContent = errText(e); btn.disabled = false; }
   };
   const inside = (img, name, sub, chains) => [img ? el("img", { src: img, alt: "", width: 36, height: 36 }) : el("span", { class: "wl-ic" }, icon("wallet", 18)),
-    el("span", { class: "grow" }, el("b", { text: name }), el("small", { class: "muted", text: sub })), chainLogos(chains)];
+    el("span", { class: "grow" }, el("b", { text: name }), sub ? el("small", { class: "muted", text: sub }) : ""), chainLogos(chains)];
   const row = (img, name, sub, chains, link) => { const b = el("button", { type: "button", class: "aw-row" }, ...inside(img, name, sub, chains)); b.onclick = pick(b, link); return b; };
   const sol = [...WALLETS.values()], evm = S.me?.evm ? evmFound() : [];
   const legacy = !sol.length && (window.phantom?.solana || window.solana);
@@ -9091,7 +9091,7 @@ function openAddWallet(mode, next) {
     rows.push(el("button", { type: "button", class: "aw-row", onclick: () => {
       if (!oneTime) return void (err.textContent = "One moment, getting your link. Tap again.");
       navigator.clipboard.writeText(oneTime).then(() => { err.textContent = ""; toast("Link copied. Paste it in your wallet app's own browser. It works once, for 10 minutes."); }, () => { err.textContent = "Couldn't copy the link."; }); } },
-      el("span", { class: "wl-ic" }, icon("copy", 18)), el("span", { class: "grow" }, el("b", { text: "Copy a link" }), el("small", { class: "muted", text: "For Jupiter and others: paste it in the app's browser" }))));
+      el("span", { class: "wl-ic" }, icon("copy", 18)), el("span", { class: "grow" }, el("b", { text: "Copy a link" }), el("small", { class: "muted", text: "For any other wallet app" }))));
   }
   if (waiting.length || (handset && !verifyOnly && S.me?.evm)) {
     api("POST", "/api/auth/evm/link", {}).then((r) => { oneTime = r.url; for (const [a, open] of waiting) { a.href = open(r.url); a.removeAttribute("aria-disabled"); } }).catch((e) => { err.textContent = errText(e); });
@@ -9107,17 +9107,17 @@ function openAddWallet(mode, next) {
   // Sui is address only, so it never needs the signature: it is in the list on the confirm step too.
   const suiHere = [...new Set(suiFound().map((w) => w.name))].slice(0, 2).join(", ");
   const sui = (verifyOnly && next !== "add") || !S.me?.nfts ? null : el("button", { type: "button", class: "aw-row", onclick: () => { closeModal(); openNftSui(() => { closeBig(); openSettings("accounts"); }); } },
-    el("span", { class: "wl-ic" }, chainLogo("sui")), ...inside(null, "Sui wallet", suiHere ? `For NFTs. ${suiHere} found in this browser` : "For NFTs. Connect it or paste its address", ["sui"]).slice(1));
+    el("span", { class: "wl-ic" }, chainLogo("sui")), ...inside(null, "Sui wallet", suiHere ? `${suiHere} found` : "Connect it or paste its address", ["sui"]).slice(1));
   if (sui && !verifyOnly) { if (handset && S.me?.evm) rows.splice(rows.length - 2, 0, el("h3", { class: "aw-sub", text: "Sui, for NFTs" }), sui); else rows.push(sui); }
   const ws = verifyOnly ? [] : S.me?.wallets || [];
   const mine = ws.map((w, i) => { const v = el("b", { class: "aw-v" }); api("GET", `/api/wallets/${w.id}/portfolio`).then((p) => { v.textContent = usd(p.totalValueUsd, { whole: num(p.totalValueUsd) >= 100 }); }).catch(() => {});
     return el("div", { class: "aw-mine" }, el("span", { class: "grow" }, el("b", { text: walletName(w, i) }), el("small", { class: "muted", text: short(w.address) })), chainLogos(walletChains(w)), v); });
   md.append(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: verifyOnly ? "First, confirm it's you" : "Add a wallet" }), tuck(() => closeModal() )),
-    el("p", { class: "muted aw-lead", text: verifyOnly ? `Sign one message with a wallet you already linked: ${ws0}. ${next === "add" ? "Then pick the new wallet to add." : "Then make your change."}` : "Pick a wallet and sign one message. It proves the wallet is yours. It can't move money." }),
+    el("p", { class: "muted aw-lead", text: verifyOnly ? `Sign one message with a wallet you already linked: ${ws0}. ${next === "add" ? "Then pick the new wallet to add." : "Then make your change."}` : "Sign one message. It can't move money." }),
     rows.length ? el("div", { class: "aw-list" }, ...rows)
       : verifyOnly ? el("button", { class: "btn primary", text: "Sign out to verify at sign-in", onclick: async () => {
         try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); }
-      } }) : el("p", { class: "muted small", text: "No wallet found in this browser. Open Maces inside your wallet app, or install a wallet extension, then try again." }),
+      } }) : el("p", { class: "muted small", text: "No wallet found. Open Maces inside your wallet app, or install a wallet extension." }),
     wcBox, err,
     verifyOnly && sui ? el("div", { class: "aw-list aw-sui" }, el("h3", { class: "aw-sub", text: "Adding Sui? No signature needed" }), sui) : "",
     verifyOnly && rows.length ? el("p", { class: "muted small aw-alt" }, "Can't use these here? ", el("button", { type: "button", class: "link", text: "Sign out and back in", onclick: async () => { try { await api("POST", "/api/auth/logout"); htForget(); location.replace("/"); } catch (e) { err.textContent = errText(e); } } }), " with your wallet. That confirms it too.") : "",
@@ -9227,7 +9227,7 @@ function evmSwapForm(tk, n) {
   const main = el("div", { class: "ps-main" },
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)), el("div", { class: "ps-line" }, amount, payTok), payUsd), flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)), el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
-    status, details, riskBox, go, el("p", { class: "mk-sub", text: `Both coins are on ${networks[n]}. Your wallet signs; Maces never holds your funds. Not financial advice.` }));
+    status, details, riskBox, go, el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How this swap works", `Both coins are on ${networks[n]}. Your wallet signs and Maces never holds your money.`)));
   const pick = el("div", { class: "ps-pick", hidden: true }), review = el("div", { class: "ev-review", hidden: true });
   const heading = el("h3", { text: "Swap" }), top = el("div", { class: "sw-top" }, heading, from);
   const form = el("section", { class: "mk-form sw ps ev", hidden: true }, top, main, pick, review);
@@ -9415,7 +9415,7 @@ function evmSwapForm(tk, n) {
     drawSteps();
     // A phone's normal browser can't reach a wallet app: open Maces inside it, on this coin.
     const target = `${location.origin}/?coin=${n}:${(isMajor(g.address) && !isMajor(p.address) ? p : g).isNative ? EVM_INFO[n].wrapped : (isMajor(g.address) && !isMajor(p.address) ? p : g).address}`;
-    const inApp = phoneOnly ? [el("p", { class: "small", text: "Your wallet lives in its own app. Open Maces there, sign in with it, and finish the swap." }),
+    const inApp = phoneOnly ? [el("p", { class: "small", text: "Open Maces in your wallet app to finish the swap." }),
       el("div", { class: "aw-list" }, ...WALLET_APPS.filter((a) => a.open).sort((a, b) => (b.name === w.label) - (a.name === w.label)).map((a) => el("a", { class: "aw-row", href: a.open(target) }, el("img", { src: a.img, alt: "", width: 36, height: 36 }), el("span", { class: "grow" }, el("b", { text: `Open in ${a.name}` }))))) ,
       wcId() ? el("button", { type: "button", class: "link small", text: "Use WalletConnect here instead", onclick: (ev) => { const box = el("div", { class: "aw-wc" }); ev.currentTarget.replaceWith(box); void connectWc(box, null, async () => { localStorage.setItem("maces.evm." + w.address, "walletconnect"); openReview(); }, (e) => { err.textContent = errText(e); }); } }) : ""] : [btn, say];
     review.replaceChildren(el("div", { class: "ps-pick-h" }, back, el("b", { text: "Review swap" })),
@@ -9450,7 +9450,7 @@ function openAddCoin() {
     catch (e) { err.textContent = errText(e); go.disabled = false; }
   } }, "Find it");
   md.replaceChildren(el("div", { class: "card aw" }, el("div", { class: "aw-h" }, el("h2", { text: "Missing a coin?" }), tuck(() => closeModal() )),
-    el("p", { class: "muted aw-lead", text: "New coins may not be listed yet. Paste the contract and Maces checks your wallets for it." }), net, at, err, go));
+    "", net, at, err, go));
   showDialog(md);
 }
 // The wallet that pays for swaps: the last one picked, else the first linked.
@@ -9736,7 +9736,7 @@ function planByHand(c) {
   return el("section", { class: "pl-call" },
     el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` })),
     planSteps(c.plan, c.direction === "long" || c.direction === "short"),
-    el("p", { class: "small muted", text: `You carry these out by hand on ${networks[c.net]}. Maces can’t place the orders there yet.` }));
+    el("p", { class: "small muted", text: `Buy and sell by hand on ${networks[c.net]}. Maces can’t place these orders yet.` }));
 }
 // Official trading pages only. Raydium accepts pair mints, Orca opens its trade page.
 const EXPLORE_VENUES = [
@@ -9859,7 +9859,7 @@ function swapForm(tk, chat, opts = {}) {
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, receiveLabel, el("span", { class: "ps-lbl-r" }, getBal)),
       el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
     planBox, dcaBox, status, details, riskBox, go, done, continueBtn, external,
-    el("p", { class: "mk-sub", text: "Routed by Jupiter across Solana DEXes. Your wallet signs; Maces never holds your funds. Not financial advice." }));
+    el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How this swap works", "Jupiter finds the best price on Solana. Your wallet signs and Maces never holds your money.")));
   const pick = el("div", { class: "ps-pick", hidden: true });
   const form = el("section", { class: "mk-form sw ps", hidden: true }, el("div", { class: "sw-top" }, heading, payFrom), main, pick);
   amount.addEventListener("input", () => { amount.classList.toggle("ps-long", amount.value.length > 9); requote(); });
@@ -9954,7 +9954,7 @@ function swapForm(tk, chat, opts = {}) {
     }
     const impact = num(quote.priceImpactPct);
     if (comparing && impact != null && Number.isFinite(impact)) rows.push(row("Price impact", fmtNum(impact * 100) + "%"));
-    if (quote.slippageBps != null) rows.push(row("Slippage", `${(quote.slippageBps / 100).toFixed(2)}%`));
+    if (quote.slippageBps != null) rows.push(row("Price can move", `${(quote.slippageBps / 100).toFixed(2)}%`));
     if (quote.feeBps != null) rows.push(row("Jupiter fee", `${(quote.feeBps / 100).toFixed(2)}%`));
     rows.push(row("Route", routeText(quote)));
     details.replaceChildren(...rows, keepExtras || (quote.transaction || !quote.taker ? extras() : ""));
@@ -10026,7 +10026,7 @@ function swapForm(tk, chat, opts = {}) {
             el("span", { class: "ps-route-r" }, el("b", { text: `${fmtAmt(o.outAmount, get.decimals)} ${get.symbol || ""}` }), el("span", { class: "small" + (diff < -0.5 ? " neg" : " muted"), text: i === 0 ? "most" : `${diff.toFixed(2)}%` })));
         }));
         routesBtn.disabled = false;
-        box.replaceChildren(el("h4", { class: "ps-h", text: "Pick a route" }), list, el("p", { class: "muted small", text: "Each is a real quote from Jupiter. Your wallet signs whichever you pick." }));
+        box.replaceChildren(el("h4", { class: "ps-h", text: "Pick a route" }), list, "");
       } catch (e) { box.replaceChildren(el("p", { class: "err small", text: errText(e) })); routesBtn.disabled = false; }
     } }, "Compare routes");
     const sizeBtn = el("button", { type: "button", class: "link small", onclick: async () => {
@@ -10045,7 +10045,7 @@ function swapForm(tk, chat, opts = {}) {
         el("div", { class: "ps-ladder" }, ...res.map((x) => el("div", { class: "ps-d" + (x.gap != null && x.gap < -5 ? " warn" : "") },
           el("span", { text: `$${x.u.toLocaleString()}` }), el("span", { class: "muted small", text: x.out != null ? `${fmtNum(x.out)} ${get.symbol || ""}` : "no route" }),
           el("b", { text: x.gap == null ? "—" : Math.abs(x.gap) < 0.05 ? "At market" : `${Math.abs(x.gap).toFixed(2)}% ${x.gap > 0 ? "better" : "worse"}` })))),
-        el("p", { class: "muted small", text: "What Jupiter would give at each size, against the market price. The gap grows as pools get thin." }));
+        "");
     } }, "Cost by size");
     return el("div", { class: "ps-extra" }, el("div", { class: "ps-extra-btns" }, routesBtn, sizeBtn), box);
   }
@@ -10369,13 +10369,13 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   drawPlan();
   main.append(seg, sideHint,
     el("div", { class: "row sw-row" }, el("span", { class: "sw-lead", text: "Put in $" }), amount, el("span", { class: "px-unit", text: "USDC" })),
-    el("p", { class: "small muted pf-min", text: "This is your collateral, paid in USDC from your wallet. Leverage multiplies it into the trade size, and it's what you can lose." }), usdcShort,
+    el("p", { class: "small muted pf-min", text: "This is your collateral, in USDC. You can lose all of it." }), usdcShort,
     el("div", { class: "pf-lev" }, el("div", { class: "pf-lev-top" }, el("span", { class: "sw-lead", text: "Leverage" }), levOut), slider, chips),
     planBox, warn, riskRow, out, el("div", { class: "row sw-foot" }, go), done);
   const form = el("section", { class: "mk-form sw pf px", hidden: true },
     el("div", { class: "sw-top" }, el("h3", { text: "Trade with leverage" }), payFrom),
     note ? el("p", { class: "small px-note", text: note }) : "", mktBtn, pickBox, main,
-    el("p", { class: "mk-sub", text: "Phoenix, on Solana. Your wallet signs; Maces never holds your funds. Leverage can lose everything you put in. Not financial advice." }));
+    el("p", { class: "mk-sub rk-wrap" }, "Leverage can lose everything you put in. Not financial advice.", infoDot("How this trade works", "It opens on Phoenix, on Solana. Your wallet signs and Maces never holds your money. Funding is paid or earned by the hour while it is open.")));
   slider.addEventListener("input", () => { lev = levAt(Number(slider.value), maxLev()); requote(); });
   amount.addEventListener("input", () => requote());
   riskOk.addEventListener("change", () => sync());
@@ -10446,7 +10446,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
           qrow("Price now", price(k.price)),
           qrow("Fee to open", usd(k.feeUsd)),
           qrow("From your wallet", usd(k.depositUsd))),
-          el("p", { class: "sw-meta", text: (k.depositUsd < v - 0.01 ? "The rest comes from your Phoenix balance. " : "") + "Funding is paid or earned by the hour while it's open · via Phoenix" }));
+          el("p", { class: "sw-meta", text: (k.depositUsd < v - 0.01 ? "The rest comes from your Phoenix balance. " : "") + "Funding is paid or earned by the hour while it's open." }));
       } catch (e) {
         if (my !== seq) return;
         if (e.data?.needsSetup || /set up your phoenix/i.test(errText(e))) {
@@ -10608,14 +10608,14 @@ function renderMyCalls() {
   const calls = S.gen.calls;
   $("market-acts").replaceChildren(el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins"));
   if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
-  drawCalls(box, calls, true, { label: "Your live calls", max: 8, empty: "You have no live calls. Pin a long or short from Market inside any chat." });
+  drawCalls(box, calls, true, { label: "Your live calls", max: 8, empty: "No live calls" });
 }
 // Trades card in General: your newest trade with its risk check, then the next few.
 function renderMyTrades() {
   const box = $("risk-strip"); box.textContent = "";
   const a = S.gen.activity;
   if (!a) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "Loading your trades…" }))); return; }
-  if (!a.length) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades from your wallets in the last two weeks. New buys and sells show up here with a risk check." }))); return; }
+  if (!a.length) { box.append(el("div", { class: "strip empty" }, el("div", { class: "muted", text: "No trades in the last two weeks" }))); return; }
   box.append(withTradesBig(stripCard(a[0]), a));
   if (a.length > 1) box.append(el("ul", { class: "card tr-list", "aria-label": "Your earlier trades" }, ...a.slice(1, 6).map((t) => el("li", {},
     el("button", { type: "button", class: "tr-row", onclick: () => openMarket(null, t.token.address, null, { network: t.token.network }) },
@@ -10630,7 +10630,7 @@ function renderRecord() {
   const r = S.gen.record;
   box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, "Your record", infoDot("How calls are scored", `The last ${r?.days || 30} days. ` + "Tap a chat to open it. Short and Sell calls win when the price falls."))));
   if (!r) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
-  if (!r.total) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short in any chat. Your results from every chat add up here." })); return; }
+  if (!r.total) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "No calls yet" })); return; }
   const t = r.total, avg = Number(t.avgPct);
   box.append(el("div", { class: "rec-sum" },
     el("span", { class: "board-avg " + (avg > 0 ? "win" : avg < 0 ? "loss" : "") }, `${avg > 0 ? "+" : ""}${t.avgPct}%`, el("small", { text: "avg per call" })),
@@ -10658,7 +10658,7 @@ function renderNotesAll() {
     el("span", { class: "note-priv" }, icon("lock", 12), "Only you can see these"),
     el("button", { type: "button", class: "link small nt-all", onclick: openAllNotes }, "All notes", icon("out", 13))), list);
   if (!ns) list.append(el("p", { class: "nt-empty", text: "Loading…" }));
-  else if (!ns.length) list.append(el("p", { class: "nt-empty", text: "Notes you write in any chat show here, newest first." }));
+  else if (!ns.length) list.append(el("p", { class: "nt-empty", text: "No notes yet" }));
   else list.append(...ns.slice(0, 5).map((n) => noteItem(n, true)));
 }
 
@@ -10670,7 +10670,7 @@ async function loadMyPortfolio() {
   try { p = (await api("GET", "/api/me/portfolio")).portfolio; } catch (e) { box.replaceChildren(el("p", { class: "err small", text: errText(e) })); return; }
   const head = el("div", { class: "pf-h" }, el("h3", { text: "Your portfolio" }), el("span", { class: "muted small", text: "Only you see this" }));
   if (!p) {
-    box.replaceChildren(head, el("p", { class: "muted small", text: "Link a wallet to see what you hold, across all your wallets." }),
+    box.replaceChildren(head, el("p", { class: "muted small", text: "No wallet linked" }),
       el("button", { type: "button", class: "link small", onclick: () => openSettings("accounts") }, icon("plus", 13), "Link a wallet"));
     return;
   }
@@ -10834,7 +10834,7 @@ function onChain(p, n) {
 }
 function meSections(all, perW) {
   const p = all && onChain(all, meChain);
-  if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "Link a wallet to see everything you hold, across all your wallets." }),
+  if (!p) return [meCard("Your portfolio", "", el("p", { class: "muted", text: "No wallet linked" }),
     el("button", { type: "button", class: "btn small primary", onclick: () => openSettings("accounts") }, icon("plus", 14), "Link a wallet"))];
   const coins = p.holdings.filter((x) => num(x.valueUsd) > 0).sort((a, b) => num(b.valueUsd) - num(a.valueUsd));
   // Wallets and friends compare your whole portfolio, whichever chain is shown.
@@ -11007,7 +11007,7 @@ function meSections(all, perW) {
         el("span", { class: "me-sym" }, el("b", { text: b.name }), el("small", { class: "muted", text: b.you ? "Your wallets" : `in ${b.chat}` })),
         el("span", { class: "me-num" }, el("b", { text: usd(b.value, { whole: true }) }), el("small", { class: "muted lvl-" + b.level, text: LEVEL[b.level] || "" })),
         el("span", { class: "me-num" }, b.pnl != null ? pctEl(b.pnl) : el("span", { class: "muted", text: "—" }), el("small", { class: "muted", text: "since entry" })))))) :
-      el("p", { class: "muted small", text: "No friends share with you yet. When someone shares their portfolio in a chat, you'll see how you compare here." }));
+      el("p", { class: "muted small", text: "No friends share with you yet" }));
   });
 
   // 8. Call history: yours, ones you took, friends', by date
@@ -11199,7 +11199,7 @@ function openPhxPosition(p) {
     body.append(el("section", { class: "mk-card pp-sec" }, el("h3", { text: "Close" }),
       el("p", { class: "small", text: "This trade was opened on Phoenix directly, sharing collateral with your other Phoenix trades. Close it on phoenix.trade." })));
   }
-  body.append(el("p", { class: "mk-sub", text: "Numbers from Phoenix. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
+  body.append(el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("About these numbers", "They come from Phoenix. Your wallet signs every change and Maces never holds your money.")));
 }
 
 // One open trade: numbers, close, take profit and stop loss, collateral.
@@ -11294,9 +11294,9 @@ function openPosition(p) {
   csync();
   // Optional: folded away until you open it. Most trades never need it.
   body.append(el("details", { class: "mk-card pp-sec pp-opt" },
-    el("summary", {}, el("span", { class: "pp-opt-t" }, el("b", { text: "Change collateral" }), el("span", { class: "muted small", text: "Optional · add to make the trade safer, or take some out" })), icon("chev", 16)),
+    el("summary", {}, el("span", { class: "pp-opt-t" }, el("b", { text: "Change collateral" }), el("span", { class: "muted small", text: "Optional" })), icon("chev", 16)),
     el("div", { class: "pp-opt-b" }, cSeg, el("div", { class: "row pp-act" }, cLead, cAmt, cTok, cBtn), cHint, cOut)));
-  body.append(el("p", { class: "mk-sub", text: "Numbers from Jupiter Perps. Your wallet signs every change; Maces never holds your funds. Not financial advice." }));
+  body.append(el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("About these numbers", "They come from Jupiter Perps. Your wallet signs every change and Maces never holds your money.")));
 }
 async function drawChart(box, tk, frame) {
   const request = box.chartRequest = Symbol();
@@ -11477,14 +11477,14 @@ const RISK_HELP = {
 function openRiskHelp() {
   const body = openDrawer();
   body.append(el("h2", { text: "How risk checks work" }),
-    el("p", { text: "Every token gets the same checks, using data from " + dataSrc() + ". The token's level is its worst check." }),
+    el("p", { text: "A token's level is its worst check." }),
     el("div", { class: "rh-levels" },
       el("div", {}, badge("ok", "OK"), el("span", { text: "Every check passed." })),
       el("div", {}, badge("caution", "Caution"), el("span", { text: "Something to look at before buying." })),
       el("div", {}, badge("danger", "Danger"), el("span", { text: "A known way to lose money." })),
       el("div", {}, badge("not_checked", "Not checked"), el("span", { text: "No data yet. Unknown is never treated as safe." }))));
   for (const h of Object.values(RISK_HELP)) body.append(el("div", { class: "rh-item" }, el("h3", { text: h.name }), el("p", { text: h.long })));
-  body.append(el("p", { class: "drawer-foot", text: "These are Maces' own rules, not financial advice. " + credit + "." }));
+  body.append(el("p", { class: "drawer-foot", text: "Not financial advice. " + credit + "." }));
 }
 
 // ---- Coming next: planned features, kept out of the main screens ----
@@ -11496,7 +11496,7 @@ const ROADMAP = [
 ];
 function openRoadmap() {
   const body = openDrawer();
-  body.append(el("h2", { text: "Coming next" }), el("p", { class: "muted", text: "Planned, not live yet. The order may change." }),
+  body.append(el("h2", { text: "Coming next" }), "",
     el("ul", { class: "rm-list" }, ...ROADMAP.map(([t, d]) => el("li", {}, el("b", { text: t }), el("span", { class: "muted small", text: d })))),
     el("p", { class: "drawer-foot", text: credit }));
 }
@@ -11844,7 +11844,7 @@ async function openSettings(goTo = null) {
       nfMine().then((d) => { if (!box.isConnected && !box.parentElement) return; const all = d.groups.flatMap((g) => g.pieces).filter((p) => p.image && !p.hidden);
         let n = 24; const grid = el("div", { class: "av-grid" }), more = el("button", { type: "button", class: "link small", onclick: () => { n = 999; fill(); } }, `Show ${all.length - 24} more`);
         const fill = () => { grid.replaceChildren(...all.slice(0, n).map((p) => el("button", { type: "button", class: "av-opt", "aria-label": p.name, title: p.name, onclick: () => openNftPicture(p, closeBig, () => { preview.replaceChildren(avatar(name, "xl", false, S.me.pic)); }) }, nfImg(p.image)))); more.hidden = all.length <= n; }; fill();
-        box.replaceChildren(all.length ? grid : el("p", { class: "muted small", text: d.missing.length ? "Couldn’t read your wallets just now. Try again in a moment." : "No NFTs with a picture in your wallets." }), more, el("div", { class: "av-foot" }, el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here." })));
+        box.replaceChildren(all.length ? grid : el("p", { class: "muted small", text: d.missing.length ? "Couldn’t read your wallets just now. Try again in a moment." : "No NFTs with a picture in your wallets." }), more, el("div", { class: "av-foot" }, el("span", { class: "muted small", text: "Everyone in your chats sees this picture." })));
       }, (e) => box.replaceChildren(el("p", { class: "err small", text: errText(e) })));
       return;
     }
@@ -11854,7 +11854,7 @@ async function openSettings(goTo = null) {
         el("img", { src: `/assets/av/${id}.webp`, alt: "", loading: "lazy", decoding: "async" }))));
     picker.append(tabs, grid,
       el("div", { class: "av-foot" },
-        el("span", { class: "muted small", text: "Everyone in your chats sees the picture you pick here." })));
+        el("span", { class: "muted small", text: "Everyone in your chats sees this picture." })));
   };
   fillPicker();
   const pickBtn = el("button", { type: "button", class: "btn small", "aria-expanded": "false", onclick: () => {
@@ -11926,13 +11926,13 @@ async function openSettings(goTo = null) {
   for (const h of sh?.hiddenTokens || []) if (!held.some((x) => kOf(x) === h.tokenAddress)) coins.append(el("div", { class: "setting set-chat", role: "listitem" },
     el("div", {}, el("b", { class: "ca", text: short(h.tokenAddress.split(":").pop()) }), el("div", { class: "d", text: h.conversationId ? "Hidden in one chat" : "Hidden from everyone · not in your wallets now" })),
     el("button", { class: "btn small", text: "Show again", onclick: async () => { await api("DELETE", "/api/sharing/hidden", { tokenAddress: h.tokenAddress, conversationId: h.conversationId }); openSettings("privacy"); } })));
-  if (!coins.childElementCount) coins.append(el("p", { class: "muted small", text: "Coins in your wallets show here. Switch one off to keep it to yourself." }));
+  if (!coins.childElementCount) coins.append(el("p", { class: "muted small", text: "No coins yet" }));
   // Your portfolio's coins open in their own window, so a long list never pushes the rest of Settings down.
   const sum = el("span", { text: sumText() });
   const pickCoins = () => {
     const m = $("modal"); m.textContent = "";
     m.append(el("div", { class: "card cf-card pf-coins" }, el("h2", { text: "Portfolio" }),
-      el("p", { class: "small muted", text: "Switch a coin off to keep it to yourself. It disappears from your portfolio in every chat, and your totals leave it out." }),
+      el("p", { class: "small muted", text: "Coins you switch off are hidden in every chat, and left out of your totals." }),
       coins, el("div", { class: "row cf-acts" }, el("span", { class: "grow" }), el("button", { class: "btn primary", text: "Done", onclick: closeModal }))));
     showDialog(m);
   };
@@ -12028,7 +12028,7 @@ async function openSettings(goTo = null) {
   if (prefs) {
     const steps = [50, 100, 200, 300];
     const seg = el("div", { class: "set-seg", role: "radiogroup", "aria-label": "Slippage for leveraged trades" });
-    const r = row("Slippage on Phoenix", "How far the price may move while a trade on Phoenix opens. Lower is safer; higher fails less in fast markets. Closing always allows at least 4%, so you can get out. Hyperliquid trades use 0.5%.", seg, "set-col");
+    const r = row("Price can move, on Phoenix", "How far the price may move while a trade on Phoenix opens. Lower is safer; higher fails less in fast markets. Closing always allows at least 4%, so you can get out. Hyperliquid trades use 0.5%.", seg, "set-col");
     const draw = () => seg.replaceChildren(...steps.map((bps) => el("button", { type: "button", role: "radio", class: "set-seg-o" + (S.prefs.perpSlippageBps === bps ? " on" : ""), "aria-checked": String(S.prefs.perpSlippageBps === bps), disabled: judge,
       onclick: async () => { try { await api("PATCH", "/api/me/prefs", { perpSlippageBps: bps }); S.prefs.perpSlippageBps = bps; draw(); savedTick(r); } catch (e) { toast(errText(e)); } } }, `${bps / 100}%`)));
     draw();
@@ -12036,7 +12036,7 @@ async function openSettings(goTo = null) {
       onchange: () => { localStorage.setItem("maces.tradeAfterPin", afterPin.checked ? "1" : "0"); savedTick(afterPinRow); } });
     const afterPinRow = row("Offer to buy after pinning", "After you pin a Buy or Sell call, the swap opens so you can do the trade too. Switch off to just pin.", afterPin);
     trading.append(afterPinRow);
-    trading.append(row("Slippage on swaps", "On Solana, Jupiter sets it from the coin and the market at that moment. On other chains it starts at 1%, and you can change it on the swap.", el("span", { class: "set-tag", text: "On each swap" })), r);
+    trading.append(row("Price can move, on swaps", "On Solana, Jupiter sets it from the coin and the market at that moment. On other chains it starts at 1%, and you can change it on the swap.", el("span", { class: "set-tag", text: "On each swap" })), r);
   } else trading.append(el("p", { class: "muted small", text: "Couldn't load your trading settings." }));
   panes.trading.append(trading);
   // Everything that has its own screen: what it is, whether it's on, and one button in.

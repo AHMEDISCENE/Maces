@@ -289,7 +289,7 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 
 ## Words on screen (owner's rules)
 
-- Delete any text a person can act without. No sublabels that explain a label.
+- Delete filler. Keep important text: money, fees, limits, risk, privacy, security steps, and what a tap will do (owner).
 - Plain words customers know, one word per idea everywhere. No tech words or code details.
 - Helpful extras go in an info dot, not on the page. Risk and money warnings stay where they are.
 - Each fact shows once per page.

@@ -5103,3 +5103,4 @@ button.tuck.tuck { width: 44px; height: 44px; flex: none; padding: 0; border: 0;
 /* Facts on one line: a wide space between them, no dot. The gap disappears where a line wraps. */
 m-gap { word-spacing: .55em; }
 .card .card-top .card-k.card-k { font-size: 18px; letter-spacing: 0; color: var(--t-ink, var(--ink)); }
+.mk-sub:empty, .pin-hint[hidden] { display: none; }
