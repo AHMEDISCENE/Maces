@@ -234,8 +234,12 @@ const url = process.env.TEST_DATABASE_URL;
   it("lets only the accounts being tried out trade, after a location and the risks", async () => {
     const ada = (await db.query("SELECT address FROM wallets WHERE user_id = $1", [uid.Ada])).rows[0].address, chains = { read: async () => [214_600_000n, 0n], balance: async () => 5n } as any;
     const made = (v: string) => buildApp({ config: loadConfig({ DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), APP_ORIGIN: "https://maces.test", NODE_ENV: "test", HYPERLIQUID_TRADES: v }), db, sync: new WalletSync(db, { background() { return this; } } as any, quiet, async () => {}), wa: null, calls, hyper: perps, evm: { wallets: { chains } as any, swaps: null } as any });
-    const t = await made(ada), off = await made("off");
+    const t = await made(ada), off = await made("off"), all = await made("on");
     const hit = (a: typeof t, name: string, method: "GET" | "PUT", path: string, payload?: object) => a.inject({ method, url: path, headers: { cookie: cookies[name]! }, ...(payload ? { payload } : {}) });
+    expect((await all.inject("/healthz")).json().hyperliquidTrades).toBe("on");
+    for (const name of ["Ada", "Tobi"]) expect((await hit(all, name, "GET", "/api/me")).json().hlTrades).toBe(true);
+    expect((await all.inject("/api/hl/access")).statusCode).toBe(401);
+    await all.close();
     expect([(await hit(t, "Ada", "GET", "/api/me")).json().hlTrades, (await hit(t, "Tobi", "GET", "/api/me")).json().hlTrades, (await hit(off, "Ada", "GET", "/api/me")).json().hlTrades]).toEqual([true, false, false]);
     expect((await hit(t, "Tobi", "GET", "/api/hl/access")).statusCode).toBe(503); expect((await hit(off, "Ada", "GET", "/api/hl/access")).statusCode).toBe(503);
     expect((await t.inject("/healthz")).json().hyperliquidTrades).toBe("testers"); expect((await off.inject("/assets/hyperliquid.js")).statusCode).toBe(404);

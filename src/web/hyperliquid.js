@@ -171,11 +171,15 @@ export const known = async (user) => (await ask({ type: "userRole", user }))?.ro
 export async function account(user) {
   const [perp, spot, mode, orders, meta, fees] = await Promise.all([ask({ type: "clearinghouseState", user }), ask({ type: "spotClearinghouseState", user }), ask({ type: "userAbstraction", user }), ask({ type: "frontendOpenOrders", user }), ask({ type: "metaAndAssetCtxs" }), ask({ type: "userFees", user }).catch(() => null)]);
   const one = mode === "unifiedAccount" || mode === "portfolioMargin", cash = (spot?.balances || []).find((b) => b.coin === "USDC"), free = Math.max(0, one ? n(cash?.total) - n(cash?.hold) : n(perp.withdrawable));
-  const list = Array.isArray(orders) ? orders : [];
+  if (!Array.isArray(orders)) throw new HlError("Couldn’t check your open orders. Try again.");
+  const list = orders;
   const trades = (perp.assetPositions || []).map(({ position: p }) => {
-    const asset = meta[0].universe.findIndex((u) => u.name === p.coin), u = meta[0].universe[asset], long = n(p.szi) > 0, size = Math.abs(n(p.szi)), mine = list.filter((o) => o.coin === p.coin && o.isTrigger && o.reduceOnly), at = (t) => mine.find((o) => o.orderType.startsWith(t));
+    const asset = meta[0].universe.findIndex((u) => u.name === p.coin), u = meta[0].universe[asset], long = n(p.szi) > 0, size = Math.abs(n(p.szi)), mine = list.filter((o) => o.coin === p.coin && o.isTrigger && o.reduceOnly && o.side === (long ? "A" : "B")),
+      covers = (o) => o.isPositionTpsl === true || (size > 0 && n(o.sz) >= size),
+      limits = mine.filter(o => covers(o) && ["Take Profit Market", "Stop Market"].includes(o.orderType) && n(o.triggerPx) > 0),
+      at = (t) => limits.find(o => o.orderType.startsWith(t));
     return { coin: p.coin, asset, dec: u?.szDecimals ?? 0, max: u?.maxLeverage ?? n(p.maxLeverage), long, size, lev: n(p.leverage?.value), cross: p.leverage?.type === "cross", entry: n(p.entryPx), mark: n(meta[1][asset]?.markPx), value: n(p.positionValue), pnl: n(p.unrealizedPnl), pct: n(p.returnOnEquity) * 100, liq: p.liquidationPx == null ? null : n(p.liquidationPx), margin: n(p.marginUsed), funding: n(p.cumFunding?.sinceOpen),
-      tp: at("Take Profit") ? n(at("Take Profit").triggerPx) : null, sl: at("Stop") ? n(at("Stop").triggerPx) : null, exits: mine.map((o) => o.oid) };
+      tp: at("Take Profit") ? n(at("Take Profit").triggerPx) : null, sl: at("Stop") ? n(at("Stop").triggerPx) : null, exits: limits.map(o => o.oid), limits, otherLimits: mine.length !== limits.length };
   });
   return { free, out: free, spot: one ? 0 : Math.max(0, n(cash?.total) - n(cash?.hold)), dex: one ? "spot" : "", one, value: one ? null : n(perp.marginSummary?.accountValue), trades, rate: n(fees?.userCrossRate) || TAKER,
     waiting: list.filter((o) => !o.isTrigger && !o.reduceOnly).map((o) => ({ coin: o.coin, asset: meta[0].universe.findIndex((u) => u.name === o.coin), oid: o.oid, long: o.side === "B", price: n(o.limitPx), size: n(o.sz) })).filter((o) => o.asset >= 0) };
@@ -208,20 +212,49 @@ export async function place(key, user, p) {
   if (p.tp == null && p.sl == null) return r;
   try {
     let t; for (let i = 0; i < 3 && !t; i++) { await wait(700); t = (await account(user)).trades.find((x) => x.coin === p.coin); }
-    if (t && ((p.tp != null && t.tp == null) || (p.sl != null && t.sl == null))) { await exits(key, t, p.tp, p.sl); t = (await account(user)).trades.find((x) => x.coin === p.coin); }
-    r.exits = !!t && (p.tp == null || t.tp != null) && (p.sl == null || t.sl != null);
+    r.exits = false;
+    if (t && t.long === p.long && t.asset === p.asset && !t.cross && t.size === r.size) {
+      // Only add missing legs. Never cancel existing orders during automatic recovery.
+      const tp = p.tp != null && t.tp == null ? p.tp : null;
+      const sl = p.sl != null && t.sl == null ? p.sl : null;
+      if (!t.otherLimits && (tp != null || sl != null)) {
+        await exits(key, { ...t, exits: [] }, tp, sl, user);
+        t = (await account(user)).trades.find(x => x.coin === p.coin);
+      }
+      r.exits = !!t && t.long === p.long && t.asset === p.asset && !t.cross && t.size === r.size &&
+        matchesLimits(t, p.tp, p.sl);
+      if (r.exits) delete r.exitError;
+    }
   } catch { r.exits = false; }
   return r;
 }
-/** The new ones go in before the old ones come out, so there is never a moment without a stop loss. */
-export async function exits(key, t, tp, sl) {
+function matchesLimits(t, tp, sl, excluded = []) {
+  return [[tp,"Take Profit Market"],[sl,"Stop Market"]].every(([value,type]) =>
+    value == null || t.limits.some(o => !excluded.includes(o.oid) && o.orderType === type &&
+      n(o.triggerPx) === Number(pxText(value,t.dec))));
+}
+
+// Keep the old limits until the exchange shows the replacement on this same position.
+export async function exits(key, t, tp, sl, user) {
+  const uncertain = () => new HlError("Check your open orders on Hyperliquid. The change could not be confirmed.", { unsure: true });
+  if (!user || t.otherLimits || t.exits.length > 15 || t.exits.some(id => !Number.isSafeInteger(id))) throw uncertain();
+  const check = async () => {
+    const live = (await account(user)).trades.find(x => x.coin === t.coin);
+    if (!live || live.asset !== t.asset || live.size !== t.size || live.long !== t.long || live.entry !== t.entry ||
+        live.cross !== t.cross || !matchesLimits(live, tp, sl, t.exits)) throw uncertain();
+    return live;
+  };
   const s = t.long ? 1 : -1;
   if (tp != null && !((tp - t.mark) * s > 0)) throw new HlError(`Take profit must be ${t.long ? "above" : "below"} the price now.`);
   if (sl != null && !((t.mark - sl) * s > 0)) throw new HlError(`Stop loss must be ${t.long ? "below" : "above"} the price now.`);
   if (sl != null && t.liq && !((sl - t.liq) * s > 0)) throw new HlError("That stop loss is past the liquidation price, so it would never help. Bring it closer.");
   const unsure = (e) => { throw e.lost ? new HlError("Hyperliquid didn’t answer. Look at your trade again to see what is set.", { unsure: true }) : e; };
   if (tp != null || sl != null) { const r = await act(key, exitsAction({ asset: t.asset, dec: t.dec, long: t.long, tp, sl })).catch(unsure), bad = (r?.data?.statuses || []).find((x) => x?.error); if (bad) throw new HlError(bad.error); }
-  if (t.exits.length) await cancel(key, t.exits.map((oid) => ({ asset: t.asset, oid }))).catch(unsure);
+  if (tp != null || sl != null) await check();
+  if (t.exits.length) {
+    await cancel(key, t.exits.map(oid => ({ asset:t.asset, oid }))).catch(unsure);
+    if ((await check()).exits.some(id => t.exits.includes(id))) throw uncertain();
+  }
 }
 export const cancel = async (key, list) => { const r = await act(key, { type: "cancel", cancels: list.slice(0, 15).map((o) => ({ a: o.asset, o: o.oid })) }), bad = (r?.data?.statuses || []).find((x) => x?.error); if (bad && !/already canceled|filled/i.test(bad.error)) throw new HlError(bad.error); };
 export async function close(key, user, t, part) {

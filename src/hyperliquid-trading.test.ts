@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import { loadConfig } from "./config.js";
 import { HL_PAY } from "./routes/hyperliquid.js";
 // @ts-expect-error the browser's own file, plain JavaScript
@@ -82,5 +82,58 @@ describe("exchange suggestions", () => {
     for (const p of [{registered:false},{free:19},{mark:110},{levels:[[],[]]},{max:3},{rate:null}]) expect(compare(p).best).toBeNull();
     expect(compare({}, {free:1}).best).toBeNull();
     expect(compare({}, {plan:{limit:90}}).best).toBeNull();
+  });
+});
+
+describe("local Hyperliquid pilot, no live orders", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const stop = { coin:"BTC", side:"A", isTrigger:true, reduceOnly:true, sz:"0.00286", orderType:"Stop Market", triggerPx:"82000", oid:12 };
+  function exchange(orders: () => unknown[], lost = false) {
+    const actions:string[] = [];
+    const replies:Record<string,unknown> = {
+      clearinghouseState:{assetPositions:[{position:{coin:"BTC",szi:"0.00286",entryPx:"87412",leverage:{type:"isolated"}}}]},
+      metaAndAssetCtxs:[{universe:[{name:"BTC",szDecimals:5}]},[{markPx:"87412"}]],
+      spotClearinghouseState:{balances:[]}, userFees:{}, userAbstraction:"disabled",
+      orderStatus:{status:"order",order:{status:"filled",order:{origSz:"0.00286"}}}
+    };
+    vi.stubGlobal("fetch", async (_url:string, init:RequestInit) => {
+      const {action,type} = JSON.parse(String(init.body));
+      if (action) {
+        actions.push(action.type);
+        if (lost && action.type === "order") throw new Error("Simulated timeout");
+        return Response.json({status:"ok",response:{data:{statuses:[{filled:{totalSz:"0.00286",avgPx:"87412"}}]}}});
+      }
+      return Response.json(type === "frontendOpenOrders" ? orders() : replies[type]);
+    });
+    return actions;
+  }
+  it("looks up a lost reply once and checks the requested stop", async () => {
+    const actions = exchange(() => [stop],true);
+    expect((await H.place(KEY,ME,plan({asset:0,sl:82000, m:{...m,asset:0}}))).exits).toBe(true);
+    expect(actions).toEqual(["updateLeverage","order"]);
+  });
+  it("does not report a different stop as protection", async () => {
+    const actions = exchange(() => [{...stop,triggerPx:"81000"}]);
+    expect((await H.place(KEY,ME,plan({sl:82000,m:{...m,asset:0}}))).exits).toBe(false);
+    expect(actions).toEqual(["updateLeverage","order"]);
+  });
+  it("does not treat a partial stop or wrong side as full protection", async () => {
+    exchange(() => [{...stop,sz:"0.001"},{...stop,side:"B"}]);
+    expect((await H.account(ME)).trades[0]).toMatchObject({sl:null,exits:[],otherLimits:true});
+  });
+  it("does not cancel a working stop if the replacement is missing", async () => {
+    const actions = exchange(() => [stop]);
+    const t = (await H.account(ME)).trades[0];
+    await expect(H.exits(KEY,t,null,82500,ME)).rejects.toMatchObject({unsure:true});
+    expect(actions).toEqual(["order"]);
+  });
+  it("checks the new stop before cancelling the old one", async () => {
+    const next = {...stop,triggerPx:"82500",oid:13};
+    let count = 0;
+    const actions = exchange(() => [[stop],[stop,next],[next]][count++]!);
+    const t = (await H.account(ME)).trades[0];
+    await H.exits(KEY,t,null,82500,ME);
+    expect(actions).toEqual(["order","cancel"]);
+    expect(count).toBe(3);
   });
 });

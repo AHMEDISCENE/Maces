@@ -46,14 +46,17 @@ Use a dedicated throwaway database, separate from development and production.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
-6. **Orders on Hyperliquid are built, off by default** (24 Dec 2026). The owner tries one small real trade first, with `HYPERLIQUID_TRADES` set to their own wallet address in Railway. Only after that: `on`. See `docs/HYPERLIQUID_PLAN.md`. Discord is off the table for now (owner, 24 Dec 2026).
+6. **Hyperliquid orders** are enabled for eligible accounts on Railway unless explicitly overridden. Set `HYPERLIQUID_TRADES=off` to disable. See `docs/HYPERLIQUID_PLAN.md`. Discord is off the table for now (owner, 24 Dec 2026).
    **NFTs are built** (24 Dec 2026). See `docs/NFT_PLAN.md`.
    **Payments are on hold** (owner, 23 Dec 2026): no work on cards, naira or sending money. Stripe card code exists but stays off without `STRIPE_SECRET_KEY`. Notes: Stripe sells only in the US and EU; MoonPay may serve Nigeria again (unconfirmed); Partna and Daya take naira by bank transfer.
 7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
 
 ## Recent work
 
-- Trade opens Leverage on All enabled exchanges. Spot remembers a chosen network on this device. Hyperliquid stays gated by HYPERLIQUID_TRADES. On a shared market the Hyperliquid ticket suggests the lower estimated opening cost for comparable, funded market orders. Change exchanges explicitly. Network and ongoing fees are separate. GET /api/phoenix/comparison reads the linked Solana wallet and Phoenix book without building a transaction. Add funds opens a separate transfer review and checks the fee again before sending. Sample phone and desktop checks only. Real deposits, orders, stops, withdrawals and physical wallets still need the restricted pilot in docs/HYPERLIQUID_PLAN.md.
+- Hyperliquid rollout. The owner chose all eligible accounts before live verification. Local trading remains off by default. Simulated a lost reply, wrong or partial stops and replacement failures. Check the exact exit orders before reporting protection or cancelling previous limits. No live trades or deposits tested.
+
+
+- Trade opens Leverage on All enabled exchanges. Spot remembers a chosen network on this device. Hyperliquid stays gated by HYPERLIQUID_TRADES. On a shared market the Hyperliquid ticket suggests the lower estimated opening cost for comparable, funded market orders. Change exchanges explicitly. Network and ongoing fees are separate. GET /api/phoenix/comparison reads the linked Solana wallet and Phoenix book without building a transaction. Add funds opens a separate transfer review and checks the fee again before sending. Sample phone and desktop checks only. Real deposits, orders, stops, withdrawals and physical wallets still need live verification as described in docs/HYPERLIQUID_PLAN.md.
 
 
 - Trade opens on Spot across enabled swap networks. Leverage uses Phoenix on Solana. The funding wallet is static for one EVM address and uses the shared picker for multiple addresses. Free predictions belong to a Maces account. Polymarket shows open positions for the linked trading wallet. Checked the UI at 390 and 1280 with sample accounts. Live signatures and real orders remain untested.

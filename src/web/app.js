@@ -5391,7 +5391,7 @@ function openHlReview(p, d, make, read, back, market) {
       body.inert = false; const part = !r.waiting && r.size < mine.size * .999, open = () => openHlPos(mine.coin);
       cpHead(body, r.waiting ? "Your order is waiting" : `You’re in: ${mine.coin} ${word}`, "Hyperliquid"); headCoin(body, perpIcon(mine.coin, 32));
       body.replaceChildren(cpBox(cpRow([hlSide(word, mine.lev), " " + mine.coin], part ? "Only part of it was filled" : null, usd2(r.waiting ? mine.notional : r.size * (r.avg || mine.avg))), cpRow(r.waiting ? "Fills at" : "In at", null, px5(r.avg || mine.avg)), mine.liq && !r.waiting ? cpRow("Liquidation, estimated", null, px5(mine.liq)) : ""),
-        r.exits === false || r.exitError ? el("p", { class: "err small", role: "alert", text: "Your take profit or stop loss isn’t set. Set it now." }) : mine.tp != null || mine.sl != null ? cpNote(r.waiting ? "Your limits start when it fills." : "Your take profit and stop loss are set, and work with Maces closed.") : "",
+        r.exits === false || r.exitError ? el("p", { class: "err small", role: "alert", text: "We couldn’t confirm your limits. Check your orders on Hyperliquid." }) : mine.tp != null || mine.sl != null ? cpNote(r.waiting ? "Check your limits after the order fills." : "Hyperliquid confirmed your requested limits.") : "",
         cpFoot(r.waiting ? cpBtn("Your orders", () => openHlAccount(), true) : r.exits === false || r.exitError ? cpBtn("Set limits", () => openHlLimits(mine.coin), true) : cpBtn("See your trade", open, true), cpBtn("Done", closeBig)));
     } catch (e) {
       if (!body.isConnected) return toast(htErr(e)); body.inert = false;
@@ -5457,10 +5457,18 @@ async function htOne(coin, title, sub, info) {
   catch (e) { if (body.isConnected) hlFail(body, e, () => openHlPos(coin)); return {}; }
 }
 async function openHlLimits(coin) {
-  const { body, t, err } = await htOne(coin, "Take profit and stop loss", coin, "Hyperliquid watches these, so they work with Maces closed.\nIn a fast market a stop can close at a worse price than you set, up to 10% away."); if (!t) return;
+  const { body, t, err, a } = await htOne(coin, "Take profit and stop loss", coin, "Hyperliquid watches these, so they work with Maces closed.\nIn a fast market a stop can close at a worse price than you set, up to 10% away."); if (!t) return;
+  if (t.otherLimits) return body.replaceChildren(cpNote("This position has other exit orders. Review them on Hyperliquid before changing your limits."),
+    cpFoot(el("a", { class:"btn primary", href:"https://app.hyperliquid.xyz/portfolio", target:"_blank", rel:"noopener noreferrer" }, "View on Hyperliquid"), cpBtn("Back", () => openHlPos(coin))));
   const s = t.long ? 1 : -1, v = { tp: t.tp, sl: t.sl }, bad = {}, back = () => openHlLimits(coin);
   const row = (k, name) => { const say = () => { const g = v[k] == null ? null : (v[k] - t.entry) * s * t.size; r.querySelector("small").textContent = g == null ? "Not set" : `You’d ${g >= 0 ? "make" : "lose"} about ${usd2(Math.abs(g))}`; }, r = cpRow(name, " ", hlInput(name, htPlain(v[k]) || null, "None", (x, ok) => { v[k] = x; bad[k] = !ok; say(); })); say(); return r; };
-  const save = (tp, sl, label, said) => async (b) => { if (bad.tp || bad.sl) { err.textContent = "Check the numbers"; return; } if (await htDo(b, err, label, back, async (key) => (await htLib()).exits(key, (await htAcct(true)).trades.find((x) => x.coin === coin) || t, tp(), sl()))) { toast(said); openHlPos(coin); } };
+  const save = (tp, sl, label, said) => async (b) => { if (bad.tp || bad.sl) { err.textContent = "Check the numbers"; return; } if (await htDo(b, err, label, back, async (key, address) => {
+    const live = (await htAcct(true))?.trades.find(x => x.coin === coin);
+    if (address !== a.address || htAddr() !== address || !live || live.long !== t.long || live.entry !== t.entry || live.size !== t.size ||
+        live.exits.length !== t.exits.length || live.exits.some(id => !t.exits.includes(id)))
+      throw new Error("Your trade changed. Open it again before editing the limits.");
+    await (await htLib()).exits(key, live, tp(), sl(), address);
+  })) { toast(said); openHlPos(coin); } };
   cpHead(body, "Take profit and stop loss", `${coin} · ${htTitle(t)}`); headCoin(body, perpIcon(coin, 32));
   body.replaceChildren(cpBox(row("tp", "Take profit"), row("sl", "Stop loss")), cpNote(`Both close the whole trade. The price now is ${px5(t.mark)}.`), err, cpFoot(cpBtn("Save", save(() => v.tp, () => v.sl, "Saving…", "Saved at Hyperliquid"), true), t.exits.length ? cpBtn("Remove both", save(() => null, () => null, "Removing…", "Removed")) : "", cpBtn("Back", () => openHlPos(coin))));
 }
