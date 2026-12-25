@@ -3,16 +3,24 @@
 // token names and chat messages can be hostile. Token names are never links.
 
 const $ = (id) => document.getElementById(id);
+// Facts on one line are set apart by space, never by a dot between words (owner's rule).
+// Text that goes into a chat keeps its " · ": other phones and the quote cards read it.
+function facts(node, text) {
+  const line = document.createElement("m-line");
+  String(text).split(/\s+·\s+/).forEach((t, i) => { if (i) { const gap = document.createElement("m-gap"); gap.textContent = " "; line.append(gap); } if (t) line.append(t); });
+  node.replaceChildren(line); return node;
+}
 function el(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v == null || v === false) continue;
     if (k === "class") e.className = v;
-    else if (k === "text") e.textContent = v;
+    else if (k === "text") (tag === "option" || !/\s·\s/.test(v)) ? (e.textContent = v) : facts(e, v);
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else e.setAttribute(k, v === true ? "" : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  // Messages arrive from linkify() and keep every character their sender typed.
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(typeof k === "string" && /\s·(\s|$)/.test(k) && !kids.some((x) => x?.typed) ? facts(document.createElement("m-fact"), k) : k);
   return e;
 }
 const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
@@ -835,7 +843,7 @@ function renderObList() {
 }
 function obChatRow(c) {
   const sub = el("div", { class: "muted small" });
-  const setSub = () => { sub.textContent = (c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` : "Direct chat") + (c.followed ? " · following" : ""); };
+  const setSub = () => { facts(sub, (c.kind === "group" ? `Group · ${c.memberCount ?? "?"}` : "Direct chat") + (c.followed ? " · following" : "")); };
   setSub();
   // A followed chat's switch unfollows it (after a confirm); the others are picked to follow.
   const cb = el("input", { type: "checkbox", role: "switch", "data-jid": c.jid, checked: c.followed || obPicked.has(c.jid), onchange: async () => {
@@ -1016,7 +1024,7 @@ function chainButton(text,onclick,n){
 function chainMenu(value,change){
   if(!manyChains())return "";
   return pickMenu({label:"Chain",menu:"Show coins on",value,change,items:[["","All chains"],...mc.enabled.map(n=>[n,networks[n]])],pic:n=>n?chainLogo(n):icon("layout",16),
-    face:value?chainLogo(value):el("span",{class:"mc-dots","aria-hidden":"true"},...mc.enabled.map(chainLogo))});
+    face:value?chainLogo(value):el("span",{class:"mc-dots pf-face","aria-hidden":"true"},...mc.enabled.map(pinDisc))});
 }
 /** A small dropdown: the choice on a button, the rest in a list under it. */
 function pickMenu({label,menu:title,value,change,items,pic=()=>"",face=""}){
@@ -1238,13 +1246,14 @@ function setPins(keys,on){
   for(const k of keys)on?PINS.off.delete(k):PINS.off.add(k);
   localStorage.setItem("maces.pinsOff",[...PINS.off].join(","));PINS.more=false;renderMarketRow();
 }
+const pinDisc=k=>el("span",{class:"pf-disc"+(k==="pred"||k==="nft"?" own":""),"aria-hidden":"true"},k==="pred"?icon("odds",12):k==="nft"?icon("nft",12):chainLogo(k));
 /** What the pinned list shows. The menu stays open while you flip switches, and the list follows. */
-function pinFilter(every){
-  const chains=mc.enabled.filter(n=>networks[n]),extra=[...(predsOn()?[["pred","Predictions","odds"]]:[]),...(nftsOn()?[["nft","NFTs","nft"]]:[])];
+function pinFilter(){
+  const chains=mc.enabled.filter(n=>networks[n]),extra=[...(predsOn()?[["pred","Predictions"]]:[]),...(nftsOn()?[["nft","NFTs"]]:[])];
   const on=k=>!PINS.off.has(k),live=chains.filter(on),left=[...chains,...extra.map(x=>x[0])].filter(k=>!on(k)).length;
   const said=[live.length===chains.length?"all chains":live.map(pinName).join(", ")||"no chains",...extra.filter(x=>on(x[0])).map(x=>x[1].toLowerCase())].join(", ");
   const b=el("button",{type:"button",class:"pin-filter"+(left?" on":""),"aria-haspopup":"menu","aria-expanded":String(!!document.querySelector(".pin-menu")),"aria-label":"Showing "+said+". Change",title:"Choose what to show"},
-    el("span",{class:"pf-face","aria-hidden":"true"},...live.map(chainLogo),...extra.filter(x=>on(x[0])).map(x=>icon(x[2],14)),live.length||extra.some(x=>on(x[0]))?"":icon("eyeoff",14)),icon("chev",13));
+    el("span",{class:"pf-face","aria-hidden":"true"},...(live.length?live:[...extra.filter(x=>on(x[0])).map(x=>x[0])]).map(pinDisc)),icon("chev",13));
   b.onclick=()=>{
     const open=document.querySelector(".pin-menu");if(open)return open.shut();
     const menu=el("div",{class:"ci-menu mc-menu pin-menu",role:"menu","aria-label":"Show in the pinned list"}),face=()=>document.querySelector(".pin-filter");
@@ -1259,15 +1268,14 @@ function pinFilter(every){
       if(e.key==="Escape"){e.preventDefault();e.stopPropagation();shut();face()?.focus()}
       else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}
     };
-    const count=k=>every.filter(x=>pinSwitch(x)===k).length;
-    const row=(keys,pic,name,n,cls="")=>{
+    const row=(keys,name)=>{
       const state=()=>{const c=keys.filter(on).length;return c===keys.length?"true":c?"mixed":"false"};
-      const x=el("button",{type:"button",role:"menuitemcheckbox",class:"ci-mi "+cls,onclick:()=>{quiet=performance.now()+500;setPins(keys,state()!=="true");for(const f of paint)f()}},
-        pic,el("span",{class:"grow",text:name}),n?el("small",{class:"muted",text:String(n)}):"",el("i",{class:"pf-sw","aria-hidden":"true"}));
+      const x=el("button",{type:"button",role:"menuitemcheckbox",class:"ci-mi",onclick:()=>{quiet=performance.now()+500;setPins(keys,state()!=="true");for(const f of paint)f()}},
+        keys.length>1?"":pinDisc(keys[0]),el("span",{class:"grow",text:name}),el("i",{class:"pf-sw","aria-hidden":"true"}));
       paint.push(()=>x.setAttribute("aria-checked",state()));return x;
     },paint=[];
-    menu.append(...(chains.length>1?[row(chains,icon("layout",16),"All chains",0,"pf-all")]:[]),...chains.map(n=>row([n],chainLogo(n),pinName(n),count(n))),
-      ...(extra.length?[el("div",{class:"pf-line",role:"separator"})]:[]),...extra.map(([k,t,ic])=>row([k],icon(ic,16),t,count(k))));
+    menu.append(...(chains.length>1?[row(chains,"All chains")]:[]),...chains.map(n=>row([n],pinName(n))),
+      ...(extra.length?[el("div",{class:"pf-line",role:"separator"})]:[]),...extra.map(([k,t])=>row([k],t)));
     for(const f of paint)f();
     menu.shut=shut;document.body.append(menu);b.setAttribute("aria-expanded","true");
     const r=b.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
@@ -1292,9 +1300,9 @@ function drawCalls(box,calls,all,{label,max,empty}){
   const only=k=>shown.length&&shown.every(x=>x.k===k),filter=new Set(every.map(pinSwitch)).size>1||shown.length<every.length;
   const top=PINS.more?100:max;
   box.append(el("div",{class:"mpins",role:"list","aria-label":label},
-    el("div",{class:"mpins-h"},el("span",{class:"c-main"},el("span",{text:"Calls"}),roll(el("b",{class:"pin-count","aria-label":shown.length+" shown"}),"pins|"+scope,shown.length),filter?pinFilter(every):""),
+    el("div",{class:"mpins-h"},el("span",{class:"c-main"},el("span",{text:"Calls"}),roll(el("b",{class:"pin-count","aria-label":shown.length+" shown"}),"pins|"+scope,shown.length),filter?pinFilter():""),
       el("span",{class:"c-fig",text:only("pred")?"Odds now":only("nft")?"Floor now":"Price now"}),el("span",{class:"c-risk",text:only("pred")?"Ends":"Risk"}),el("span",{class:"c-key"},callsKey())),
-    shown.length?"":el("p",{class:"muted small mk-none"},"Everything pinned here is switched off. ",el("button",{type:"button",class:"link small",onclick:()=>setPins([...PINS.off],true)},"Show all")),
+    shown.length?"":el("button",{type:"button",class:"link small mk-more",onclick:()=>setPins([...PINS.off],true)},"Show all calls"),
     ...shown.slice(0,top).map(x=>x.row())));
   if(shown.length>max)box.append(el("button",{type:"button",class:"link small mk-more",onclick:()=>{PINS.more=!PINS.more;renderMarketRow()}},PINS.more?"Show less":`Show ${shown.length-max} more`));
 }
@@ -1707,7 +1715,7 @@ function showRing(person,ring){
     const [label,total,parts]=groups[index];
     source.textContent=label;
     headline.textContent=ringText(total);headline.style.color=ringColor(total);
-    explanation.textContent=label==="Calls"?"Return since each call · newest first":"24h portfolio change · largest holdings first";
+    facts(explanation, label==="Calls"?"Return since each call · newest first":"24h portfolio change · largest holdings first");
     Array.from(tabs.children).forEach((b,i)=>{b.classList.toggle("on",index===i);b.setAttribute("aria-pressed",String(index===i));});
     const photo=avatar(name,"lg",person.kind==="group",person.pic);
     const links=svgEl("svg",{viewBox:"0 0 300 280",class:"ring-links","aria-hidden":"true"});
@@ -2313,7 +2321,7 @@ function renderFetched() {
   const f = $("fetched"); f.textContent = "";
   const t = S.lastFetch; if (!t) { f.textContent = credit; return; }
   const stale = Date.now() - new Date(t).getTime() > 6 * 60_000;
-  f.append(credit + " · Prices fetched ", el("span", { class: stale ? "stale" : null, text: ago(t) + (stale ? " (stale)" : "") }));
+  f.append(credit + ". Prices fetched ", el("span", { class: stale ? "stale" : null, text: ago(t) + (stale ? " (stale)" : "") }));
 }
 setInterval(renderFetched, 5000);
 
@@ -2407,7 +2415,7 @@ function openRecap() {
     let r; try { r = await api("GET", `/api/conversations/${id}/recap?week=${week}`); }
     catch (e) { if (seq === ask) out.replaceChildren(el("p", { class: "err small", text: errText(e) }), el("button", { class: "btn small", text: "Try again", onclick: load })); return; }
     if (seq !== ask) return;
-    if (sub) sub.textContent = `${title} · ${r.span}`;
+    if (sub) facts(sub, `${title} · ${r.span}`);
     if (!r.calls) return out.replaceChildren(el("p", { class: "muted", text: week === "last" ? "No calls in this chat last week." : "No calls in this chat yet this week." }));
     const stat = (n, t) => el("div", {}, el("b", { text: n }), el("span", { text: t }));
     const foot = el("div", { class: "so-foot" }), all = el("div", { hidden: true }, el("h3", { class: "so-h", text: "Every call" }), callRows(r.all));
@@ -3421,6 +3429,7 @@ function linkify(text) {
     last = m.index + url.length;
   }
   if (last < text.length) out.push(text.slice(last));
+  out.typed = true;
   return out;
 }
 function msgBody(text, tok) {
@@ -4131,7 +4140,7 @@ function unpinAllBtn(convoId, label) {
   return b;
 }
 // A call's result always says what it is measured against.
-function since(r, key) { return el("span", { class: "since" }, key ? pctRoll(key, r, "") : pctEl(r, ""), r != null ? el("span", { class: "since-l", text: " since call" }) : ""); }
+function since(r, key) { return el("span", { class: "since" }, key ? pctRoll(key, r, "") : pctEl(r, "")); }
 function callTitle(c) { return (c.direction ? dirLabel(c.direction) + " " : "") + (c.token.symbol || short(c.token.address)); }
 // Short and Sell calls win when the price falls.
 const bearish = (d) => d === "short" || d === "sell";
@@ -4829,7 +4838,7 @@ function renderBoard() {
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const b = S.board;
   const big = b && !b.failed && (b.callers.length || predsOn()) ? openBoardBig : null;
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, `Top callers · ${b?.days || 30} days`), infoDot("How calls are scored", SCORE_NOTE)),
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, xTitle(box, "Top callers", big, "Top callers"), infoDot("How calls are scored", `The last ${b?.days || 30} days. ` + SCORE_NOTE)),
     el("button", { type: "button", class: "link small", onclick: () => openMarket(null, S.calls[0]?.token.address || SOL_MINT, "pin") }, icon("plus", 13), "Pin a call")));
   if (!b) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (b.failed) { box.append(el("p", { class: "err small", text: "Couldn't load the scores." }), el("button", { class: "btn small", text: "Try again", onclick: () => loadBoard(true) })); return; }
@@ -5852,7 +5861,7 @@ function predOne(body, e, c, said, chat, sub) {
     try {
       const { points: h } = await api("GET", `/api/predictions/events/${e.id}/history?market=${c.id}&span=${span}`); if (!plot.isConnected || span !== PM.span) return;
       pts = h.map((p) => ({ t: p.t, v: p.odds })); if (open && pts.length) pts.push({ t: Date.now() / 1000, v: c.odds });
-      const by = pts.length > 1 ? Math.round((pts.at(-1).v - pts[0].v) * 100) : 0; moved.textContent = base + (pts.length > 1 ? ` · ${by ? `${by > 0 ? "up" : "down"} ${nOf(Math.abs(by), "point")}` : "unchanged"}${span === "all" ? " since it started" : ` in ${{ "24h": "24 hours", "7d": "7 days", "30d": "30 days" }[span]}`}` : "");
+      const by = pts.length > 1 ? Math.round((pts.at(-1).v - pts[0].v) * 100) : 0; facts(moved, base + (pts.length > 1 ? ` · ${by ? `${by > 0 ? "up" : "down"} ${nOf(Math.abs(by), "point")}` : "unchanged"}${span === "all" ? " since it started" : ` in ${{ "24h": "24 hours", "7d": "7 days", "30d": "30 days" }[span]}`}` : ""));
       chart();
     } catch (x) { if (plot.isConnected) plot.replaceChildren(el("p", { class: "muted small", text: errText(x) })); }
   };
@@ -6104,7 +6113,7 @@ async function openNft(c, { chat = ovAll() ? null : S.convoId } = {}) {
     if (h.points.length < 3) return plot.replaceChildren(el("div", { class: "nf-empty" }, el("b", { text: "Not enough floor history yet" }), el("small", { text: "Maces keeps it from the day someone here first looked." })));
     const last = d.calls.filter((x) => x.pct != null).slice(0, 1);
     lineChart(plot, h.points, { name: "Floor", show: (v) => nfC(v, c.coin), clock: want === "24h", marks: last.map((x) => ({ v: x.calledAt, text: `${x.who}, ${nfAmt(x.calledAt)}` })) });
-    since.textContent = `${nfFrom(c)}${h.ours ? " · history kept by Maces" : ""}`;
+    facts(since, `${nfFrom(c)}${h.ours ? " · history kept by Maces" : ""}`);
   };
   const checks = el("button", { type: "button", class: "so-row pt-go", "aria-label": "See the checks", onclick: () => openNftChecks(c, d, () => openNft(c, { chat })) }, el("span", { class: "pt-ic" }, icon(flags.length ? "warn" : "lock", 17)), el("span", { class: "so-t" }, el("b", { text: flags.length ? `${nOf(flags.length, "thing")} to look at` : `${passed} of ${d.checks.length} checks passed` }), el("small", { text: flags[0]?.text || (none ? `${none} couldn’t be checked` : "From public numbers") })), icon("chev", 16));
   body.replaceChildren(copy ? el("div", { class: "nf-warn", role: "alert" }, icon("warn", 18), el("span", {}, el("b", { text: "Looks like a copy" }), el("small", { text: "A verified collection has the same name." }), el("button", { type: "button", class: "link", onclick: () => openNft(copy, { chat }) }, "Open the verified one"))) : "",
@@ -7371,7 +7380,7 @@ function drawShareCard(h, { name, photo }) {
     g.save(); g.translate(55, 44); g.scale(0.32, 0.32);
     g.fillStyle = white; g.fill(new Path2D(logo), "evenodd"); g.restore();
   } else text("Maces", 56, 89, 220, 50, 900, white);
-  text((mobile ? "" : "Solana P&L  ·  ") + period[0].toUpperCase() + period.slice(1), 1144, 85, 805, mobile ? 44 : 35, 600, soft, true);
+  text((mobile ? "" : "Solana P&L    ") + period[0].toUpperCase() + period.slice(1), 1144, 85, 805, mobile ? 44 : 35, 600, soft, true);
   const radius = mobile ? 62 : 36, cy = mobile ? 240 : 187;
   g.save();
   g.beginPath(); g.arc(56 + radius, cy, radius, 0, 2 * Math.PI); g.clip();
@@ -7561,7 +7570,7 @@ function closeTerminal() {
 function drawLive() {
   if (!TERM.el) return;
   const s = TERM.at ? Math.round((Date.now() - TERM.at) / 1000) : null;
-  TERM.el.live.lastChild.textContent = s == null ? "Loading…" : TERM.failed ? "Offline · retrying" : s < 5 ? "Live · just now" : `Live · ${s}s ago`;
+  facts(TERM.el.live.lastChild, s == null ? "Loading…" : TERM.failed ? "Offline · retrying" : s < 5 ? "Live · just now" : `Live · ${s}s ago`);
   TERM.el.live.classList.toggle("off", !!TERM.failed);
 }
 // Compact (the default) keeps Explore in the side panel; off opens it full screen. Remembered on this device for every visit.
@@ -8269,7 +8278,7 @@ function publicProfiles(box, tk) {
       content.replaceChildren(el("h4", {}, "Developer wallet ", evidenceDot("Wallet links", "Solana Name Service records can change. A linked handle does not verify anyone’s real-world identity.")));
       if (data.developer) {
         content.append(external("https://solscan.io/account/" + data.developer, short(data.developer)));
-        if (data.profile?.domain) content.append(" · " + data.profile.domain);
+        if (data.profile?.domain) content.append(", " + data.profile.domain);
         if (data.profile?.x) content.append(el("div", {}, "X via SNS · ", external(data.profile.x.url, data.profile.x.label)));
         else content.append(el("div", { text: !data.profile || data.profile.partial ? "SNS lookup incomplete" : "No matching X record" }));
       } else content.append("Developer unavailable");
@@ -8383,10 +8392,10 @@ function riskRows(box, tk) {
     if (pending) return;
     sample.textContent = trades.body.textContent = history.textContent = "Checking…";
     pending = api("GET", "/api/market/tokens/" + tk.address + "/sales").then(data => {
-      sample.textContent = data.sales + " sales sampled · " + data.sellers + " identified sellers · 24h";
+      facts(sample, data.sales + " sales sampled · " + data.sellers + " identified sellers · 24h");
       trades.value.textContent = data.matches.length ? data.matches.length + " matched" :
         data.developerKnown && data.holdersKnown ? "No sample matches" : "Partial data";
-      trades.body.textContent = data.sales + " sales in " + data.tradeCount + " trades sampled · " + new Date(data.sampledAt).toLocaleTimeString();
+      facts(trades.body, data.sales + " sales in " + data.tradeCount + " trades sampled · " + new Date(data.sampledAt).toLocaleTimeString());
       if (data.sellersInMinute > 1) trades.body.append(el("p", { text: data.sellersInMinute + " tracked wallets sold within one minute." }));
       if (!data.developerKnown) trades.body.append(el("p", { text: "Developer unknown." }));
       if (!data.holdersKnown) trades.body.append(el("p", { text: "Top holders unavailable." }));
@@ -10353,7 +10362,7 @@ function phxForm(sym, chat, tk, note, opts = {}) {
   planEd.el.hidden = !opts.edit;
   const drawPlan = () => {
     const open = !planEd.el.hidden;
-    planSum.textContent = plan ? [...plan.sells.map((x) => `+${x.up}%`), ...plan.stops.map((x) => `-${x.down}%`)].join(" · ") + " of the money in" : open ? "Fix the plan below" : "None";
+    facts(planSum, plan ? [...plan.sells.map((x) => `+${x.up}%`), ...plan.stops.map((x) => `-${x.down}%`)].join(" · ") + " of the money in" : open ? "Fix the plan below" : "None");
     planSum.classList.toggle("muted", !plan); planBtn.textContent = open ? "Done" : plan ? "Edit" : "Add"; planOff.hidden = !plan && !open;
   };
   const planBox = el("div", { class: "pl-box" }, el("div", { class: "pl-line" }, el("span", { class: "pl-lbl" }, icon("target", 14), "Plan"), planSum, planOff, planBtn), planEd.el);
@@ -10619,7 +10628,7 @@ function renderMyTrades() {
 function renderRecord() {
   const box = $("calls"); box.textContent = ""; box.className = "card call-card board-card";
   const r = S.gen.record;
-  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, `Your record · ${r?.days || 30} days`, infoDot("How calls are scored", "Tap a chat to open it. Short and Sell calls win when the price falls."))));
+  box.append(el("div", { class: "card-top" }, el("span", { class: "card-k rk-wrap" }, "Your record", infoDot("How calls are scored", `The last ${r?.days || 30} days. ` + "Tap a chat to open it. Short and Sell calls win when the price falls."))));
   if (!r) { box.append(el("p", { class: "muted small", text: "Loading…" })); return; }
   if (!r.total) { box.append(el("h4", { text: "No calls yet" }), el("p", { class: "muted", text: "Pin a long or short in any chat. Your results from every chat add up here." })); return; }
   const t = r.total, avg = Number(t.avgPct);
@@ -11149,7 +11158,7 @@ function phxExits(p) {
   const prices = el("p", { class: "muted small pl-px" });
   const out = el("p", { class: "small pp-out", role: "status", "aria-live": "polite" });
   let plan = null;
-  const show = (x) => { plan = x; prices.textContent = x ? [...x.sells.map((s) => `+${s.up}% at ${price(at(s.up))}`), ...x.stops.map((s) => `-${s.down}% at ${price(at(-s.down))}`)].join(" · ") : ""; go.disabled = !x; };
+  const show = (x) => { plan = x; facts(prices, x ? [...x.sells.map((s) => `+${s.up}% at ${price(at(s.up))}`), ...x.stops.map((s) => `-${s.down}% at ${price(at(-s.down))}`)].join(" · ") : ""); go.disabled = !x; };
   const go = el("button", { class: "btn primary small", text: "Set exits", onclick: () => plan && phxAct("/api/phoenix/exits", { walletId: S.phx?.walletId, subaccountIndex: p.subaccountIndex, sells: plan.sells, stops: plan.stops }, go, out, "Exits set") });
   const ed = planEditor({ buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] }, show, true);
   ed.el.hidden = true;

@@ -286,3 +286,15 @@ A stack of cards above the thread on phones. Each card shows the call, its resul
 - Buying: prices in cents on the two sides (Yes 64¢, No 36¢), navy or plain, never green and red. While trading is off they are greyed with a small lock, stay readable, and tapping one says how to turn it on.
 - A buy always shows what you get if you win, the most you can lose, the fee, and the price it stops at.
 - Polymarket's logo appears once per card or list, small, next to its name.
+
+## Words on screen (owner's rules)
+
+- Delete any text a person can act without. No sublabels that explain a label.
+- Plain words customers know, one word per idea everywhere. No tech words or code details.
+- Helpful extras go in an info dot, not on the page. Risk and money warnings stay where they are.
+- Each fact shows once per page.
+- A form field has one label. A second line only for an error.
+- Literal copy: no slogans, cute headings or "X, not Y".
+- Buttons name the exact action.
+- No small label above a heading, no "01, 02", no all caps.
+- No dots or bars between words. `el(..., { text: "a · b" })` and `facts()` turn " · " into space on screen. Text posted to a chat keeps it, because quote cards read it.
