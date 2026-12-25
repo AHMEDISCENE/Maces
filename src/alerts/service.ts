@@ -1,3 +1,4 @@
+import { CG_ID, CHAIN_NAME } from "../market/networks.js";
 import { splitKey } from "../evm/chain.js";
 import { credit } from "../market/credit.js";
 import { observe } from "../market/observations.js";
@@ -148,7 +149,7 @@ export class AlertService {
     const coins = await this.coinsToWatch();
     if (!watched.length && !targets.length && !calls.length && !coins.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
-    const far = coins.filter((c) => splitKey(c.token_address)).map((c) => c.token_address);
+    const far = [...coins, ...targets].filter((c) => splitKey(c.token_address)).map((c) => c.token_address);
     const { prices: near, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address), ...coins.map((c) => c.token_address)])].filter((k) => !splitKey(k)));
     const prices = { ...near, ...(await this.chainPrices(far)) };
     if (keys.length) await this.sync.ensureRisk(keys.filter((k) => k !== KNOWN_TOKENS.SOL), "solana", true);
@@ -163,12 +164,13 @@ export class AlertService {
       const price = prices[t.token_address] ?? null;
       if (price == null || !targetCrossed(t.direction, t.target_usd, price)) continue;
       const done = await this.db.query(
-        "UPDATE price_targets SET crossed_at = $2, crossed_price_usd = $3 WHERE id = $1 AND crossed_at IS NULL RETURNING id",
+        "UPDATE price_targets SET crossed_at = $2, crossed_price_usd = $3 WHERE id = $1 AND crossed_at IS NULL AND cleared_at IS NULL RETURNING id",
         [t.id, now, price],
       );
       if (!done.rowCount) continue;
       if ((perUser.get(t.user_id) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
-      const sym = t.symbol || "token";
+      const chain = splitKey(t.token_address);
+      const sym = chain ? `${t.symbol || chain.address} on ${CHAIN_NAME[chain.network]}` : t.symbol || "token";
       const side = t.direction === "below" ? "below" : "above";
       const body = `Maces alert: ${sym} is ${side} your level of $${fmtUsd(t.target_usd)}. Now $${fmtUsd(price)}.` + "\n" + credit() + ". Not financial advice.";
       await this.deliver(t.user_id, t.token_address, "price_target", body);
@@ -347,9 +349,9 @@ export class AlertService {
     );
     if (Number(n[0]?.n ?? 0) >= MAX_ACTIVE_TARGETS) throw new TargetLimitError(`You can have ${MAX_ACTIVE_TARGETS} price alerts at a time. Clear one first.`);
     const { rows } = await this.db.query<{ id: number }>(
-      `INSERT INTO price_targets (user_id, conversation_id, token_address, symbol, direction, target_usd, price_at_set_usd)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id::int AS id`,
-      [userId, t.conversationId, t.tokenAddress, t.symbol, t.direction, t.targetUsd, t.priceNowUsd],
+      `INSERT INTO price_targets (user_id, conversation_id, token_address, symbol, direction, target_usd, price_at_set_usd, network)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::int AS id`,
+      [userId, t.conversationId, t.tokenAddress, t.symbol, t.direction, t.targetUsd, t.priceNowUsd, splitKey(t.tokenAddress)?.network ?? "solana"],
     );
     return rows[0]!.id;
   }
@@ -389,10 +391,10 @@ export class AlertService {
   /** Coins waiting for their move: pinned coins for every follower who has not muted or removed them, and own coins. */
   /** Prices for coins on other chains, kept as "base:0x…". A chain that doesn't answer is skipped until the next check. */
   async chainPrices(keys: string[]): Promise<Record<string, string | null>> {
-    const by = new Map<string, string[]>(), out: Record<string, string | null> = {};
+    const by = new Map<keyof typeof CG_ID, string[]>(), out: Record<string, string | null> = {};
     for (const k of new Set(keys)) { const s = splitKey(k); if (s) by.set(s.network, [...(by.get(s.network) ?? []), s.address]); }
     await Promise.all([...by].map(async ([n, list]) => {
-      const r = await this.cg.tokenPrices(list, n).catch(() => null);
+      const r = await this.cg.tokenPrices(list, CG_ID[n]).catch(() => null);
       for (const a of list) out[`${n}:${a}`] = r?.prices[a] ?? null;
     }));
     return out;

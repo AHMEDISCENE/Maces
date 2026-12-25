@@ -34,6 +34,26 @@ export async function registerEvmRoutes(app: FastifyInstance, ctx: { db: Db; syn
     throw e;
   };
 
+  // WalletConnect does not grant arbitrary RPC reads. Check only the linked wallet
+  // and CoW's production Vault Relayer. No transaction or signing data here.
+  app.get("/api/evm/limits/balance", async (req, reply) => {
+    const uid = user(req,reply);
+    if (uid == null) return;
+    const q = z.object({net:z.enum(["ethereum","base","bsc"]),token:ADDRESS,walletId:z.coerce.number().int().positive()}).safeParse(req.query);
+    if (!q.success) return reply.code(400).send({error:"Check the network and wallet."});
+    const {net, token, walletId} = q.data;
+    const w = await own(uid,walletId);
+    if (!w) return reply.code(404).send({error:"Link this wallet first."});
+    const relayer = "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110";
+    try {
+      const [balance,allowed] = await wallets!.chains.read(net, [
+        {to:token,data:call.balanceOf(w.address)}, {to:token,data:call.allowance(w.address,relayer)}
+      ]);
+      if (balance == null || allowed == null) return reply.code(502).send({error:"Could not verify your balance and approval."});
+      return {owner:w.address.toLowerCase(),relayer,balance:String(balance),allowed:String(allowed)};
+    } catch(e){ return refuse(reply,e); }
+  });
+
   /** One coin as the swap box needs it. */
   async function coin(n: EvmNetwork, address: string) {
     const at = wrappedOf(n, address);

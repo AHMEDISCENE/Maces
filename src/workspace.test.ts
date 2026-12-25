@@ -120,6 +120,7 @@ run("workspace", () => {
         included: [{ type: "pool", attributes: { address: POOL, reserve_in_usd: "1000000", price_change_percentage: { h24: "-16.87" } }, relationships: { base_token: { data: { id: `solana_${BONK}` } } } }],
       });
     }
+    if (p.includes("/eth/token_price/")) return json({ data: { attributes: { token_prices: { ["0x"+"a".repeat(40)]: "1" } } } });
     if (p.includes("/token_price/")) return json({ data: { attributes: { token_prices: { [BONK]: bonkPrice }, total_reserve_in_usd: { [BONK]: "1225640" } } } });
     if (p.endsWith("/ohlcv/day")) return json({ data: { attributes: { ohlcv_list: [[1800000000, 1, 2, 1, Number(u.searchParams.get("limit")), 10]] } } });
     if (p.includes(`/pools/${POOL}/ohlcv/minute`)) return json({ data: { attributes: { ohlcv_list: [[1800000060, 2, 3, 1, 2.5, 10], [1800000000, 1, 2, 1, 2, 10]] } } });
@@ -407,6 +408,20 @@ run("workspace", () => {
     const result = await req("Ada","GET",root+"/socials");
     expect(result.json()).toMatchObject({profile:null,source:"CoinGecko",project:[{url:"https://x.com/samplecoin"}]});
     expect((await req("Ada","GET","/api/market/tokens/bad/trace")).statusCode).toBe(400);
+  });
+
+  it("keeps plan alerts private and separates identical addresses by chain", async () => {
+    const set = (net:string, chat:number|null=null) => req("Ada","POST","/api/price-alerts",{tokenAddress:net+":0x"+"a".repeat(40),targetUsd:"2",direction:"below",conversationId:chat});
+    expect((await set("ethereum",convoId)).statusCode).toBe(400);
+    expect((await set("unknown")).statusCode).toBe(400);
+    for(const n of ["ethereum","base","bsc"]) expect((await set(n)).statusCode).toBe(200);
+    expect(await alerts.runOnce()).toBe(1);
+    expect(await alerts.runOnce()).toBe(0);
+    const list = (await req("Ada","GET","/api/price-alerts")).json().alerts;
+    expect(list.filter((x:any)=>x.crossedAt).map((x:any)=>x.tokenAddress)).toEqual(["ethereum:0x"+"a".repeat(40)]);
+    expect((await req("Tobi","GET","/api/price-alerts")).json().alerts).toEqual([]);
+    for (const t of list) await req("Ada","DELETE","/api/price-alerts/"+t.id);
+    await db.query("DELETE FROM alerts WHERE user_id=$1 AND token_address=$2",[uids.Ada,"ethereum:0x"+"a".repeat(40)]);
   });
 
   it("a price level shows as getting close, then fires once when crossed", async () => {

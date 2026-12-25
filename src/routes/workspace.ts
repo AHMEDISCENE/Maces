@@ -698,7 +698,9 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (c != null && !(Number.isInteger(c) && c > 0)) return reply.code(400).send({ error: "Bad id" });
     if (c != null && !(await followedOr404(uid, c, reply))) return;
     const list = (await ctx.alerts.targetsFor(uid, c)).filter((t) => c == null || !t.shared || t.conversationId === c);
-    const prices = ctx.calls ? await ctx.calls.currentPrices([...new Set(list.map((t) => t.tokenAddress))]) : new Map<string, string | null>();
+    const keys = [...new Set(list.map(t => t.tokenAddress))];
+    const prices = ctx.calls ? await ctx.calls.currentPrices(keys.filter(k => !splitKey(k))) : new Map<string, string | null>();
+    for (const [k,v] of Object.entries(await ctx.alerts.chainPrices(keys))) prices.set(k,v);
     return {
       alerts: list.map((t) => {
         const now = prices.get(t.tokenAddress) ?? null;
@@ -715,7 +717,7 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (uid == null) return;
     if (!ctx.alerts) return reply.code(503).send({ error: "Alerts are not running on this server" });
     const body = z.object({
-      tokenAddress: SOLANA_KEY,
+      tokenAddress: SOLANA_KEY.or(z.string().regex(/^(ethereum|base|bsc):0x[a-f0-9]{40}$/)),
       direction: z.enum(["below", "above"]),
       targetUsd: z.string().regex(/^\d+(\.\d+)?$/).refine((v) => new Decimal(v).gt(0), "must be above 0"),
       conversationId: z.number().int().positive().nullable().default(null),
@@ -723,7 +725,9 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     if (!body.success) return reply.code(400).send({ error: "Invalid price alert" });
     if (body.data.conversationId != null && !(await followedOr404(uid, body.data.conversationId, reply))) return;
     const m = ctx.market;
-    const t = m ? await m.token(body.data.tokenAddress).catch(() => null) : null;
+    const chain = splitKey(body.data.tokenAddress);
+    if (chain && (!chainOn() || body.data.conversationId != null)) return reply.code(400).send({error:"Choose a private alert on an enabled network"});
+    const t = m ? await (chain ? m.tokenOn(chain.network, chain.address) : m.token(body.data.tokenAddress)).catch(() => null) : null;
     try {
       const id = await ctx.alerts.addTarget(uid, { ...body.data, symbol: t?.symbol ?? null, priceNowUsd: t?.priceUsd ?? null });
       return { id };

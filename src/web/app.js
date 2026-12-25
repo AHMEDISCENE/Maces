@@ -6962,7 +6962,7 @@ function renderPriceAlerts(big) {
       el("div", { class: "al-acts" }, pctBtn, mute, remove)));
   }
   for (const l of d.levels) list.append(el("li", { class: "al-row" },
-    el("div", { class: "al-coin" }, el("b", { text: l.symbol || short(l.tokenAddress) }), el("span", { class: "muted small", text: `Price level: ${l.direction === "below" ? "below" : "above"} ${price(l.targetUsd)}` })),
+    el("div", { class: "al-coin" }, el("b", { text: l.tokenAddress.includes(":") ? (l.symbol||short(l.tokenAddress.split(":")[1]))+" · "+networks[l.tokenAddress.split(":")[0]] : l.symbol || short(l.tokenAddress) }), el("span", { class: "muted small", text: `Price level: ${l.direction === "below" ? "below" : "above"} ${price(l.targetUsd)}` })),
     el("div", { class: "al-move" }, el("span", { class: "muted small", text: l.priceNowUsd ? `Now ${price(l.priceNowUsd)}` : "No price yet" })),
     el("div", { class: "al-acts" }, el("button", { type: "button", class: "al-ic", "aria-label": `Remove the ${l.symbol || ""} price level`, title: "Remove", onclick: async () => {
       try { await api("DELETE", `/api/price-alerts/${l.id}`); loadPriceAlerts(); } catch (e) { toast(errText(e)); } } }, icon("trash", 16)))));
@@ -7943,7 +7943,7 @@ function exploreFilterControls(panel, onChange) {
   update(false);
   return el("div", { class: "ex-filter-actions" }, toggle, reset);
 }
-async function openMarket(query, address, focus, { explore = false, network = null, preds = false } = {}) {
+async function openMarket(query, address, focus, { explore = false, network = null, planBuy = null, preds = false } = {}) {
   if (preds) EXP.view = "preds";
   if (network === PERP && address) return openPerp(address);
   const body = openDrawer(); $("drawer").classList.add("market");
@@ -8178,7 +8178,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   };
   input.addEventListener("input", () => { body.querySelector(".mk-clear").hidden = !input.value; clearTimeout(t); t = setTimeout(() => run(input.value.trim()), 400); });
   if (query) run(query); else quick();
-  if (address) showToken(detail, address, focus, { explore, network });
+  if (address) showToken(detail, address, focus, { explore, network, planBuy });
   // Phones: opening Explore shouldn't throw up the keyboard over the list. Search still focuses when you tap it,
   // and a typed query or the Swap / Add coins pickers (which are searches) still focus straight away.
   if (!address && !trading && !(EXP.view !== "mine" && !query && !narrowed() && matchMedia("(max-width: 760px), (pointer: coarse)").matches)) input.focus();
@@ -8548,7 +8548,7 @@ function coinAlertForm(tk) {
   return { form: alertForm, steps };
 }
 
-async function showToken(box, address, focus, { explore = false, network = null } = {}) {
+async function showToken(box, address, focus, { explore = false, network = null, planBuy = null } = {}) {
   const evm = evmNet({ network }), key = coinKey({ network, address });
   drawerToken = key;
   box.replaceChildren(el("p", { class: "muted", text: "Loading token…" }));
@@ -8615,9 +8615,9 @@ async function showToken(box, address, focus, { explore = false, network = null 
     if (evm === "hyperevm" && said.length) box.append(el("section", { class: "mk-card" }, el("h3", { text: "Calls" }), el("div", { class: "so-list" }, ...said.slice(0, 5).map((c) => { const r = evmReturn(c); return el("button", { type: "button", class: "so-row", onclick: () => networkDetail(c, ovAll() ? null : S.convoId) }, avatar(c.caller, "sm"),
       el("span", { class: "so-t" }, el("b", { text: c.caller }), el("small", { text: `Called ${ago(c.posted_at)}${c.entry ? " at " + price(c.entry) : ""}` })), el("span", { class: "so-n" + pctCls(r), text: r == null ? "No price" : signedPct(r) })); }))));
   }
-  // Other chains: the same bar as on Solana. Trade plans and leverage run on Solana only.
+  // The action bar stays the same.
   if (evm) {
-    const judge = S.me?.judge, sw = canSwapOn({ network: evm }) && !judge ? evmSwapForm(tk, evm) : null, alarm = judge ? null : coinAlertForm(tk);
+    const judge = S.me?.judge, sw = canSwapOn({ network: evm }) && !judge ? evmSwapForm(tk, evm, planBuy) : null, alarm = judge ? null : coinAlertForm(tk);
     const pin = judge ? null : callPinForm(tk, chat, (dir) => {
       if (!sw || !(dir === "buy" || dir === "sell") || !askTradeAfterPin()) return closeDrawer();
       if (dir === "sell") sw.setPay(tk);
@@ -8634,7 +8634,7 @@ async function showToken(box, address, focus, { explore = false, network = null 
     };
     const last = judge ? el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy") : el("button", { type: "button", class: "mk-btn", onclick: () => shareCoin(tk) }, icon("share", 16), "Share");
     box.append(el("footer", { class: "mk-actions" }, ...pairs.map((x) => x.form), el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
-      infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "None of the risk checkers Maces uses cover HyperEVM, so a coin here can be a trap that lets you buy and not sell. Start small and check the coin yourself.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + "Trade plans and leverage work on Solana coins for now.")),
+      infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "None of the risk checkers Maces uses cover HyperEVM, so a coin here can be a trap that lets you buy and not sell. Start small and check the coin yourself.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + (evm==="hyperevm"?"Plans are manual here.":"Signed limits use CoW. Price alerts never sell for you."))),
       el("div", { class: "mk-btns " + ["", "two", "two", "three", "four"][pairs.length + 1] }, ...pairs.map((x) => x.btn), last)));
     const f = { swap: sw, pin, alert: alarm }[focus]?.form; if (f) show(f, true);
     return;
@@ -8709,16 +8709,19 @@ function callPinForm(tk, chat, after) {
   let planOn = false;
   const plans = { buy: null, lev: null };
   const eds = {};
-  for (const k of ["buy", "lev"]) { eds[k] = planEditor(k === "lev" ? { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] } : null, (x) => { plans[k] = x; }, k === "lev"); }
+  for (const k of ["buy", "lev"]) { eds[k] = planEditor(k === "lev" ? { buys: [{ at: 0, part: 100 }], sells: [{ up: 50, part: 50 }, { up: 100, part: 50 }], stops: [{ down: 40, part: 100 }] } : null, (x) => { plans[k] = x; }, k === "lev", k === "buy" && cowAvailable(net)); }
   const kind = () => (dir === "buy" ? "buy" : dir === "long" || dir === "short" ? "lev" : null);
   const planTog = el("button", { type: "button", class: "link small pl-add", onclick: () => { planOn = !planOn; drawPlanPick(); } }, icon("target", 13), el("span"));
-  // Orders that fire by themselves only exist for Solana coins here, so a plan elsewhere says who carries it out.
-  const byHand = net ? el("p", { class: "small muted pl-hand", hidden: true, text: `On ${networks[net]} each person buys and sells by hand. Maces can’t place these orders yet.` }) : "";
+
+  const byHand = net ? el("p", { class: "small muted pl-hand", hidden: true }) : "";
   const planWrap = el("div", { class: "pl-pin" }, planTog, eds.buy.el, eds.lev.el, byHand);
   function drawPlanPick() {
     planWrap.hidden = !kind();
     eds.buy.el.hidden = !planOn || kind() !== "buy"; eds.lev.el.hidden = !planOn || kind() !== "lev";
-    if (byHand) byHand.hidden = !planOn;
+    if (byHand) {
+      byHand.hidden = !planOn;
+      byHand.textContent=cowAvailable(net)&&kind()==="buy"?"Pinning shares the steps. Each person signs their own limits. Stops are alerts only.":"Members follow these steps manually.";
+    }
     planTog.lastChild.textContent = planOn ? "Remove the plan" : "Add a trade plan";
   }
   drawPlanPick();
@@ -9200,7 +9203,7 @@ function fundingWallet(ws,current,key,refresh,label="From"){
   };
   draw(String(current.id));return box;
 }
-function evmSwapForm(tk, n) {
+function evmSwapForm(tk, n, planBuy = null) {
   const wrapped = EVM_INFO[n].wrapped, isMajor = (a) => a === EVM_NATIVE || majors.some((m) => m.address === a);
   let majors = [], coins = [], quote = null, quotedAt = 0, seq = 0, timer = null, busy = false, slippage = 100, touched = false;
   const native = { address: EVM_NATIVE, isNative: true, symbol: EVM_INFO[n].coin, decimals: 18 };
@@ -9227,7 +9230,9 @@ function evmSwapForm(tk, n) {
   const main = el("div", { class: "ps-main" },
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)), el("div", { class: "ps-line" }, amount, payTok), payUsd), flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)), el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
-    status, details, riskBox, go, el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How this swap works", `Both coins are on ${networks[n]}. Your wallet signs and Maces never holds your money.`)));
+    status, details, riskBox, go,
+    tk && cowAvailable(n) ? el("button",{class:"link small pl-add",type:"button",onclick:()=>cowPlan({...tk,network:n})},icon("target",14),"Trade plan for "+(tk.symbol||short(tk.address))) : "",
+    el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How this swap works", `Both coins are on ${networks[n]}. Your wallet signs and Maces never holds your money.`)));
   const pick = el("div", { class: "ps-pick", hidden: true }), review = el("div", { class: "ev-review", hidden: true });
   const heading = el("h3", { text: "Swap" }), top = el("div", { class: "sw-top" }, heading, from);
   const form = el("section", { class: "mk-form sw ps ev", hidden: true }, top, main, pick, review);
@@ -9248,6 +9253,14 @@ function evmSwapForm(tk, n) {
     majors = r.coins;
     const eth = majors.find((c) => c.address === EVM_NATIVE), usd1 = majors.find((c) => c.symbol === "USDC") || majors[1];
     if (eth) Object.assign(native, eth);
+    if (planBuy && !touched && evmSwapWallet()?.address.toLowerCase()===planBuy.owner) {
+      const stable=majors.find(m=>m.symbol===(n==="bsc"?"USDT":"USDC"));
+      if(stable && stable.address!==tk.address){
+        pay=stable; get={...tk,address:tk.address.toLowerCase()}; touched=true;
+        amount.value=planBuy.amount;
+        evmCoinInfo(n,get.address).then(c=>{if(get?.address===c.address){get.decimals=c.decimals;requote();}}).catch(e=>{status.textContent=errText(e);});
+      }
+    }
     if (want && !touched) { pay = usd1; get = native; } else if (!get && !touched) get = usd1;
     want = null; draw(); requote();
   }).catch((e) => { status.replaceChildren(el("span", { class: "err small", text: errText(e) })); });
@@ -9565,17 +9578,17 @@ function planWords(p) {
   return [buys, sells && `Sell ${sells}`, stops && `Stop ${stops}`].filter(Boolean).join(" · ");
 }
 // A plan as short steps, for a call's detail card. lev: a Long or Short call (profit on the money in).
-function planSteps(p, lev = false) {
+function planSteps(p, lev = false, limits = false) {
   const row = (ic, cls, a, b) => el("li", { class: "pl-step " + cls }, icon(ic, 13), el("b", { text: a }), el("span", { text: b }));
   const rest = (a, i) => i === a.length - 1 && partSum(a) === 100 && a.length > 1;
   return el("ol", { class: "pl-steps" },
-    ...(lev ? [] : p.buys.map((b) => row(b.at > 0 ? "tri-up" : b.at < 0 ? "tri-down" : "plus", "buy", b.at ? sgn(b.at) : "Now", `buy ${p.buys.length > 1 ? b.part + "% of the money" : "it"}`))),
+    ...(lev ? [] : p.buys.map((b) => row(b.at > 0 ? "tri-up" : b.at < 0 ? "tri-down" : "plus", "buy", b.at ? sgn(b.at) : "Now", limits&&b.at>0?"price alert":`buy ${p.buys.length > 1 ? b.part + "% of the money" : "it"}`))),
     ...p.sells.map((s, i, a) => row("tri-up", "tp", `+${s.up}%`, `${lev ? "close" : "sell"} ${rest(a, i) ? "the rest" : s.part + "%"}`)),
-    ...p.stops.map((s, i, a) => row("tri-down", "sl", `-${s.down}%`, `${lev ? "close" : "sell"} ${rest(a, i) || s.part === 100 ? "the rest" : s.part + "%"}`)));
+    ...p.stops.map((s, i, a) => row("tri-down", "sl", `-${s.down}%`, limits?"price alert":`${lev ? "close" : "sell"} ${rest(a, i) || s.part === 100 ? "the rest" : s.part + "%"}`)));
 }
 // The editor. Every row reads as a sentence: "▼ Down 15% → buy 25%". Buy now takes what the extra
 // buys leave. lev: exits for a leveraged trade, in profit or loss on the money in it, no buys.
-function planEditor(start, onChange, lev = false) {
+function planEditor(start, onChange, lev = false, limits = false) {
   const p = clonePlan(start || PLAN_START);
   if (lev) p.buys = [{ at: 0, part: 100 }];
   const box = el("div", { class: "pl-ed" });
@@ -9597,7 +9610,7 @@ function planEditor(start, onChange, lev = false) {
     p.buys[0].part = 100 - partSum(p.buys.slice(1));
     const now = box.querySelector(".pl-nowv"); if (now) now.textContent = p.buys[0].part + "%";
     const err = planCheck(p);
-    msg.textContent = err || (lev ? "" : planWords(p)); msg.classList.toggle("err", !!err);
+    msg.textContent = err || (limits ? "Buy higher and stop levels send alerts only. Only signed limits trade." : lev ? "" : planWords(p)); msg.classList.toggle("err", !!err);
     onChange?.(err ? null : clonePlan(p));
   }
   function draw() {
@@ -9611,12 +9624,12 @@ function planEditor(start, onChange, lev = false) {
           add("Buy lower", () => p.buys.push({ at: Math.min(-5, ...extra.map((b) => b.at)) - 10, part: 25 })),
           add("Buy higher", () => p.buys.push({ at: Math.max(5, ...extra.map((b) => b.at)) + 15, part: 25 }))) : ""),
       sec(lev ? "Close" : "Sell", lev ? "of the trade" : "of your coins", lev ? "Take profit and stop loss in profit or loss on the money you put in, in steps. A stop must fire before liquidation."
-        : "Take profit when the price is up, stop loss when it's down, both from your average entry. Each can be split into steps. When both are split, each part of your coins gets one take profit and one stop: if the first take profit sells, the stop that went with that part is gone too, and the rest keeps its own.",
+        : limits ? "Take profit uses a signed limit. Down alerts never sell." : "Take profit when the price is up, stop loss when it's down, both from your average entry. Each can be split into steps. When both are split, each part of your coins gets one take profit and one stop: if the first take profit sells, the stop that went with that part is gone too, and the rest keeps its own.",
         ...p.sells.map((s, i) => row(true, W.up, s.up, (v) => { s.up = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Take profit ${i + 1}`, () => p.sells.splice(i, 1))),
-        ...p.stops.map((s, i) => row(false, W.down, s.down, (v) => { s.down = v; }, W.verb, s.part, (v) => { s.part = Math.round(v); }, `Stop loss ${i + 1}`, () => p.stops.splice(i, 1))),
+        ...p.stops.map((s, i) => row(false, W.down, s.down, (v) => { s.down = v; }, limits ? "alert" : W.verb, s.part, (v) => { s.part = Math.round(v); }, `Stop loss ${i + 1}`, () => p.stops.splice(i, 1))),
         el("div", { class: "pl-adds" },
           p.sells.length < 4 ? add("Take profit", () => push(p.sells, (part) => ({ up: (p.sells[p.sells.length - 1]?.up || 25) * 2, part }))) : "",
-          p.stops.length < 3 ? add("Stop loss", () => push(p.stops, (part) => ({ down: p.stops.length ? Math.min(95, p.stops[p.stops.length - 1].down + 20) : Math.max(40, 10 - Math.min(0, ...extra.map((b) => b.at))), part }))) : "")),
+          p.stops.length < 3 ? add(limits?"Down alert":"Stop loss", () => push(p.stops, (part) => ({ down: p.stops.length ? Math.min(95, p.stops[p.stops.length - 1].down + 20) : Math.max(40, 10 - Math.min(0, ...extra.map((b) => b.at))), part }))) : "")),
       msg);
     changed();
   }
@@ -9731,11 +9744,174 @@ function planChoice(c) {
       el("button", { type: "button", class: "btn small", onclick: go({ plan: c.plan, edit: true }) }, "Edit plan"),
       el("button", { type: "button", class: "btn small", onclick: go({}) }, lev ? "Just trade" : "Just buy")));
 }
-/** The same plan on a chain where Maces can't place the orders: the steps, and who carries them out. */
+// Plans use the existing call and swap panels. No order is implied by pinning.
+function cowAvailable(net) {
+  return !!S.me?.evm && !S.me.judge && ["ethereum","base","bsc"].includes(net) && enabledChain(net);
+}
+async function cowPlan(token, template, previous = {}) {
+  const net=token.network, address=token.address.toLowerCase(), wallet=evmSwapWallet();
+  if (!cowAvailable(net)) return;
+  if (!wallet) { if (await requireRecentWallet("add")) openAddWallet(); return; }
+  const owner=wallet.address.toLowerCase(), name=networks[net], cash=net==="bsc"?"USDT":"USDC";
+  const subtitle=(token.symbol||short(address))+" on "+name;
+  const body=cpCard("Trade plan",subtitle,"Each limit needs a wallet signature. You can receive a price alert without signing. A price alert never trades.");
+  const active=()=>body.isConnected && (bigLayer?.layer.contains(body) || (!$("modal").hidden && $("modal").contains(body))) && cowAvailable(net) && evmSwapWallet()?.address.toLowerCase()===owner;
+  body.append(cpNote("Checking the token…"));
+  let lib, coin;
+  try {
+    [lib,coin]=await Promise.all([import("/assets/cow.js?v=%COW%"),evmCoinInfo(net,address)]);
+    if(coin.address!==address || coin.network!==net || coin.isNative) throw new Error("Choose a token contract.");
+  } catch(e){ body.replaceChildren(cpNote(errText(e))); return; }
+  if(!active())return;
+  coin.symbol=coin.symbol||short(address);
+  const key=["maces.limit",S.me.userId,net,owner,address].join(".");
+  const input=(label,v)=>el("input",{class:"field cp-in",inputmode:"decimal",autocomplete:"off","aria-label":label,placeholder:"0",maxlength:48,value:v||""});
+  const note=el("p",{class:"small err",role:"alert"});
+  const reset=(title,...items)=>{cpHead(body,title,subtitle);note.textContent="";body.replaceChildren(...items,note);body.scrollTop=0;};
+  let busy=false;
+  const act=(label,fn,primary=false)=>cpBtn(label,async b=>{
+    if(busy || !active())return;
+    busy=true; b.disabled=true;note.textContent="";
+    try { await fn(); } catch(e){note.textContent=errText(e);}
+    finally {busy=false;b.disabled=false;}
+  },primary);
+  const walletRow=()=>cpBox(cpRow("Wallet",null,evmWallets().length>1?fundingWallet(evmWallets(),wallet,"maces.evmWallet",()=>cowPlan(token,template)):short(owner)),
+    cpRow("Contract",short(address),el("a",{class:"link small",href:EVM_INFO[net].scan+"/token/"+address,target:"_blank",rel:"noopener noreferrer",text:"Check token"})));
+  const base=input("Reference price",previous.base||coin.priceUsd||token.priceUsd);
+  const budget=input("Buy budget",previous.budget), qty=input("Tokens to sell",previous.qty);
+  const fields=()=>cpBox(cpRow("Reference price","USD per token",base),
+    cpRow("Buy budget",cash,budget),cpRow("Tokens to sell",coin.symbol,qty));
+  const plan=clonePlan(template||PLAN_START);
+  function home(){
+    reset("Trade plan",walletRow(),fields(),cpNote("Enter a buy budget, a token amount to sell, or both. Targets stay fixed to your reference price."),
+      cpFoot(act("Review steps",()=>steps(plan),true),act("Edit steps",edit)),
+      cpFoot(act("Limit buy",()=>order("buy",budget.value,base.value)),act("Take profit",()=>order("sell",qty.value,base.value))),
+      act("Orders and alerts",manage));
+  }
+  function edit(){
+    const editor=planEditor(plan,null,false,true);
+    reset("Edit steps",editor.el,cpFoot(act("Review steps",()=>{
+      const p=editor.get(); if(!p)throw new Error("Check the steps.");
+      Object.assign(plan,p); steps(plan);
+    },true),act("Back",home)));
+  }
+  function steps(p){
+    if(!Number(base.value) || ![base,budget,qty].every(i=>!i.value||/^\d+(\.\d+)?$/.test(i.value)))throw new Error("Check the reference price and amounts.");
+    const rows=lib.steps(p,base.value,qty.value||"0",budget.value||"0",coin.decimals,net);
+    const list=rows.map(({side,target,qty:v})=>{
+      if(side==="below"||side==="above")return cpRow("Alert "+side,price(target),act("Review",()=>alertAt(side,target)));
+      if(v==="0")return cpRow(side==="sell"?"Take profit":"Buy",side==="sell"?"No tokens entered":"No budget entered","Skipped");
+      if(side==="now")return cpRow("Buy now",v+" "+cash,act("Swap",()=>{
+        closeBig();openMarket(null,address,"swap",{network:net,planBuy:{amount:v,owner}});
+      }));
+      return cpRow(side==="sell"?"Take profit":"Buy lower",v+" "+(side==="sell"?coin.symbol:cash)+" at "+price(target),act("Review",()=>order(side,v,target)));
+    });
+    reset("Review steps",cpBox(...list),cpNote("Review each step separately. Stops and buys above the market only send alerts. Extra purchases do not change existing orders."),
+      cpFoot(act("Change amounts",home),act("Edit steps",edit)),act("Orders and alerts",manage));
+  }
+  function alertAt(side,target){
+    const level=input("Alert price",target);
+    reset("Price alert",cpBox(cpRow("Notify me "+side,"USD per token",level)),cpNote("Only you get this alert. Prices are checked periodically. No automatic trade."),
+      cpFoot(act("Set alert",async()=>{
+        await api("POST","/api/price-alerts",{tokenAddress:net+":"+address,direction:side,targetUsd:level.value});
+        loadPriceAlerts();toast("Price alert set");await manage();
+      },true),act("Back",home)));
+  }
+  function order(side,v,level){
+    const pay=input("Amount to spend",v), target=input("Limit price",level), buy=side==="buy";
+    reset(buy?"Limit buy":"Take profit",walletRow(),cpBox(cpRow(buy?"Spend":"Sell",buy?cash:coin.symbol,pay),cpRow("Limit price",cash+" per token",target)),
+      cpNote("Orders can fill immediately and expire after 24 hours."),
+      cpFoot(act("Review order",()=>review(lib.terms(net,owner,coin,side,pay.value,target.value,Math.floor(Date.now()/1000)+86400),()=>order(side,pay.value,target.value)),true),act("Back",home)));
+  }
+  async function openOrders(){
+    const orders=await lib.recent(net,owner,address);
+    const pending=localStorage.getItem(key);
+    if(pending){
+      const expired = /^0x[a-f0-9]{112}$/.test(pending) && parseInt(pending.slice(-8),16)*1000 < Date.now();
+      if(expired){localStorage.removeItem(key);return orders;}
+      const found=orders.find(x=>x.uid===pending)||await lib.status(net,owner,pending);
+      if(!orders.includes(found))orders.unshift(found);
+      if(localStorage.getItem(key)===pending)localStorage.removeItem(key);
+    }
+    return orders;
+  }
+  async function review(t,back){
+    const m=t.data.message, buy=m.buyToken===address;
+    const risk=buy?await api("GET",tokenUrl({network:net,address})).then(r=>r.token.risk?.level).catch(()=>null):"ok";
+    if(!active())return;
+    const agree=el("input",{type:"checkbox"});
+    const details=cpBox(cpRow("Sell",short(m.sellToken),t.spend),cpRow("Receive at least",short(m.buyToken),t.receive),
+      cpRow("Expires",new Date(m.validTo*1000).toLocaleString(),"24 hours"),cpRow("Receive in",name,short(owner)));
+    const go=act("Continue to wallet",async()=>{
+      if(!agree.checked)throw new Error("Confirm the order details first.");
+      const w=await evmSender(owner,net);
+      w.funds=token=>api("GET",`/api/evm/limits/balance?net=${net}&token=${token}&walletId=${wallet.id}`);
+      if(localStorage.getItem(key)) await openOrders();
+      const checked=await lib.inspect(w,t,active);
+      if(!active())return;
+      const clear=checked.action==="clear", approval=checked.action!=="sign";
+      reset(clear?"Reset approval":approval?"Approve spending":"Sign limit order",details,
+        cpNote(clear?"Your current CoW allowance is too small. Setting it to zero can pause other orders until you approve the new total. Your wallet shows the fee.":approval?"Approve "+checked.limit+" for this and open CoW orders. Your wallet shows the network fee. Sign this order separately.":"Existing CoW approval covers this amount. Signing submits this order immediately."),
+        cpFoot(act(clear?"Reset to zero":approval?"Approve amount":"Sign and submit",async()=>{
+          try{
+            const result=await lib.submit(w,t,active,uid=>{
+              if(localStorage.getItem(key))throw new Error("Check the previous order before signing again.");
+              localStorage.setItem(key,uid);
+            },checked);
+            if(result!==t.uid){
+              reset("Approval sent",cpNote("Wait for wallet confirmation, then review again. No order placed."),act("Review again",()=>review(t,back),true));return;
+            }
+            toast("Order submitted to CoW");await manage();
+          }catch(e){
+            if(localStorage.getItem(key)){
+              reset("Check your order",cpNote("Submission could not be confirmed. Do not submit again until you check the order."),link(t.uid),act("Orders and alerts",manage));return;
+            }
+            throw e;
+          }
+        },true),act("Back",back)),act("Orders and alerts",manage));
+    },true);
+    reset("Review limit order",details,cpNote("CoW can fill this order while you are away. Other open orders share your balance and approval. Execution is not guaranteed."),
+      buy&&risk!=="ok"?el("p",{class:"err small",text:risk==="danger"?"High risk. You may be unable to sell.":"Some risks are unknown. Check the contract first."}):"",
+      el("label",{class:"small"},agree," I checked the token, network and amounts."),cpFoot(go,act("Edit",back)),act("Orders and alerts",manage));
+  }
+  function link(uid){
+    const chain=net==="ethereum"?"":net==="bsc"?"/bnb":"/base";
+    return el("a",{class:"link small",href:"https://explorer.cow.fi"+chain+"/orders/"+encodeURIComponent(uid),rel:"noopener noreferrer",target:"_blank",text:"View on CoW"});
+  }
+  async function manage(){
+    const [r,a]=await Promise.allSettled([openOrders(),api("GET","/api/price-alerts")]);
+    if(!active())return;
+    const list=r.status==="fulfilled"?r.value.map(o=>{
+      const sell=o.sellToken===address, sd=sell?coin.decimals:net==="bsc"?18:6,bd=sell?net==="bsc"?18:6:coin.decimals;
+      const amount=lib.pretty(o.sellAmount,sd)+" "+(sell?coin.symbol:cash);
+      const receive=lib.pretty(o.buyAmount,bd)+" "+(sell?cash:coin.symbol);
+      return cpBox(cpRow(amount+" for at least "+receive,new Date(o.validTo*1000).toLocaleString(),o.status),
+        cpRow("Sold "+lib.pretty(o.executedSellAmount||"0",sd),null,link(o.uid)),
+        o.status==="open"?act("Cancel order",async()=>{
+          reset("Cancel order",cpNote("Sell "+amount+" for at least "+receive+". It can still fill before cancellation."),
+            cpFoot(act("Sign cancellation",async()=>{
+              const result=await lib.cancel(await evmSender(owner,net),net,owner,o.uid,active);
+              toast("Order status: "+result.status);await manage();
+            },true),act("Back",manage)));
+        }):"");
+    }):[cpNote("Could not verify orders. Check CoW before submitting again."),localStorage.getItem(key)?link(localStorage.getItem(key)):""];
+    const alerts=a.status==="fulfilled"?a.value.alerts.filter(x=>x.tokenAddress===net+":"+address&&!x.crossedAt).map(x=>
+      cpBox(cpRow("Alert "+x.direction,price(x.targetUsd),act("Remove",async()=>{
+        await api("DELETE","/api/price-alerts/"+x.id);loadPriceAlerts();await manage();
+      })))):[cpNote("Could not check your alerts.")];
+    reset("Orders and alerts",cpNote("Maces orders in this wallet. Check fills before replacing an order. Cancelling leaves wallet approvals unchanged."),
+      ...list,...alerts,!list.length&&!alerts.length?cpNote("No recent orders or active alerts for this token."):"",
+      cpFoot(act("Refresh",manage),act("Back",home)));
+  }
+  home();
+}
+
 function planByHand(c) {
+  const limits=c.direction==="buy" && cowAvailable(c.net);
   return el("section", { class: "pl-call" },
     el("div", { class: "pl-h" }, icon("target", 14), el("b", { text: `${c.caller.isYou ? "Your" : (c.caller.name || "The caller") + "'s"} plan` })),
-    planSteps(c.plan, c.direction === "long" || c.direction === "short"),
+    planSteps(c.plan, c.direction === "long" || c.direction === "short",limits),
+    limits?el("div",{class:"pl-acts"},cpBtn(c.caller.isYou?"Review plan":"Follow plan",()=>cowPlan(c.token,c.plan),true)):
     el("p", { class: "small muted", text: `Buy and sell by hand on ${networks[c.net]}. Maces can’t place these orders yet.` }));
 }
 // Official trading pages only. Raydium accepts pair mints, Orca opens its trade page.
@@ -11316,7 +11492,7 @@ async function drawChart(box, tk, frame) {
   // Alert triggers for this coin: its % band from the base price, and any old price levels.
   const coinsHere = [...(S.coins?.pins || []), ...(S.coins?.own || [])].filter((x) => x.tokenAddress === coinKey(tk) && !x.firedAt && !x.muted);
   const lines = [...new Map(coinsHere.flatMap((x) => [1, -1].map((sgn) => { const p = Number(x.baseUsd) * (1 + sgn * Number(x.movePct) / 100); return [p.toPrecision(6), { p, label: `Alert ${sgn > 0 ? "+" : "−"}${Number(x.movePct)}%` }]; }))).values(),
-    ...(S.coins?.levels || []).filter((l) => l.tokenAddress === tk.address).map((l) => ({ p: Number(l.targetUsd), label: `Alert ${l.direction === "below" ? "<" : ">"} ${price(l.targetUsd)}` }))];
+    ...(S.coins?.levels || []).filter((l) => l.tokenAddress === coinKey(tk)).map((l) => ({ p: Number(l.targetUsd), label: `Alert ${l.direction === "below" ? "<" : ">"} ${price(l.targetUsd)}` }))];
 
   let hi = Math.max(...candles.map((c) => c.h)), lo = Math.min(...candles.map((c) => c.l));
   for (const x of inRange) { hi = Math.max(hi, x.p); lo = Math.min(lo, x.p); }

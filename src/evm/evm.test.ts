@@ -220,6 +220,14 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     expect((await hit("POST", "/api/evm/next", { quoteId: q.id })).body).toMatchObject({ step: "swap", chainId: 999, tx: { to: ROUTER } });
     expect(canTrade("hyperevm")).toBe(false);
   });
+  it("reads the CoW approval only for a linked wallet on the chosen chain", async () => {
+    const me = await wallet();
+    const url = "/api/evm/limits/balance?net=base&token="+USDT+"&walletId=";
+    expect((await hit("GET",url+me.id,undefined,"")).code).toBe(401);
+    expect((await hit("GET",url+"9999999")).code).toBe(404);
+    expect((await hit("GET",url.replace("base","hyperevm")+me.id)).code).toBe(400);
+    expect((await hit("GET",url+me.id)).body).toMatchObject({owner:ME.toLowerCase(),relayer:"0xc92e8bdf79f0507f65a392b0ab4667716bfe0110"});
+  });
   it("doesn't record another transaction as a swap, and explains a failed test run", async () => {
     const me = await wallet(), q = (await hit("GET", `/api/evm/quote?network=base&tokenIn=${USDC}&tokenOut=${MEME}&amount=1000&walletId=${me.id}`)).body.quote;
     estimate = () => { throw new ChainError("execution reverted", true); };

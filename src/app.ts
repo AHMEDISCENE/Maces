@@ -193,14 +193,22 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const hlv = hlBundle ? createHash("sha256").update(hlBundle).digest("hex").slice(0, 12) : "", hlZip = hlBundle ? gzipSync(hlBundle) : null;
   /** Trading is on for everyone, or for the accounts being tried out, by the wallets they proved are theirs. */
   const mayTradeHl = async (uid: number) => hlTrades === "on" || (Array.isArray(hlTrades) && (await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND (CASE WHEN network = 'evm' THEN lower(address) ELSE address END) = ANY($2) LIMIT 1", [uid, hlTrades])).rows.length > 0);
-  const connect = (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
+  const cow = evm ? buildSync({ entryPoints: [join(webDir, "cow.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false }).outputFiles[0]!.text : "";
+  const cowV = createHash("sha256").update(cow).digest("hex").slice(0, 12);
+  const cowZip = gzipSync(cow);
+  app.get("/assets/cow.js", (req, reply) => {
+    if (!cow) return reply.code(404).send();
+    reply.header("cache-control", (req.query as {v?:string}).v === cowV ? "public, max-age=31536000, immutable" : "no-cache").header("vary","accept-encoding").type("text/javascript; charset=utf-8");
+    return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding","gzip").send(cowZip) : reply.send(cow);
+  });
+  const connect = (cow ? " https://api.cow.fi" : "") + (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
     + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "")
     // Polymarket's public location answer is the only thing asked of it here. Circle moves the USDC.
     + (hlBundle ? `${pmBundle ? "" : " https://polymarket.com"} https://api.hyperliquid.xyz https://rpc.hyperliquid.xyz https://iris-api.circle.com` : "");
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
-  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv).digest("hex").slice(0, 12), css: stamp("app.css") };
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv + cowV).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv).replaceAll("%HLV%", hlv)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv).replaceAll("%HLV%", hlv).replaceAll("%COW%", cowV)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply
