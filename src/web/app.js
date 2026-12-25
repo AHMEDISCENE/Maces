@@ -5190,20 +5190,45 @@ async function openHlAdd(back) {
   let lib, funds, available; try { [lib, { funds }, available] = await Promise.all([htLib(), api("GET", `/api/hl/funds?address=${a}`), htAcct(true).catch(() => null)]); } catch (e) { return body.isConnected && hlFail(body, e, () => openHlAdd(back)); }
   if (!body.isConnected) return;
   const has = (n) => (funds[n] ? Number(funds[n].usdc) / 1e6 : null), order = Object.keys(htNets), err = el("p", { class: "err small", role: "alert" });
-  let net = order.find((n) => has(n) >= HT_MIN_ADD) || "base", usd = Math.min(50, Math.floor(has(net) || 0)) || 50, cost = null, seq = 0, timer;
+  let manual = false, quotes = [], net = order.find((n) => funds[n]?.gas && has(n) >= HT_MIN_ADD) || order.find((n) => has(n) >= HT_MIN_ADD) || "base", usd = Math.min(50, Math.floor(has(net) || 0)) || 50, cost = null, seq = 0, timer;
   const ways = el("div", { class: "so-card so-list", role: "radiogroup", "aria-label": "Pay with" }), out = cpRow("Arrives", null, "—"), fee = cpRow("Circle’s fee", "Taken from what you send", "—"), gas = cpRow("Network fee", " ", "In your wallet"), set = (r, v) => { r.querySelector(".so-n").textContent = v; };
-  const draw = () => ways.replaceChildren(...order.map((n) => el("button", { type: "button", role: "radio", "aria-checked": String(n === net), class: "so-row pt-go" + (n === net ? " hq-on" : ""), onclick: () => { net = n; draw(); words(); } }, el("span", { class: "hq-net" }, chainLogo(n)),
-    el("span", { class: "so-t" }, el("b", { text: `USDC on ${htNets[n][0]}` }), el("small", { text: has(n) == null ? "Couldn’t read this one" : `${usd2(has(n))} in your wallet${n === "ethereum" ? " · higher network fee" : ""}` })), n === net ? icon("check", 17) : "")));
+  const feeLabel = (n) => {
+    const q = quotes.find(r => r.net === n);
+    if (!q) return "";
+    if (!q.cost) return " · Fee unavailable";
+    return q.cost.fee ? " · Fee " + usd2(q.cost.fee + .0049) + " + " + htNets[n][1] + " gas" : " · " + htNets[n][1] + " gas only";
+  };
+  const draw = () => ways.replaceChildren(...order.map((n) => el("button", { type: "button", role: "radio", "aria-checked": String(n === net), class: "so-row pt-go" + (n === net ? " hq-on" : ""), onclick: () => { manual = true; net = n; words(); } }, el("span", { class: "hq-net" }, chainLogo(n)),
+    el("span", { class: "so-t" }, el("b", { text: `USDC on ${htNets[n][0]}` }), el("small", { text: has(n) == null ? "Couldn’t read this one" : `${usd2(has(n))} in your wallet${feeLabel(n)}` })), n === net ? icon("check", 17) : "")));
   const words = () => {
     const n = ++seq; cost = null; clearTimeout(timer); err.textContent = ""; gas.querySelector("small").textContent = `Paid in ${htNets[net][1]}, on ${htNets[net][0]}`; set(out, "—"); set(fee, "—");
+    quotes = []; draw(); fee.querySelector("small").textContent = "Taken from what you send";
+    const eligible = order.filter(k => funds[k]?.gas && has(k) >= usd);
     const why = usd < HT_MIN_ADD ? `Add at least $${HT_MIN_ADD}` : has(net) == null ? `${htNets[net][0]} didn’t answer. Try another, or later.` : usd > has(net) + 1e-9 ? `You have ${usd2(has(net))} USDC on ${htNets[net][0]}` : !funds[net].gas ? `You need a little ${htNets[net][1]} on ${htNets[net][0]} for the network fee` : "";
-    go.textContent = "Review transfer"; go.disabled = true; if (why) { if (usd) err.textContent = why; return; }
-    timer = setTimeout(async () => { try { const c = await lib.depositCost(net, usd); if (n !== seq || !body.isConnected) return; if (c.max >= lib.units(usd)) throw new Error("The fee could use the whole amount. Choose another network."); cost = c; set(fee, c.fee ? usd2(c.fee + .0049) : "None"); set(out, (c.fee ? "about " : "") + usd2(usd - c.fee)); go.disabled = false; } catch (e) { if (n === seq) err.textContent = errText(e); } }, 250);
+    go.textContent = "Review transfer"; go.disabled = true; if (why && (manual || !eligible.length || usd < HT_MIN_ADD)) { if (usd) err.textContent = why; return; }
+    timer = setTimeout(async () => {
+      try {
+        const { results, best, compared } = await lib.fundingQuotes(eligible, usd);
+        if (n !== seq || !body.isConnected) return;
+        quotes = results;
+        if (!manual && best) net = best;
+        draw();
+        const selected = results.find(r => r.net === net);
+        if (!selected?.cost) throw selected?.error || results[0]?.error || new Error("Check the fee again.");
+        cost = selected.cost;
+        if (compared > 1 && cost.fee === results.find(r => r.net === best).cost.fee)
+          fee.querySelector("small").textContent = "Lowest transfer fee before network costs";
+        gas.querySelector("small").textContent = `Paid in ${htNets[net][1]}, on ${htNets[net][0]}`;
+        set(fee, cost.fee ? usd2(cost.fee + .0049) : "None");
+        set(out, (cost.fee ? "about " : "") + usd2(usd - cost.fee));
+        go.disabled = false;
+      } catch (e) { if (n === seq) err.textContent = errText(e); }
+    }, 250);
   };
   const seen = async (hash, what) => { for (let i = 0; i < 60; i++) { await new Promise((r) => setTimeout(r, i < 10 ? 2000 : 4000)); const r = await api("GET", `/api/evm/${net}/tx/${hash}`).catch(() => null); if (r?.done) { if (!r.ok) throw new Error(`${what} failed on ${htNets[net][0]}. Your USDC is still in your wallet.`); return; } } throw new Error(`${htNets[net][0]} is slow. Look in your wallet before you try again.`); };
   const editor = el("div"), review = el("div", { hidden:true });
   const edit = () => {
-    review.hidden = true; editor.hidden = false; editor.append(err);
+    review.hidden = true; editor.hidden = false; manual = true; editor.append(err);
     cpHead(body, "Add funds", "To your own Hyperliquid account"); words();
   };
   const go = cpBtn("Review transfer", async () => {

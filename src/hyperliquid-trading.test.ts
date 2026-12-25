@@ -137,3 +137,25 @@ describe("local Hyperliquid pilot, no live orders", () => {
     expect(count).toBe(3);
   });
 });
+
+describe("Hyperliquid transfer fee comparison", () => {
+  it("suggests the lowest quoted fee regardless of network order", async () => {
+    const q = await H.fundingQuotes(["base","ethereum","hyperevm"], 10, async (net: string) =>
+      net === "hyperevm" ? H.depositCost(net, 10) : { fee: .05, max: 60000n });
+    expect(q.best).toBe("hyperevm");
+    expect(q.compared).toBe(3);
+  });
+  it("keeps usable quotes when one network fails or fees consume the transfer", async () => {
+    const q = await H.fundingQuotes(["base","ethereum","hyperevm"], 10, async (net: string) => {
+      if (net === "hyperevm") throw new Error("offline");
+      return net === "base" ? { fee: .01, max: 10000000n } : { fee: .02, max: 30000n };
+    });
+    expect(q.best).toBe("ethereum");
+    expect(q.compared).toBe(1);
+  });
+  it("does not suggest a network on invalid data", async () => {
+    const q = await H.fundingQuotes(["base"], 10, async () => ({ fee: NaN, max: 0n }));
+    expect(q.best).toBeUndefined();
+    expect(q.compared).toBe(0);
+  });
+});

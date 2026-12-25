@@ -271,6 +271,21 @@ export const units = (usd) => BigInt(Math.floor(usd * 1e6 + 1e-6));
 export const reads = { balance: (net, user) => ({ to: PAY[net].usdc, data: "0x70a08231" + pad(user) }), allowed: (net, user) => ({ to: PAY[net].usdc, data: "0xdd62ed3e" + pad(user) + pad(spender(net)) }) };
 const spender = (net) => (net === "hyperevm" ? CORE_WALLET : MESSENGER);
 /** Circle's cost for bringing it over: a small part of the amount, and the delivery. What isn't used comes back with the money. */
+// Compare transfer fees only. Wallet network costs are separate.
+export async function fundingQuotes(nets, usd, quote = depositCost) {
+  const results = await Promise.all(nets.map(async net => {
+    try {
+      const cost = await quote(net, usd);
+      if (!Number.isFinite(cost.fee) || cost.fee < 0 || typeof cost.max !== "bigint" ||
+          cost.max < 0n || Number(cost.max) < cost.fee * 1e6 - 1e-6) throw new Error("Check the fee again.");
+      if (cost.max >= units(usd)) throw new Error("The fee could use the whole amount. Choose another network.");
+      return { net, cost };
+    } catch (error) { return { net, error }; }
+  }));
+  const valid = results.filter(r => r.cost).sort((a,b) => a.cost.fee - b.cost.fee);
+  return { results, best: valid[0]?.net, compared: valid.length };
+}
+
 export async function depositCost(net, usd) {
   if (net === "hyperevm") return { fee: 0, max: 0n };
   let r; try { r = await fetch(`https://iris-api.circle.com/v2/burn/USDC/fees/${PAY[net].domain}/19?forward=true&hyperCoreDeposit=true`, { credentials: "omit", signal: AbortSignal.timeout(10_000) }).then((x) => x.json()); } catch { throw new HlError("Circle, which moves the money, didn’t answer. Try again in a moment."); }
