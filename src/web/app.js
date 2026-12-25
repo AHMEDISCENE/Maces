@@ -978,7 +978,6 @@ const networks={solana:"Solana",ethereum:"Ethereum",base:"Base",bsc:"BNB Chain",
 const PERP="hyperliquid",netName=n=>n===PERP?"Hyperliquid":n==="sui"?"Sui":networks[n]||n;
 const mc={on:false,enabled:["solana"],filter:"",chat:null,group:[],mine:[],version:0};
 const enabledChain=n=>mc.enabled.includes(n);
-const showChain=n=>enabledChain(n)&&(!mc.filter||mc.filter===n);
 // A coin on another chain is always named with its chain: the same address can exist on several.
 const evmNet=x=>x?.network&&x.network!=="solana"?x.network:null;
 const coinKey=x=>evmNet(x)?x.network+":"+x.address:x.address;
@@ -1080,7 +1079,6 @@ function chainSettings(sec,row){
     try{
       await api("POST","/api/chains",{networks:list});
       mc.enabled=list;mc.version++;mc.group=[];mc.mine=[];
-      if(!enabledChain(mc.filter))mc.filter="";
       if(!enabledChain(EXP.chain))EXP.chain="";
       EXP.cache={};
       chainPrompt();renderMarketRow();renderBoard();renderPinBar();
@@ -1231,35 +1229,72 @@ function netRow(c,chat){
   row.addEventListener("click",ev=>{if(!ev.target.closest("button, a"))networkDetail(c,chat)});
   return row;
 }
-// Every call in one list, newest first, whichever chain it is on. The chain filter only shows up
-// once there is more than one chain in the list.
-const PIN_KINDS={"":"Everything",coin:"Coins",perp:"Perps",pred:"Predictions",nft:"NFTs"};
-const PIN_ICONS={"":"layout",coin:"coin",perp:"lever",pred:"odds",nft:"nft"};
-const PINS={kind:"",more:false,for:null};
-function drawCalls(box,calls,all,{label,title,max,empty}){
+// Every call in one list, newest first, whichever chain it is on. One filter with a switch each:
+// the chains (coins and perps), and predictions and NFTs apart from them.
+const PINS={more:false,for:null,off:new Set((localStorage.getItem("maces.pinsOff")||"").split(",").filter(Boolean))};
+const pinSwitch=x=>x.k==="pred"||x.k==="nft"?x.k:x.n;
+const pinName=k=>k==="hyperevm"?"Hyperliquid":networks[k];
+function setPins(keys,on){
+  for(const k of keys)on?PINS.off.delete(k):PINS.off.add(k);
+  localStorage.setItem("maces.pinsOff",[...PINS.off].join(","));PINS.more=false;renderMarketRow();
+}
+/** What the pinned list shows. The menu stays open while you flip switches, and the list follows. */
+function pinFilter(every){
+  const chains=mc.enabled.filter(n=>networks[n]),extra=[...(predsOn()?[["pred","Predictions","odds"]]:[]),...(nftsOn()?[["nft","NFTs","nft"]]:[])];
+  const on=k=>!PINS.off.has(k),live=chains.filter(on),left=[...chains,...extra.map(x=>x[0])].filter(k=>!on(k)).length;
+  const said=[live.length===chains.length?"all chains":live.map(pinName).join(", ")||"no chains",...extra.filter(x=>on(x[0])).map(x=>x[1].toLowerCase())].join(", ");
+  const b=el("button",{type:"button",class:"pin-filter"+(left?" on":""),"aria-haspopup":"menu","aria-expanded":String(!!document.querySelector(".pin-menu")),"aria-label":"Showing "+said+". Change",title:"Choose what to show"},
+    el("span",{class:"pf-face","aria-hidden":"true"},...live.map(chainLogo),...extra.filter(x=>on(x[0])).map(x=>icon(x[2],14)),live.length||extra.some(x=>on(x[0]))?"":icon("eyeoff",14)),icon("chev",13));
+  b.onclick=()=>{
+    const open=document.querySelector(".pin-menu");if(open)return open.shut();
+    const menu=el("div",{class:"ci-menu mc-menu pin-menu",role:"menu","aria-label":"Show in the pinned list"}),face=()=>document.querySelector(".pin-filter");
+    let quiet=0;
+    const opts={capture:true,passive:true};
+    const shut=()=>{menu.remove();face()?.setAttribute("aria-expanded","false");document.removeEventListener("pointerdown",away,true);document.removeEventListener("keydown",key,true);document.removeEventListener("scroll",scroll,opts)};
+    const away=e=>{if(!menu.contains(e.target)&&!face()?.contains(e.target))shut()};
+    // A shorter list can nudge the page by itself: only your own scroll closes the menu.
+    const scroll=e=>{if(!menu.contains(e.target)&&performance.now()>quiet)shut()};
+    const key=e=>{
+      const items=[...menu.querySelectorAll("button")],i=items.indexOf(document.activeElement);
+      if(e.key==="Escape"){e.preventDefault();e.stopPropagation();shut();face()?.focus()}
+      else if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}
+    };
+    const count=k=>every.filter(x=>pinSwitch(x)===k).length;
+    const row=(keys,pic,name,n,cls="")=>{
+      const state=()=>{const c=keys.filter(on).length;return c===keys.length?"true":c?"mixed":"false"};
+      const x=el("button",{type:"button",role:"menuitemcheckbox",class:"ci-mi "+cls,onclick:()=>{quiet=performance.now()+500;setPins(keys,state()!=="true");for(const f of paint)f()}},
+        pic,el("span",{class:"grow",text:name}),n?el("small",{class:"muted",text:String(n)}):"",el("i",{class:"pf-sw","aria-hidden":"true"}));
+      paint.push(()=>x.setAttribute("aria-checked",state()));return x;
+    },paint=[];
+    menu.append(...(chains.length>1?[row(chains,icon("layout",16),"All chains",0,"pf-all")]:[]),...chains.map(n=>row([n],chainLogo(n),pinName(n),count(n))),
+      ...(extra.length?[el("div",{class:"pf-line",role:"separator"})]:[]),...extra.map(([k,t,ic])=>row([k],icon(ic,16),t,count(k))));
+    for(const f of paint)f();
+    menu.shut=shut;document.body.append(menu);b.setAttribute("aria-expanded","true");
+    const r=b.getBoundingClientRect(),w=menu.offsetWidth,h=menu.offsetHeight;
+    menu.style.left=Math.max(8,Math.min(r.left,innerWidth-w-8))+"px";
+    menu.style.top=(r.bottom+h+8>innerHeight?Math.max(8,r.top-h-6):r.bottom+6)+"px";
+    menu.querySelector("button").focus({preventScroll:true});
+    document.addEventListener("pointerdown",away,true);document.addEventListener("keydown",key,true);document.addEventListener("scroll",scroll,opts);
+  };
+  return b;
+}
+function drawCalls(box,calls,all,{label,max,empty}){
   const chat=all?null:S.convoId,scope=all?"all":chat;
-  if(PINS.for!==scope)Object.assign(PINS,{for:scope,kind:"",more:false});
+  if(PINS.for!==scope)Object.assign(PINS,{for:scope,more:false});
   const others=mc.on?(all?mc.mine:mc.chat===chat?mc.group:[]).filter(c=>c.network&&enabledChain(c.network)):[];
   const every=[...(enabledChain("solana")?calls:[]).map(c=>({k:"coin",n:"solana",at:Date.parse(c.calledAt),row:()=>callRow(c,all)})),
     ...others.map(c=>({k:"coin",n:c.network,at:Date.parse(c.posted_at),row:()=>netRow(c,chat)})),
     ...(all?HL.mine:HL.chat===chat?HL.group:[]).filter(c=>perpsOn()&&!c.endedAt).map(c=>({k:"perp",n:"hyperevm",at:Date.parse(c.at),row:()=>hlRow(c)})),
     ...pinnedPreds(all).map(p=>({k:"pred",n:null,at:Date.parse(p.at),row:()=>predRow(p,all)})),
     ...pinnedNfts(all).map(c=>({k:"nft",n:c.network,at:Date.parse(c.at),row:()=>nftRow(c,all)}))].sort((a,b)=>b.at-a.at);
-  const kinds=["coin","perp","pred","nft"].filter(k=>every.some(x=>x.k===k));
-  if(PINS.kind&&!kinds.includes(PINS.kind))PINS.kind="";
-  // The chain filter is about coins and perps; predictions aren't on one of your chains.
-  const ofKind=every.filter(x=>!PINS.kind||x.k===PINS.kind),chained=ofKind.filter(x=>x.n);
-  const mixed=PINS.kind!=="pred"&&(new Set(chained.map(x=>x.n)).size>1||mc.filter);
-  const shown=ofKind.filter(x=>!mixed||!mc.filter||x.n===mc.filter);
-  const count=k=>every.filter(x=>!k||x.k===k).length;
-  const type=kinds.length>1?pickMenu({label:"Type",menu:"Show",value:PINS.kind,change:k=>{PINS.kind=k;PINS.more=false;renderMarketRow()},pic:k=>icon(PIN_ICONS[k],16),face:icon(PIN_ICONS[PINS.kind],14),
-    items:["",...kinds].map(k=>[k,PIN_KINDS[k],count(k)])}):"";
-  const pick=mixed?chainMenu(mc.filter,n=>{mc.filter=n;renderMarketRow()}):"",bar=type||pick;
-  if(bar)box.append(el("div",{class:"mc-bar"},el("span",{class:"muted small",text:title+" · "+shown.length}),el("span",{class:"mc-picks"},type,pick)));
-  if(!shown.length)return box.append(el("p",{class:"muted small mk-none",text:mixed&&mc.filter?"Nothing pinned on "+(mc.filter==="hyperevm"?"Hyperliquid":networks[mc.filter])+" here.":empty}));
+  const shown=every.filter(x=>!PINS.off.has(pinSwitch(x)));
+  if(!every.length)return box.append(el("p",{class:"muted small mk-none",text:empty}));
+  const only=k=>shown.length&&shown.every(x=>x.k===k),filter=new Set(every.map(pinSwitch)).size>1||shown.length<every.length;
   const top=PINS.more?100:max;
-  box.append(el("div",{class:"mpins"+(bar?" mc-mixed":""),role:"list","aria-label":label},
-    el("div",{class:"mpins-h"},el("span",{class:"c-main",text:bar?"Call":title+" · "+shown.length}),el("span",{class:"c-fig",text:PINS.kind==="pred"?"Odds now":PINS.kind==="nft"?"Floor now":"Price now"}),el("span",{class:"c-risk",text:PINS.kind==="pred"?"Ends":"Risk"}),el("span",{class:"c-key"},callsKey())),
+  box.append(el("div",{class:"mpins",role:"list","aria-label":label},
+    el("div",{class:"mpins-h"},el("span",{class:"c-main"},el("span",{text:"Calls"}),roll(el("b",{class:"pin-count","aria-label":shown.length+" shown"}),"pins|"+scope,shown.length),filter?pinFilter(every):""),
+      el("span",{class:"c-fig",text:only("pred")?"Odds now":only("nft")?"Floor now":"Price now"}),el("span",{class:"c-risk",text:only("pred")?"Ends":"Risk"}),el("span",{class:"c-key"},callsKey())),
+    shown.length?"":el("p",{class:"muted small mk-none"},"Everything pinned here is switched off. ",el("button",{type:"button",class:"link small",onclick:()=>setPins([...PINS.off],true)},"Show all")),
     ...shown.slice(0,top).map(x=>x.row())));
   if(shown.length>max)box.append(el("button",{type:"button",class:"link small mk-more",onclick:()=>{PINS.more=!PINS.more;renderMarketRow()}},PINS.more?"Show less":`Show ${shown.length-max} more`));
 }
@@ -3942,7 +3977,7 @@ function renderMarketRow() {
   const target = call?.token.address || act?.token.address || SOL_MINT;
   // Pin call sits in the card's header row, beside the search. ("Add coins" lives on the Alerts card.)
   $("market-acts").replaceChildren(el("button", { class: "btn primary small", onclick: () => openMarket(null, target, "pin") }, icon("plus", 14), "Pin call"));
-  drawCalls(box, S.calls, false, { label: "Pinned calls in this chat", title: "Pinned in this chat", max: 5,
+  drawCalls(box, S.calls, false, { label: "Pinned calls in this chat", max: 5,
     empty: "No calls pinned in this chat yet. Pin one from Market, or paste a token link in the chat." });
 }
 // One pinned call row: in a chat it can be quoted or unpinned; in General it says which chat.
@@ -10564,7 +10599,7 @@ function renderMyCalls() {
   const calls = S.gen.calls;
   $("market-acts").replaceChildren(el("button", { class: "btn small", onclick: () => openMarket(null, null, "alert") }, icon("plus", 14), "Add coins"));
   if (!calls) { box.append(el("p", { class: "muted small mk-none", text: "Loading your calls…" })); return; }
-  drawCalls(box, calls, true, { label: "Your live calls", title: "Your live calls", max: 8, empty: "You have no live calls. Pin a long or short from Market inside any chat." });
+  drawCalls(box, calls, true, { label: "Your live calls", max: 8, empty: "You have no live calls. Pin a long or short from Market inside any chat." });
 }
 // Trades card in General: your newest trade with its risk check, then the next few.
 function renderMyTrades() {
