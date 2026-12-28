@@ -41,6 +41,18 @@ describe("one market across chains", () => {
     expect(rows.map((r) => [r.network, r.symbol])).toEqual([["bsc", "CAKE"], ["ethereum", "OTHER"], ["solana", "BONK"]]);
   });
 
+  it("shows GME on Base and Ethereum even when one network has many matching pools", async () => {
+    const { svc } = market((u) => {
+      const net = u.searchParams.get("network")!;
+      const ids = Array.from({ length: net === "eth" ? 8 : 1 }, (_, i) => net + "_0x" + String(i + 1).repeat(40));
+      return { data: ids.map(id => pool(id, net + "_0xusd", net === "eth" ? "90000" : "9000")),
+        included: ids.map(id => token(id, "GME")) };
+    });
+    const r = await svc.searchAll(1, "gme", ["ethereum", "base"]);
+    expect(r.results.slice(0, 2).map(x => x.network)).toEqual(["ethereum", "base"]);
+    expect(r.results).toHaveLength(9);
+  });
+
   it("searches BNB with BNB Chain's own coin first, and names a chain it couldn't reach", async () => {
     const { svc } = market((u) => {
       if (u.pathname.includes("/tokens/multi/")) return { data: [{ attributes: { address: wbnb, symbol: "WBNB", name: "Wrapped BNB", price_usd: "600", total_reserve_in_usd: "1000" } }] };

@@ -1070,7 +1070,8 @@ async function loadNetworkCalls(id){
     mc.chat=id;mc.group=data.calls;
     const log=$("messages"), stick=log.scrollHeight-log.scrollTop-log.clientHeight<60;
     for(const row of $("messages").querySelectorAll(".msg[data-mid]")){
-      row.querySelectorAll(".mc-inline").forEach(x=>x.remove());
+      row.querySelectorAll(".mc-inline,.mc-call").forEach(x=>x.remove());
+      row.querySelector(".body[data-raw-contract]")?.removeAttribute("hidden");
       networkCards(row,Number(row.dataset.mid));
     }
     if(stick)log.scrollTop=log.scrollHeight;
@@ -1086,7 +1087,7 @@ function chainSettings(sec,row){
     for(const x of Object.values(inputs))x.disabled=true;
     try{
       await api("POST","/api/chains",{networks:list});
-      mc.enabled=list;mc.version++;mc.group=[];mc.mine=[];
+      mc.enabled=list;mc.version++;mc.group=[];mc.mine=[];closeTokPick();
       if(!enabledChain(EXP.chain))EXP.chain="";
       EXP.cache={};
       chainPrompt();renderMarketRow();renderBoard();renderPinBar();
@@ -1116,7 +1117,7 @@ function chainPrompt(){
     const prefix=field.value.slice(0,m.index);
     if(/https?:\/\/\S*$/i.test(prefix))continue;
     const line=prefix.split(/[;\n]/).pop()+field.value.slice(m.index).split(/[;\n]/)[0];
-    const hints=[...new Set((line.match(/\b(?:hyper ?evm|bnb(?: chain)?|bsc|ethereum|eth|base)\b/ig)||[]).map(v=>/^hyper/i.test(v)?"hyperevm":/^b(n|s)/i.test(v)?"bsc":/^eth/i.test(v)?"ethereum":"base"))];
+    const hints=[...new Set((line.replace(/\$[A-Za-z0-9_]+/g," ").match(/\b(?:hyper ?evm|bnb(?: chain)?|bsc|ethereum|eth|base)\b/ig)||[]).map(v=>/^hyper/i.test(v)?"hyperevm":/^b(n|s)/i.test(v)?"bsc":/^eth/i.test(v)?"ethereum":"base"))];
     const n=hints.length===1&&!/\b(?:not|except|versus|vs|or)\b|\?/i.test(line)&&line.match(/\b0x[a-f0-9]{40}\b/ig)?.length===1?hints[0]:null;
     const bar=el("div",{class:"mc-line"},el("b",{text:short(m[0])}));
     if(n)bar.append(chainLogo(n),networks[n]+(enabledChain(n)?"":" · Off in Settings"));
@@ -1160,16 +1161,20 @@ function networkCards(row,mid){
   if(!mc.on||mc.chat!==S.convoId||!mc.enabled.some(n=>n!=="solana"))return;
   for(const c of mc.group.filter(c=>c.mid===mid)){
     if(c.network&&!enabledChain(c.network))continue;
-    const card=el("div",{class:"mc-inline mc-stack"});
     if(!c.network){
+      const card=el("div",{class:"mc-inline mc-stack"});
       card.append(el("span",{class:"small muted",text:short(c.address)+" · Awaiting sender confirmation"}));
       if(c.reference&&!S.me?.judge)card.append(chainButton("Confirm chain",()=>confirmNetwork(c)));
+      row.append(card);
     }else{
-      const g=el("span",{class:"ca-move",role:"img"});drawMove(g,c.entry,(c.history||[]).slice(1,-1),c.price);
-      card.append(el("div",{class:"mc-line"},tokenIcon(c,30),el("b",{text:c.symbol||short(c.address)}),el("span",{class:"ca-px",text:c.price?price(c.price):""}),g),
-        el("button",{type:"button",class:"link small",text:"See the call and its risk",onclick:()=>networkDetail(c,S.convoId)}));
+      const shared=tokenCard({...c,symbol:c.symbol||short(c.address),call:true,source:c});
+      shared.classList.add("mc-call");
+      const text=row.querySelector(":scope > .body");
+      if(text && !text.children.length && [c.address,networks[c.network]+" "+c.address].some(v=>v.toLowerCase()===text.textContent.trim().toLowerCase())){
+        text.dataset.rawContract="1";text.hidden=true;
+      }
+      row.append(shared);
     }
-    row.append(card);
   }
 }
 const evmReturn=c=>c.price&&c.entry?(bearish(c.direction)?-1:1)*(c.price/c.entry-1)*100:null;
@@ -2487,7 +2492,7 @@ function renderMessages(messages, latest = true) {
     }
     if (m.id === chatUnread.first) { box.append(el("div", { class: "unread-divider", role: "separator", "aria-label": "Unread messages" }, el("span", { text: `${chatUnread.labelCount} unread message${chatUnread.labelCount === 1 ? "" : "s"}` }))); const card = awayCard(); if (card) box.append(card); }
     const who = m.isYou ? "You" : (m.senderName || "Member");
-    const caTok = m.media || !enabledChain("solana") ? null : tokenOfMsg(m);
+    const caTok = m.media ? null : tokenOfMsg(m);
     const body = m.media ? mediaBody(m) : m.kind && m.kind !== "text" && !m.body ? el("div", { class: "body placeholder", text: PLACE[m.kind] || "[" + m.kind + "]" }) : caTok?.card ? caBody(caTok) : msgBody(m.body || "", caTok);
     const sticker = m.media && /^\[sticker\]/.test(m.body || "");
     const voice = m.media?.mime?.startsWith("audio/");
@@ -3246,6 +3251,10 @@ function swipeReply(row, go) {
 // in Maces the marker becomes a drawn icon and the line is laid out as title and detail.
 function parseQuote(q) {
   let m;
+  if((m=q.match(/^🪙 (.+?) · (.+?)\n(Ethereum|Base|BNB Chain|HyperEVM) CA: (0x[a-fA-F0-9]{40})$/))){
+    const network=Object.keys(networks).find(n=>networks[n]===m[3]);
+    return {kind:"token",title:m[1],sub:m[2],network,address:m[4]};
+  }
   if ((m = q.match(/^📌 (.+?) · pinned by (.+?)(?: at (\$\S+))?$/s))) return { kind: "call", title: m[1], sub: `Pinned by ${m[2]}` + (m[3] ? ` · entry ${m[3]}` : "") };
   if ((m = q.match(/^🪙 (.+?) · (.+?)(?:\nCA: (\S+))?$/s))) return { kind: "token", title: m[1], sub: m[2], address: m[3] || null };
   if ((m = q.match(/^📊 (.+?) · (.+)$/s))) return { kind: "portfolio", title: m[1], sub: m[2] };
@@ -3255,7 +3264,7 @@ function parseQuote(q) {
 }
 // Like WhatsApp: a thick line on the left and the words. A coin keeps its picture, except above the text box.
 function quoteCard(q, extra = null) {
-  return [q.coin || q.address ? tokenIcon(q.coin || { symbol: q.title, address: q.address }, 28) : "",
+  return [q.coin || q.address ? tokenIcon(q.coin || { symbol: q.title, address: q.address, network:q.network }, 28) : "",
     el("span", { class: "qc-t" }, q.title ? el("b", { class: "qc-h" }, q.title, extra || "") : "", el("span", { class: "qc-s", text: q.sub }))];
 }
 // A contract address posted as plain text becomes a token card, like a shared token, with the
@@ -3274,13 +3283,13 @@ function tokenOfMsg(m) {
     const q = []; const lines = body.split("\n");
     while (lines.length && lines[0].startsWith("> ")) q.push(lines.shift().slice(2));
     const quote = q.join("\n"), call = callFromQuote(quote), parsed = parseQuote(quote);
-    if (call) return { card: false, address: call.token.address, symbol: call.token.symbol || "this token" };
-    if (parsed.kind !== "token" || !parsed.address) return null;
+    if (call && enabledChain(call.net||"solana")) return { card: false, network:call.net, source:call.raw, address: call.token.address, symbol: call.token.symbol || "this token" };
+    if (parsed.kind !== "token" || !parsed.address || !enabledChain(parsed.network||"solana")) return null;
     const k = KNOWN_MINTS[parsed.address], t = (m.tokens || []).find((x) => x.address === parsed.address);
-    return { card: true, address: parsed.address, symbol: parsed.title || t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null,
+    return { card: true, network:parsed.network, address: parsed.address, symbol: parsed.title || t?.symbol || k?.symbol || "Token", name: t?.name || k?.name || null,
       line: parsed.sub, call: !!t, entry: t?.priceUsd ?? null, since: m.sentAt, rest: lines.join("\n").trim() };
   }
-  return tokenInText(m);
+  return enabledChain("solana") ? tokenInText(m) : null;
 }
 function tokenInText(m) {
   const text = m.body || "";
@@ -3340,20 +3349,35 @@ function drawMove(g, entry, closes, now, first) {
 }
 // Cards on screen stay fresh while the chat is open.
 setInterval(() => { if (document.visibilityState === "visible") for (const g of $("messages").querySelectorAll(".ca-move[data-a]")) moveSeen.observe(g); }, 60_000);
+function networkMove(t) {
+  const graph=el("span",{class:"ca-move",role:"img"});
+  drawMove(graph,t.entry,(t.history||[]).slice(1,-1),t.price);
+  return [el("span",{class:"ca-px",text:t.price?price(t.price):t.line||""}),graph];
+}
 function caBody(t) {
+  return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest" }, ...linkify(t.rest)) : "", tokenCard(t));
+}
+function tokenCard(t) {
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
     ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); copiedIcon(copy); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
-  return el("div", { class: "body" }, t.rest ? el("div", { class: "ca-rest" }, ...linkify(t.rest)) : "",
-    el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
-      el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address), title: `Open ${t.symbol} in Market` },
-        tokenIcon({ symbol: t.symbol, address: t.address }, 38), el("span", { class: "ca-tag", text: t.call ? "Call" : "Token" }),
+  return el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
+      el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address, null, {network:t.network}), title: `Open ${t.symbol} in Market` },
+        tokenIcon(t, 38), el("span", { class: "ca-tag", text: t.call ? "Call" : "Token" }),
         el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol })),
-        ...(t.entry ? moveSlots(t) : [t.line ? el("span", { class: "ca-px", text: t.line }) : ""])),
+        ...(evmNet(t) ? networkMove(t) : t.entry ? moveSlots(t) : [t.line ? el("span", { class: "ca-px", text: t.line }) : ""])),
       el("div", { class: "ca-line" }, el("span", { class: "ca-lbl", text: "CA" }), el("span", { class: "ca-v", text: t.address }), copy),
-      tokActions(t)));
+      tokActions(t));
 }
 // Pin call, Buy and Trade, inside the card. Each opens over the chat (openTokenSheet), never Market.
 function tokActions(t) {
+  if (evmNet(t)) {
+    const open=focus=>openMarket(null,t.address,focus,{network:t.network});
+    const action=(cls,ic,label,fn)=>el("button",{type:"button",class:"ca-act "+cls,onclick:fn},icon(ic,15),label);
+    return el("div",{class:"ca-acts",role:"group","aria-label":"Actions for "+t.symbol},
+      action("pin no-judge","pin","Pin call",()=>open("pin")),
+      canSwapOn(t)?action("buy no-judge","swap","Buy",()=>open("swap")):"",
+      action("risk","info","Risk",()=>t.source?networkDetail(t.source,S.convoId):open(null)));
+  }
   return el("div", { class: "ca-acts no-judge", role: "group", "aria-label": `Actions for ${t.symbol}` },
     ...[["pin", "pin", "Pin call", `Pin ${t.symbol} as a call`], ["buy", "swap", "Buy", `Buy ${t.symbol}`], ["trade", "lever", "Trade", `Trade ${t.symbol} with leverage`]].map(([mode, ic, label, aria]) =>
       el("button", { type: "button", class: "ca-act " + mode, "aria-label": aria, onclick: (ev) => { ev.stopPropagation(); openTokenSheet(t.address, mode); } }, icon(ic, 15), label)));
@@ -3439,8 +3463,8 @@ function msgBody(text, tok) {
   const quote = q.join("\n"); const call = callFromQuote(quote); const parsed = parseQuote(quote);
   // A quoted call that is still pinned shows how it is doing now, and opens its token.
   const live = call && callResult(call) != null ? el("span", { class: "qc-r" }, pctEl(callResult(call))) : null;
-  const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
-    : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openMarket(null, call.token.address), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard({ ...parsed, coin: call.token }, live))
+  const block = !call && parsed.address ? el("button", { type: "button", class: "quote qc token", onclick: () => openMarket(null, parsed.address,null,{network:parsed.network}), title: `Open ${parsed.title} in Market` }, ...quoteCard(parsed))
+    : call ? el("button", { type: "button", class: "quote qc " + parsed.kind, onclick: () => openCallCoin(call), title: "Open " + callTitle(call) + " in Market" }, ...quoteCard({ ...parsed, coin: call.token }, live))
     : el("div", { class: "quote qc " + parsed.kind }, ...quoteCard(parsed));
   return el("div", { class: "body" }, tok ? el("div", { class: "ca-card" }, block, tokActions(tok)) : block, ...linkify(lines.join("\n")));
 }
@@ -3612,11 +3636,26 @@ function openCpop(kind) {
 // ---- Paperclip: find a token or a message, then mention, quote or send it ----
 // Tokens this chat talked about come first: pinned calls, member trades, and $TICKERs or
 // contract addresses in the messages loaded here. Typing also searches messages and all tokens.
-function chatTokens() {
+// Chat searches respect Settings, independently of the current Explore filter.
+const chatChains=()=>mc.on?"&chains="+mc.enabled.join(","):"";
+function chatMatches(rows,q){
+  const list=rows.filter(x=>enabledChain(x.network||"solana"));
+  const exact=x=>(x.symbol||"").replace(/^\$/,"").toLowerCase()===q.toLowerCase();
+  const first=new Map();
+  for(const x of list)if(exact(x)&&!first.has(x.network))first.set(x.network,x);
+  return [...new Set([...first.values(),...list])].slice(0,5);
+}
+function mentionToken(x){
+  const symbol=(x.symbol||"").replace(/^\$/,"");
+  const ticker="$"+((evmNet(x)?symbol.replace(/[^A-Za-z0-9_]/g,""):symbol)||"token");
+  return evmNet(x)?ticker+" "+networks[x.network]+" "+x.address+" ":ticker+" "+x.address+" ";
+}
+function chatTokens(includeNetworks=false) {
   const m = new Map();
-  const add = (t, why) => { if (t?.address && !m.has(t.address)) m.set(t.address, { address: t.address, symbol: t.symbol || null, name: t.name || null, why }); };
+  const add = (t, why) => { if (t?.address && (!includeNetworks || enabledChain(t.network||"solana")) && !m.has(coinKey(t))) m.set(coinKey(t), { network:t.network, address: t.address, symbol: t.symbol || null, name: t.name || null, why }); };
   for (const c of S.calls) add(c.token, "Pinned call");
   for (const a of S.activity) add(a.token, `${a.isYou ? "You" : a.who || "A member"} ${a.side}`);
+  if(includeNetworks && mc.on && mc.chat===S.convoId) for(const c of mc.group) if(c.network)add(c,"In this chat");
   const known = [...m.values()];
   for (const x of S.messages || []) {
     const b = x.body || "";
@@ -3652,15 +3691,15 @@ function drawAttach(pop) {
   pop.append(el("label", { class: "at-search" }, icon("search", 16), input), list);
   let t = null, seq = 0;
   const tokRow = (x, why) => el("div", { class: "at-row" },
-    el("button", { type: "button", class: "at-main", title: `Mention $${x.symbol || short(x.address)} in your message`, onclick: () => { insertText(x.symbol ? `$${x.symbol} ` : x.address + " "); pop.hidden = true; } },
+    el("button", { type: "button", class: "at-main", title: `Mention $${x.symbol || short(x.address)} in your message`, onclick: () => { insertText(evmNet(x) ? mentionToken(x) : x.symbol ? `$${x.symbol} ` : x.address + " "); pop.hidden = true; } },
       tokenIcon(x), el("span", { class: "at-t" }, el("b", {}, x.symbol || short(x.address), x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: why }))),
     el("button", { type: "button", class: "at-b", onclick: () => { pop.hidden = true; tokenOut(x, false); } }, "Quote"),
     el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; tokenOut(x, true); } }, "Send"));
   const head = (h) => el("div", { class: "cpop-h", text: h });
   const draw = async (q) => {
     const my = ++seq; list.textContent = "";
-    const ql = q.toLowerCase();
-    const mine = chatTokens().filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
+    const ql = q.replace(/^\$/, "").toLowerCase();
+    const mine = chatTokens(true).filter((x) => !q || (x.symbol || "").toLowerCase().includes(ql) || (x.name || "").toLowerCase().includes(ql) || x.address === q);
     if (!q) {
       const pins = pinSet().slice(0, 4);
       if (pins.length) { list.append(head("Pinned calls")); for (const c of pins) list.append(el("button", { type: "button", class: "at-call", onclick: () => { c.pred ? quotePred(c.pred) : c.nft ? quoteNft(c.nft) : quoteCall(c); pop.hidden = true; } }, c.pred ? el("span", { class: "pin-pm cpic" }, pmLogo(28)) : c.nft ? el("span", { class: "cpic nf-pin" }, nfPic(c.nft, 28)) : tokenIcon(c.token, 28), el("b", { text: c.pred ? c.pred.question : c.nft ? c.nft.name : callTitle(c) }), el("span", { class: "muted small", text: c.pred ? odd(c.pred.now) : c.nft ? nfC(c.nft.floor, c.nft.coin) : c.caller.isYou ? "you" : c.caller.name || "member" }))); }
@@ -3689,10 +3728,10 @@ function drawAttach(pop) {
         el("button", { type: "button", class: "at-b go", onclick: () => { pop.hidden = true; sharePost(m.title, pmShare(m)); } }, "Send"))));
     }).catch(() => {});
     try {
-      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q));
+      const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.replace(/^\$/, "")) + chatChains());
       if (my !== seq) return;
-      const seen = new Set(mine.map((x) => x.address));
-      const res = r.results.filter((x) => !seen.has(x.address)).slice(0, 5);
+      const seen = new Set(mine.slice(0,4).map(coinKey));
+      const res = chatMatches(r.results.filter(x=>!seen.has(coinKey(x))),q.replace(/^\$/,""));
       all.replaceChildren(head("All coins"), ...(res.length ? res.map((x) => tokRow(x, (x.name || "") + (x.possibleCopy ? " · possible copy" : ""))) : [el("p", { class: "at-hint", text: "No other coins found." })]));
     } catch (e) { if (my === seq) all.replaceChildren(head("All coins"), el("p", { class: "at-hint err", text: errText(e) })); }
   };
@@ -3707,9 +3746,10 @@ function drawAttach(pop) {
 // address on its own line so friends there can copy it.
 async function tokenLine(x) {
   let d = null;
-  try { d = (await api("GET", "/api/market/tokens/" + x.address)).token; } catch { /* still quote it without a price */ }
+  try { d = (await api("GET", tokenUrl(x))).token; } catch { /* still quote it without a price */ }
   const sym = d?.symbol || x.symbol || short(x.address);
   const bits = [d?.priceUsd != null ? price(d.priceUsd) : null, d?.change24hPct != null ? `${Number(d.change24hPct) > 0 ? "+" : ""}${Number(d.change24hPct).toFixed(1)}% 24h` : null].filter(Boolean);
+  if(evmNet(x)) return `🪙 ${sym} · ${bits.join(" · ") || networks[x.network]}\n${networks[x.network]} CA: ${x.address}`;
   return `🪙 ${sym} · ${bits.join(" · ") || d?.name || x.name || "Solana token"}\nCA: ${x.address}`;
 }
 async function tokenOut(x, send) {
@@ -3861,14 +3901,14 @@ function tokQuery() {
   const m = before.match(/(^|\s)\$([A-Za-z][A-Za-z0-9]{0,14})$/);
   return m ? { q: m[2], from: before.length - m[2].length - 1 } : null;
 }
-function closeTokPick() { tokPick.box?.remove(); tokPick.box = null; tokPick.items = []; clearTimeout(tokPick.timer); $("msg-input").removeAttribute("aria-activedescendant"); }
+function closeTokPick() { tokPick.q = ""; tokPick.box?.remove(); tokPick.box = null; tokPick.items = []; clearTimeout(tokPick.timer); $("msg-input").removeAttribute("aria-activedescendant"); }
 function drawTokPick(results, note) {
   if (!tokPick.box) {
     tokPick.box = el("div", { class: "cpop tok-pop", id: "tok-pop", role: "listbox", "aria-label": "Tokens" });
     document.querySelector("#composer .cbox").append(tokPick.box);
   }
   tokPick.items = results.slice(0, 5); tokPick.at = 0;
-  if (!tokPick.items.length) return tokPick.box.replaceChildren(el("p", { class: "muted small tp-note", text: note || "No token found on Solana." }));
+  if (!tokPick.items.length) return tokPick.box.replaceChildren(el("p", { class: "muted small tp-note", text: note || "No token found on your enabled chains." }));
   tokPick.box.replaceChildren(...tokPick.items.map((x, n) => el("button", { type: "button", role: "option", id: "tp-" + n, class: "tp-row" + (n === 0 ? " on" : ""), "aria-selected": String(n === 0),
     onmousedown: (ev) => ev.preventDefault(), onclick: () => useTokPick(n) },
     tokenIcon(x), el("span", { class: "grow" }, el("b", {}, x.symbol || "?", x.verified ? verifiedMark(x.verifiedBy) : ""), el("span", { class: "muted small", text: " " + (x.name || "") })),
@@ -3884,7 +3924,9 @@ function moveTokPick(d) {
 function useTokPick(n) {
   const x = tokPick.items[n]; const q = tokQuery(); if (!x || !q) return closeTokPick();
   const i = $("msg-input"); const end = i.selectionStart ?? i.value.length;
-  const text = `$${(x.symbol || "").replace(/^\$/, "") || "token"} ${x.address} `;
+  if(!enabledChain(x.network||"solana"))return closeTokPick();
+  const text = mentionToken(x);
+  if(i.maxLength>0 && i.value.length+text.length-(end-q.from)>i.maxLength)return toast("Message too long");
   i.value = i.value.slice(0, q.from) + text + i.value.slice(end);
   syncComposerAction();
   i.selectionStart = i.selectionEnd = q.from + text.length; i.focus(); closeTokPick();
@@ -3892,11 +3934,13 @@ function useTokPick(n) {
 $("msg-input").addEventListener("input", () => {
   const q = tokQuery(); clearTimeout(tokPick.timer);
   if (!q) return closeTokPick();
+  closeTokPick();
   if (q.q.length < 2) return drawTokPick([], "Keep typing a token name…");
-  tokPick.q = q.q;
+  const request = tokPick.q = {chains:chatChains()};
+  const current=()=>tokPick.q===request && tokQuery()?.q===q.q && chatChains()===request.chains;
   tokPick.timer = setTimeout(async () => {
-    try { const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.q)); if (tokPick.q === q.q && tokQuery()) drawTokPick(r.results || []); }
-    catch (e) { if (tokQuery()) drawTokPick([], errText(e)); }
+    try { const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.q)+request.chains); if (current()) drawTokPick(chatMatches(r.results||[],q.q),r.missing?.length?"Some chains did not respond. Try again.":null); }
+    catch (e) { if (current()) drawTokPick([], errText(e)); }
   }, 300);
 });
 $("msg-input").addEventListener("keydown", (ev) => {
@@ -6791,7 +6835,7 @@ function noteItem(n, all, onGone, onEdit) {
       el("span", { class: "qc-ic" }, icon("coin", 14)), el("b", { text: t.symbol || short(t.address) }),
       el("span", { class: "muted small", text: t.priceAtUsd != null ? `${price(t.priceAtUsd)} then · ${t.priceNowUsd != null ? price(t.priceNowUsd) + " now" : "no price now"}` : "No price when linked" }),
       chg != null ? el("span", { class: "nt-chg" }, pctEl(chg)) : "") : "",
-    q ? (q.address || callFromQuote(n.quote) ? el("button", { type: "button", class: "quote qc " + q.kind, onclick: () => openMarket(null, q.address || callFromQuote(n.quote).token.address) }, ...quoteCard(q)) : el("div", { class: "quote qc " + q.kind }, ...quoteCard(q))) : "");
+    q ? (q.address || callFromQuote(n.quote) ? el("button", { type: "button", class: "quote qc " + q.kind, onclick: () => openMarket(null, q.address || callFromQuote(n.quote).token.address,null,{network:q.network||callFromQuote(n.quote)?.net}) }, ...quoteCard(q)) : el("div", { class: "quote qc " + q.kind }, ...quoteCard(q))) : "");
   return item;
 }
 // Pickers open as a small dialog, so they work the same in the side column and on a phone.
@@ -7526,7 +7570,7 @@ async function loadFound() {
   const req = TERM.request = {}, ok = () => TERM.el === T && TERM.request === req && TERM.view === "explore";
   T.wrap.replaceChildren(exploreSkeleton());
   try {
-    const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.slice(0, 64)) + (mc.on ? askChains() : "")); if (!ok()) return;
+    const r = await api("GET", "/api/market/search?q=" + encodeURIComponent(q.replace(/^\$/, "").slice(0, 64)) + (mc.on ? askChains() : "")); if (!ok()) return;
     TERM.found = key; TERM.at = Date.now(); TERM.failed = false;
     T.wrap.replaceChildren(el("div", { class: "tm-scroll tm-found" }, r.missing?.length ? el("p", { class: "muted small", text: missingText(r.missing) }) : "", ...r.results.map((x) => coinFound(x, () => openMarket(null, x.address, null, { explore: true, network: x.network }))), r.results.length ? "" : el("p", { class: "muted tm-empty", text: termNone() + " Try the contract address." })));
   } catch (e) { if (!ok()) return; TERM.failed = true; T.wrap.replaceChildren(el("p", { class: "err tm-empty", text: errText(e) }), el("button", { type: "button", class: "btn small", text: "Try again", onclick: loadFound })); }
@@ -8137,7 +8181,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   };
   // Market and spot search use enabled chains. Leverage uses the Phoenix market picker.
   const run = async (q) => {
-    const mine = ++asked, wide = mc.on && (!narrowed() || spot());
+    const mine = ++asked, wide = mc.on && (!narrowed() || spot() || focus === "alert");
     // A new search always starts clean: the last coin never stays under the results.
     detail.replaceChildren(); drawerToken = null; address = null;
     results.textContent = "";
@@ -8170,7 +8214,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       };
       const fill = (x, ask, draw, none) => { x.draw = draw; x.none = none; paint(x); return ask.then((rows) => { x.rows = rows; }, (e) => { x.rows = []; x.failed = errText(e); }).then(() => { if (mine === asked) paint(x); }); };
       results.replaceChildren(seg || "", ...ordered.map((x) => x.box));
-      const load = { coin: (x) => api("GET", "/api/market/search?q=" + encodeURIComponent(q) + (wide ? spot() ? "&chains=" + (searchChain || mc.enabled.join(",")) : askChains() : "")).then((r) => { if (r.missing?.length) x.note = missingText(r.missing); return r.results; }),
+      const load = { coin: (x) => api("GET", "/api/market/search?q=" + encodeURIComponent(q.replace(/^\$/, "")) + (wide ? spot() ? "&chains=" + (searchChain || mc.enabled.join(",")) : askChains() : "")).then((r) => { if (r.missing?.length) x.note = missingText(r.missing); return r.results; }),
         perp: () => perpMarkets().then(() => perpMatches(q)), nft: () => api("GET", "/api/nfts/search?q=" + words).then((r) => r.rows), pred: () => api("GET", "/api/predictions/search?q=" + words).then((r) => r.markets) };
       const draws = { coin: (x) => coinFound(x, () => { results.textContent = ""; input.value = x.symbol || input.value; showToken(detail, x.address, spot() ? "swap" : focus, { network: x.network }); }), perp: perpItem, nft: nfItem, pred: (m) => predItem(m) };
       for (const x of parts) void fill(x, load[x.key](x), draws[x.key], x.key === "coin" ? `Nothing found on ${!wide ? "Solana" : networks[spot() ? searchChain : EXP.chain] || "your chains"}. Try the contract address.` : `No ${x.key === "nft" ? "NFTs" : x.name.toLowerCase()} match “${q.slice(0, 40)}”.`);

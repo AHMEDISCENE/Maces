@@ -23,7 +23,7 @@ export function mentions(text:string) {
   for(const line of text.split(/\n|;/)){
     if(/^\s*>/.test(line)) continue;
     const matches=[...line.matchAll(address)];
-    const hints=new Set((line.match(name)??[]).map(network));
+    const hints=new Set((line.replace(/\$[A-Za-z0-9_]+/g," ").match(name)??[]).map(network));
     for(const m of matches){
       const a=m[0].toLowerCase();
       const prefix=line.slice(0,m.index);

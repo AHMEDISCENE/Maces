@@ -311,7 +311,15 @@ export class MarketService {
     const all = got.flatMap((g, i) => (g.status === "fulfilled" ? g.value.map((r) => ({ ...r, network: on[i]! })) : []));
     all.sort((a, b) => rank(a) - rank(b) || Number(b.verified) - Number(a.verified)
       || matchScore(q, b.symbol, b.name) - matchScore(q, a.symbol, a.name) || Number(b.liquidityUsd ?? 0) - Number(a.liquidityUsd ?? 0));
-    return { results: all.slice(0, on.length > 1 ? 20 : 10), missing };
+    // Keep one exact ticker per network in the first screen of results.
+    // Preserve the provider ranking for other matches, including known assets.
+    const first = new Map<string, SearchResult>();
+    for (const row of all) {
+      if (row.network && !first.has(row.network) && row.symbol?.replace(/^\$/, "").toLowerCase() === q.toLowerCase())
+        first.set(row.network, row);
+    }
+    const results = first.size > 1 ? [...new Set([all[0]!, ...first.values(), ...all])] : all;
+    return { results: results.slice(0, on.length > 1 ? 20 : 10), missing };
   }
 
   private async searchEvm(q: string, network: EvmChain): Promise<SearchResult[]> {

@@ -53,6 +53,9 @@ Use a dedicated throwaway database, separate from development and production.
 
 ## Recent work
 
+- Chat token cards share the Solana layout. EVM cards keep Pin call, Buy when available, and Risk. Both chat searches use enabled chains independently of Explore. Tests covered duplicate GME tickers and explicit network choices. Browser checks used sample data. Live signed-in sending and trading remain untested.
+- Check existing features before proposing more work. Copy caller is under a different member’s name in a chat’s Top callers. Copying appears after a rule exists. Developer history and sampled sale alerts for eligible Solana holdings already exist. Verify gaps by network before expanding. Keep Phase 2 automation paused during the card and search fix.
+
 - CoW now reads all pages before reviewing orders. Repeated IDs, a changed first order or a failed page block review. Read-only offset checks passed on Ethereum, Base, BNB Chain and Sepolia. Large histories and signed actions tested with simulated data only. See [stop order research](STOP_ORDERS.md).
 
 - Ethereum, Base and BNB Chain support individual CoW limit orders from token Swap or a pinned Buy plan. USDC on Ethereum and Base, USDT on BNB Chain. Wallet signs each order separately. Check Orders and alerts before replacing. Automatic stop sales are unsupported. Above-market buys and stops are private alerts. No new contract or API key. Tested with sample wallets and read-only public orders. Live approvals, order acceptance, fills and cancellations remain unverified.

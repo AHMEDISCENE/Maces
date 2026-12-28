@@ -25,3 +25,13 @@ it("leaves unavailable security data unknown, never safe",async()=>{
   expect((await contractChecks("bsc",b)).map(c=>c.level)).toEqual(["danger","danger","ok","not_checked","not_checked"]);
  }finally{global.fetch=real}
 });
+
+it("keeps the sender's chosen network when the ticker is also a chain name",()=>{
+ for(const [ticker,label,net] of [["ETH","Base","base"],["BASE","Ethereum","ethereum"],["BNB","HyperEVM","hyperevm"],["GME","BNB Chain","bsc"]]){
+   const text=`$${ticker} ${label} ${a}`;
+   expect(mentions(text)).toEqual([{network:net,address:a,pair:false}]);
+   expect(findTokenMentions(text)).toEqual([]);
+ }
+ expect(mentions("$ETH "+a)[0]?.network).toBeNull();
+ expect(mentions("$ETH Base or Ethereum "+a)[0]?.network).toBeNull();
+});
