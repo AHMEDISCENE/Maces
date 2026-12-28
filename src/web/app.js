@@ -1210,6 +1210,7 @@ function networkDetail(c,chat){
       el("div",{class:"xc-checks"},el("p",{class:"muted small",text:"Checking…"})),
       el("div",{class:"xc-acts"},el("button",{type:"button",class:"btn primary small",onclick:()=>{closeBig();openCallCoin(pc)}},"Open in Market",icon("out",13)),
         canSwapOn(evmCoin(c))&&!S.me?.judge?el("button",{type:"button",class:"btn small",onclick:()=>{closeBig();openCallCoin(pc,"swap")}},icon("swap",14),"Swap"):"",
+        canTradeToken()?el("button",{type:"button",class:"btn small",onclick:()=>tokenMarkets(evmCoin(c))},icon("lever",14),"Trade"):"",
         chat?el("button",{type:"button",class:"btn small",onclick:()=>{closeBig();quoteCall(pc)}},icon("quote",14),"Quote"):"",watch));
   });
   headCoin(body,tokenIcon(c,32));
@@ -3361,7 +3362,7 @@ function tokenCard(t) {
   const copy = el("button", { type: "button", class: "ca-copy", "aria-label": `Copy ${t.symbol} contract address`, title: "Copy contract address", onclick: async (ev) => {
     ev.stopPropagation(); try { await navigator.clipboard.writeText(t.address); copiedIcon(copy); toast("Contract address copied"); } catch { toast("Couldn't copy, select the address instead"); } } }, icon("copy", 14));
   return el("div", { class: "ca-card" + (t.call ? " is-call" : "") },
-      el("button", { type: "button", class: "ca-head", onclick: () => openMarket(null, t.address, null, {network:t.network}), title: `Open ${t.symbol} in Market` },
+      el("button", { type: "button", class: "ca-head", onclick: () => evmNet(t) && t.source ? networkDetail(t.source,S.convoId) : openMarket(null, t.address, null, {network:t.network}), title: evmNet(t) && t.source ? "See the call and its risk" : `Open ${t.symbol} in Market` },
         tokenIcon(t, 38), el("span", { class: "ca-tag", text: t.call ? "Call" : "Token" }),
         el("span", { class: "ca-id" }, el("b", { class: "ca-sym", text: t.symbol })),
         ...(evmNet(t) ? networkMove(t) : t.entry ? moveSlots(t) : [t.line ? el("span", { class: "ca-px", text: t.line }) : ""])),
@@ -3376,6 +3377,7 @@ function tokActions(t) {
     return el("div",{class:"ca-acts",role:"group","aria-label":"Actions for "+t.symbol},
       action("pin no-judge","pin","Pin call",()=>open("pin")),
       canSwapOn(t)?action("buy no-judge","swap","Buy",()=>open("swap")):"",
+      canTradeToken()?action("trade no-judge","lever","Trade",()=>tokenMarkets(t)):
       action("risk","info","Risk",()=>t.source?networkDetail(t.source,S.convoId):open(null)));
   }
   return el("div", { class: "ca-acts no-judge", role: "group", "aria-label": `Actions for ${t.symbol}` },
@@ -7995,7 +7997,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = mc.enabled.filter(n => (n === "solana" || EVM_CHAINS.includes(n)) && canSwapOn({network:n}));
   const tabs = [["spot","Spot"], ...(enabledChain("solana") || perpsOn() ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
-  let tab = "spot", levOn = "all", activeChain = spotChains.find(n => n === localStorage.getItem("maces.spotNetwork")) || (spotChains.length === 1 ? spotChains[0] : null), searchChain = "";
+  let tab = trading && tabs.some(([id])=>id==="lev") ? "lev" : "spot", levOn = "all", activeChain = spotChains.find(n => n === localStorage.getItem("maces.spotNetwork")) || (spotChains.length === 1 ? spotChains[0] : null), searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
   const results = el("div", { class: "mk-results" }); const detail = el("div", { class: "mk-body" });
@@ -8646,6 +8648,7 @@ async function showToken(box, address, focus, { explore = false, network = null,
     riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
+  if (evm && canTradeToken()) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>tokenMarkets({...tk,network:evm})},icon("lever",14),"Trade with leverage"));
   if (!S.me?.judge && !evm) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
@@ -10491,9 +10494,22 @@ async function phxAct(path, body, btn, out, okText) {
   return phxSign(r, btn, out, okText);
 }
 
-// Every market, searchable, grouped. Calls onPick(market).
+function canTradeToken() {
+  return !S.me?.judge && (htOn() || enabledChain("solana"));
+}
+// A ticker can suggest a market, never establish that it is the same asset.
+function tokenMarkets(t) {
+  if (!canTradeToken() || !enabledChain(t.network)) return;
+  const symbol = (t.symbol || "").replace(/^\$/, "");
+  const body = cpCard("Trade", networks[t.network]+" · "+short(t.address));
+  if (canSwapOn(t)) body.append(cpBtn("Swap "+symbol+" on "+networks[t.network], () => { closeBig(); buyCoin(t); }));
+  body.append(cpNote("Leverage markets follow a price. Check the asset and exchange before choosing."));
+  const pane = el("div",{},cpNote("Loading markets…"));
+  body.append(pane);
+  leverageMarkets(pane,enabledChain("solana"),htOn(),symbol);
+}
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
-async function leverageMarkets(pane, sol, hl) {
+async function leverageMarkets(pane, sol, hl, initial = "") {
   const [ps, hs] = await Promise.all([sol ? phxMarkets() : [], hl ? perpMarkets().catch(() => []) : []]);
   if (!pane.isConnected) return;
   const combined = new Set(), rows = hs.map(h => {
@@ -10503,6 +10519,7 @@ async function leverageMarkets(pane, sol, hl) {
   });
   for (const p of ps) if (!combined.has(p)) rows.push({ ...p, p });
   const q = el("input", { type:"search", class:"field px-q", placeholder:"Search markets", "aria-label":"Search markets" });
+  q.value = initial;
   const list = el("div", { class:"ps-list px-list" });
   const choose = ({ h, p }) => {
     if (h && htOn() && !S.me?.judge) return openHlTrade({ coin:h.coin, onlyHl:!sol });
@@ -10522,11 +10539,11 @@ async function leverageMarkets(pane, sol, hl) {
         el("span", { class:"ps-coin-v" }, el("b", { text:shownPrice ? price(shownPrice) : "Unavailable" }),
           el("small", { text:x.h && !htOn() && !x.p ? "View" : x.h && x.p && htOn() ? "Compare" : "Trade" })));
     }));
-    if (!hits.length) list.append(cpNote("No matching markets available."));
+    if (!hits.length) list.append(cpNote("No matching leverage market found."), cpBtn("All markets", () => { q.value = ""; draw(); }));
   };
   q.oninput = draw;
   pane.replaceChildren(q,list);
-  if ((sol && !ps.length) || (hl && !hs.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl)));
+  if ((sol && !ps.length) || (hl && !hs.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl,q.value)));
   draw();
 }
 
