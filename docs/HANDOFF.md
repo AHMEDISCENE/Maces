@@ -1,10 +1,64 @@
-# Maces handoff (updated 15 Dec 2026)
+# Maces handoff (updated 28 Dec 2026)
 
-> Start here. This file is `docs/HANDOFF.md` in the repo AHMEDISCENE/maces, branch `main`. `AGENTS.md` at the repo root holds the short rules. If you can't see either file, pull the latest `main`: both were added or updated on 11 to 12 Dec 2026.
+> Start here, then read `AGENTS.md` (short rules) and `DESIGN.md` (before any screen change). Repo AHMEDISCENE/Maces, branch `main`.
 
-Hackathon: CoinGecko × Superteam "Long Tail", Trading track. **Deadline 15 Dec 2026.**
-Live: https://maces-production.up.railway.app (Railway redeploys on every push to main and runs migrations when the server starts.)
-Everything is pushed to main; `git log` shows the latest commit.
+Maces puts WhatsApp and Telegram group chats beside a trading workspace: calls, risk checks, portfolios, swaps, leverage, predictions and NFTs, on Solana, Ethereum, Base, BNB Chain, HyperEVM and Hyperliquid, with Sui for NFTs only.
+
+Live: https://maces-production.up.railway.app. Every push to `main` goes live in 1 to 2 minutes and runs the migrations. The hackathon judging is over; this is now an ongoing product.
+
+## Where things stand (28 Dec 2026)
+Checked on commit 9614a8c: 465 tests pass with a database, the types are clean, the site checklist shows no failures, and that commit is live.
+
+| Part | State | Tried with real money? |
+|---|---|---|
+| Solana swaps, plans, "Spread it" | On | Plans and "Spread it": no |
+| Swaps on Ethereum, Base, BNB, HyperEVM (KyberSwap) | On | No |
+| Limit buys and sells on Ethereum, Base, BNB (CoW) | On, one signature each | No |
+| Automatic stop loss outside Solana | Not possible yet, private alerts only. See `STOP_ORDERS.md` | |
+| Leverage on Phoenix | On | Check with the owner |
+| Leverage on Hyperliquid | On for everyone eligible | No order, deposit or withdrawal yet |
+| Buying predictions on Polymarket | On where the country allows | No |
+| NFTs, including send and receive | On | No real transfer yet |
+| Copy a caller | Practice, and Review & sign | Automatic copying needs the owner's yes first |
+| Card payments (Stripe) | Off, on hold | |
+
+⚠️ Hyperliquid is open to everyone eligible before anyone has placed a real order. `HYPERLIQUID_TRADES=off` in Railway switches it off, or a wallet address limits it to that person.
+
+## What to do next
+Nothing is half built. Ask the owner what they want; don't start a phase unasked.
+1. **Owner's own steps, "well do this later"** (walk through one at a time when they bring it up): Railway, Postgres, Backups, switch on Daily and Weekly; add `OWNER_WALLET` with their own linked wallet address; watch the GitHub repo for "Maces is down" emails.
+2. **Real use nobody has tried:** pinning a coin on Ethereum in a real chat, a real Sui wallet, the new filter and shorter text on a real phone, and the "no" rows above with small amounts.
+3. **Text cut:** done on 25 Dec across the app. Not every small pop-up was looked at. If the owner misses a line, `git show 8570561` has the old wording.
+4. **Limits to say plainly:** HyperEVM has no risk checker and no limit orders. Automatic price alerts from pins, and orders placed while you're away, need checking per chain before you promise them.
+5. **Later, in the owner's order:** Bitcoin, tax export. Discord stays on the Coming next list but isn't being built. Five minute quick rounds: "not yet". Payments: on hold.
+
+## What the owner has corrected (don't repeat these)
+- **Read what they asked, then build exactly that.** They asked for Sui to be available in Add a wallet; it was built as a separate button and had to be undone. If a message can mean two things, ask one short question.
+- **No X icon anywhere.** Close with `tuck()`. A test blocks it.
+- **Cut filler, never important text.** Money, fees, limits, risk, privacy, security steps and what a tap will do all stay. The full writing rules are at the end of `DESIGN.md`.
+- **No loose rows of icons.** Several chains together use the overlapping stack (`pinDisc`, `pf-face`).
+- **One filter button** on the calls list, with a switch per chain, and Predictions and NFTs apart.
+- **Same options on every chain.** If something works on Solana only, say why, and match it where possible.
+- **Swap keeps its own button.** Trade opens on Spot.
+- **Develop their ideas, don't replace them.** Say what is weak about an idea before building it.
+- **Show designs first for a new phase, phone and desktop both.** Small fixes don't need it.
+- **Nothing posts to a chat by itself.** A preview, then "Post now". No weekly auto posts.
+- **Free data sources only.** CoinGecko is a spare, never the base.
+- **Don't add a "WhatsApp can ban linked accounts" warning** to the terms. They ruled it out.
+- **Don't waste tokens.** Test what you changed; the full suite once, before pushing.
+- **Tell them plainly what wasn't tested.** They aren't an experienced developer: short sentences, no jargon, drafts in the chat so they can quote them.
+
+## Lines never to cross
+- No server route may trade on Hyperliquid, and Polymarket orders and location checks never pass through Maces' server. Each person's own browser does it, and blocked countries stay blocked.
+- Maces never holds a key. Wallets sign.
+- Ask before anything that spends real money or posts as the owner.
+
+## Tools for the next session
+- Tests: `bash scripts/test-all.sh 1 2`, then `bash scripts/test-all.sh 3 4`. Not at the same time: they share two databases. It starts a throwaway Postgres by itself.
+- Screens without an account: `NODE_PATH=$(npm root -g) node scripts/screens/run.cjs p390,390 p320,320,night d,1440`. Choose what is opened in `scripts/screens/scene.cjs`. Everything is sample data. "undefined sharing" on the Overview there is a gap in the sample data, not a bug.
+- Is it live? Compare a phrase from your change with `/assets/app.js`. The `?v=` stamps always differ from the repo.
+- `el(..., { text: "a · b" })` shows a space instead of the dot. Text sent to a chat must keep the " · ", or quote cards break.
+- More than one agent pushes here. Pull before you start and again before you push, and keep both sides in a conflict.
 
 ## Working rules
 - Commit straight to main and push.
@@ -46,10 +100,10 @@ Use a dedicated throwaway database, separate from development and production.
 3. The promo and submission video are linked from the README. The video briefs are historical.
 4. **Live tests still owed (user):** one small trade plan (about $15) and one "Spread it" DCA with 2 parts of $10 or more. Neither has run with real money.
 5. **Notifications on Android:** the owner confirmed on 23 Dec 2026 that they work now. If they stop, Settings, Notifications shows when the server last handed one to this device (`push_subs.last_ok_at`) or the error code. The site address in the notification is added by Chrome and can't be removed.
-6. **Hyperliquid orders** are enabled for eligible accounts on Railway unless explicitly overridden. Set `HYPERLIQUID_TRADES=off` to disable. See `docs/HYPERLIQUID_PLAN.md`. Discord is off the table for now (owner, 24 Dec 2026).
+6. **Hyperliquid orders** are enabled for eligible accounts on Railway unless explicitly overridden. Set `HYPERLIQUID_TRADES=off` to disable. See `docs/HYPERLIQUID_PLAN.md`. Discord is not being built now, but stays on the Coming next list (owner, 24 Dec 2026).
    **NFTs are built** (24 Dec 2026). See `docs/NFT_PLAN.md`.
    **Payments are on hold** (owner, 23 Dec 2026): no work on cards, naira or sending money. Stripe card code exists but stays off without `STRIPE_SECRET_KEY`. Notes: Stripe sells only in the US and EU; MoonPay may serve Nigeria again (unconfirmed); Partna and Daya take naira by bank transfer.
-7. Use the README and WRITEUP for current submission materials. The judge code stays in the submission form.
+7. The submission is finished. README and WRITEUP hold what was sent.
 
 ## Recent work
 
@@ -362,4 +416,4 @@ Android widget 1.1 release. 226 tests passed locally. Settings > Widgets saves p
 - A pinned call has `pinned_by` and no `message_id`. A call read from a chat message still needs that message to be visible to the viewer.
 - `DELETE /api/chains/calls/:id` ends your own call and keeps the price at that moment. "Unpin all" covers every chain.
 - `netCall()` in `app.js` gives these calls the Solana shape, for the pinned cards, quotes and chart marks.
-- A plan on these chains is shown, never run: Maces places orders by itself on Solana only, and the form and the call both say so.
+- Since 25 Dec, Ethereum, Base and BNB Chain can turn a pinned Buy plan into CoW limit orders, signed one by one (`cowPlan`, `src/web/cow.js`). Stops there are private alerts. On HyperEVM a plan is shown only.
