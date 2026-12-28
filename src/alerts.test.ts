@@ -277,4 +277,30 @@ run("personal alerts", () => {
     expect((await history(db, "target", later)).map(r => r.score)).toEqual([67,0,67]);
     expect((await history(db, "sample1", later))[0]?.score).toBeNull();
   });
+
+  it("monitors enabled EVM holdings once per sale without posting to a group",async()=>{
+    const address="0x"+"f".repeat(40),key="base:"+address,sender="0x"+"a".repeat(40);
+    const user=(await db.query("INSERT INTO users DEFAULT VALUES RETURNING id::int AS id")).rows[0].id;
+    const wallet=(await db.query("INSERT INTO wallets (user_id,network,address,signed_message,signature) VALUES ($1,'evm',$2,'m','s') RETURNING id",[user,sender])).rows[0].id;
+    const balances=[{address:key,token_type:"erc20",symbol:"TEST",balance:"10",value_usd:"10",price_usd:"1"}];
+    await db.query("INSERT INTO wallet_snapshots(wallet_id,kind,payload) VALUES ($1,'balances',$2)",[wallet,{data:{attributes:{balances}}}]);
+    const live=new AlertService(db,new CoinGecko({apiKey:"test",fetchImpl:fakeCg}),{} as WalletSync,fakeWa,quiet);
+    const old=global.fetch;
+    const at=Date.now()-10000;
+    try{
+      global.fetch=async url=>String(url).includes("goplus")?Response.json({result:{[address]:{holders:[{address:sender,is_contract:0}]}}}):
+        String(url).includes("dexscreener")?Response.json([{chainId:"base",pairAddress:sender,baseToken:{address},liquidity:{usd:9000}}]):
+        Response.json({data:[{attributes:{kind:"sell",from_token_address:address,from_token_amount:"2",tx_from_address:sender,tx_hash:"0x"+"5".repeat(64),block_timestamp:new Date(at).toISOString()}}]});
+      await live.updateSettings(user,{enabled:true});
+      await db.query("INSERT INTO sale_watch(user_id,token_address,checked_at) VALUES ($1,$2,$3)",[user,key,new Date(at-10000)]);
+      const holdings=await live["watchedHoldings"]();
+      const own=holdings.filter(w=>w.userId===user);
+      expect(own).toHaveLength(1);
+      expect(await live["checkSales"](own,{},new Date(),new Map())).toBe(1);
+      expect(await live["checkSales"](own,{},new Date(),new Map())).toBe(0);
+      expect((await live.recent(user))[0]).toMatchObject({kind:"holder_sale",tokenAddress:key,body:expect.stringContaining("Base")});
+      await live.updateSettings(user,{enabled:false});
+      expect((await live["watchedHoldings"]()).some(w=>w.userId===user)).toBe(false);
+    }finally{global.fetch=old}
+  });
 });

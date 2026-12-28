@@ -8478,8 +8478,8 @@ function riskRows(box, tk) {
 // The same risk list for a coin on Ethereum, Base or BNB Chain: every check, worst first, with its reason.
 const NET_RISK = { sell_tax: "Sell tax", blacklist: "Blacklist", proxy: "Changeable contract", honeypot: "Can I sell?", mint_authority: "New tokens", top10_holders: "Top 10 wallets", pool_liquidity: "Liquidity", price_age: "Price", lookalike: "Copied name", hidden_characters: "Hidden characters" };
 const NET_HELP = {
-  honeypot: "Some contracts let you buy but block selling. Every security source Maces has is asked; a flag from any one counts. No flag still can't promise your sale will work.",
-  sell_tax: "Some contracts keep a share of every sale. Checked by GoPlus.",
+  honeypot: "A contract can block sales. When available, Maces compares GoPlus and Honeypot.is. A sample sale cannot guarantee yours.",
+  sell_tax: "Some contracts keep a share of every sale. Shows the higher available estimate from GoPlus and Honeypot.is.",
   mint_authority: "If the creator can make more tokens, each one you hold can lose value.",
   blacklist: "The contract has a way to stop chosen wallets from trading.",
   proxy: "The code behind this contract can be replaced, so today's checks may not hold later.",
@@ -8490,6 +8490,30 @@ function netRiskRows(box, tk) {
     const name = NET_RISK[c.id] || c.id, help = NET_HELP[c.id] || RISK_HELP[c.id]?.long;
     return el("div", {}, el("div", { class: "risk-line" }, el("span", { text: name }), el("b", { class: "mk-pill " + c.level, text: c.level === "not_checked" ? "Not checked" : c.reason }), help ? evidenceDot(name, help) : ""));
   })));
+  const scan = EVM_INFO[tk.network]?.scan;
+  if (!scan || tk.network === "hyperevm" || tk.address === EVM_NATIVE) return;
+  const status = el("b", {text:"Check"});
+  const body = el("div", {class:"risk-body",hidden:true,role:"status"});
+  const label = "Creator & top 10 sales";
+  const toggle = el("button", {type:"button","aria-expanded":"false",onclick:async()=>{
+    body.hidden=!body.hidden;
+    toggle.setAttribute("aria-expanded",String(!body.hidden));
+    if(body.hidden || toggle.disabled)return;
+    toggle.disabled=true;
+    body.textContent="Checking…";
+    try {
+      const r=await api("GET",tokenUrl(tk,"/sales"));
+      const link=(kind,id,text)=>el("a",{class:"link",href:scan+"/"+kind+"/"+encodeURIComponent(id),target:"_blank",rel:"noopener noreferrer",text});
+      status.textContent=r.matches.length?r.matches.length+" matched":"View";
+      body.replaceChildren(el("p",{text:r.sales+" sales sampled · "+r.holders+" of 10 holders checked"}),
+        el("p",{},"Contract creator ",r.creator?link("address",r.creator,short(r.creator)):"unavailable"));
+      if(!r.matches.length)body.append(el("p",{text:r.creator||r.holders?"No sender matched in this sample.":"No wallets available to compare."}));
+      for(const sale of r.matches.slice(0,5))body.append(el("p",{},link("tx",sale.hash,
+        (sale.developer?"Creator":"Holder #"+sale.rank)+" · "+new Date(sale.at).toLocaleString())));
+    } catch { status.textContent="Retry";body.textContent="Sale data unavailable. Try again later."; }
+    finally { toggle.disabled=false; }
+  }},el("span",{text:label}),status);
+  box.append(el("div",{class:"risk-line"},toggle,evidenceDot(label,"Recent sales from one liquid pool over the last 24 hours. Transaction senders can act for others. Uses current GoPlus rankings, skipping labeled accounts and contracts. Trades from GeckoTerminal. Pool from DEX Screener.")),body);
 }
 function renderPriorTokens(sales, data) {
   const account = address => el("a", { href: "https://solscan.io/account/" + address,

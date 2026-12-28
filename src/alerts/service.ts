@@ -1,5 +1,6 @@
 import { CG_ID, CHAIN_NAME } from "../market/networks.js";
-import { splitKey } from "../evm/chain.js";
+import { chainOn, evmSales } from "../calls/evm.js";
+import { splitKey, NATIVE } from "../evm/chain.js";
 import { credit } from "../market/credit.js";
 import { observe } from "../market/observations.js";
 import { recentSales } from "../market/sales.js";
@@ -143,11 +144,12 @@ export class AlertService {
   }
 
   private async check(): Promise<number> {
-    const watched = await this.watchedHoldings();
+    const holdings = await this.watchedHoldings();
+    const watched = holdings.filter(w => !splitKey(w.address));
     const targets = await this.activeTargets();
     const calls = await this.callsToWatch();
     const coins = await this.coinsToWatch();
-    if (!watched.length && !targets.length && !calls.length && !coins.length) return 0;
+    if (!holdings.length && !targets.length && !calls.length && !coins.length) return 0;
     const keys = [...new Set(watched.map((w) => w.priceKey))];
     const far = [...coins, ...targets].filter((c) => splitKey(c.token_address)).map((c) => c.token_address);
     const { prices: near, reserves } = await this.cg.tokenPrices([...new Set([...keys, ...targets.map((t) => t.token_address), ...calls.map((c) => c.token_address), ...coins.map((c) => c.token_address)])].filter((k) => !splitKey(k)));
@@ -269,34 +271,43 @@ export class AlertService {
         perUser.set(w.userId, (perUser.get(w.userId) ?? 0) + 1);
       }
     }
-    created += await this.checkSales(watched, prices, now, perUser);
+    created += await this.checkSales(holdings, prices, now, perUser);
     if (created) this.log.info({ created }, "alerts sent");
     return created;
   }
 
   // Share each mint across users, rotating the queue to bound background usage.
   private previousMint = "";
+  private previousEvm = "";
   developer?: (mint: string) => Promise<string | null>;
 
   private async checkSales(watched: Watched[], prices: Record<string, string | null>, now: Date, counts: Map<number, number>) {
     const holdings = watched.filter(w => w.address !== NATIVE_SOL && Number(w.amount) > 0 && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w.address));
     const mints = [...new Set(holdings.map(w => w.address))].sort();
     const start = Math.max(0, mints.findIndex(m => m > this.previousMint));
+    const queue = [...mints.slice(start), ...mints.slice(0, start)].slice(0, 4);
+    const evm = [...new Set(watched.filter(w=>Number(w.amount)>0 && splitKey(w.address)).map(w=>w.address))].sort();
+    const next = evm.find(key=>key>this.previousEvm) ?? evm[0];
+    if(next)queue.push(next);
     let created = 0;
-    for (const mint of [...mints.slice(start), ...mints.slice(0, start)].slice(0, 4)) {
-      this.previousMint = mint;
-      const people = holdings.filter(w => w.address === mint);
-      const sample = await recentSales(this.cg, mint, this.developer?.(mint) ?? Promise.resolve(null), now.getTime(), this.db)
+    for (const mint of queue) {
+      const asset = splitKey(mint);
+      if(asset)this.previousEvm=mint;
+      else this.previousMint=mint;
+      const people = watched.filter(w => w.address === mint);
+      const report = asset ? await evmSales(asset.network, asset.address) : null;
+      if(asset && (!report || (!report.creator && !report.holders))) continue;
+      const sample = asset ? null : await recentSales(this.cg, mint, this.developer?.(mint) ?? Promise.resolve(null), now.getTime(), this.db)
         .catch(() => null);
-      if (!sample) continue;
-      await observe(this.db, mint, sample, prices[mint]);
+      if(sample) await observe(this.db, mint, sample, prices[mint]);
+      else if(!report)continue;
       for (const w of people) {
         if ((counts.get(w.userId) ?? 0) >= MAX_ALERTS_PER_RUN) continue;
         const args = [w.userId, mint, now];
         const { rows } = await this.db.query<{checked_at: Date}>(
           `SELECT checked_at FROM sale_watch WHERE user_id=$1 AND token_address=$2`, args.slice(0, 2));
         const since = Math.max(rows[0]?.checked_at.getTime() ?? now.getTime(), now.getTime() - 3600000);
-        const sales = sample.matches.filter(m => m.at > since);
+        const sales = (sample?.matches ?? report!.matches.map(m=>({...m,previousRank:false,usd:null}))).filter(m => m.at > since);
         await this.db.query(
           `INSERT INTO sale_watch(user_id,token_address,checked_at) VALUES ($1,$2,$3)
            ON CONFLICT(user_id,token_address) DO UPDATE SET checked_at=GREATEST(sale_watch.checked_at,EXCLUDED.checked_at)`, args);
@@ -310,9 +321,12 @@ export class AlertService {
         const example = sales.find(m => m.developer) ?? sales[0]!;
         const who = example.developer ? "Developer wallet" : (example.previousRank ? "Previously ranked holder #" : "Current holder #") + example.rank;
         const amount = example.usd ? " worth $" + example.usd.toLocaleString("en-US", {maximumFractionDigits: 2}) : "";
-        const body = "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
+        const body = asset ? "Maces alert: " + (example.developer ? "The contract creator" : "Current holder #" + example.rank) +
+          " sent a transaction that included a sale of " + w.symbol + " on " + CHAIN_NAME[asset.network] +
+          " at " + new Date(example.at).toISOString().slice(11,16) + " UTC. Sampled by GeckoTerminal and GoPlus." :
+          "Maces alert: " + who + " sold " + w.symbol + amount + " at " +
           new Date(example.at).toISOString().slice(11,16) + " UTC. " + sales.length + (sales.length === 1 ? " matching sale" : " matching sales") + " in the sample." +
-          (sample.sellersInMinute > 1 ? " " + sample.sellersInMinute + " tracked wallets sold within one minute in the 24h sample." : "") +
+          (sample!.sellersInMinute > 1 ? " " + sample!.sellersInMinute + " tracked wallets sold within one minute in the 24h sample." : "") +
           " " + credit() + ".";
         await this.deliver(w.userId, mint, "holder_sale", body);
         created++;
@@ -564,7 +578,9 @@ export class AlertService {
     for (const r of rows) {
       const balances = (r.payload?.data?.attributes?.balances ?? []) as CgBalance[];
       for (const b of balances) {
-        if (isLikelySpam(b) || splitKey(b.address)) continue; // price alerts cover Solana coins for now
+        if (isLikelySpam(b)) continue;
+        const asset = splitKey(b.address);
+        if (asset && (!chainOn() || asset.network === "hyperevm" || asset.address === NATIVE)) continue;
         if (seen.has(r.user_id + ":" + b.address)) continue;
         seen.add(r.user_id + ":" + b.address);
         out.push({

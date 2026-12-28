@@ -35,3 +35,30 @@ it("keeps the sender's chosen network when the ticker is also a chain name",()=>
  expect(mentions("$ETH "+a)[0]?.network).toBeNull();
  expect(mentions("$ETH Base or Ethereum "+a)[0]?.network).toBeNull();
 });
+
+it("uses the stronger sell warning and ignores simulations on a different chain",async()=>{
+ const {contractChecks}=await import("./evm.js");
+ const real=global.fetch;
+ try{
+   for(const [i,level] of ["danger","not_checked","caution","ok"].entries()){
+     const address="0x"+String(i+2).repeat(40);
+     global.fetch=async url=>Response.json(String(url).includes("goplus")?
+       {result:{[address]:i===0?{is_honeypot:"0"}:i===2?{cannot_sell_all:"1"}:{}}}:
+       {chain:{id:i===1?1:8453},token:{address},simulationSuccess:true,honeypotResult:{isHoneypot:i===0},simulationResult:{sellTax:8}});
+     const checks=await contractChecks("base",address);
+     expect(checks[0]!.level).toBe(level);
+     expect(checks[1]!.level).toBe(i===1?"not_checked":"caution");
+   }
+ }finally{global.fetch=real}
+});
+
+it("matches only recent sales of the requested asset and skips tagged or contract holders",async()=>{
+ const {matchSales}=await import("./evm.js");
+ const now=Date.now(),hash="0x"+"a".repeat(64);
+ const sale={kind:"sell",tx_from_address:b,from_token_address:a,from_token_amount:"1",tx_hash:hash,block_timestamp:new Date(now).toISOString()};
+ const rows=[sale,sale,{...sale,kind:"buy"},{...sale,from_token_address:b},{...sale,block_timestamp:new Date(1).toISOString()}].map(attributes=>({attributes}));
+ expect(matchSales({creator_address:b},rows,a,now)).toMatchObject({sales:1,matches:[{developer:true,hash}]});
+ for(const h of [{is_contract:"1"},{is_contract:"0",tag:"Router"},{is_contract:"0"}]){
+   expect(matchSales({holders:[{address:b,...h}]},rows,a,now).matches).toHaveLength(h.is_contract==="0"&&!h.tag?1:0);
+ }
+});

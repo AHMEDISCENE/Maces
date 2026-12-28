@@ -144,18 +144,34 @@ export async function ingest(db:Db,m:Incoming){
   }
 }
 
-/** GoPlus has no HyperEVM, so nothing there is asked or guessed: every answer stays "Unknown". */
+const ids={ethereum:1,base:8453,bsc:56,hyperevm:0};
+const wallets=/^0x[0-9a-f]{40}$/;
+async function goPlus(n:Chain,a:string){
+  const r=await read("https://api.gopluslabs.io/api/v1/token_security/"+ids[n]+"?contract_addresses="+a);
+  return r?.result?.[a];
+}
 export async function security(n:Chain,a:string){
-  const no=({ethereum:1,base:8453,bsc:56} as Partial<Record<Chain,number>>)[n];
-  const data=no==null?null:await read("https://api.gopluslabs.io/api/v1/token_security/"+no+"?contract_addresses="+a);
-  const t=data?.result?.[a];
+  if(!chains.includes(n)||!ids[n]||!wallets.test(a))return unknownFlags();
+  const id=ids[n];
+  const [t,h]=await Promise.all([goPlus(n,a),read("https://api.honeypot.is/v2/IsHoneypot?address="+a+"&chainID="+id)]);
+  const hp=Number(h?.chain?.id)===id&&h?.token?.address?.toLowerCase?.()===a?h:null;
+  const blocked=hp?.honeypotResult?.isHoneypot===true||t?.is_honeypot==="1";
+  const simulated=hp?.simulationSuccess===true&&hp.honeypotResult?.isHoneypot===false;
+  const tax=hp?.simulationSuccess===true?hp.simulationResult?.sellTax:null;
+  const taxes:number[]=[];
+  if(typeof tax==="number"&&Number.isFinite(tax)&&tax>=0)taxes.push(tax);
+  if(typeof t?.sell_tax==="string"&&/^\d+(\.\d+)?$/.test(t.sell_tax))taxes.push(Number(t.sell_tax)*100);
+  return flags(t,blocked?"Yes":t?.cannot_sell_all==="1"?"Partial":simulated?"Simulated":t?.is_honeypot==="0"?"No":"Unknown",taxes);
+}
+function unknownFlags(){return flags(null,"Unknown",[])}
+function flags(t:any,sell:string,taxes:number[]){
   const flag=(x:unknown)=>x==="1"?"Yes":x==="0"?"No":"Unknown";
-  return {"Honeypot detected":flag(t?.is_honeypot),"Sell tax":typeof t?.sell_tax==="string"&&/^\d+(\.\d+)?$/.test(t.sell_tax)?+(Number(t.sell_tax)*100).toFixed(3)+"%":"Unknown",
+  return {"Honeypot detected":sell,"Sell tax":taxes.length?+Math.max(...taxes).toFixed(3)+"%":"Unknown",
     "Blacklisted":flag(t?.is_blacklisted),"Mint function":flag(t?.is_mintable),"Proxy contract":flag(t?.is_proxy)};
 }
 
 const scans=new Map<string,{until:number,checks:Check[]}>();
-/** The same GoPlus facts as graded checks, for the token page. Missing answers stay "not checked". */
+/** The same contract facts as graded checks, for the token page. Missing answers stay "not checked". */
 export async function contractChecks(n:Chain,a:string):Promise<Check[]>{
   const key=n+":"+a, hit=scans.get(key);
   if(hit&&hit.until>Date.now())return hit.checks;
@@ -164,6 +180,8 @@ export async function contractChecks(n:Chain,a:string):Promise<Check[]>{
     v==="Yes"?{id,level,reason:yes}:v==="No"?{id,level:"ok",reason:no}:{id,level:"not_checked",reason:what+" not checked"};
   const tax=f["Sell tax"]==="Unknown"?null:Number.parseFloat(f["Sell tax"]!);
   const checks:Check[]=[
+    f["Honeypot detected"]==="Partial"?{id:"honeypot",level:"caution",reason:"Selling the full balance may be restricted"}:
+    f["Honeypot detected"]==="Simulated"?{id:"honeypot",level:"ok",reason:"Sample sale passed on Honeypot.is"}:
     flag("honeypot",f["Honeypot detected"],"danger","Honeypot: you may not be able to sell","GoPlus did not flag a honeypot","Honeypot"),
     tax==null?{id:"sell_tax",level:"not_checked",reason:"Sell tax not checked"}:{id:"sell_tax",level:tax>=30?"danger":tax>5?"caution":"ok",reason:tax?`Selling costs ${tax}% in tax`:"No sell tax"},
     flag("mint_authority",f["Mint function"],"caution","Creator can create more tokens","No mint function","Mint function"),
@@ -221,4 +239,47 @@ export async function refreshEvm(db:Db,notify:(u:number,token:string,body:string
         "Maces alert · "+q.symbol+" on "+r.network+" moved "+((q.price/h.baseline-1)*100).toFixed(1)+"% to $"+q.price+". Data by DEX Screener.");
     }));
   }finally{busy=false}
+}
+
+// Sample the deepest base-token pool. A transaction sender can be a relayer.
+const samples=new Map<string,{until:number,value:Promise<ReturnType<typeof matchSales>|null>}>();
+export function matchSales(token:any,rows:any[],address:string,now:number){
+  const valid=(v:any)=>typeof v==="string"&&wallets.test(v.toLowerCase())&&!/^0x0{36}/i.test(v)?v.toLowerCase():null;
+  const creator=valid(token?.creator_address);
+  const ranks=new Map<string,number>();
+  if(Array.isArray(token?.holders))token.holders.slice(0,10).forEach((h:any,i:number)=>{
+    const key=valid(h?.address);
+    if(key&&(h.is_contract===0||h.is_contract==="0")&&!h.tag&&!Number(h.is_locked)&&!ranks.has(key))ranks.set(key,i+1);
+  });
+  const seen=new Set<string>();
+  const matches=[];
+  for(const row of rows){
+    const t=row?.attributes, sender=valid(t?.tx_from_address), hash=t?.tx_hash;
+    const at=Date.parse(t?.block_timestamp);
+    if(!sender||!Number.isFinite(at)||at>now||at<=now-86400000||t.kind!=="sell"||
+      valid(t.from_token_address)!==address||!(Number(t.from_token_amount)>0)||
+      typeof hash!=="string"||!/^0x[a-f0-9]{64}$/.test(hash)||seen.has(hash))continue;
+    seen.add(hash);
+    const rank=ranks.get(sender),developer=sender===creator;
+    if(rank||developer)matches.push({at,hash,rank,developer});
+  }
+  return {creator,holders:ranks.size,sales:seen.size,matches:matches.sort((a,b)=>b.at-a.at),checkedAt:now};
+}
+export async function evmSales(n:Chain,a:string){
+  if(!chainOn()||!chains.includes(n)||!ids[n]||!wallets.test(a))return null;
+  const key=n+":"+a,hit=samples.get(key);
+  if(hit&&hit.until>Date.now())return hit.value;
+  const value=(async()=>{
+    const [token,pools]=await Promise.all([goPlus(n,a),read(dex+"tokens/v1/"+n+"/"+a)]);
+    if(!token||!Array.isArray(pools))return null;
+    const pool=pools.filter(p=>p?.chainId===n&&p.baseToken?.address?.toLowerCase?.()===a&&
+      typeof p.pairAddress==="string"&&wallets.test(p.pairAddress.toLowerCase())&&Number(p.liquidity?.usd)>0)
+      .sort((x,y)=>y.liquidity.usd-x.liquidity.usd)[0];
+    if(!pool)return null;
+    const result=await read("https://api.geckoterminal.com/api/v2/networks/"+(n==="ethereum"?"eth":n)+"/pools/"+pool.pairAddress+"/trades");
+    return Array.isArray(result?.data)?matchSales(token,result.data,a,Date.now()):null;
+  })().catch(()=>null);
+  if(samples.size>=200)samples.delete(samples.keys().next().value!);
+  samples.set(key,{until:Date.now()+60000,value});
+  return value;
 }

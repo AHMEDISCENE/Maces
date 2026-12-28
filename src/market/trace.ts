@@ -37,6 +37,7 @@ export function parseEvidence(tx: any, wallet: string, mint: string): Event[] {
   const signed = msg.accountKeys.some((a: any) => a.pubkey === wallet && a.signer === true);
   for (const ix of [...msg.instructions, ...inner]) {
     if (signed && typeof ix.data === "string" && Array.isArray(ix.accounts)) {
+      if(!/^[1-9A-HJ-NP-Za-km-z]+$/.test(ix.data))continue;
       const tag = Buffer.from(bs58.decode(ix.data)).subarray(0,8).toString("hex");
       if (ix.programId === pump && tag === "33e685a4017f83ad" && ix.accounts[6] === wallet && valid(ix.accounts[2]))
         events.push({ ...base, kind: "sale", mint: ix.accounts[2] });
@@ -95,15 +96,23 @@ export async function trace(mint: string, developer: string, rpc: Rpc): Promise<
       const rows = await rpc("getSignaturesForAddress", [wallet, { limit: 1000, commitment: "finalized" }]);
       if (!Array.isArray(rows)) throw Error("History unavailable");
       const busy = rows.length >= 1000;
-      const eligible = rows.filter(r => r.err === null && r.slot < beforeSlot);
+      const eligible = rows.filter(r => r.err === null && Number.isSafeInteger(r.slot) && r.slot < beforeSlot);
+      // Cover the middle of sparse histories as well as recent and early transfers.
+      const middle = eligible.length>8 ? [eligible[Math.floor(eligible.length/2)]] : [];
       // Sample oldest and newest successful activity. Never chase a busy intermediary.
-      const sample = [...new Set([...eligible.slice(-4).reverse(), ...eligible.slice(0,4)])];
+      const sample = [...new Set([...eligible.slice(-4).reverse(), ...eligible.slice(0,4), ...middle])];
       if (busy || eligible.length > sample.length) report.limited = true;
       if (busy && hop > 0) break;
       const events: Event[] = [];
       for (const row of sample) {
-        const tx = await rpc("getTransaction", [row.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "finalized" }]);
-        if (!tx || tx.transaction?.signatures?.[0] !== row.signature) { report.limited = true; continue; }
+        let tx;
+        try { tx = await rpc("getTransaction", [row.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "finalized" }]); }
+        catch (error) {
+          report.limited=true;
+          if (error instanceof Error && error.message==="Trace budget reached") return report;
+          continue;
+        }
+        if (!tx || tx.slot!==row.slot || tx.transaction?.signatures?.[0] !== row.signature) { report.limited = true; continue; }
         report.reviewed++;
         const parsed = parseEvidence(tx, wallet, mint);
         report.events.push(...parsed);

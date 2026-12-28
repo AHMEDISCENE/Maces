@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, unpackMint, getTransferFeeConfig, getTransferHook, getPausableConfig, getNonTransferable } from "@solana/spl-token";
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, unpackMint, AccountState, getDefaultAccountState, getTransferFeeConfig, getTransferHook, getPausableConfig, getNonTransferable } from "@solana/spl-token";
 import type { Check } from "../risk/rules.js";
 
 // Read the public mint only. No user account, signature or trade is involved.
@@ -21,6 +21,8 @@ export async function inspectMint(rpc: string, address: string, request = fetch)
     const transfer = (): Check => {
       if (getNonTransferable(mint)) return { id: "honeypot", level: "danger", reason: "This mint blocks transfers" };
       if (getPausableConfig(mint)?.paused) return { id: "honeypot", level: "danger", reason: "Token transfers are paused" };
+      if (getDefaultAccountState(mint)?.state === AccountState.Frozen)
+        return { id: "honeypot", level: "danger", reason: "New token accounts start frozen. Transfers require a thaw." };
       const hook = getTransferHook(mint);
       if (hook && !hook.programId.equals(PublicKey.default)) return { id: "honeypot", level: "caution", reason: "A custom transfer rule can restrict sales" };
       return { id: "honeypot", level: "not_checked", reason: "No transfer block detected on the mint. Honeypot unverified" };

@@ -103,3 +103,18 @@ it("ignores dust and follows the earliest qualifying sampled transfer", async ()
   });
   expect(fundingPath(result).map(step=>step.sender)).toEqual([a]);
 });
+
+it("keeps a middle funding transfer when a different lookup fails and rejects a mismatched slot",async()=>{
+  const rows=Array.from({length:11},(_,i)=>({signature:"ABCDEFGHJKL"[i]!.repeat(88),slot:11-i,err:null}));
+  const result=await trace(mint,b,async(method,args)=>{
+    if(method==="getSignaturesForAddress")return args[0]===b?rows:[];
+    const i=rows.findIndex(r=>r.signature===args[0]);
+    if(i===10)throw Error("missing");
+    if(i!==9 && i!==5)return null;
+    const tx=transfer(i===5?a:c,b,i===5?6:1);
+    tx.transaction.signatures[0]=rows[i]!.signature;
+    return tx;
+  });
+  expect(result.limited).toBe(true);
+  expect(fundingPath(result).map(x=>x.sender)).toEqual([a]);
+});

@@ -243,14 +243,19 @@ export async function registerWorkspaceRoutes(app: FastifyInstance, ctx: Ctx) {
     }
   });
 
-  app.get<{ Params: { address: string } }>("/api/market/tokens/:address/sales", async (req, reply) => {
+  app.get<{ Params: { address: string }; Querystring: { net?: string } }>("/api/market/tokens/:address/sales", async (req, reply) => {
     const uid = requireUser(req, reply);
     if (uid == null) return;
     const market = marketOr503(reply);
     if (!market) return;
-    const mint = SOLANA_KEY.safeParse(req.params.address);
-    if (!mint.success) return reply.code(400).send({ error: "Not a Solana token address" });
     try {
+      if (req.query.net) {
+        const asset = evmOf(req.params.address,req.query.net);
+        if (!asset) return reply.code(400).send({error:"Check the chain and token address"});
+        return await market.networkSales(uid,asset.network,asset.address);
+      }
+      const mint = SOLANA_KEY.safeParse(req.params.address);
+      if (!mint.success) return reply.code(400).send({ error: "Not a Solana token address" });
       return await market.sales(uid, mint.data);
     } catch (e) {
       if (e instanceof RateLimited) return reply.code(429).send({ error: e.message });

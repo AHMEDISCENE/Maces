@@ -13,6 +13,10 @@ it("detects non-transferable mints without treating ordinary mints or unavailabl
   });
   expect((await transferCheck("sample", mint, sample(TOKEN_2022_PROGRAM_ID.toBase58(), data)))?.level).toBe("danger");
   expect((await transferCheck("sample", mint, sample(TOKEN_PROGRAM_ID.toBase58(), data.subarray(0,82))))?.level).toBe("not_checked");
+  const frozen = Buffer.concat([data, Buffer.from([2])]);
+  frozen.writeUInt16LE(ExtensionType.DefaultAccountState,166);
+  frozen.writeUInt16LE(1,168);
+  expect((await transferCheck("sample", mint, sample(TOKEN_2022_PROGRAM_ID.toBase58(), frozen)))?.reason).toContain("frozen");
   expect(await transferCheck("sample", mint, async () => new Response("", {status:503}))).toBeNull();
 });
 

@@ -12,7 +12,7 @@ import type { CgTokenInfo } from "../coingecko/types.js";
 import type { Db } from "../db/pool.js";
 import { cleanTokenText, combine, KNOWN_TOKENS, NATIVE_SOL, tokenChecks, tokenRisk, type RiskResult } from "../risk/rules.js";
 import type { WalletSync } from "../trades/sync.js";
-import { contractChecks } from "../calls/evm.js";
+import { contractChecks, evmSales } from "../calls/evm.js";
 import { splitKey } from "../evm/chain.js";
 import { CG_ID, EVM_KEY, EVM_MAJORS, evmMajorsFor, isEvmQuote, knownOn, type EvmChain, type Network } from "./networks.js";
 
@@ -233,6 +233,13 @@ export class MarketService {
   }
 
   private salesCache = new Map<string, { until: number; data: ReturnType<typeof recentSales> }>();
+
+  async networkSales(userId: number, network: EvmChain, address: string) {
+    this.limit(userId);
+    const report = await evmSales(network,address);
+    if (!report) throw Error("Recent sales unavailable");
+    return report;
+  }
 
   async sales(userId: number, mint: string) {
     this.limit(userId);
