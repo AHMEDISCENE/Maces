@@ -23,6 +23,8 @@ import { registerChatRoutes } from "./routes/chats.js";
 import { registerSwapRoutes } from "./routes/swap.js";
 import type { PerpCalls } from "./perps/calls.js";
 import { registerHyperliquidRoutes } from "./routes/hyperliquid.js";
+import { registerMorphoRoutes } from "./routes/morpho.js";
+import { MorphoMarkets } from "./perps/morpho.js";
 import { registerPredictionRoutes } from "./routes/predictions.js";
 import type { Predictions } from "./predictions/service.js";
 import { NftSends } from "./nfts/send.js";
@@ -193,6 +195,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const hlv = hlBundle ? createHash("sha256").update(hlBundle).digest("hex").slice(0, 12) : "", hlZip = hlBundle ? gzipSync(hlBundle) : null;
   /** Trading is on for everyone, or for the accounts being tried out, by the wallets they proved are theirs. */
   const mayTradeHl = async (uid: number) => hlTrades === "on" || (Array.isArray(hlTrades) && (await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND (CASE WHEN network = 'evm' THEN lower(address) ELSE address END) = ANY($2) LIMIT 1", [uid, hlTrades])).rows.length > 0);
+  // Leverage on Ethereum through Morpho: off unless switched on, and only with a 0x key for the swap inside each trade.
+  const morTrades = evm && config.ZEROEX_API_KEY ? config.MORPHO_TRADES : "off";
+  const mayTradeMorpho = async (uid: number) => morTrades === "on" || (Array.isArray(morTrades) && (await db.query("SELECT 1 FROM wallets WHERE user_id = $1 AND network = 'evm' AND lower(address) = ANY($2) LIMIT 1", [uid, morTrades])).rows.length > 0);
   const cow = evm ? buildSync({ entryPoints: [join(webDir, "cow.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false }).outputFiles[0]!.text : "";
   const cowV = createHash("sha256").update(cow).digest("hex").slice(0, 12);
   const cowZip = gzipSync(cow);
@@ -204,7 +209,9 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const connect = (cow ? " https://api.cow.fi" : "") + (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
     + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "")
     // Polymarket's public location answer is the only thing asked of it here. Circle moves the USDC.
-    + (hlBundle ? `${pmBundle ? "" : " https://polymarket.com"} https://api.hyperliquid.xyz https://rpc.hyperliquid.xyz https://iris-api.circle.com` : "");
+    + (hlBundle ? `${pmBundle ? "" : " https://polymarket.com"} https://api.hyperliquid.xyz https://rpc.hyperliquid.xyz https://iris-api.circle.com` : "")
+    // Morpho trades ask Polymarket's public location answer too, from the browser, before every opening trade.
+    + (morTrades !== "off" && !pmBundle && !hlBundle ? " https://polymarket.com" : "");
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
   const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv + cowV).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
@@ -294,6 +301,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     // Whether the optional ID arrived, never its value: "missing" also covers a misspelt name or one that wasn't deployed.
     return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
       predictionTrades: polyTrading ? polyTrading.keyState() : (["KEY", "SECRET", "PASSPHRASE"] as const).some((k) => config[`POLYMARKET_BUILDER_${k}`]) ? "missing a value" : "off",
+      morphoTrades: Array.isArray(morTrades) ? "testers" : morTrades === "on" ? "on" : config.MORPHO_TRADES !== "off" && !config.ZEROEX_API_KEY ? "missing ZEROEX_API_KEY" : /^(off)?$/i.test(process.env.MORPHO_TRADES?.trim() ?? "") ? "off" : "wrong format",
       hyperliquidTrades: Array.isArray(hlTrades) ? "testers" : hlTrades === "on" ? "on" : /^(off)?$/i.test(process.env.HYPERLIQUID_TRADES?.trim() ?? "") ? "off" : "wrong format",
       nfts: nfts ? { opensea: nfts.src.keyState, helius: config.HELIUS_API_KEY ? "on" : "missing" } : "off",
       cardPayments: card ? (card.test ? "test" : "on") : process.env.STRIPE_SECRET_KEY?.trim() ? "wrong format" : "off" };
@@ -466,7 +474,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
-      nfts: !!nfts, predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, hlTrades: judgeId(req) == null && (await mayTradeHl(uid)), card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
+      nfts: !!nfts, predictions: !!predictions, predictionTrades: !!(predictions && polyTrading) && judgeId(req) == null, hlTrades: judgeId(req) == null && (await mayTradeHl(uid)), morphoTrades: judgeId(req) == null && (await mayTradeMorpho(uid)), card: !!card && judgeId(req) == null, evm: !!evm, evmSwaps: !!evm?.swaps, walletConnect: (evm && config.WALLETCONNECT_PROJECT_ID) || null,
     };
   });
 
@@ -727,6 +735,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   app.decorate("perpCalls", hyper);
   await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser, chains: evm?.wallets.chains ?? null, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeHl(uid)) });
+  const morpho = morTrades !== "off" && evm ? new MorphoMarkets(evm.wallets.chains) : null;
+  await registerMorphoRoutes(app, { db, markets: morpho, chains: evm?.wallets.chains ?? null, zeroExKey: config.ZEROEX_API_KEY, maxUsd: config.MORPHO_MAX_USD, requireUser, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeMorpho(uid)) });
   app.decorate("predictions", predictions);
   await registerPredictionRoutes(app, { db, predictions, social, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;

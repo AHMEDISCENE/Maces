@@ -231,6 +231,22 @@ const url = process.env.TEST_DATABASE_URL;
     expect(app.printRoutes({ commonPrefix: false }).split("\n").filter((l) => /api\/hl\/.*(open|close|order|execute|trade|leverage|withdraw)/.test(l))).toEqual([]);
   });
 
+  it("opens Morpho leverage on Ethereum only when switched on, with a 0x key", async () => {
+    const chains = { read: async () => [0n, 0n], balance: async () => 0n } as any;
+    const made = (env: Record<string, string>) => buildApp({ config: loadConfig({ DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), APP_ORIGIN: "https://maces.test", NODE_ENV: "test", ...env }), db, sync: new WalletSync(db, { background() { return this; } } as any, quiet, async () => {}), wa: null, calls, hyper: perps, evm: { wallets: { chains } as any, swaps: null } as any });
+    const off = await made({}), noKey = await made({ MORPHO_TRADES: "on" }), all = await made({ MORPHO_TRADES: "on", ZEROEX_API_KEY: "k" }), t = await made({ MORPHO_TRADES: "0x" + "1".repeat(40), ZEROEX_API_KEY: "k" });
+    const hit = (a: typeof t, name: string, path: string) => a.inject({ method: "GET", url: path, headers: { cookie: cookies[name]! } });
+    expect(await Promise.all([off, noKey, all, t].map(async (a) => (await a.inject("/healthz")).json().morphoTrades))).toEqual(["off", "missing ZEROEX_API_KEY", "on", "testers"]);
+    expect(await Promise.all([[off, "Ada"], [noKey, "Ada"], [all, "Ada"], [all, "Tobi"], [t, "Ada"]].map(async ([a, n]) => (await hit(a as typeof t, n as string, "/api/me")).json().morphoTrades))).toEqual([false, false, true, true, false]);
+    expect((await hit(off, "Ada", "/api/morpho/markets")).statusCode).toBe(503);
+    expect((await hit(t, "Tobi", "/api/morpho/markets")).statusCode).toBe(403);
+    expect((await all.inject("/api/morpho/markets")).statusCode).toBe(401);
+    expect(String((await all.inject("/")).headers["content-security-policy"])).toContain("https://polymarket.com");
+    // Every Morpho route builds or reads. Nothing on the server signs or sends.
+    expect(all.printRoutes({ commonPrefix: false }).split("\n").filter((l) => /api\/morpho\/.*(sign|send|execute|submit)/.test(l))).toEqual([]);
+    await Promise.all([off, noKey, all, t].map((a) => a.close()));
+  });
+
   it("lets only the accounts being tried out trade, after a location and the risks", async () => {
     const ada = (await db.query("SELECT address FROM wallets WHERE user_id = $1", [uid.Ada])).rows[0].address, chains = { read: async () => [214_600_000n, 0n], balance: async () => 5n } as any;
     const made = (v: string) => buildApp({ config: loadConfig({ DATABASE_URL: url!, SESSION_SECRET: "s".repeat(40), APP_ORIGIN: "https://maces.test", NODE_ENV: "test", HYPERLIQUID_TRADES: v }), db, sync: new WalletSync(db, { background() { return this; } } as any, quiet, async () => {}), wa: null, calls, hyper: perps, evm: { wallets: { chains } as any, swaps: null } as any });
