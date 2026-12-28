@@ -7996,7 +7996,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (wide.matches && !TERM.open) dockDrawer();
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = mc.enabled.filter(n => (n === "solana" || EVM_CHAINS.includes(n)) && canSwapOn({network:n}));
-  const tabs = [["spot","Spot"], ...(enabledChain("solana") || perpsOn() || morOn() ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  const tabs = [["spot","Spot"], ...(enabledChain("solana") || perpsOn() || morOn() || (enabledChain("ethereum") && S.me?.evm && !S.me?.judge) ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
   let tab = trading && tabs.some(([id])=>id==="lev") ? "lev" : "spot", levOn = "all", activeChain = spotChains.find(n => n === localStorage.getItem("maces.spotNetwork")) || (spotChains.length === 1 ? spotChains[0] : null), searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
@@ -8024,11 +8024,13 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       input.placeholder=tab==="pred"?"Search prediction markets":"Search by name, ticker or contract";
       if(tab==="lev"){
         const pane=el("div",{},cpNote("Loading markets…"));
-        const sol = enabledChain("solana"), hl = perpsOn(), mor = morOn(), on = k => levOn === "all" || levOn === k;
-        const venues = [...(hl ? [["hl","Hyperliquid"]] : []), ...(sol ? [["phx","Phoenix"]] : []), ...(mor ? [["mor","Ethereum"]] : [])];
+        const sol = enabledChain("solana"), hl = perpsOn(), mor = morOn(), eth = enabledChain("ethereum") && S.me?.evm && !S.me?.judge, on = k => levOn === "all" || levOn === k;
+        const venues = [...(hl ? [["hl","Hyperliquid"]] : []), ...(sol ? [["phx","Phoenix"]] : []), ...(eth || mor ? [["mor","Ethereum"]] : [])];
         if (venues.length > 1) results.append(cpSeg("Where to trade", [["all","All"], ...venues], levOn, v => {
           levOn = v; results.replaceChildren(); quick();
         }));
+        if (eth && on("mor")) results.append(cpBtn("Synthetix prices", synthetixPreview));
+        if (!mor && on("mor") && (levOn === "mor" || (!sol && !hl))) return;
         results.append(pane);
         return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"));
       }
@@ -10495,8 +10497,21 @@ async function phxAct(path, body, btn, out, okText) {
   return phxSign(r, btn, out, okText);
 }
 
+async function synthetixPreview() {
+  const box = cpCard("Synthetix", "Ethereum · Prices only");
+  box.append(cpNote("Checking prices…"));
+  let books;
+  try { books = (await api("GET", "/api/synthetix/books")).books; } catch { books = []; }
+  if (!box.isConnected) return;
+  box.replaceChildren(cpNote("Snapshot in USDT. Orders are unavailable in Maces."),
+    ...["ETH","BTC"].map(coin => {
+      const row = books?.find(x => x.coin === coin);
+      return row ? cpBox(cpRow(coin, new Date(row.at).toLocaleTimeString()),
+        cpRow("Best bid", "", String(row.bid)), cpRow("Best ask", "", String(row.ask))) : cpNote(coin + " prices unavailable");
+    }), cpFoot(cpBtn("Refresh", synthetixPreview)));
+}
 function canTradeToken() {
-  return !S.me?.judge && (htOn() || enabledChain("solana"));
+  return !S.me?.judge && (htOn() || morOn() || enabledChain("solana"));
 }
 // A ticker can suggest a market, never establish that it is the same asset.
 function tokenMarkets(t) {
@@ -10507,7 +10522,7 @@ function tokenMarkets(t) {
   body.append(cpNote("Leverage markets follow a price. Check the asset and exchange before choosing."));
   const pane = el("div",{},cpNote("Loading markets…"));
   body.append(pane);
-  leverageMarkets(pane,enabledChain("solana"),htOn(),symbol);
+  leverageMarkets(pane,enabledChain("solana"),htOn(),symbol,morOn());
 }
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
 async function leverageMarkets(pane, sol, hl, initial = "", mor = false) {
@@ -10558,7 +10573,7 @@ const morOn = () => !!S.me?.morphoTrades && enabledChain("ethereum") && !S.me?.j
 let MOR = null;
 async function morMarkets(fresh) {
   if (!fresh && MOR && Date.now() - MOR.at < 60_000) return MOR;
-  const r = await api("GET", "/api/morpho/markets"); MOR = { at: Date.now(), list: r.markets || [], maxUsd: r.maxUsd, swaps: r.swaps }; return MOR;
+  const r = await api("GET", "/api/morpho/markets"); MOR = { at: Date.now(), list: r.markets || [], swaps: r.swaps }; return MOR;
 }
 // Same places as Hyperliquid stay closed: the US and its territories, Ontario, places under sanctions, and whenever unsure.
 const MOR_CLOSED = new Set(["US", "PR", "GU", "VI", "AS", "MP", "UM", "CU", "IR", "KP", "SY", "MM", "RU", "BY"]);
@@ -10595,11 +10610,11 @@ async function morTicket(box, o) {
     const ethPay = x.side === "long" && x.collateral.symbol === "WETH"; unit.textContent = morUnit(x, d.pay);
     const n = Number(d.amount) || 0, usd = x.side === "long" ? n * x.priceUsd : n, l = morLiq(x, d.lev);
     facts.replaceChildren(cpBox(ethPay ? payRow : "",
-      cpRow("Position size", `${d.lev.toFixed(1)}× ${x.side}, up to ${usd2(mk.maxUsd)} for now`, usd ? usd2(usd * d.lev) : "—"),
+      cpRow("Position size", `${d.lev.toFixed(1)}× ${x.side}`, usd ? usd2(usd * d.lev) : "—"),
       cpRow("Liquidation, estimated", `About ${Math.abs((l / x.priceUsd - 1) * 100).toFixed(0)}% ${l < x.priceUsd ? "below" : "above"} the price now`, px5(l)),
       cpRow("Borrow rate", `Paid in ${x.loan.symbol} while the position is open`, (x.borrowApy * 100).toFixed(1) + "% a year"), fee));
-    note.textContent = `The most you can lose is the ${n ? n + " " + morUnit(x, d.pay) : "amount"} you put in, plus network fees.`;
-    err.textContent = !w ? "Add an Ethereum wallet first." : usd * d.lev > mk.maxUsd + .005 ? `Positions here are capped at ${usd2(mk.maxUsd)} for now. Lower the amount or the leverage.` : !mk.swaps ? "Swaps for Morpho aren’t set up on this server yet." : "";
+    note.textContent = `Liquidation can cost you your collateral. Network fees also apply.`;
+    err.textContent = !w ? "Add an Ethereum wallet first." : !mk.swaps ? "Swaps for Morpho aren’t set up on this server yet." : "";
     go.disabled = !w || !n || !!err.textContent; go.textContent = `Review ${d.side}`;
   };
   const go = cpBtn("", async (b) => {
@@ -10636,7 +10651,7 @@ async function morSteps(w, ask, ui) {
   }
   throw new Error("Something kept changing. Check your wallet, then try again.");
 }
-const MOR_STEP = { allow: ["Allow the amount", "Only this amount, for Morpho’s leverage contract"], authorize: ["Let Morpho’s leverage contract manage your Morpho positions", "Once. You can take it back after closing"], open: ["Open the position", "Borrows, swaps and supplies in one transaction"], close: ["Close the position", "Sells enough to repay, then returns the rest"], revoke: ["Take back the permission", "Morpho’s leverage contract can’t act for you after this"] };
+const MOR_STEP = { allow: ["Allow the amount", "Only this amount, for Morpho’s leverage contract"], authorize: ["Let Morpho’s leverage contract manage your Morpho positions", "Applies to all your Morpho positions on this wallet until revoked"], open: ["Open the position", "Borrows, swaps and supplies in one transaction"], close: ["Close the position", "Sells enough to repay, then returns the rest"], revoke: ["Take back the permission", "Morpho’s leverage contract can’t act for you after this"] };
 
 function openMorReview(r, d, w, back) {
   const x = r.market, body = cpCard("Check your trade", `${x.coin} ${x.side} · Morpho on Ethereum`, "Your wallet may ask up to three times the first time: allow the amount, let Morpho’s leverage contract act for you, then open.\nIf the price moves more than 0.5% before the transaction lands, it fails and nothing is traded.\nMorpho’s leverage contract went live on Ethereum in December 2026 and few people have used it yet.");

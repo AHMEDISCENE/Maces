@@ -1,3 +1,4 @@
+import { synthetixBooks } from "./perps/synthetix.js";
 import { credit } from "./market/credit.js";
 import { registerWidgets } from "./routes/widgets.js";
 import { httpLogging } from "./lib/service-log.js";
@@ -735,8 +736,12 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   app.decorate("perpCalls", hyper);
   await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser, chains: evm?.wallets.chains ?? null, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeHl(uid)) });
+  if (evm) app.get("/api/synthetix/books", async (req, reply) => {
+    if (requireUser(req, reply) == null) return;
+    return { books: await synthetixBooks() };
+  });
   const morpho = morTrades !== "off" && evm ? new MorphoMarkets(evm.wallets.chains) : null;
-  await registerMorphoRoutes(app, { db, markets: morpho, chains: evm?.wallets.chains ?? null, zeroExKey: config.ZEROEX_API_KEY, maxUsd: config.MORPHO_MAX_USD, requireUser, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeMorpho(uid)) });
+  await registerMorphoRoutes(app, { db, markets: morpho, chains: evm?.wallets.chains ?? null, zeroExKey: config.ZEROEX_API_KEY, requireUser, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeMorpho(uid)) });
   app.decorate("predictions", predictions);
   await registerPredictionRoutes(app, { db, predictions, social, requireUser });
   const trig = trigger !== undefined ? trigger : config.JUPITER_API_KEY && config.NODE_ENV !== "test" ? new Trigger({ apiKey: config.JUPITER_API_KEY }) : null;

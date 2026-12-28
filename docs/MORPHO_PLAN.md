@@ -1,13 +1,13 @@
 # Leverage on Ethereum, through Morpho
 
-Status: **built on branch `claude/morpho-leverage`, not merged, off by default** (28 Dec 2026). No real trade yet.
+Status: Enabled by default with ZEROEX_API_KEY and EVM support. No real trade verified.
 
 ## What it is
 Someone holding ETH (or WETH, cbBTC, WBTC, USDC) on Ethereum mainnet opens a leveraged long or short without leaving Ethereum. The coin is supplied to a Morpho lending market under the person's own address, Morpho lends against it, and Morpho's leverage contract swaps the loan for more of the coin in the same transaction.
 
 - Long ETH: collateral WETH, borrow USDC, buy WETH. Long BTC: collateral cbBTC or WBTC, the deeper market wins.
 - Short ETH or BTC: collateral USDC, borrow the coin, sell it for USDC. Only shown where such a market has money to lend.
-- Leverage from 1.1× to 0.10 below Morpho's liquidation line (4.1× on 86% markets). Biggest position `MORPHO_MAX_USD`, $250 by default.
+- Leverage from 1.1× to 0.10 below Morpho's liquidation line (4.1× on 86% markets). No Maces dollar cap. Market liquidity and risk checks still apply.
 - No funding: the borrow rate is paid instead. No stop loss yet. Liquidation is Morpho's.
 - Maces adds no fee.
 
@@ -26,8 +26,8 @@ Someone holding ETH (or WETH, cbBTC, WBTC, USDC) on Ethereum mainnet opens a lev
 
 ## Switching it on
 1. Create a free key at dashboard.0x.org and set `ZEROEX_API_KEY` in Railway.
-2. Set `MORPHO_TRADES` to your own Ethereum wallet address first. `/healthz` shows `morphoTrades`: off, testers, on, missing ZEROEX_API_KEY or wrong format.
+2. Set `MORPHO_TRADES=on` or leave unset. Use off to disable. `/healthz` shows `morphoTrades`: off, testers, on, missing ZEROEX_API_KEY or wrong format.
 3. Try one small long (about $20) and close it, then check it on Etherscan and app.morpho.org.
 
 ## Not proven
-Everything that needs the live services: Morpho's market list from Railway, a 0x quote for the bundle, a real open and close, gas use, and phone wallets. Screens were not pictured.
+Everything that needs the live services: Morpho's market list from Railway, a 0x quote for the bundle, a real open and close, gas use, and phone wallets. Phone and desktop checked using sample accounts.

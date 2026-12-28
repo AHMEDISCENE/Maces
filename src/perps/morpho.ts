@@ -230,7 +230,7 @@ export function borrowFor(m: Market, margin: bigint, leverage: number): bigint {
 }
 
 /** Checks a quote against Morpho's own numbers before anything is built. */
-export function planOpen(m: Market, margin: bigint, leverage: number, q: Quote, maxUsd: number): OpenPlan {
+export function planOpen(m: Market, margin: bigint, leverage: number, q: Quote): OpenPlan {
   const borrow = borrowFor(m, margin, leverage);
   if (q.sellAmount !== borrow) throw new MorphoError("The swap price was for another amount. Try again.");
   const total = margin + q.minBuyAmount, value = colToLoan(total, m.price);
@@ -243,7 +243,6 @@ export function planOpen(m: Market, margin: bigint, leverage: number, q: Quote, 
   if (q.buyAmount * 100n < fair * 97n) throw new MorphoError("The swap price is more than 3% worse than Morpho's price. Nothing was sent. Try again later.", 409);
   const unit = 10 ** m.collateral.decimals, px = coinUsd(m), colUsd = m.side === "long" ? px : 1;
   const marginUsd = (Number(margin) / unit) * colUsd, sizeUsd = marginUsd * leverage;
-  if (sizeUsd > maxUsd + 1e-6) throw new MorphoError(`Positions here are capped at $${maxUsd} for now. Lower the amount or the leverage.`);
   return { collateralAssets: margin, borrow, minReceived: q.minBuyAmount, ltv: Number(ltvWad) / 1e18, maxLtv, liquidationUsd: liquidationUsd(m, total, borrow), sizeUsd, marginUsd };
 }
 

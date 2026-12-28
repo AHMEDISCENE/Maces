@@ -31,7 +31,7 @@ const shown = (m: Market) => ({
  * the person's own wallet signs and sends each one, and the server never holds a key.
  */
 export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
-  db: Db; markets: MorphoMarkets | null; chains: Chains | null; zeroExKey: string; maxUsd: number;
+  db: Db; markets: MorphoMarkets | null; chains: Chains | null; zeroExKey: string;
   requireUser: (req: FastifyRequest, reply: FastifyReply) => number | null; mayTrade: (req: FastifyRequest, uid: number) => Promise<boolean>;
 }) {
   const { db, markets, chains } = ctx, asked = new Map<number, number[]>();
@@ -56,7 +56,7 @@ export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
 
   app.get("/api/morpho/markets", async (req, reply) => {
     if ((await user(req, reply)) == null) return;
-    try { return { markets: (await markets!.markets()).map(shown), maxUsd: ctx.maxUsd, contract: MORPHO.bundle, swaps: !!ctx.zeroExKey }; }
+    try { return { markets: (await markets!.markets()).map(shown), contract: MORPHO.bundle, swaps: !!ctx.zeroExKey }; }
     catch (e) { return refuse(reply, e); }
   });
 
@@ -92,7 +92,7 @@ export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
       const m = await markets!.market(b.data.market), margin = toUnits(b.data.amount, m.collateral.decimals);
       if (margin <= 0n) throw new MorphoError("Enter an amount above zero.");
       const q = await zeroExQuote(ctx.zeroExKey, m.loan.address, m.collateral.address, borrowFor(m, margin, b.data.leverage));
-      const p = planOpen(m, margin, b.data.leverage, q, ctx.maxUsd);
+      const p = planOpen(m, margin, b.data.leverage, q);
       return { market: shown(m), margin: b.data.amount, borrow: units(p.borrow, m.loan.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals),
         ltv: p.ltv, liquidationUsd: p.liquidationUsd, sizeUsd: p.sizeUsd, marginUsd: p.marginUsd, borrowApy: apy(m.ratePerSecond) };
     } catch (e) { return refuse(reply, e); }
@@ -144,7 +144,7 @@ export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
       if (allowed < margin) return { step: "allow", amount: b.data.amount, symbol: m.collateral.symbol, tx: tx(m.collateral.address, encodeApprove(MORPHO.bundle, margin)) };
       if (!(await markets!.authorized(owner))) return { step: "authorize", tx: tx(MORPHO.blue, encodeAuthorize(true)) };
       const q = await zeroExQuote(ctx.zeroExKey, m.loan.address, m.collateral.address, borrowFor(m, margin, b.data.leverage));
-      const p = planOpen(m, margin, b.data.leverage, q, ctx.maxUsd), deadline = BigInt(Math.floor(Date.now() / 1000) + 180);
+      const p = planOpen(m, margin, b.data.leverage, q), deadline = BigInt(Math.floor(Date.now() / 1000) + 180);
       return { step: "open", borrow: units(p.borrow, m.loan.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals), liquidationUsd: p.liquidationUsd,
         tx: tx(MORPHO.bundle, encodeLever({ params: m.params, collateralAssets: margin, loanAssets: 0n, minReceived: p.minReceived, maxBorrowAssets: p.borrow,
           swapData: q.data, maxLtv: p.maxLtv, deadline, wrappedNative: TOKENS.WETH.address }), native ? margin : 0n) };

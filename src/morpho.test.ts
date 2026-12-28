@@ -74,20 +74,20 @@ describe("Morpho maths", () => {
   it("plans a long and checks the swap against the oracle", () => {
     const margin = 10n ** 16n, borrow = borrowFor(long, margin, 3);
     const good = { sellAmount: borrow, buyAmount: 2n * 10n ** 16n, minBuyAmount: 199n * 10n ** 14n, data: "0x" };
-    const p = planOpen(long, margin, 3, good, 250);
+    const p = planOpen(long, margin, 3, good);
     expect(p.sizeUsd).toBeCloseTo(90, 6);
     expect(p.ltv).toBeLessThan(0.7);
     expect(p.liquidationUsd!).toBeGreaterThan(2000);
     expect(p.liquidationUsd!).toBeLessThan(3000);
     expect(p.maxLtv).toBe(810000000000000000n);
-    expect(() => planOpen(long, margin, 3, { ...good, buyAmount: 19n * 10n ** 15n, minBuyAmount: 18n * 10n ** 15n }, 250)).toThrow(/3% worse/);
-    expect(() => planOpen(long, margin, 3, { ...good, sellAmount: borrow + 1n }, 250)).toThrow(/another amount/);
-    expect(() => planOpen(long, 10n ** 18n, 3, { ...good, sellAmount: borrowFor(long, 10n ** 18n, 3), buyAmount: 2n * 10n ** 18n, minBuyAmount: 199n * 10n ** 16n }, 250)).toThrow(/capped at \$250/);
+    expect(() => planOpen(long, margin, 3, { ...good, buyAmount: 19n * 10n ** 15n, minBuyAmount: 18n * 10n ** 15n })).toThrow(/3% worse/);
+    expect(() => planOpen(long, margin, 3, { ...good, sellAmount: borrow + 1n })).toThrow(/another amount/);
+    expect(planOpen(long, 10n ** 18n, 3, { ...good, sellAmount: borrowFor(long, 10n ** 18n, 3), buyAmount: 2n * 10n ** 18n, minBuyAmount: 199n * 10n ** 16n }).sizeUsd).toBeGreaterThan(250);
   });
   it("plans a short in USDC", () => {
     const margin = 50n * 10n ** 6n, borrow = borrowFor(short, margin, 2);
     expect(borrow).toBe(50n * 10n ** 18n / 3000n); // $50 of WETH
-    const p = planOpen(short, margin, 2, { sellAmount: borrow, buyAmount: 50n * 10n ** 6n, minBuyAmount: 4975n * 10n ** 4n, data: "0x" }, 250);
+    const p = planOpen(short, margin, 2, { sellAmount: borrow, buyAmount: 50n * 10n ** 6n, minBuyAmount: 4975n * 10n ** 4n, data: "0x" });
     expect(p.marginUsd).toBeCloseTo(50, 6);
     expect(p.liquidationUsd!).toBeGreaterThan(3000); // a short is liquidated if the price rises
   });
