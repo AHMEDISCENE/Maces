@@ -106,6 +106,7 @@ Use a dedicated throwaway database, separate from development and production.
 7. The submission is finished. README and WRITEUP hold what was sent.
 
 ## Recent work
+- WETH Market now opens ETH leverage using its chain and contract. WBTC and cbBTC on Ethereum open BTC. Trade sits beside Swap and Share under the chart. Checked both Ethereum options with sample data at 390 and 1280 pixels. No live orders.
 - Synthetix ETH and BTC via Trade > Leverage > Ethereum. A linked wallet signs margin and position reads, then separate immediate-or-cancel limit orders. Reduce-only exits. Account funding, withdrawals, leverage settings and protective orders stay on the official exchange. Synthetix verifies signatures. Maces relays signed requests without logging them. Live public book and account discovery checked. Simulated wallet screens at 390 and 1280. No real signatures or fills tested. Morpho is now on in production, live 0x quotes unverified.
 - Pending before enabling 0x real-world asset (RWA) routing only. Block users located in the US, comprehensively sanctioned jurisdictions, places where the offering is prohibited, and places excluded by the issuer. Enforce on the server before quotes and order preparation, with trusted IP location and current asset-specific rules. Deny this route if eligibility is unknown. Test direct API access and the UI before claiming enforcement. Keep unrelated services separate.
 

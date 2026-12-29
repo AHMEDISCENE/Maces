@@ -8651,7 +8651,8 @@ async function showToken(box, address, focus, { explore = false, network = null,
     riskVerdict(tk),
     chart));
   drawChart(chart, tk, start);
-  if (evm && canTradeToken()) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>tokenMarkets({...tk,network:evm})},icon("lever",14),"Trade with leverage"));
+  const leverage = evm && canTradeToken() && enabledChain(evm);
+  if (leverage) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>shareCoin(tk)},icon("share",14),"Share"));
   if (!S.me?.judge && !evm) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
@@ -8707,9 +8708,12 @@ async function showToken(box, address, focus, { explore = false, network = null,
       if (open) (f === alarm?.form ? alarm.steps.querySelector(".on") : pairs.find((x) => x.form === f)?.first)?.focus({ preventScroll: true });
     };
     const last = judge ? el("button", { type: "button", class: "mk-btn", onclick: copyContract(tk.address) }, icon("copy", 16), "Copy") : el("button", { type: "button", class: "mk-btn", onclick: () => shareCoin(tk) }, icon("share", 16), "Share");
+    const actions = pairs.map(x => x.btn);
+    if (leverage) actions.splice(sw ? 1 : 0, 0, el("button", {type:"button", class:"mk-btn trade", onclick:()=>tokenMarkets({...tk,network:evm})}, icon("lever",16), "Trade"));
+    else actions.push(last);
     box.append(el("footer", { class: "mk-actions" }, ...pairs.map((x) => x.form), el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
       infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "None of the risk checkers Maces uses cover HyperEVM, so a coin here can be a trap that lets you buy and not sell. Start small and check the coin yourself.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + (evm==="hyperevm"?"Plans are manual here.":"Signed limits use CoW. Price alerts never sell for you."))),
-      el("div", { class: "mk-btns " + ["", "two", "two", "three", "four"][pairs.length + 1] }, ...pairs.map((x) => x.btn), last)));
+      el("div", { class: "mk-btns " + ["", "two", "two", "three", "four"][actions.length] }, ...actions)));
     const f = { swap: sw, pin, alert: alarm }[focus]?.form; if (f) show(f, true);
     return;
   }
@@ -10605,15 +10609,21 @@ function canTradeToken() {
   return !S.me?.judge && (htOn() || morOn() || snOn() || enabledChain("solana"));
 }
 // A ticker can suggest a market, never establish that it is the same asset.
+function leverageSymbol(t) {
+  const address = t.address?.toLowerCase();
+  if (address && address === EVM_INFO[t.network]?.wrapped) return EVM_INFO[t.network].coin;
+  if (t.network === "ethereum" && ["0x2260fac5e5542a773aa44fbcfedf7c193bc2c599","0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf"].includes(address)) return "BTC";
+  return (t.symbol || "").replace(/^\$/, "");
+}
 function tokenMarkets(t) {
   if (!canTradeToken() || !enabledChain(t.network)) return;
-  const symbol = (t.symbol || "").replace(/^\$/, "");
+  const symbol = leverageSymbol(t);
   const body = cpCard("Trade", networks[t.network]+" · "+short(t.address));
-  if (canSwapOn(t)) body.append(cpBtn("Swap "+symbol+" on "+networks[t.network], () => { closeBig(); buyCoin(t); }));
+  if (canSwapOn(t)) body.append(cpBtn("Swap "+(t.symbol || symbol)+" on "+networks[t.network], () => { closeBig(); buyCoin(t); }));
   body.append(cpNote("Leverage markets follow a price. Check the asset and exchange before choosing."));
   const pane = el("div",{},cpNote("Loading markets…"));
+  if (snOn() && /^(ETH|BTC)$/i.test(symbol)) body.append(cpBtn("Ethereum · Synthetix",synthetixPreview));
   body.append(pane);
-  if (snOn() && /^(ETH|BTC)$/i.test(symbol)) body.append(cpBtn("Synthetix · ETH and BTC",synthetixPreview));
   leverageMarkets(pane,enabledChain("solana"),htOn(),symbol,morOn());
 }
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
@@ -10638,7 +10648,8 @@ async function leverageMarkets(pane, sol, hl, initial = "", mor = false) {
     if (h) return openPerp(h.coin);
   };
   const draw = () => {
-    const term = q.value.trim().toLowerCase();
+    const raw = q.value.trim().toLowerCase();
+    const term = initial && raw===initial.toLowerCase() ? raw : raw==="weth" ? "eth" : ["wbtc","cbbtc"].includes(raw) ? "btc" : raw;
     const hits = rows.filter(x => [x.symbol,x.name].some(t => t?.toLowerCase().includes(term)))
       .sort((a,b) => Number(b.symbol.toLowerCase() === term) - Number(a.symbol.toLowerCase() === term) || a.symbol.localeCompare(b.symbol));
     list.replaceChildren(...hits.map(x => {
