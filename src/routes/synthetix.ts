@@ -68,7 +68,7 @@ export function registerSynthetix(app:FastifyInstance,db:Db,user:(req:FastifyReq
         if(!fill || fill.order?.clientId!==p.orders[0].clientOrderId || !decimal.safeParse(fill.totalSize).success || !decimal.safeParse(fill.avgPrice).success)throw Error();
         return {filled:fill.totalSize,price:fill.avgPrice};
       }
-      if(p.action==="getPositions")return {positions:z.array(z.object({symbol:z.string(),side:z.enum(["long","short"]),quantity:z.string(),status:z.literal("open")})).parse(result)};
+      if(p.action==="getPositions")return {positions:z.array(z.object({symbol:z.string(),side:z.enum(["long","short"]),quantity:z.string(),unrealizedPnl:z.string().nullish(),status:z.literal("open")})).parse(result)};
       if(result?.subAccountId!==p.subAccountId || !Number.isFinite(Number(result.crossMarginSummary?.availableMargin)))throw Error();
       return {margin:result.crossMarginSummary.availableMargin,leverage:result.marketPreferences?.leverages??{}};
     }catch{

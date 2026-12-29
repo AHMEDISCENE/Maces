@@ -8029,10 +8029,8 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         if (venues.length > 1) results.append(cpSeg("Where to trade", [["all","All"], ...venues], levOn, v => {
           levOn = v; results.replaceChildren(); quick();
         }));
-        if (eth && on("mor")) results.append(cpBtn("Synthetix · ETH and BTC", synthetixPreview));
-        if (!mor && on("mor") && (levOn === "mor" || (!sol && !hl))) return;
         results.append(pane);
-        return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"));
+        return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"), eth && on("mor"));
       }
       if(tab==="pred"){
         const pane=el("div",{class:"pt-pane"});
@@ -10503,7 +10501,8 @@ async function phxAct(path, body, btn, out, okText) {
 
 const snOn = () => !S.me?.judge && S.me?.evm && enabledChain("ethereum");
 const snExchange = () => cpBtn("Open Synthetix", () => window.open("https://exchange.synthetix.io", "_blank", "noopener,noreferrer"));
-async function synthetixPreview() {
+async function synthetixPreview(selected) {
+  if (!["ETH","BTC"].includes(selected)) selected=null;
   if (!snOn()) return;
   const box = cpCard("Synthetix", "Ethereum · USDT perpetuals");
   box.append(cpNote("Checking prices…"));
@@ -10511,22 +10510,22 @@ async function synthetixPreview() {
   try { books = (await api("GET", "/api/synthetix/books")).books; } catch { books = []; }
   if (!box.isConnected) return;
   const ws=evmWallets();
-  box.replaceChildren(...["ETH","BTC"].map(coin => {
+  box.replaceChildren(...(selected?[selected]:["ETH","BTC"]).map(coin => {
     const row = books?.find(x => x.coin === coin);
     return row ? cpBox(cpRow(coin, new Date(row.at).toLocaleTimeString()),
       cpRow("Best bid", "", String(row.bid)), cpRow("Best ask", "", String(row.ask))) : cpNote(coin + " prices unavailable");
-  }),cpBtn("Refresh", synthetixPreview),cpNote(ws.length?"Choose a wallet to check your Synthetix account.":"Link an Ethereum wallet in Settings first."),
-    ...ws.map(w=>cpBtn((w.label||"Wallet")+" · "+short(w.address),()=>snAccounts(w))),
+  }),cpBtn("Refresh", ()=>synthetixPreview(selected)),cpNote(ws.length?"Choose a wallet to check your Synthetix account.":"Link an Ethereum wallet in Settings first."),
+    ...ws.map(w=>cpBtn((w.label||"Wallet")+" · "+short(w.address),()=>snAccounts(w,selected))),
     cpNote("Use Synthetix for deposits, withdrawals and leverage settings."),snExchange());
 }
 const snApi = (w,request) => api("POST","/api/synthetix/wallet",{walletId:w.id,request});
-async function snAccounts(w) {
+async function snAccounts(w,selected) {
   const box=cpCard("Synthetix",short(w.address));
   box.append(cpNote("Checking access…"));
   try {
     const a=await snApi(w);
     box.replaceChildren(cpNote(!a.allowed?"Opening trades unavailable. Check existing positions.":a.ids.length?"Choose a subaccount. Sign to read its available margin.":"Set up and fund your account on Synthetix."),
-      ...a.ids.map(id=>cpBtn("Account "+id,()=>snAccount(w,id,a.allowed))),snExchange());
+      ...a.ids.map(id=>cpBtn("Account "+id,()=>snAccount(w,id,a.allowed,selected))),snExchange());
   }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 async function snSign(w,id,action,box,order) {
@@ -10554,7 +10553,7 @@ async function snSign(w,id,action,box,order) {
   const v=parseInt(sig.slice(-2),16);
   return snApi(w,{params,expiresAfter,...(order?{nonce}:{}),signature:{r:sig.slice(0,66),s:"0x"+sig.slice(66,130),v:v<2?v+27:v}});
 }
-async function snAccount(w,id,allowed) {
+async function snAccount(w,id,allowed,selected) {
   const box=cpCard("Account "+id,short(w.address));
   box.append(cpNote("Sign to read available margin."));
   try{
@@ -10564,12 +10563,12 @@ async function snAccount(w,id,allowed) {
       b.disabled=true;
       try{
         const {positions}=await snSign(w,id,"getPositions",box);
-        b.replaceWith(cpBox(...(positions.length?positions.map(p=>cpRow(p.symbol,p.side+" · "+p.quantity,
+        b.replaceWith(cpBox(...(positions.length?positions.map(p=>cpRow(p.symbol,p.side+" · "+p.quantity+(p.unrealizedPnl?.trim() && Number.isFinite(Number(p.unrealizedPnl))?" · P&L "+signedUsd(Number(p.unrealizedPnl)):""),
           ["ETH-USDT","BTC-USDT"].includes(p.symbol)?cpBtn("Reduce",()=>snTicket(w,id,acct,p.symbol.split("-")[0],p)):null)):[cpNote("No open positions.")])));
       }catch(e){b.disabled=false;toast(errText(e));}
     });
     box.replaceChildren(cpRow("Available margin","USDT",String(acct.margin)),cpNote("All positions share this account’s collateral."),
-      positions,...(allowed?["ETH","BTC"].map(c=>cpBtn("Trade "+c,()=>snTicket(w,id,acct,c))):[]),snExchange());
+      positions,...(allowed?(selected?[selected]:["ETH","BTC"]).map(c=>cpBtn("Trade "+c,()=>snTicket(w,id,acct,c))):[]),snExchange());
   }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 async function snTicket(w,id,acct,coin,pos) {
@@ -10615,33 +10614,90 @@ function leverageSymbol(t) {
   if (t.network === "ethereum" && ["0x2260fac5e5542a773aa44fbcfedf7c193bc2c599","0xcbb7c0000ab88b473b1f5afd9ef808440eed33bf"].includes(address)) return "BTC";
   return (t.symbol || "").replace(/^\$/, "");
 }
-function tokenMarkets(t) {
+function routeRow(network,name,description,open) {
+  return el("button",{type:"button",class:"p5-link route-choice",onclick:open},
+    chainLogo(network),el("span",{class:"grow"},el("b",{text:name}),el("small",{text:description})),icon("chev",16));
+}
+function positionRoutes(box,back) {
+  if(morOn()) box.append(routeRow("ethereum","Morpho","Ethereum · Debt and liquidation price",()=>openMorPositions(back)));
+  if(snOn()) box.append(routeRow("ethereum","Synthetix","Ethereum · Check positions with your wallet",()=>synthetixPreview()));
+  if(perpsOn()) box.append(routeRow(PERP,"Hyperliquid","Positions, orders and balance",openHlPositions));
+  if(enabledChain("solana")) box.append(routeRow("solana","Phoenix","Solana · Open positions and returns",async()=>{
+    const body=cpCard("Phoenix positions","Solana");
+    body.append(cpNote("Checking positions…"));
+    try{
+      const {positions}=await api("GET","/api/phoenix/state");
+      body.replaceChildren(positions.length?el("ul",{class:"pp-list"},...positions.map(phxRow)):cpNote("No open positions."),cpFoot(cpBtn("Back",back)));
+    }catch(e){body.replaceChildren(errP(errText(e)),cpBtn("Back",back));}
+  }));
+}
+function tokenMarkets(t,tab="lev") {
   if (!canTradeToken() || !enabledChain(t.network)) return;
-  const symbol = leverageSymbol(t);
-  const body = cpCard("Trade", networks[t.network]+" · "+short(t.address));
-  if (canSwapOn(t)) body.append(cpBtn("Swap "+(t.symbol || symbol)+" on "+networks[t.network], () => { closeBig(); buyCoin(t); }));
-  body.append(cpNote("Leverage markets follow a price. Check the asset and exchange before choosing."));
-  const pane = el("div",{},cpNote("Loading markets…"));
-  if (snOn() && /^(ETH|BTC)$/i.test(symbol)) body.append(cpBtn("Ethereum · Synthetix",synthetixPreview));
-  body.append(pane);
-  leverageMarkets(pane,enabledChain("solana"),htOn(),symbol,morOn());
+  const symbol=leverageSymbol(t).toUpperCase(), back=()=>tokenMarkets(t);
+  const body=cpCard("Trade "+symbol,networks[t.network]+" · "+(t.symbol||symbol)+" · "+short(t.address),
+    "Swap to own the token. Leverage increases gains and losses and can lead to liquidation. Check the market before signing. 0x handles swaps inside Morpho.");
+  const pane=el("div");
+  function draw(key){
+    const list=el("div");
+    pane.replaceChildren(list);
+    if(key==="positions")return positionRoutes(list,()=>tokenMarkets(t,"positions"));
+    if(key==="swap")return list.append(routeRow(t.network,"Swap "+(t.symbol||symbol),"KyberSwap · "+networks[t.network]+" · No leverage",()=>{closeBig();buyCoin(t)}));
+    list.append(cpNote("Choose a market. Leverage increases gains and losses."));
+    const live=el("div");
+    list.append(live);
+    if(snOn() && ["ETH","BTC"].includes(symbol))list.append(routeRow("ethereum","Synthetix","Ethereum · All trades share USDT collateral",()=>synthetixPreview(symbol)));
+    const other=el("div");
+    list.append(other,cpFoot(cpBtn("All markets",()=>{closeBig();openMarket(null,null,"trade")})));
+    const sources=[
+      [morOn(),()=>morMarkets().then(r=>r.list),live,"Morpho"],
+      [htOn(),()=>perpMarkets(),other,"Hyperliquid"],
+      [enabledChain("solana"),()=>phxMarkets(),other,"Phoenix"]
+    ];
+    const matches=[];
+    for(const [enabled,fetchRows,target,name] of sources){
+      if(!enabled)continue;
+      const slot=el("div",{},cpNote("Checking "+name+"…"));
+      target.append(slot);
+      matches.push((async()=>{
+        try{
+          const rows=await fetchRows();
+          if(!rows?.length)throw Error();
+          const exact=rows.filter(m=>String(m.coin||m.symbol).toUpperCase()===symbol);
+          slot.replaceChildren();
+          if(!exact.length)return;
+          const m=exact[0];
+          if(name==="Morpho"){
+            const sides=exact.map(x=>x.side==="long"?"Long":"Short").join(" or ");
+            slot.append(routeRow("ethereum",name,"Ethereum · "+sides+" · Borrow and swap via 0x",()=>openMorTrade({coin:m.coin,side:m.side,back})));
+          }else if(name==="Hyperliquid"){
+            slot.append(routeRow(PERP,name,"USDC on Hyperliquid · Long or short",()=>openHlTrade({coin:m.coin,back})));
+          }else{
+            slot.append(routeRow("solana",name,"USDC on Solana · Long or short",()=>openPhxTrade({coin:m.symbol,price:m.price,direct:true},back)));
+          }
+        }catch{slot.replaceChildren(cpBtn("Retry "+name,back));}
+      })());
+    }
+    Promise.all(matches).then(()=>{
+      if(!list.querySelector(".route-choice"))list.prepend(cpNote("No matching leverage market available right now."));
+    });
+  }
+  body.append(cpSeg("Trade options",[["lev","Leverage"],...(canSwapOn(t)?[["swap","Swap"]]:[]),["positions","Positions"]],tab,draw),pane);
+  draw(tab);
 }
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
-async function leverageMarkets(pane, sol, hl, initial = "", mor = false) {
+async function leverageMarkets(pane, sol, hl, initial = "", mor = false, sn = false) {
   const [ps, hs, ms] = await Promise.all([sol ? phxMarkets() : [], hl ? perpMarkets().catch(() => []) : [], mor ? morMarkets().then((x) => x.list).catch(() => []) : []]);
   if (!pane.isConnected) return;
-  const combined = new Set(), rows = hs.map(h => {
-    const p = sol && phxPerp(h);
-    if (p) combined.add(p);
-    return { symbol: h.coin, name: p?.name || h.coin, price: h.price, change24hPct: h.change24hPct, h, p };
-  });
-  for (const p of ps) if (!combined.has(p)) rows.push({ ...p, p });
+  const rows = hs.map(h => ({symbol:h.coin,name:h.coin,price:h.price,h}));
+  for (const p of ps) rows.push({...p,p});
+  if(sn) for (const symbol of ["ETH","BTC"]) rows.push({symbol,name:symbol,sn:true});
   // Morpho on Ethereum: one row per coin, long and short together, kept apart from the perp venues.
   for (const coin of [...new Set(ms.map((x) => x.coin))]) { const mm = ms.filter((x) => x.coin === coin); rows.push({ symbol: coin, name: coin, price: mm[0].priceUsd, mor: mm }); }
   const q = el("input", { type:"search", class:"field px-q", placeholder:"Search markets", "aria-label":"Search markets" });
   q.value = initial;
   const list = el("div", { class:"ps-list px-list" });
-  const choose = ({ h, p, mor: mm }) => {
+  const choose = ({ h, p, mor: mm, sn, symbol }) => {
+    if (sn) return synthetixPreview(symbol);
     if (mm) return openMorTrade({ coin: mm[0].coin, side: mm.some((x) => x.side === "long") ? "long" : "short" });
     if (h && htOn() && !S.me?.judge) return openHlTrade({ coin:h.coin, onlyHl:!sol });
     if (p && !S.me?.judge) return openPhxTrade({ coin:p.symbol, price:p.price, direct:true });
@@ -10650,22 +10706,23 @@ async function leverageMarkets(pane, sol, hl, initial = "", mor = false) {
   const draw = () => {
     const raw = q.value.trim().toLowerCase();
     const term = initial && raw===initial.toLowerCase() ? raw : raw==="weth" ? "eth" : ["wbtc","cbbtc"].includes(raw) ? "btc" : raw;
-    const hits = rows.filter(x => [x.symbol,x.name].some(t => t?.toLowerCase().includes(term)))
-      .sort((a,b) => Number(b.symbol.toLowerCase() === term) - Number(a.symbol.toLowerCase() === term) || a.symbol.localeCompare(b.symbol));
-    list.replaceChildren(...hits.map(x => {
-      const shownPrice = x.h && x.p && !htOn() ? x.p.price : x.price;
-      const names = [x.h && (htOn() ? "Hyperliquid" : "Hyperliquid (view only)"), x.p && "Phoenix", x.mor && `Ethereum, Morpho, up to ${Math.max(...x.mor.map((k) => k.maxLeverage))}×`].filter(Boolean);
-      return el("button", { type:"button", class:"ps-coin px-row", onclick:() => choose(x), disabled:!!S.me?.judge && !x.h },
-        x.p ? phxIcon(x.p) : x.mor ? el("span", { class: "lg pf-face" }, perpIcon(x.symbol, 30), pinDisc("ethereum")) : perpIcon(x.symbol, 30),
-        el("span", { class:"ps-coin-t" }, el("b", { text:x.symbol }), el("small", { text:names.join(" · ") })),
-        el("span", { class:"ps-coin-v" }, el("b", { text:shownPrice ? price(shownPrice) : "Unavailable" }),
-          el("small", { text:x.h && !htOn() && !x.p ? "View" : x.h && x.p && htOn() ? "Compare" : "Trade" })));
+    const exact=rows.filter(x=>x.symbol.toLowerCase()===term);
+    const hits=(exact.length?exact:rows.filter(x=>[x.symbol,x.name].some(t=>t?.toLowerCase().includes(term))))
+      .sort((a,b)=>a.symbol.localeCompare(b.symbol));
+    list.replaceChildren(...hits.map(x=>{
+      const venue=x.sn?"Synthetix":x.mor?"Morpho":x.h?"Hyperliquid":"Phoenix";
+      const network=x.h?PERP:x.p?"solana":"ethereum";
+      const detail=x.sn?"Ethereum · USDT":x.mor?"Ethereum · Borrow":"USDC · "+(x.h?"Hyperliquid":"Solana");
+      return el("button",{type:"button",class:"ps-coin px-row",onclick:()=>choose(x),disabled:!!S.me?.judge&&!x.h},
+        el("span",{class:"lg pf-face"},x.p?phxIcon(x.p):perpIcon(x.symbol,30),pinDisc(network)),
+        el("span",{class:"ps-coin-t"},el("b",{text:x.symbol+" · "+venue}),el("small",{text:detail})),
+        el("span",{class:"ps-coin-v"},x.price?el("b",{text:price(x.price)}):"",el("small",{text:x.h&&!htOn()?"View":"Trade"})));
     }));
     if (!hits.length) list.append(cpNote("No matching leverage market found."), cpBtn("All markets", () => { q.value = ""; draw(); }));
   };
   q.oninput = draw;
   pane.replaceChildren(q,list);
-  if ((sol && !ps.length) || (hl && !hs.length) || (mor && !ms.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl,q.value,mor)));
+  if ((sol && !ps.length) || (hl && !hs.length) || (mor && !ms.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl,q.value,mor,sn)));
   draw();
 }
 
@@ -11609,8 +11666,7 @@ async function loadPerps() {
   if (j.status === "fulfilled") S.perps = j.value.positions;
   if (x.status === "fulfilled") S.phx = x.value;
   const off = (r) => r.status === "rejected" && (r.reason?.status === 503 || r.reason?.status === 401);
-  if (off(j) && off(x)) { box.hidden = true; return; }
-  if (!S.perps && !S.phx) { box.hidden = true; return; }
+  if (((off(j) && off(x)) || (!S.perps && !S.phx)) && !morOn() && !snOn() && !perpsOn()) { box.hidden = true; return; }
   renderPerps();
 }
 function perpRow(x, onclick) {
@@ -11630,7 +11686,7 @@ function renderPerps() {
   const box = $("perps"); const js = S.perps || [], xs = S.phx?.positions || [];
   const n = js.length + xs.length, spare = num(S.phx?.withdrawableUsd) || 0;
   box.hidden = false;
-  box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: n ? `${n} open · Phoenix` : "Phoenix" })));
+  box.replaceChildren(el("div", { class: "pp-h" }, el("h3", { text: "Leveraged trades" }), el("span", { class: "muted small", text: n ? `${n} open · Solana` : "" })));
   if (!n) box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on crypto, stocks, gold and more with leverage, signed by your own wallet."));
   else box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to see it or close it."));
   const hlLink = perpsOn() ? el("button", { type: "button", class: "p5-link", onclick: openHlPositions }, chainLogo(PERP), el("span", { class: "grow" }, el("b", { text: htOn() ? "Hyperliquid" : "Hyperliquid positions" }), el("small", { text: htOn() ? "Your trades and balance" : "View only" })), icon("chev", 16)) : "";
@@ -11643,6 +11699,8 @@ function renderPerps() {
   }
   if (!n) box.append(el("button", { type: "button", class: "link small", onclick: () => openMarket(null, null, "trade") }, icon("plus", 13), "Open a trade"));
   if (hlLink) box.append(hlLink);
+  if(morOn()) box.append(routeRow("ethereum","Morpho","Positions on Ethereum",()=>openMorPositions()));
+  if(snOn()) box.append(routeRow("ethereum","Synthetix","Positions on Ethereum",()=>synthetixPreview()));
 }
 
 // After opening with a plan: find the new trade (the newest one on that market and side), then
