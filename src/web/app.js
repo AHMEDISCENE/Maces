@@ -8029,7 +8029,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
         if (venues.length > 1) results.append(cpSeg("Where to trade", [["all","All"], ...venues], levOn, v => {
           levOn = v; results.replaceChildren(); quick();
         }));
-        if (eth && on("mor")) results.append(cpBtn("Synthetix prices", synthetixPreview));
+        if (eth && on("mor")) results.append(cpBtn("Synthetix · ETH and BTC", synthetixPreview));
         if (!mor && on("mor") && (levOn === "mor" || (!sol && !hl))) return;
         results.append(pane);
         return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"));
@@ -10497,21 +10497,112 @@ async function phxAct(path, body, btn, out, okText) {
   return phxSign(r, btn, out, okText);
 }
 
+const snOn = () => !S.me?.judge && S.me?.evm && enabledChain("ethereum");
+const snExchange = () => cpBtn("Open Synthetix", () => window.open("https://exchange.synthetix.io", "_blank", "noopener,noreferrer"));
 async function synthetixPreview() {
-  const box = cpCard("Synthetix", "Ethereum · Prices only");
+  if (!snOn()) return;
+  const box = cpCard("Synthetix", "Ethereum · USDT perpetuals");
   box.append(cpNote("Checking prices…"));
   let books;
   try { books = (await api("GET", "/api/synthetix/books")).books; } catch { books = []; }
   if (!box.isConnected) return;
-  box.replaceChildren(cpNote("Snapshot in USDT. Orders are unavailable in Maces."),
-    ...["ETH","BTC"].map(coin => {
-      const row = books?.find(x => x.coin === coin);
-      return row ? cpBox(cpRow(coin, new Date(row.at).toLocaleTimeString()),
-        cpRow("Best bid", "", String(row.bid)), cpRow("Best ask", "", String(row.ask))) : cpNote(coin + " prices unavailable");
-    }), cpFoot(cpBtn("Refresh", synthetixPreview)));
+  const ws=evmWallets();
+  box.replaceChildren(...["ETH","BTC"].map(coin => {
+    const row = books?.find(x => x.coin === coin);
+    return row ? cpBox(cpRow(coin, new Date(row.at).toLocaleTimeString()),
+      cpRow("Best bid", "", String(row.bid)), cpRow("Best ask", "", String(row.ask))) : cpNote(coin + " prices unavailable");
+  }),cpBtn("Refresh", synthetixPreview),cpNote(ws.length?"Choose a wallet to check your Synthetix account.":"Link an Ethereum wallet in Settings first."),
+    ...ws.map(w=>cpBtn((w.label||"Wallet")+" · "+short(w.address),()=>snAccounts(w))),
+    cpNote("Use Synthetix for deposits, withdrawals and leverage settings."),snExchange());
+}
+const snApi = (w,request) => api("POST","/api/synthetix/wallet",{walletId:w.id,request});
+async function snAccounts(w) {
+  const box=cpCard("Synthetix",short(w.address));
+  box.append(cpNote("Checking access…"));
+  try {
+    const a=await snApi(w);
+    box.replaceChildren(cpNote(!a.allowed?"Opening trades unavailable. Check existing positions.":a.ids.length?"Choose a subaccount. Sign to read its available margin.":"Set up and fund your account on Synthetix."),
+      ...a.ids.map(id=>cpBtn("Account "+id,()=>snAccount(w,id,a.allowed))),snExchange());
+  }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
+}
+async function snSign(w,id,action,box,order) {
+  const a=w.address.toLowerCase(), wallet=await evmSender(a,"ethereum");
+  if(!box.isConnected || !snOn())throw Error("Screen changed.");
+  const fields=s=>s.split(" ").map(x=>{const [name,type]=x.split(":");return {name,type};});
+  const domain={name:"Synthetix",version:"1",chainId:1,verifyingContract:"0x"+"0".repeat(40)};
+  const types={EIP712Domain:fields("name:string version:string chainId:uint256 verifyingContract:address")};
+  const primaryType=order?"PlaceOrders":"SubAccountAction";
+  const nonce=Date.now(), expiresAfter=nonce+60000;
+  const params={action,subAccountId:id};
+  let message;
+  if(order){
+    types.Order=fields("symbol:string side:string orderType:string price:string triggerPrice:string quantity:string reduceOnly:bool isTriggerMarket:bool clientOrderId:string closePosition:bool");
+    types.PlaceOrders=fields("subAccountId:uint256 orders:Order[] grouping:string nonce:uint256 expiresAfter:uint256");
+    Object.assign(params,{orders:[order],grouping:"na"});
+    message={subAccountId:id,orders:[order],grouping:"na",nonce,expiresAfter};
+  }else{
+    types.SubAccountAction=fields("subAccountId:uint256 action:string expiresAfter:uint256");
+    message={subAccountId:id,action,expiresAfter};
+    if(action==="getPositions")params.status="open";
+  }
+  const sig=await wallet.ask("eth_signTypedData_v4",[a,JSON.stringify({domain,types,primaryType,message})]);
+  if(!box.isConnected || !snOn() || Date.now()>=expiresAfter || !/^0x[\da-f]{130}$/i.test(sig))throw Error("Signature expired or unavailable.");
+  const v=parseInt(sig.slice(-2),16);
+  return snApi(w,{params,expiresAfter,...(order?{nonce}:{}),signature:{r:sig.slice(0,66),s:"0x"+sig.slice(66,130),v:v<2?v+27:v}});
+}
+async function snAccount(w,id,allowed) {
+  const box=cpCard("Account "+id,short(w.address));
+  box.append(cpNote("Sign to read available margin."));
+  try{
+    const acct=await snSign(w,id,"getSubAccount",box);
+    if(!box.isConnected)return;
+    const positions=cpBtn("Sign to check positions",async b=>{
+      b.disabled=true;
+      try{
+        const {positions}=await snSign(w,id,"getPositions",box);
+        b.replaceWith(cpBox(...(positions.length?positions.map(p=>cpRow(p.symbol,p.side+" · "+p.quantity,
+          ["ETH-USDT","BTC-USDT"].includes(p.symbol)?cpBtn("Reduce",()=>snTicket(w,id,acct,p.symbol.split("-")[0],p)):null)):[cpNote("No open positions.")])));
+      }catch(e){b.disabled=false;toast(errText(e));}
+    });
+    box.replaceChildren(cpRow("Available margin","USDT",String(acct.margin)),cpNote("All positions share this account’s collateral."),
+      positions,...(allowed?["ETH","BTC"].map(c=>cpBtn("Trade "+c,()=>snTicket(w,id,acct,c))):[]),snExchange());
+  }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
+}
+async function snTicket(w,id,acct,coin,pos) {
+  const symbol=coin+"-USDT", box=cpCard((pos?"Reduce ":"Trade ")+coin,"Synthetix · Account "+id);
+  box.append(cpNote("Checking market…"));
+  try{
+    const book=(await api("GET","/api/synthetix/books")).books.find(b=>b.coin===coin);
+    if(!book)throw Error("Price unavailable.");
+    const input=(label,value)=>el("input",{class:"field",inputmode:"decimal","aria-label":label,placeholder:label,value});
+    let side=pos?.side==="long"?"sell":"buy";
+    const qty=input("Amount in "+coin,pos?.quantity||""), price=input("Limit price",String(side==="buy"?book.ask:book.bid));
+    const err=el("p",{class:"err small"});
+    const lev=acct.leverage[symbol];
+    const review=cpBtn("Review",()=>{
+      const quantity=qty.value.trim(), limit=price.value.trim();
+      if(![quantity,limit].every(v=>/^(0|[1-9]\d{0,9})(\.\d{1,10})?$/.test(v)&&Number(v)>0) || (pos&&Number(quantity)>Number(pos.quantity)))return err.textContent="Check the quantity and price.";
+      const order={symbol,side,price:limit,quantity,orderType:"limitIoc",triggerPrice:"",reduceOnly:!!pos,isTriggerMarket:false,closePosition:false,clientOrderId:"0x"+crypto.randomUUID().replaceAll("-","")};
+      const confirm=cpCard((side==="buy"?"Buy ":"Sell ")+quantity+" "+coin,"Synthetix · "+short(w.address));
+      confirm.append(cpBox(cpRow("Account",id,lev?lev+"×":"Exchange settings"),cpRow("Limit price","USDT",limit),cpRow("Size at limit","Before fees",usd2(Number(quantity)*Number(limit)))),
+        cpNote(pos?"Reduce only.":"This can increase or reverse a position. All collateral in this account is at risk."),
+        cpNote("Fills immediately within your limit. Any remainder cancels. Trading fees and funding apply."),
+        cpFoot(cpBtn("Sign and submit",async b=>{
+          b.disabled=true;
+          try{
+            if(!pos)await morWhere();
+            const r=await snSign(w,id,"placeOrders",confirm,order);
+            confirm.replaceChildren(cpNote(r.rejected?"Order rejected.":(Number(r.filled)===Number(quantity)?"Filled ":"Partially filled ")+r.filled+" "+coin+" at "+r.price+" USDT."),snExchange());
+          }catch(e){confirm.replaceChildren(errP(errText(e)),cpNote("Check your orders on Synthetix before retrying."),snExchange());}
+        },true),cpBtn("Back",()=>snTicket(w,id,acct,coin,pos))));
+    },true);
+    box.replaceChildren(cpRow("Available margin",acct.margin+" USDT",lev?lev+"×":"Exchange settings"),
+      pos?cpNote("Reduce "+pos.side):cpSeg("Side",[["buy","Buy / Long"],["sell","Sell / Short"]],side,v=>{side=v;price.value=String(v==="buy"?book.ask:book.bid);}),
+      cpNote("Amount in "+coin+" · Minimum "+(coin==="ETH"?"0.01":"0.001")),qty,cpNote("Limit price in USDT"),price,err,cpFoot(review,snExchange()));
+  }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 function canTradeToken() {
-  return !S.me?.judge && (htOn() || morOn() || enabledChain("solana"));
+  return !S.me?.judge && (htOn() || morOn() || snOn() || enabledChain("solana"));
 }
 // A ticker can suggest a market, never establish that it is the same asset.
 function tokenMarkets(t) {
@@ -10522,6 +10613,7 @@ function tokenMarkets(t) {
   body.append(cpNote("Leverage markets follow a price. Check the asset and exchange before choosing."));
   const pane = el("div",{},cpNote("Loading markets…"));
   body.append(pane);
+  if (snOn() && /^(ETH|BTC)$/i.test(symbol)) body.append(cpBtn("Synthetix · ETH and BTC",synthetixPreview));
   leverageMarkets(pane,enabledChain("solana"),htOn(),symbol,morOn());
 }
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.

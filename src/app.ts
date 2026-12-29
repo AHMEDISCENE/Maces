@@ -1,3 +1,4 @@
+import { registerSynthetix } from "./routes/synthetix.js";
 import { synthetixBooks } from "./perps/synthetix.js";
 import { credit } from "./market/credit.js";
 import { registerWidgets } from "./routes/widgets.js";
@@ -736,6 +737,10 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   await registerPerpsRoutes(app, { db, perps: perpsApi, requireUser });
   app.decorate("perpCalls", hyper);
   await registerHyperliquidRoutes(app, { db, perps: hyper, requireUser, chains: evm?.wallets.chains ?? null, mayTrade: async (req, uid) => judgeId(req) == null && (await mayTradeHl(uid)) });
+  if (evm) registerSynthetix(app, db, (req, reply) => {
+    if (judgeId(req) == null) return requireUser(req, reply);
+    void reply.code(403).send({error:"View only"}); return null;
+  });
   if (evm) app.get("/api/synthetix/books", async (req, reply) => {
     if (requireUser(req, reply) == null) return;
     return { books: await synthetixBooks() };
