@@ -93,7 +93,7 @@ export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
       if (margin <= 0n) throw new MorphoError("Enter an amount above zero.");
       const q = await zeroExQuote(ctx.zeroExKey, m.loan.address, m.collateral.address, borrowFor(m, margin, b.data.leverage));
       const p = planOpen(m, margin, b.data.leverage, q);
-      return { market: shown(m), margin: b.data.amount, borrow: units(p.borrow, m.loan.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals),
+      return { market: shown(m), margin: b.data.amount, borrow: units(p.borrow, m.loan.decimals), expectedBuy:units(q.buyAmount,m.collateral.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals),
         ltv: p.ltv, liquidationUsd: p.liquidationUsd, sizeUsd: p.sizeUsd, marginUsd: p.marginUsd, borrowApy: apy(m.ratePerSecond) };
     } catch (e) { return refuse(reply, e); }
   });
@@ -145,7 +145,7 @@ export async function registerMorphoRoutes(app: FastifyInstance, ctx: {
       if (!(await markets!.authorized(owner))) return { step: "authorize", tx: tx(MORPHO.blue, encodeAuthorize(true)) };
       const q = await zeroExQuote(ctx.zeroExKey, m.loan.address, m.collateral.address, borrowFor(m, margin, b.data.leverage));
       const p = planOpen(m, margin, b.data.leverage, q), deadline = BigInt(Math.floor(Date.now() / 1000) + 180);
-      return { step: "open", borrow: units(p.borrow, m.loan.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals), liquidationUsd: p.liquidationUsd,
+      return { step: "open", borrow: units(p.borrow, m.loan.decimals), expectedBuy:units(q.buyAmount,m.collateral.decimals), buysAtLeast: units(p.minReceived, m.collateral.decimals), liquidationUsd: p.liquidationUsd,
         tx: tx(MORPHO.bundle, encodeLever({ params: m.params, collateralAssets: margin, loanAssets: 0n, minReceived: p.minReceived, maxBorrowAssets: p.borrow,
           swapData: q.data, maxLtv: p.maxLtv, deadline, wrappedNative: TOKENS.WETH.address }), native ? margin : 0n) };
     } catch (e) { return refuse(reply, e); }

@@ -27,6 +27,33 @@ export class EvmSwaps {
   constructor(private readonly db: Db, private readonly wallets: EvmWallets, private readonly kyber: Kyber, private readonly sync: WalletSync, private readonly pastPrice: Priced, private readonly log: Log,
     private readonly now: () => number = Date.now, private readonly sleep: (ms: number) => Promise<unknown> = (ms) => new Promise((r) => setTimeout(r, ms).unref?.())) {}
 
+  // Read only. Never create a quote id, approval, pending swap or signature request.
+  async checkSale(n: EvmNetwork, token: string, who: string) {
+    const chains = this.wallets.chains;
+    const [facts, prices, balance, allowed] = await Promise.all([
+      this.wallets.facts(n, [token]), this.wallets.market.evmCoins(n, [token]),
+      chains.balance(n, token, who), this.allowance(n, token, who),
+    ]);
+    if (!balance) return { status: "empty" };
+    const decimals = facts.get(token)?.decimals, price = prices.get(token)?.price;
+    if (decimals == null || !price || !(Number(price) > 0) || !Number.isFinite(Number(price))) return { status: "unknown" };
+    const cap = BigInt(new Decimal("0.10").mul(new Decimal(10).pow(decimals)).div(price).floor().toFixed(0));
+    const amountIn = balance < cap ? balance : cap;
+    if (amountIn <= 0n) return { status: "small" };
+    const route = await this.kyber.route(n, token, NATIVE, amountIn);
+    const minOut = route.amountOut * 99n / 100n;
+    if (!minOut) return { status: "small" };
+    if (allowed == null || allowed < amountIn) return { status: "quote" };
+    const tx = await this.kyber.build(n, route, { wallet: who, tokenIn: token, tokenOut: NATIVE, amountIn, minOut, slippageBps: 100 });
+    try {
+      const gas = await chains.rpc(n, "eth_estimateGas", [{ from: who, to: tx.to, data: tx.data, value: tx.value }]);
+      return { status: typeof gas === "string" && /^0x[0-9a-f]+$/i.test(gas) && BigInt(gas)>0n ? "simulated" : "unknown" };
+    } catch (e) {
+      if (e instanceof ChainError && e.reverted) return {status: /insufficient funds/i.test(e.message) ? "gas" : "failed"};
+      throw e;
+    }
+  }
+
   async quote(uid: number, wallet: WalletRef | null, p: { network: EvmNetwork; tokenIn: string; tokenOut: string; amountIn: bigint; slippageBps: number }) {
     const { network: n, tokenIn, tokenOut, amountIn } = p, chains = this.wallets.chains;
     const route = await this.kyber.route(n, tokenIn, tokenOut, amountIn);

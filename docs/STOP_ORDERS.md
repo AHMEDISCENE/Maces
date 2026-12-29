@@ -1,6 +1,10 @@
 # Automatic exits
 
-Maces spot stops remain private price alerts. They do not sell tokens. A sell limit below the current bid can fill immediately. Never use one as a stop.
+Existing price alerts stay private and never sell tokens. The separate Automatic orders screen uses Orbs for eligible tokens on Ethereum, Base, BNB Chain and HyperEVM. It supports daily USDC purchases, stop losses, take profits and limit sells. Each order needs a wallet signature. An allowance alone does not create an order.
+
+A stop triggers a market sale. It can fail or fill below the trigger. Orders are independent. Maces checks for an existing open Orbs order spending the same token. This cannot reserve funds or prevent competing orders elsewhere. Check open orders before retrying. Cancellation costs gas and cannot reverse a fill. Wallet execution is unverified.
+
+A sell limit below the current bid can fill immediately. Never use one as a stop.
 
 ## Provider checks
 

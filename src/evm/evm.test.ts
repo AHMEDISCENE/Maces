@@ -220,6 +220,36 @@ describe.skipIf(!url)("an account with wallets on four chains", () => {
     expect((await hit("POST", "/api/evm/next", { quoteId: q.id })).body).toMatchObject({ step: "swap", chainId: 999, tx: { to: ROUTER } });
     expect(canTrade("hyperevm")).toBe(false);
   });
+  it("keeps unrecognised HyperEVM controls unknown", async () => {
+    const path="/api/evm/hyperevm/controls?token="+MEME;
+    expect((await hit("GET",path,undefined,"")).code).toBe(401);
+    expect((await hit("GET",path)).body).toEqual({paused:null,owner:null});
+    const rpc=chains.rpc;
+    try {
+      Object.assign(chains,{rpc:async (_n:string,_m:string,[tx]:[{data:string}])=>"0x"+(tx.data==="0x5c975abb"?"1":ME.slice(2)).padStart(64,"0")});
+      expect((await hit("GET",path)).body).toEqual({paused:true,owner:ME});
+    } finally {chains.rpc=rpc;}
+  });
+  it("checks a linked wallet sale without sending or requesting an approval", async () => {
+    const me = await wallet(), body = {network:"hyperevm",token:MEME,walletId:me.id};
+    const check = () => hit("POST","/api/evm/check-sale",body);
+    expect((await hit("POST","/api/evm/check-sale", {...body,walletId:99999})).code).toBe(404);
+    expect((await hit("POST","/api/evm/check-sale", {...body,amount:100})).code).toBe(400);
+    const k = "hyperevm:"+MEME, old = estimate;
+    try {
+      held[k]=0n;
+      expect((await check()).body.status).toBe("empty");
+      held[k]=10n**18n;
+      expect((await check()).body).toEqual({status:"quote"});
+      allowed[k]=held[k];
+      expect((await check()).body).toEqual({status:"simulated"});
+      expect(built.amountIn).toBe(2n*10n**17n);
+      estimate=()=>{throw new ChainError("reverted",true)};
+      expect((await check()).body.status).toBe("failed");
+      estimate=()=>{throw new ChainError("offline")};
+      expect((await check()).body.status).toBe("unknown");
+    } finally {delete held[k]; delete allowed[k]; estimate=old;}
+  });
   it("reads the CoW approval only for a linked wallet on the chosen chain", async () => {
     const me = await wallet();
     const url = "/api/evm/limits/balance?net=base&token="+USDT+"&walletId=";

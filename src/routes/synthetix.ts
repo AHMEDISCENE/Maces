@@ -12,15 +12,22 @@ const order = z.object({
   reduceOnly:z.boolean(), isTriggerMarket:z.literal(false), closePosition:z.literal(false),
   clientOrderId:z.string().regex(/^0x[a-f0-9]{32}$/),
 }).strict();
+const exit = order.extend({
+  orderType:z.enum(["triggerSl","triggerTp"]), price:z.literal(""), triggerPrice:decimal,
+  reduceOnly:z.literal(true),isTriggerMarket:z.literal(true)
+});
+const cash=z.string().regex(/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/).refine(v=>Number(v)>0);
 export const signedRequest = z.object({
   params:z.union([
     z.object({action:z.literal("getSubAccount"), subAccountId:id}).strict(),
+    z.object({action:z.literal("updateLeverage"),subAccountId:id,symbol:order.shape.symbol,leverage:z.string().regex(/^([1-9]|[1-9][0-9]|100)$/)}).strict(),
+    z.object({action:z.literal("withdrawCollateral"),subAccountId:id,symbol:z.literal("USDT"),amount:cash,destination:z.string().regex(/^0x[0-9a-f]{40}$/)}).strict(),
     z.object({action:z.literal("getPositions"), subAccountId:id, status:z.literal("open")}).strict(),
-    z.object({action:z.literal("placeOrders"), subAccountId:id, orders:z.tuple([order]), grouping:z.literal("na")}).strict(),
+    z.object({action:z.literal("placeOrders"), subAccountId:id, orders:z.tuple([z.union([order,exit])]), grouping:z.literal("na")}).strict(),
   ]),
   signature:z.object({v:z.union([z.literal(27),z.literal(28)]),r:hex,s:hex}).strict(),
   expiresAfter:z.number().int().positive(), nonce:z.number().int().positive().optional(),
-}).strict().refine(x => (x.params.action==="placeOrders") === (x.nonce!==undefined));
+}).strict().refine(x => (["placeOrders","updateLeverage","withdrawCollateral"].includes(x.params.action)) === (x.nonce!==undefined));
 
 async function post(path:"info"|"trade", data:unknown) {
   const r=await fetch("https://papi.synthetix.io/v1/"+path,{
@@ -39,6 +46,15 @@ export async function accounts(address:string) {
 }
 
 export function registerSynthetix(app:FastifyInstance,db:Db,user:(req:FastifyRequest,reply:FastifyReply)=>number|null) {
+  app.get("/api/synthetix/withdrawal-fee",async(req,reply)=>{
+    if(user(req,reply)==null)return;
+    try {
+      const list=await post("info",{params:{action:"getCollaterals"}});
+      const fee=list.find((x:any)=>x.collateral==="USDT")?.withdrawFee;
+      if(typeof fee!=="string"||!/^\d+(\.\d+)?$/.test(fee))throw Error();
+      return {fee};
+    }catch{return reply.code(502).send({error:"Withdrawal fee unavailable."});}
+  });
   const recent=new Map<number,number[]>();
   app.post("/api/synthetix/wallet",{bodyLimit:4096},async(req,reply)=>{
     const uid=user(req,reply);
@@ -56,14 +72,26 @@ export function registerSynthetix(app:FastifyInstance,db:Db,user:(req:FastifyReq
       const access=await accounts(address);
       if(!request)return access;
       const p=request.params;
+      if(p.action==="withdrawCollateral" && p.destination!==address.toLowerCase())return reply.code(403).send({error:"Use your linked wallet."});
+      if(p.action==="updateLeverage" && !access.allowed)return reply.code(403).send({error:"Leverage unavailable."});
       if(!access.ids.includes(p.subAccountId) || (p.action==="placeOrders" && !access.allowed && !p.orders[0].reduceOnly))
         return reply.code(403).send({error:"Synthetix access unavailable."});
-      if(request.expiresAfter<=Date.now()||request.expiresAfter>Date.now()+90000)
+      const expiry=request.expiresAfter*1000;
+      if(expiry<=Date.now()||expiry>Date.now()+90000)
         return reply.code(400).send({error:"Signature expired. Start again."});
       const result=await post("trade",request);
+      if(p.action==="updateLeverage"){
+        if(result?.symbol!==p.symbol || Number(result.newLeverage)!==Number(p.leverage))throw Error();
+        return {leverage:p.leverage};
+      }
+      if(p.action==="withdrawCollateral"){
+        if(result?.symbol!=="USDT" || result.destination?.toLowerCase()!==p.destination || Number(result.amount)!==Number(p.amount) || !result.requestId)throw Error();
+        return {requested:true};
+      }
       if(p.action==="placeOrders"){
         const status=result?.statuses?.[0];
         if(status?.error)return {rejected:true};
+        if(p.orders[0].orderType!=="limitIoc" && status?.resting?.order?.clientId===p.orders[0].clientOrderId)return {resting:true};
         const fill=status?.filled;
         if(!fill || fill.order?.clientId!==p.orders[0].clientOrderId || !decimal.safeParse(fill.totalSize).success || !decimal.safeParse(fill.avgPrice).success)throw Error();
         return {filled:fill.totalSize,price:fill.avgPrice};
@@ -72,7 +100,7 @@ export function registerSynthetix(app:FastifyInstance,db:Db,user:(req:FastifyReq
       if(result?.subAccountId!==p.subAccountId || !Number.isFinite(Number(result.crossMarginSummary?.availableMargin)))throw Error();
       return {margin:result.crossMarginSummary.availableMargin,leverage:result.marketPreferences?.leverages??{}};
     }catch{
-      return reply.code(502).send({error:request?.params.action==="placeOrders"?"Order outcome unknown. Check Synthetix before placing another order.":"Could not verify the Synthetix account."});
+      return reply.code(502).send({error:request?.nonce?"Request outcome unknown. Check Synthetix before placing another order.":"Could not verify the Synthetix account."});
     }
   });
 }

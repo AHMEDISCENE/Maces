@@ -150,6 +150,39 @@ async function goPlus(n:Chain,a:string){
   const r=await read("https://api.gopluslabs.io/api/v1/token_security/"+ids[n]+"?contract_addresses="+a);
   return r?.result?.[a];
 }
+// Use only explicit successful native transfers. Funding is not proof of identity.
+export function earlyFunding(rows:unknown,recipient:string,before=Number.MAX_SAFE_INTEGER){
+  if(!Array.isArray(rows))return null;
+  const clean=rows.slice(0,20).filter(t=>t?.isError==="0" && t.txreceipt_status==="1" &&
+    t.to?.toLowerCase?.()===recipient && typeof t.from==="string" && wallets.test(t.from.toLowerCase()) &&
+    t.from.toLowerCase()!==recipient && !/^0x0{36}/i.test(t.from) &&
+    /^0x[0-9a-f]{64}$/i.test(t.hash) && t.input==="0x" && /^[1-9]\d*$/.test(t.value) &&
+    Number.isSafeInteger(Number(t.timeStamp)) && Number(t.timeStamp)>0 && Number(t.timeStamp)<before);
+  const first=clean.sort((a,b)=>Number(a.timeStamp)-Number(b.timeStamp))[0];
+  return first?{from:first.from.toLowerCase() as string,to:recipient,hash:String(first.hash),at:Number(first.timeStamp)}:null;
+}
+
+export async function creatorHistory(n:Chain,token:string){
+  if(!chainOn()||!chains.includes(n)||!ids[n]||!wallets.test(token))return null;
+  const info=await goPlus(n,token);
+  const creator=info?.creator_address?.toLowerCase?.();
+  if(!creator || !wallets.test(creator) || /^0x0{36}/.test(creator))return null;
+  const count=(v:unknown)=>typeof v==="string" && /^\d{1,8}$/.test(v)?Number(v):null;
+  const record=await read("https://api.gopluslabs.io/api/v1/address_security/"+creator+"?chain_id="+ids[n]);
+  const flags=record?.code===1?count(record.result?.number_of_malicious_contracts_created):null;
+  const path=[];
+  if(n==="ethereum" && record?.result?.contract_address==="0"){
+    let to=creator, before=Math.floor(Date.now()/1000)+1;
+    const seen=new Set([creator]);
+    for(let hop=0;hop<2;hop++){
+      const page=await read("https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action=txlist&address="+to+"&page=1&offset=20&sort=asc");
+      const step=page?.status==="1"?earlyFunding(page.result,to,before):null;
+      if(!step||seen.has(step.from))break;
+      path.push(step);seen.add(step.from);to=step.from;before=step.at;
+    }
+  }
+  return {creator,flags,sameCreator:count(info.honeypot_with_same_creator),path};
+}
 export async function security(n:Chain,a:string){
   if(!chains.includes(n)||!ids[n]||!wallets.test(a))return unknownFlags();
   const id=ids[n];

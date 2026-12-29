@@ -62,3 +62,11 @@ it("matches only recent sales of the requested asset and skips tagged or contrac
    expect(matchSales({holders:[{address:b,...h}]},rows,a,now).matches).toHaveLength(h.is_contract==="0"&&!h.tag?1:0);
  }
 });
+
+it("keeps only successful direct funding in time order",async()=>{
+  const {earlyFunding}=await import("./evm.js");
+  const tx={from:a,to:b,input:"0x",hash:"0x"+"f".repeat(64),timeStamp:"100",isError:"0",txreceipt_status:"1",value:"1"};
+  expect(earlyFunding([{...tx,timeStamp:"101"},tx],b)?.at).toBe(100);
+  expect(earlyFunding([tx],b,100)).toBeNull();
+  expect(earlyFunding([{...tx,isError:"1"},{...tx,input:"0xab"},{...tx,value:"0"},{...tx,from:b},{...tx,to:a}],b)).toBeNull();
+});

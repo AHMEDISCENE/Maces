@@ -6,6 +6,13 @@ Maces puts WhatsApp and Telegram group chats beside a trading workspace: calls, 
 
 Live: https://maces-production.up.railway.app. Every push to `main` goes live in 1 to 2 minutes and runs the migrations. The hackathon judging is over; this is now an ongoing product.
 
+## Cross-chain trading work in progress
+
+- Wallet testing is deferred by the owner. Only use read-only checks, unsigned orders and test data. No Arbitrum, new whale alerts or custom contracts.
+- Market can pin network-specific tokens to widgets. Sell checks use a quote or a wallet simulation with an existing allowance. HyperEVM owner and pause checks cannot prove a sale will work. GoPlus creator history covers Ethereum, Base and BNB where available. Ethereum also samples up to two funding transfers. Shared funding does not prove ownership.
+- Compare opening costs where quotes match. Positions brings venues together. Synthetix account data needs a signature. Check funding, withdrawals, leverage and protective exits separately. Gains on Base uses USDC for ETH and BTC. A submitted transaction does not prove a trade filled.
+- See STOP_ORDERS.md for separate Orbs orders. Check cancellation and fill reporting before calling this complete. Remaining work includes linked plans, Morpho exits that repay debt, BNB native leverage, more complete cost and risk coverage, then automatic copy with revocable limits. Never store signing keys or treat a chat post as spending permission.
+
 ## Where things stand (28 Dec 2026)
 Checked on commit 9614a8c: 465 tests pass with a database, the types are clean, the site checklist shows no failures, and that commit is live.
 
@@ -29,7 +36,7 @@ Nothing is half built. Ask the owner what they want; don't start a phase unasked
 1. **Owner's own steps, "well do this later"** (walk through one at a time when they bring it up): Railway, Postgres, Backups, switch on Daily and Weekly; add `OWNER_WALLET` with their own linked wallet address; watch the GitHub repo for "Maces is down" emails.
 2. **Real use nobody has tried:** pinning a coin on Ethereum in a real chat, a real Sui wallet, the new filter and shorter text on a real phone, and the "no" rows above with small amounts.
 3. **Text cut:** done on 25 Dec across the app. Not every small pop-up was looked at. If the owner misses a line, `git show 8570561` has the old wording.
-4. **Limits to say plainly:** HyperEVM has no risk checker and no limit orders. Automatic price alerts from pins, and orders placed while you're away, need checking per chain before you promise them.
+4. **Limits to say plainly:** HyperEVM has limited contract checks and a separate Orbs limit sell flow in this build. Automatic price alerts from pins, and orders placed while you're away, need checking per chain before you promise them.
 5. **Later, in the owner's order:** Bitcoin, tax export. Discord stays on the Coming next list but isn't being built. Five minute quick rounds: "not yet". Payments: on hold.
 
 ## What the owner has corrected (don't repeat these)

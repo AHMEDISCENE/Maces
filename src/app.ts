@@ -208,16 +208,24 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     reply.header("cache-control", (req.query as {v?:string}).v === cowV ? "public, max-age=31536000, immutable" : "no-cache").header("vary","accept-encoding").type("text/javascript; charset=utf-8");
     return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding","gzip").send(cowZip) : reply.send(cow);
   });
-  const connect = (cow ? " https://api.cow.fi" : "") + (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
+  const scheduled = evm ? buildSync({ entryPoints: [join(webDir, "scheduled.js")], bundle: true, format: "esm", platform: "browser", target: "chrome110", minify: true, write: false }).outputFiles[0]!.text : "";
+  const scheduledV = createHash("sha256").update(scheduled).digest("hex").slice(0, 12);
+  const scheduledZip = gzipSync(scheduled);
+  app.get("/assets/scheduled.js", (req, reply) => {
+    if (!scheduled) return reply.code(404).send();
+    reply.header("cache-control", (req.query as {v?:string}).v === scheduledV ? "public, max-age=31536000, immutable" : "no-cache").header("vary","accept-encoding").type("text/javascript; charset=utf-8");
+    return /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? "")) ? reply.header("content-encoding","gzip").send(scheduledZip) : reply.send(scheduled);
+  });
+  const connect = (cow ? " https://api.cow.fi https://order-sink-v2.orbs.network https://order-sink.orbs.network https://raw.githubusercontent.com/orbs-network/spot/master/config.json" : "") + (wcBundle ? " wss://relay.walletconnect.org wss://relay.walletconnect.com https://verify.walletconnect.org" : "")
     + (pmBundle ? " https://polymarket.com https://clob.polymarket.com https://relayer-v2.polymarket.com https://data-api.polymarket.com https://gamma-api.polymarket.com https://polygon.drpc.org" : "")
     // Polymarket's public location answer is the only thing asked of it here. Circle moves the USDC.
     + (hlBundle ? `${pmBundle ? "" : " https://polymarket.com"} https://api.hyperliquid.xyz https://rpc.hyperliquid.xyz https://iris-api.circle.com` : "")
     // Morpho trades ask Polymarket's public location answer too, from the browser, before every opening trade.
     + (morTrades !== "off" && !pmBundle && !hlBundle ? " https://polymarket.com" : "");
   const mwa = createHash("sha256").update(signingBundle).digest("hex").slice(0, 12);
-  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv + cowV).digest("hex").slice(0, 12), css: stamp("app.css") };
+  const build = { js: createHash("sha256").update(stamp("app.js") + mwa + wcv + pmv + hlv + cowV + scheduledV).digest("hex").slice(0, 12), css: stamp("app.css") };
   const page = (file: string, type: string, csp: string) => {
-    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv).replaceAll("%HLV%", hlv).replaceAll("%COW%", cowV)
+    const body = readFileSync(join(webDir, file), "utf8").replaceAll("%ORIGIN%", origin.origin).replaceAll("%MWA%", mwa).replaceAll("%WCV%", wcv).replaceAll("%PMV%", pmv).replaceAll("%HLV%", hlv).replaceAll("%COW%", cowV).replaceAll("%SCHEDULED%", scheduledV)
       .replace('href="/assets/app.css"', `href="/assets/app.css?v=${build.css}"`).replace('src="/assets/app.js"', `src="/assets/app.js?v=${build.js}"`);
     return (req: FastifyRequest, reply: FastifyReply) =>
       reply

@@ -7996,7 +7996,7 @@ async function openMarket(query, address, focus, { explore = false, network = nu
   if (wide.matches && !TERM.open) dockDrawer();
   const trading = !address && focus === "trade", pinning = !address && focus === "pin", narrowed = () => focus && !(pinning && focus === "pin");
   const spotChains = mc.enabled.filter(n => (n === "solana" || EVM_CHAINS.includes(n)) && canSwapOn({network:n}));
-  const tabs = [["spot","Spot"], ...(enabledChain("solana") || perpsOn() || morOn() || (enabledChain("ethereum") && S.me?.evm && !S.me?.judge) ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
+  const tabs = [["spot","Spot"], ...(gainsOn() || enabledChain("solana") || perpsOn() || morOn() || (enabledChain("ethereum") && S.me?.evm && !S.me?.judge) ? [["lev","Leverage"]] : []), ...(predsOn() ? [["pred","Predictions"]] : [])];
   let tab = trading && tabs.some(([id])=>id==="lev") ? "lev" : "spot", levOn = "all", activeChain = spotChains.find(n => n === localStorage.getItem("maces.spotNetwork")) || (spotChains.length === 1 ? spotChains[0] : null), searchChain = "";
   const spot = () => (trading && tab === "spot") || focus === "swap";
   const input = el("input", { type: "search", value: query || "", placeholder: narrowed() || !(perpsOn() || predsOn() || nftsOn()) ? "Search by name, ticker or contract" : nftsOn() ? "Search coins, NFTs and more" : `Search coins${perpsOn() ? predsOn() ? ", perps" : " and perps" : ""}${predsOn() ? " and predictions" : ""}`, autocomplete: "off", "aria-label": "Search Market" });
@@ -8025,12 +8025,13 @@ async function openMarket(query, address, focus, { explore = false, network = nu
       if(tab==="lev"){
         const pane=el("div",{},cpNote("Loading markets…"));
         const sol = enabledChain("solana"), hl = perpsOn(), mor = morOn(), eth = enabledChain("ethereum") && S.me?.evm && !S.me?.judge, on = k => levOn === "all" || levOn === k;
-        const venues = [...(hl ? [["hl","Hyperliquid"]] : []), ...(sol ? [["phx","Phoenix"]] : []), ...(eth || mor ? [["mor","Ethereum"]] : [])];
+        const venues = [...(gainsOn()?[["base","Base"]]:[]), ...(hl ? [["hl","Hyperliquid"]] : []), ...(sol ? [["phx","Phoenix"]] : []), ...(eth || mor ? [["mor","Ethereum"]] : [])];
         if (venues.length > 1) results.append(cpSeg("Where to trade", [["all","All"], ...venues], levOn, v => {
           levOn = v; results.replaceChildren(); quick();
         }));
+        if(!S.me?.judge)results.append(cpFoot(cpBtn("Positions",tradingPanel)));
         results.append(pane);
-        return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"), eth && on("mor"));
+        return leverageMarkets(pane, sol && on("phx"), hl && on("hl"), "", mor && on("mor"), eth && on("mor"), gainsOn()&&on("base"));
       }
       if(tab==="pred"){
         const pane=el("div",{class:"pt-pane"});
@@ -8493,10 +8494,62 @@ function netRiskRows(box, tk) {
     const name = NET_RISK[c.id] || c.id, help = NET_HELP[c.id] || RISK_HELP[c.id]?.long;
     return el("div", {}, el("div", { class: "risk-line" }, el("span", { text: name }), el("b", { class: "mk-pill " + c.level, text: c.level === "not_checked" ? "Not checked" : c.reason }), help ? evidenceDot(name, help) : ""));
   })));
+  if(tk.network==="hyperevm" && tk.address!==EVM_NATIVE){
+    const status=el("div",{class:"mk-sub",role:"status",text:"Checking token controls…"});
+    box.append(status);
+    api("GET","/api/evm/hyperevm/controls?token="+encodeURIComponent(tk.address)).then(({paused,owner})=>{
+      const pause=paused===true?"Token reports a pause":paused===false?"No pause reported":"Pause status unknown";
+      const admin=owner==null?"Owner unknown":/^0x0{40}$/.test(owner)?"Owner set to zero":"Owner "+short(owner);
+      status.classList.toggle("err",paused===true);
+      status.replaceChildren(pause+" · "+admin,evidenceDot("Token controls","The contract reports these details itself. Other restrictions can still block a sale."));
+    }).catch(()=>{status.textContent="Token controls unavailable";});
+  }
+  if(tk.address!==EVM_NATIVE && !S.me?.judge && S.me?.evmSwaps && evmSwapWallet()){
+    const result=el("div",{class:"mk-sub",role:"status"});
+    const check=el("button",{type:"button",class:"link small mk-help",text:"Check a sale without spending",onclick:async()=>{
+      const w=evmSwapWallet();
+      if(!w)return;
+      check.disabled=true;
+      result.textContent="Checking "+short(w.address)+"…";
+      const messages={
+        empty:"No balance of this token.",
+        small:"Amount too small to check.",
+        quote:"Quote only. The wallet has not approved this amount.",
+        simulated:"Test passed for this amount. A later sale may still fail.",
+        failed:"The test failed. Price changes or token rules may be the cause.",
+        gas:"Not enough for the network fee."
+      };
+      let status;
+      try { ({status}=await api("POST","/api/evm/check-sale",{network:tk.network,token:tk.address,walletId:w.id})); }catch{}
+      result.textContent=short(w.address)+" · "+(messages[status]||"Sale unverified. Try again later.");
+      check.disabled=false;
+    }});
+    box.append(check,evidenceDot("Sale check","Tests up to about $0.10 of your balance using KyberSwap. No signature or transfer. Without existing permission, only the quote can be checked."),result);
+  }
   const scan = EVM_INFO[tk.network]?.scan;
   if (!scan || tk.network === "hyperevm" || tk.address === EVM_NATIVE) return;
   const status = el("b", {text:"Check"});
   const body = el("div", {class:"risk-body",hidden:true,role:"status"});
+  const records=el("div",{class:"risk-body",hidden:true,role:"status"});
+  const trace=el("button",{type:"button",class:"link small mk-help","aria-expanded":"false",text:"Creator history",onclick:async()=>{
+    records.hidden=!records.hidden;
+    trace.setAttribute("aria-expanded",String(!records.hidden));
+    if(records.hidden)return;
+    trace.disabled=true;
+    records.textContent="Checking creator…";
+    try{
+      const {trace:r}=await api("GET",tokenUrl(tk,"/trace"));
+      if(!r)throw Error();
+      const link=(kind,id,label)=>el("a",{class:"link",target:"_blank",rel:"noopener noreferrer",href:scan+"/"+kind+"/"+encodeURIComponent(id),text:label});
+      records.replaceChildren(el("p",{},"Creator ",link("address",r.creator,short(r.creator))),
+        cpNote("GoPlus · Flagged contracts "+(r.flags??"unknown")+" · Honeypots with this creator "+(r.sameCreator??"unknown")));
+      if(r.path.length)records.append(cpNote("Early ETH transfers · A shared funding source does not prove common ownership."),
+        ...r.path.map(x=>el("p",{},link("tx",x.hash,short(x.from)+" to "+short(x.to))," · "+new Date(x.at*1000).toLocaleDateString())));
+      else records.append(cpNote("Funding history unavailable."));
+    }catch{records.textContent="Creator history unavailable.";}
+    finally{trace.disabled=false;}
+  }});
+  box.append(trace,records);
   const label = "Creator & top 10 sales";
   const toggle = el("button", {type:"button","aria-expanded":"false",onclick:async()=>{
     body.hidden=!body.hidden;
@@ -8651,7 +8704,7 @@ async function showToken(box, address, focus, { explore = false, network = null,
   drawChart(chart, tk, start);
   const leverage = evm && canTradeToken() && enabledChain(evm);
   if (leverage) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>shareCoin(tk)},icon("share",14),"Share"));
-  if (!S.me?.judge && !evm) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(address)},icon("pin",14),"Pin to widget"));
+  if (!S.me?.judge && (!evm || EVM_CHAINS.includes(evm))) box.append(el("button",{type:"button",class:"link wg-pin-action",onclick:()=>pinWidgetToken(evm ? key.toLowerCase() : address)},icon("pin",14),"Pin to widget"));
   // Your running trade plans on this coin, if any. Nothing shows otherwise.
   const planSlot = el("div", { class: "mk-plans" });
   box.append(planSlot);
@@ -8678,7 +8731,7 @@ async function showToken(box, address, focus, { explore = false, network = null,
 
   // Risk checks
   const risk = el("section", { class: "mk-card mk-risk" }, el("div", { class: "mk-row" }, el("h3", { text: "Risk checks" }), el("span", { class: "rk-wrap" }, badge(tk.risk.level), riskKey())));
-  if (evm === "hyperevm") risk.append(el("p", { class: "small muted", text: `Only ${tk.risk.checks.filter((c) => c.level !== "not_checked").length} of ${tk.risk.checks.length} could be checked. Our checkers don’t cover HyperEVM.` }));
+  if (evm === "hyperevm") risk.append(el("p", { class: "small muted", text: `Only ${tk.risk.checks.filter((c) => c.level !== "not_checked").length} of ${tk.risk.checks.length} could be checked. Independent security reports unavailable.` }));
   if (evm) netRiskRows(risk, tk); else riskRows(risk, tk);
   risk.append(el("button", { type: "button", class: "link small mk-help", onclick: openRiskHelp }, "How risk checks work"));
   box.append(risk);
@@ -8710,7 +8763,7 @@ async function showToken(box, address, focus, { explore = false, network = null,
     if (leverage) actions.splice(sw ? 1 : 0, 0, el("button", {type:"button", class:"mk-btn trade", onclick:()=>tokenMarkets({...tk,network:evm})}, icon("lever",16), "Trade"));
     else actions.push(last);
     box.append(el("footer", { class: "mk-actions" }, ...pairs.map((x) => x.form), el("p", { class: "mk-sub rk-wrap" }, `${credit}  ·  Fetched ${ago(tk.fetchedAt)}`,
-      infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "None of the risk checkers Maces uses cover HyperEVM, so a coin here can be a trap that lets you buy and not sell. Start small and check the coin yourself.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + (evm==="hyperevm"?"Plans are manual here.":"Signed limits use CoW. Price alerts never sell for you."))),
+      infoDot("Trading on " + networks[evm], (evm === "hyperevm" ? "A token can block sales even if it reports no pause. Check the sale before trading.\n" : "") + "Swaps go through KyberSwap and your own wallet signs them. " + (evm === "hyperevm" ? "Network fees are paid in HYPE. " : "") + (evm==="hyperevm"?"Use Automatic orders for scheduled buys, stops and limit sells.":"Signed limits use CoW. Price alerts never sell for you."))),
       el("div", { class: "mk-btns " + ["", "two", "two", "three", "four"][actions.length] }, ...actions)));
     const f = { swap: sw, pin, alert: alarm }[focus]?.form; if (f) show(f, true);
     return;
@@ -9307,6 +9360,7 @@ function evmSwapForm(tk, n, planBuy = null) {
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You pay" }), el("span", { class: "ps-lbl-r" }, payBal, half, max)), el("div", { class: "ps-line" }, amount, payTok), payUsd), flip,
     el("div", { class: "ps-box" }, el("div", { class: "ps-lbl" }, el("span", { text: "You receive" }), el("span", { class: "ps-lbl-r" }, getBal)), el("div", { class: "ps-line" }, outAmt, getTok), getUsd),
     status, details, riskBox, go,
+    tk && tk.address!==EVM_NATIVE && tk.symbol?.toUpperCase()!=="USDC" && !S.me?.judge ? el("button",{class:"link small pl-add",type:"button",onclick:()=>scheduledOrders({...tk,network:n})},icon("clock",14),"Automatic orders") : "",
     tk && cowAvailable(n) ? el("button",{class:"link small pl-add",type:"button",onclick:()=>cowPlan({...tk,network:n})},icon("target",14),"Trade plan for "+(tk.symbol||short(tk.address))) : "",
     el("p", { class: "mk-sub rk-wrap" }, "Not financial advice.", infoDot("How this swap works", `Both coins are on ${networks[n]}. Your wallet signs and Maces never holds your money.`)));
   const pick = el("div", { class: "ps-pick", hidden: true }), review = el("div", { class: "ev-review", hidden: true });
@@ -9821,6 +9875,118 @@ function planChoice(c) {
       el("button", { type: "button", class: "btn small", onclick: go({}) }, lev ? "Just trade" : "Just buy")));
 }
 // Plans use the existing call and swap panels. No order is implied by pinning.
+async function scheduledOrders(token){
+  const net=token.network,chain=EVM_INFO[net]?.id,w=evmSwapWallet();
+  if(!chain||!enabledChain(net)||S.me?.judge||!S.me?.evmSwaps)return;
+  if(!w){if(await requireRecentWallet("add"))openAddWallet();return;}
+  const owner=w.address.toLowerCase(),address=token.address.toLowerCase(),name=token.symbol||short(address);
+  const body=cpCard("Automatic orders",networks[net]+" · "+short(owner),
+    "Orbs looks for a fill while you are away. A stop triggers a market sale and can fill below your price or fail. Scheduled buys use market prices. Keep enough tokens in this wallet. Each order is independent.");
+  const active=()=>body.isConnected && enabledChain(net) && !S.me?.judge && evmSwapWallet()?.id===w.id && evmSwapWallet()?.address.toLowerCase()===owner;
+  const ensure=()=>{if(!active())throw Error("Wallet or network changed.");};
+  const error=el("p",{class:"err small",role:"alert"});
+  const recovery="Check open orders and your wallet before trying again.";
+  const show=(...items)=>{error.textContent="";body.replaceChildren(...items,error);};
+  const btn=(label,fn,primary=false)=>cpBtn(label,async b=>{
+    b.disabled=true;error.textContent="";
+    try{ensure();await fn(b);}
+    catch(e){error.textContent=errText(e);}
+    finally{b.disabled=false;}
+  },primary);
+  const reload=()=>scheduledOrders(token);
+  show(cpNote("Checking Orbs…"));
+  try{
+    const lib=await import("/assets/scheduled.js?v=%SCHEDULED%");
+    const c=await lib.connect(chain);
+    const cash={address:lib.cash[net],symbol:"USDC",decimals:net==="bsc"?18:6};
+    const orders=async()=>lib.openOrders(c,owner,chain);
+    const same=async signer=>{
+      ensure();
+      if(Number(await signer.ask("eth_chainId",[]))!==chain || (await signer.ask("eth_accounts",[]))[0]?.toLowerCase()!==owner)throw Error("Select the original wallet and network.");
+      ensure();
+    };
+    const send=async tx=>{
+      const signer=await evmSender(owner,net);await same(signer);
+      const hash=await signer.send(tx);
+      if(!/^0x[0-9a-f]{64}$/i.test(hash))throw Error(recovery);
+      show(cpNote("Waiting for confirmation…"),el("a",{href:EVM_INFO[net].scan+"/tx/"+hash,target:"_blank",rel:"noopener noreferrer",text:"View transaction"}));
+      for(let i=0;i<50;i++){
+        ensure();
+        const r=await api("GET","/api/evm/"+net+"/tx/"+hash);
+        if(r.done){if(!r.ok)throw Error("Transaction failed.");return;}
+        await new Promise(resolve=>setTimeout(resolve,3000));
+      }
+      throw Error(recovery);
+    };
+    const back=btn("Back",reload);
+    const manage=async()=>{
+      show(cpNote("Checking this wallet…"),back);
+      const list=await orders();
+      show(cpNote("Open Orbs orders on "+networks[net]),...list.map(o=>cpBox(
+        cpRow(o.type,short(o.srcTokenAddress)+" to "+short(o.dstTokenAddress),o.fills.length+" fills"),
+        cpFoot(btn("Cancel order",()=>{
+          show(cpNote("Cancel "+o.type+" for "+short(o.srcTokenAddress)+" to "+short(o.dstTokenAddress)+"? A network fee applies. Fills already made stay in your wallet."),cpNote(o.repermitDigest),
+            cpFoot(btn("Confirm cancellation",async()=>{await send(lib.cancel(o,owner,chain));show(cpNote("Cancellation confirmed."),back);},true),back));
+        })))),list.length?"":cpNote("No open orders."),back);
+    };
+    const labels={TWAP:"Spread it",STOP_LOSS:"Stop loss",TAKE_PROFIT:"Take profit",LIMIT:"Limit sell"};
+    const editor=async kind=>{
+      const spread=kind==="TWAP",coin=await evmCoinInfo(net,address);
+      const input=spread?cash:coin,output=spread?coin:cash;
+      const amount=el("input",{class:"field",placeholder:"Amount in "+input.symbol,inputmode:"decimal","aria-label":"Amount in "+input.symbol});
+      const value=el("input",{class:"field",inputmode:spread?"numeric":"decimal",placeholder:spread?"Days":"USDC per token","aria-label":spread?"Days":"USDC per token"});
+      const funds=async()=>{
+        const r=await api("GET","/api/evm/limits/balance?net="+net+"&token="+input.address+"&walletId="+w.id+"&venue=orbs");
+        if(r.owner!==owner||r.relayer!==lib.spender)throw Error(recovery);
+        return r;
+      };
+      const review=async()=>{
+        const raw=lib.raw(amount.value.trim(),input.decimals);
+        const [state,r,list]=await Promise.all([funds(),api("GET","/api/evm/quote?network="+net+"&tokenIn="+input.address+"&tokenOut="+output.address+"&amount="+raw),orders()]);
+        ensure();
+        if(list.some(o=>o.srcTokenAddress.toLowerCase()===input.address))throw Error("An open Orbs order already uses this token. Check open orders first.");
+        const d={chain,owner,input,output,kind,count:Number(value.value),target:value.value.trim(),amount:amount.value.trim(),balance:state.balance,quote:r.quote};
+        const form=lib.terms(d);
+        const p=c.prepareOrder({account:owner,inputTokenAddress:input.address,outputTokenAddress:output.address,form});
+        lib.validate(p,d);
+        const allowed=BigInt(state.allowed),needs=allowed<BigInt(raw);
+        const clear=needs&&allowed>0n;
+        const expiry=new Date(Number(p.order.deadline)*1000).toLocaleString();
+        const confirm=btn(clear?"Clear allowance":needs?"Approve "+d.amount+" "+input.symbol:"Sign order",async b=>{
+          const latest=await funds();
+          if(latest.allowed!==state.allowed||BigInt(latest.balance)<BigInt(raw))throw Error("Your wallet changed. Review again.");
+          lib.validate(p,d);
+          if(needs){
+            await send(lib.approval(input.address,clear?"0":raw));
+            show(cpNote("Permission updated. Review a fresh quote before signing."),cpFoot(btn("Review again",review,true),back));return;
+          }
+          const signer=await evmSender(owner,net);
+          await same(signer);
+          if((await orders()).some(o=>o.srcTokenAddress.toLowerCase()===input.address))throw Error(recovery);
+          ensure();
+          try{
+            const result=await lib.submit(c,p,d,signer,()=>same(signer));
+            if(!result||result.maker.toLowerCase()!==owner||result.chainId!==chain)throw Error();
+            show(cpNote("Orbs received your order. Check its progress below."),btn("Open orders",manage));
+          }catch{show(cpNote("Order status unconfirmed. "+recovery),btn("Open orders",manage));}
+        },true);
+        show(cpBox(cpRow(labels[kind],networks[net],d.amount+" "+input.symbol),
+          cpRow("Receive",output.address,output.symbol),cpRow("Spend from",input.address,input.symbol),
+          spread?cpRow("Daily buys",d.count+" parts",fmtAmt(p.order.witness.input.amount,input.decimals)+" USDC"):
+            cpRow(kind==="LIMIT"?"Limit price":"Trigger price","Per token",d.target+" USDC"),
+          cpRow("Expires",expiry),cpRow("Estimated fee","Orbs · Network fees separate",(c.protocolFeePercent+c.platformFeePercent)+"%")),
+          cpNote(kind==="LIMIT"?"May fill in parts.":"Market execution with 1% price protection. Price and execution are not guaranteed."),
+          cpNote("Check other orders using this balance. Cancelling costs gas."),cpFoot(confirm,back));
+      };
+      show(cpNote(labels[kind]+" · "+name),cpNote(spread?"Total USDC to split into daily purchases. Allow at least $1 per purchase.":"How much "+name+" to sell for USDC"),amount,
+        cpNote(spread?"Number of days, 2 to 30":"Price per token in USDC"),value,cpFoot(btn("Review",review,true),back));
+    };
+    const choices=Object.entries(labels).map(([k,v])=>btn(v,()=>editor(k)));
+    show(cpNote(name+" · Orbs"),cpFoot(...choices.slice(0,2)),cpFoot(...choices.slice(2)),cpFoot(btn("Open orders",manage)),
+      cpNote("These run separately. A stop may sell below your price or fail. Keep enough in your wallet."));
+  }catch{show(cpNote("Automatic orders unavailable on this network."),btn("Retry",reload));}
+}
+
 function cowAvailable(net) {
   return !!S.me?.evm && !S.me.judge && ["ethereum","base","bsc"].includes(net) && enabledChain(net);
 }
@@ -10516,7 +10682,7 @@ async function synthetixPreview(selected) {
       cpRow("Best bid", "", String(row.bid)), cpRow("Best ask", "", String(row.ask))) : cpNote(coin + " prices unavailable");
   }),cpBtn("Refresh", ()=>synthetixPreview(selected)),cpNote(ws.length?"Choose a wallet to check your Synthetix account.":"Link an Ethereum wallet in Settings first."),
     ...ws.map(w=>cpBtn((w.label||"Wallet")+" · "+short(w.address),()=>snAccounts(w,selected))),
-    cpNote("Use Synthetix for deposits, withdrawals and leverage settings."),snExchange());
+    cpNote("Select your wallet for deposits, withdrawals and leverage."),snExchange());
 }
 const snApi = (w,request) => api("POST","/api/synthetix/wallet",{walletId:w.id,request});
 async function snAccounts(w,selected) {
@@ -10524,8 +10690,8 @@ async function snAccounts(w,selected) {
   box.append(cpNote("Checking access…"));
   try {
     const a=await snApi(w);
-    box.replaceChildren(cpNote(!a.allowed?"Opening trades unavailable. Check existing positions.":a.ids.length?"Choose a subaccount. Sign to read its available margin.":"Set up and fund your account on Synthetix."),
-      ...a.ids.map(id=>cpBtn("Account "+id,()=>snAccount(w,id,a.allowed,selected))),snExchange());
+    box.replaceChildren(cpNote(!a.allowed?"Opening trades unavailable. Check existing positions.":a.ids.length?"Choose a subaccount. Sign to read its available margin.":"Your first deposit creates a main account."),
+      ...(a.allowed?[cpBtn("Deposit USDT",()=>snChange(w,null,"deposit"))]:[]),...a.ids.map(id=>cpBtn("Account "+id,()=>snAccount(w,id,a.allowed,selected))),snExchange());
   }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 async function snSign(w,id,action,box,order) {
@@ -10534,11 +10700,15 @@ async function snSign(w,id,action,box,order) {
   const fields=s=>s.split(" ").map(x=>{const [name,type]=x.split(":");return {name,type};});
   const domain={name:"Synthetix",version:"1",chainId:1,verifyingContract:"0x"+"0".repeat(40)};
   const types={EIP712Domain:fields("name:string version:string chainId:uint256 verifyingContract:address")};
-  const primaryType=order?"PlaceOrders":"SubAccountAction";
-  const nonce=Date.now(), expiresAfter=nonce+60000;
+  const primaryType=action==="updateLeverage"?"UpdateLeverage":action==="withdrawCollateral"?"WithdrawCollateral":order?"PlaceOrders":"SubAccountAction";
+  const nonce=Date.now(), expiresAfter=Math.floor(nonce/1000)+60;
   const params={action,subAccountId:id};
   let message;
-  if(order){
+  if(action==="updateLeverage" || action==="withdrawCollateral"){
+    types[primaryType]=fields("subAccountId:uint256 symbol:string "+(action==="updateLeverage"?"leverage:string":"amount:string destination:address")+" nonce:uint256 expiresAfter:uint256");
+    Object.assign(params,order);
+    message={subAccountId:id,...order,nonce,expiresAfter};
+  }else if(order){
     types.Order=fields("symbol:string side:string orderType:string price:string triggerPrice:string quantity:string reduceOnly:bool isTriggerMarket:bool clientOrderId:string closePosition:bool");
     types.PlaceOrders=fields("subAccountId:uint256 orders:Order[] grouping:string nonce:uint256 expiresAfter:uint256");
     Object.assign(params,{orders:[order],grouping:"na"});
@@ -10549,9 +10719,83 @@ async function snSign(w,id,action,box,order) {
     if(action==="getPositions")params.status="open";
   }
   const sig=await wallet.ask("eth_signTypedData_v4",[a,JSON.stringify({domain,types,primaryType,message})]);
-  if(!box.isConnected || !snOn() || Date.now()>=expiresAfter || !/^0x[\da-f]{130}$/i.test(sig))throw Error("Signature expired or unavailable.");
+  if(!box.isConnected || !snOn() || Date.now()>=expiresAfter*1000 || !/^0x[\da-f]{130}$/i.test(sig))throw Error("Signature expired or unavailable.");
   const v=parseInt(sig.slice(-2),16);
   return snApi(w,{params,expiresAfter,...(order?{nonce}:{}),signature:{r:sig.slice(0,66),s:"0x"+sig.slice(66,130),v:v<2?v+27:v}});
+}
+async function snDeposit(w,amount,box){
+  const who=w.address.toLowerCase(), done=new Set();
+  const labels={clear:"Clear the old USDT allowance",approve:"Approve "+amount+" USDT",deposit:"Deposit "+amount+" USDT"};
+  const raw=(BigInt(amount.split(".")[0])*1000000n+BigInt((amount.split(".")[1]||"").padEnd(6,"0"))).toString();
+  for(let stepIndex=0;stepIndex<3;stepIndex++){
+    await morWhere();
+    const {step,tx}=await api("POST","/api/evm/synthetix-deposit",{walletId:w.id,amount:raw});
+    if(!box.isConnected||!snOn())return;
+    if(!Object.hasOwn(labels,step)||done.has(step))throw Error("Check the previous step in your wallet before retrying.");
+    done.add(step);
+    box.replaceChildren(cpNote(labels[step]+" on Ethereum. Check your wallet."));
+    const wallet=await evmSender(who,"ethereum");
+    if(!box.isConnected||!snOn())return;
+    const hash=await wallet.send(tx);
+    if(!/^0x[0-9a-f]{64}$/i.test(hash))throw Error("Check your wallet for the transaction.");
+    box.replaceChildren(cpNote("Waiting for Ethereum…"),el("a",{class:"link",target:"_blank",rel:"noopener noreferrer",href:"https://etherscan.io/tx/"+hash,text:"View transaction"}));
+    for(let i=0; ;i++){
+      if(!box.isConnected)return;
+      if(i>=45)throw Error("Confirmation pending. Check your wallet before trying again.");
+      const receipt=await api("GET","/api/evm/ethereum/tx/"+hash);
+      if(receipt.done){
+        if(!receipt.ok)throw Error("Transaction failed. Check your wallet.");
+        break;
+      }
+      await new Promise(resolve=>setTimeout(resolve,4000));
+    }
+    if(step==="deposit")return box.replaceChildren(cpNote("Confirmed on Ethereum. Your Synthetix balance may take time to update."),snExchange());
+  }
+}
+async function snChange(w,id,action,symbol,pos){
+  const deposit=action==="deposit", withdraw=action==="withdrawCollateral", leverage=action==="updateLeverage", exit=!!pos;
+  const title=deposit?"Deposit USDT":withdraw?"Withdraw USDT":leverage?"Change leverage":action==="triggerSl"?"Stop loss":"Take profit";
+  const box=cpCard(title,"Synthetix · "+short(w.address));
+  const label=leverage?"Leverage":exit?"Trigger price in USDT":"Amount in USDT";
+  const field=el("input",{class:"field",inputmode:"decimal","aria-label":label,placeholder:label});
+  const err=el("p",{class:"err small",role:"alert"});
+  const detail=deposit?"Ethereum to your main account. Approval and deposit require separate confirmations and ETH for fees.":
+    withdraw?"Only to your linked Ethereum wallet. Taking out funds can increase liquidation risk.":
+    leverage?"Changes margin requirements for this market, including existing trades. Position size stays the same.":
+    "Reduce only. A market order triggers at the mark price. The fill price may differ. Manage pending orders on Synthetix.";
+  const review=cpBtn("Review",async b=>{
+    const v=field.value.trim();
+    const pattern=leverage?/^[1-9]\d?$|^100$/:exit?/^(0|[1-9]\d{0,9})(\.\d{1,10})?$/:/^(0|[1-9]\d{0,9})(\.\d{1,6})?$/;
+    if(!pattern.test(v)||Number(v)<=0)return err.textContent="Check the number.";
+    b.disabled=true;
+    try{
+      const fee=withdraw?(await api("GET","/api/synthetix/withdrawal-fee")).fee:null;
+      if(withdraw && !(Number(v)>Number(fee)))throw Error("Enter more than the withdrawal fee of "+fee+" USDT.");
+      if(exit){
+        const book=(await api("GET","/api/synthetix/books")).books.find(x=>x.coin===symbol.split("-")[0]);
+        if(!book)throw Error("Price unavailable.");
+        const below=(pos.side==="long")===(action==="triggerSl");
+        if(below?Number(v)>=book.bid:Number(v)<=book.ask)throw Error(below?"Choose a price below "+book.bid:"Choose a price above "+book.ask);
+      }
+      if(!box.isConnected)return;
+      const payload=withdraw?{symbol:"USDT",amount:v,destination:w.address.toLowerCase()}:leverage?{symbol,leverage:v}:
+        exit?{symbol,side:pos.side==="long"?"sell":"buy",orderType:action,triggerPrice:v,quantity:pos.quantity,reduceOnly:true,isTriggerMarket:true,closePosition:false,price:"",clientOrderId:"0x"+crypto.randomUUID().replaceAll("-","")}:null;
+      box.replaceChildren(cpRow(label,symbol||"Ethereum",v+(leverage?"×":" USDT")),cpNote(detail),
+        exit?cpNote("Reduce "+pos.side+" by up to "+pos.quantity+" "+symbol.split("-")[0]):"",
+        withdraw?cpNote("Current fee "+fee+" USDT · To "+w.address):"",id?cpNote("Account "+id):"",
+        cpFoot(cpBtn("Confirm in wallet",async button=>{
+          button.disabled=true;
+          try{
+            if(deposit)return await snDeposit(w,v,box);
+            if(leverage)await morWhere();
+            const r=await snSign(w,id,exit?"placeOrders":action,box,payload);
+            const text=r.requested?"Withdrawal requested. Check Synthetix for completion.":r.leverage?"Leverage changed to "+r.leverage+"×.":r.resting?"Exit order placed.":r.rejected?"Order rejected.":r.filled?"Filled "+r.filled+" at "+r.price:"Check Synthetix for status.";
+            box.replaceChildren(cpNote(text),snExchange());
+          }catch(e){box.replaceChildren(errP(errText(e)),cpNote("Check your wallet and Synthetix before retrying."),snExchange());}
+        },true),cpBtn("Edit",()=>snChange(w,id,action,symbol,pos))));
+    }catch(e){err.textContent=errText(e);b.disabled=false;}
+  },true);
+  box.append(cpNote(symbol||"Ethereum"),cpNote(detail),field,err,cpFoot(review));
 }
 async function snAccount(w,id,allowed,selected) {
   const box=cpCard("Account "+id,short(w.address));
@@ -10564,11 +10808,12 @@ async function snAccount(w,id,allowed,selected) {
       try{
         const {positions}=await snSign(w,id,"getPositions",box);
         b.replaceWith(cpBox(...(positions.length?positions.map(p=>cpRow(p.symbol,p.side+" · "+p.quantity+(p.unrealizedPnl?.trim() && Number.isFinite(Number(p.unrealizedPnl))?" · P&L "+signedUsd(Number(p.unrealizedPnl)):""),
-          ["ETH-USDT","BTC-USDT"].includes(p.symbol)?cpBtn("Reduce",()=>snTicket(w,id,acct,p.symbol.split("-")[0],p)):null)):[cpNote("No open positions.")])));
+          ["ETH-USDT","BTC-USDT"].includes(p.symbol)?cpFoot(cpBtn("Reduce",()=>snTicket(w,id,acct,p.symbol.split("-")[0],p)),
+            cpBtn("Stop loss",()=>snChange(w,id,"triggerSl",p.symbol,p)),cpBtn("Take profit",()=>snChange(w,id,"triggerTp",p.symbol,p))):null)):[cpNote("No open positions.")])));
       }catch(e){b.disabled=false;toast(errText(e));}
     });
     box.replaceChildren(cpRow("Available margin","USDT",String(acct.margin)),cpNote("All positions share this account’s collateral."),
-      positions,...(allowed?(selected?[selected]:["ETH","BTC"]).map(c=>cpBtn("Trade "+c,()=>snTicket(w,id,acct,c))):[]),snExchange());
+      positions,cpBtn("Withdraw USDT",()=>snChange(w,id,"withdrawCollateral")),...(allowed?(selected?[selected]:["ETH","BTC"]).map(c=>cpBtn("Trade "+c,()=>snTicket(w,id,acct,c))):[]),snExchange());
   }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 async function snTicket(w,id,acct,coin,pos) {
@@ -10581,7 +10826,7 @@ async function snTicket(w,id,acct,coin,pos) {
     let side=pos?.side==="long"?"sell":"buy";
     const qty=input("Amount in "+coin,pos?.quantity||""), price=input("Limit price",String(side==="buy"?book.ask:book.bid));
     const err=el("p",{class:"err small"});
-    const lev=acct.leverage[symbol];
+    const lev=acct.leverage?.[symbol];
     const review=cpBtn("Review",()=>{
       const quantity=qty.value.trim(), limit=price.value.trim();
       if(![quantity,limit].every(v=>/^(0|[1-9]\d{0,9})(\.\d{1,10})?$/.test(v)&&Number(v)>0) || (pos&&Number(quantity)>Number(pos.quantity)))return err.textContent="Check the quantity and price.";
@@ -10600,12 +10845,13 @@ async function snTicket(w,id,acct,coin,pos) {
         },true),cpBtn("Back",()=>snTicket(w,id,acct,coin,pos))));
     },true);
     box.replaceChildren(cpRow("Available margin",acct.margin+" USDT",lev?lev+"×":"Exchange settings"),
+      pos?"":cpBtn("Change leverage",()=>snChange(w,id,"updateLeverage",symbol)),
       pos?cpNote("Reduce "+pos.side):cpSeg("Side",[["buy","Buy / Long"],["sell","Sell / Short"]],side,v=>{side=v;price.value=String(v==="buy"?book.ask:book.bid);}),
       cpNote("Amount in "+coin+" · Minimum "+(coin==="ETH"?"0.01":"0.001")),qty,cpNote("Limit price in USDT"),price,err,cpFoot(review,snExchange()));
   }catch(e){box.replaceChildren(errP(errText(e)),snExchange());}
 }
 function canTradeToken() {
-  return !S.me?.judge && (htOn() || morOn() || snOn() || enabledChain("solana"));
+  return !S.me?.judge && (gainsOn() || htOn() || morOn() || snOn() || enabledChain("solana"));
 }
 // A ticker can suggest a market, never establish that it is the same asset.
 function leverageSymbol(t) {
@@ -10618,7 +10864,115 @@ function routeRow(network,name,description,open) {
   return el("button",{type:"button",class:"p5-link route-choice",onclick:open},
     chainLogo(network),el("span",{class:"grow"},el("b",{text:name}),el("small",{text:description})),icon("chev",16));
 }
+function gainsOn(){
+  return !!S.me?.evmSwaps && !S.me.judge && enabledChain("base");
+}
+function gainsTicket(coin,pos=null,draft={}){
+  const w=evmSwapWallet(),box=cpCard((pos?"Close ":"Trade ")+coin,"Gains · USDC on Base");
+  if(!w)return box.append(cpNote("Link an Ethereum wallet first."));
+  const owner=w.address.toLowerCase();
+  const active=()=>box.isConnected&&gainsOn()&&evmSwapWallet()?.address.toLowerCase()===owner;
+  const terms=el("input",{type:"checkbox","aria-label":"I am eligible and accept the Gains terms"});
+  const amount=el("input",{class:"field",inputmode:"decimal",placeholder:"USDC","aria-label":"USDC on Base",value:draft.usd||""});
+  let long=draft.side!=="short",lev=draft.lev||2;
+  const info=el("div",{role:"status"});
+  const review=cpBtn("Review",async b=>{
+    b.disabled=true;
+    try{
+      const data={walletId:w.id,coin};
+      if(pos)Object.assign(data,{action:"close",index:pos.index,entry:pos.entry});
+      else {
+        if(!terms.checked)throw Error("Check eligibility and accept the terms first.");
+        if(!/^\d{1,9}(\.\d{1,6})?$/.test(amount.value)||Number(amount.value)<=0)throw Error("Check the USDC amount.");
+        await morWhere();
+        const [whole,fraction=""]=amount.value.split(".");
+        Object.assign(data,{action:"open",long,lev,amount:String(BigInt(whole)*1000000n+BigInt(fraction.padEnd(6,"0"))),eligible:true});
+      }
+      if(!active())return;
+      info.replaceChildren(cpNote("Checking on Base…"));
+      const r=await api("POST","/api/evm/gains",data);
+      if(!active())return;
+      const text=pos?"Close position "+pos.index:r.step==="approve"?"Approve USDC only":(data.long?"Long ":"Short ")+coin+" at "+data.lev+"×";
+      const amountUsd=pos?pos.amount:Number(data.amount)/1e6;
+      const submit=cpBtn("Confirm in wallet",async button=>{
+        button.disabled=true;
+        try{
+          if(!pos)await morWhere();
+          const signer=await evmSender(owner,"base");
+          if(!active()||Math.abs(Date.now()-r.at)>30000)throw Error("Review again for a fresh price.");
+          const hash=await signer.send(r.tx);
+          if(!/^0x[0-9a-f]{64}$/i.test(hash))throw Error("Check your wallet before trying again.");
+          box.replaceChildren(cpNote(r.step==="approve"?"After approval confirms, review again to open the trade.":"Order sent. Check Positions for a fill before placing another."),
+            el("a",{href:"https://basescan.org/tx/"+hash,target:"_blank",rel:"noopener noreferrer",text:"View on BaseScan"}),
+            cpFoot(r.step==="approve"?cpBtn("Review trade",()=>gainsTicket(coin,null,{usd:amountUsd,side:data.long?"long":"short",lev:data.lev})):cpBtn("Positions",tradingPanel)));
+        }catch(e){box.replaceChildren(errP(errText(e)),cpBtn("Positions",tradingPanel));}
+      },true);
+      box.replaceChildren(cpBox(cpRow(text,short(owner),amountUsd+" USDC"),cpRow("Reference price",coin,usd2(r.price)),
+        cpRow("Position size","Before fees",usd2(amountUsd*(pos?pos.lev:data.lev)))),
+        cpNote("Fees and funding apply. You can lose all collateral. "+(pos?"Closing requires a fill.":"Opening price tolerance is 0.5%.")),
+        cpFoot(submit,cpBtn("Back",()=>gainsTicket(coin,pos,draft))));
+    }catch(e){info.replaceChildren(errP(errText(e)));b.disabled=false;}
+  },true);
+  if(!pos)box.append(cpSeg("Side",[["long","Long"],["short","Short"]],long?"long":"short",v=>long=v==="long"),
+    cpNote("Collateral in USDC · "+short(owner)),amount,cpSeg("Leverage",[2,3,5,10].map(v=>[v,v+"×"]),lev,v=>lev=v),
+    cpNote("Unavailable to US persons, people in US territories or the US, and anyone under sanctions."),
+    el("label",{class:"small"},terms," I am eligible and accept the ",el("a",{href:"https://gains.trade/terms-of-service",target:"_blank",rel:"noopener noreferrer",text:"Gains terms"})));
+  box.append(info,cpFoot(review));
+}
+
+function tradingPanel() {
+  const body=cpCard("Positions","Your linked wallets");
+  positionRoutes(body,tradingPanel);
+}
 function positionRoutes(box,back) {
+  const snapshot=el("div",{"aria-live":"polite"});
+  const refresh=()=>{
+    const rows=el("div");
+    snapshot.replaceChildren(rows);
+    const section=(name,load)=>{
+      const slot=el("div",{},cpNote("Checking "+name+"…"));
+      rows.append(slot);
+      load().then(items=>slot.replaceChildren(items.length?cpBox(...items):cpNote(name+" · No open positions.")))
+        .catch(()=>slot.replaceChildren(cpNote(name+" · Data unavailable.")));
+    };
+    const pnl=x=>x!=null && x!=="" && Number.isFinite(Number(x)) ? signedUsd(Number(x)) : "P&L unavailable";
+    const sw=swapWallet(), ew=evmSwapWallet();
+    if(enabledChain("solana") && sw) section("Phoenix",async()=>{
+      const r=await api("GET","/api/phoenix/state?walletId="+sw.id);
+      return r.positions.map(p=>cpRow(p.symbol+" · "+sideWord(p.side),"Phoenix · "+short(sw.address),pnl(p.pnlUsd)));
+    });
+    if(perpsOn() && ew) section("Hyperliquid",async()=>{
+      const r=await api("GET","/api/hl/positions");
+      if(!r.accounts.length)throw Error();
+      return r.accounts.flatMap(({address,account})=>account?account.positions.map(p=>
+        cpRow(p.coin+" · "+sideWord(p.side),"Hyperliquid · "+short(address),pnl(p.pnlUsd))):
+        [cpNote("Hyperliquid · "+short(address)+" unavailable")]);
+    });
+    if(gainsOn() && ew)section("Gains",async()=>{
+      const {positions}=await api("POST","/api/evm/gains",{walletId:ew.id,action:"positions"});
+      return positions.map(p=>cpRow(p.coin+" · "+(p.long?"Long":"Short")+" "+p.lev+"×","Gains · "+p.amount+" USDC · Entry "+px5(Number(p.entry)/1e10),cpBtn("Close",()=>gainsTicket(p.coin,p))));
+    });
+    if(morOn() && ew) section("Morpho",async()=>{
+      const r=await api("GET","/api/morpho/positions?walletId="+ew.id);
+      return r.positions.map(p=>cpRow(p.market.coin+" · "+sideWord(p.market.side),"Morpho · "+short(ew.address)+" · "+p.debt+" "+p.market.loan.symbol+" owed",
+        p.liquidationUsd?"Liquidation "+px5(p.liquidationUsd):"No estimate"));
+    });
+    if(!sw && !ew)rows.append(cpNote("Link a wallet to see your positions."));
+  };
+  const history=el("div");
+  const recent=async b=>{
+    if(history.childElementCount){history.replaceChildren();b.textContent="Recent swaps";return;}
+    b.disabled=true;
+    try{
+      const {activity}=await api("GET","/api/me/activity?from="+dayStr(Date.now()-30*86400000));
+      const trades=activity.filter(t=>enabledChain(t.token.network||"solana")).slice(0,10);
+      history.replaceChildren(cpNote("Latest wallet trades · Past 30 days"),trades.length?cpBox(...trades.map(t=>
+        cpRow(t.side+" "+compact(t.amount)+" "+(t.token.symbol||short(t.token.address)),networks[t.token.network||"solana"]+" · "+ago(t.at),t.valueUsd==null?"Unknown":usd(t.valueUsd)))):cpNote("No recent swaps."));
+    }catch{history.replaceChildren(cpNote("Swap history unavailable."));}
+    b.textContent="Hide swaps";b.disabled=false;
+  };
+  box.append(snapshot,cpFoot(cpBtn("Refresh",refresh),cpBtn("Recent swaps",recent)),history,cpNote("Manage positions"));
+  refresh();
   if(morOn()) box.append(routeRow("ethereum","Morpho","Ethereum · Debt and liquidation price",()=>openMorPositions(back)));
   if(snOn()) box.append(routeRow("ethereum","Synthetix","Ethereum · Check positions with your wallet",()=>synthetixPreview()));
   if(perpsOn()) box.append(routeRow(PERP,"Hyperliquid","Positions, orders and balance",openHlPositions));
@@ -10626,10 +10980,80 @@ function positionRoutes(box,back) {
     const body=cpCard("Phoenix positions","Solana");
     body.append(cpNote("Checking positions…"));
     try{
-      const {positions}=await api("GET","/api/phoenix/state");
+      const {positions}=await api("GET","/api/phoenix/state"+(swapWallet()?"?walletId="+swapWallet().id:""));
       body.replaceChildren(positions.length?el("ul",{class:"pp-list"},...positions.map(phxRow)):cpNote("No open positions."),cpFoot(cpBtn("Back",back)));
     }catch(e){body.replaceChildren(errP(errText(e)),cpBtn("Back",back));}
   }));
+}
+// Compare the same side and exposure. Never turn a failed quote into a zero cost.
+function compareEntry(symbol,venues,back){
+  const body=cpCard("Compare "+symbol,"Estimated opening costs",
+    "Includes the trading fee and price impact, or the quoted swap difference for Morpho. Excludes network fees, transfers, interest, ongoing funding and exit costs. Synthetix uses the standard fee. Balances and eligibility are checked on the trade screen.");
+  const amount=el("input",{class:"field",inputmode:"decimal",placeholder:"Amount in USD","aria-label":"Amount in USD"});
+  const output=el("div",{"aria-live":"polite"});
+  let side="long",lev=2,seq=0,timer,expiry;
+  function schedule(){
+    const id=++seq;
+    clearTimeout(timer);clearTimeout(expiry);
+    const usd=Number(amount.value),long=side==="long",size=usd*lev;
+    output.replaceChildren();
+    if(!/^\d{1,8}(\.\d{1,2})?$/.test(amount.value)||usd<=0)return;
+    output.append(cpNote("Comparing "+usd2(size)+" of exposure…"));
+    timer=setTimeout(async()=>{
+      if(!body.isConnected||seq!==id)return;
+      const start=Date.now(),draft={coin:symbol,usd,side,lev,back},w=swapWallet(),ew=evmSwapWallet();
+      let where;
+      const location=()=>where??=morWhere();
+      const results=await Promise.all(venues.map(async name=>{
+        try{
+          if(name==="Gains")throw Error();
+          if(name==="Morpho"){
+            const m=(await morMarkets()).list.find(x=>x.coin===symbol && x.side===side);
+            if(!m||!ew||lev>m.maxLeverage)throw Error();
+            await location();
+            const input=(long?usd/m.priceUsd:usd).toFixed(Math.min(10,m.collateral.decimals));
+            const r=await api("POST","/api/morpho/preview",{walletId:ew.id,market:m.id,amount:input,leverage:lev,pay:"token"});
+            if(!(r.expectedBuy>0 && r.borrow>0 && Math.abs(r.sizeUsd/size-1)<.01))throw Error();
+            const cost=Math.max(0,Number(r.borrow)*(long?1:r.market.priceUsd)-Number(r.expectedBuy)*(long?r.market.priceUsd:1));
+            return {name,cost,mark:r.market.priceUsd,note:"Swap estimate · Borrowing costs extra",open:()=>openMorTrade({...draft,amount:input,pay:"token"})};
+          }
+          if(name==="Synthetix"){
+            const r=(await api("GET","/api/synthetix/books")).books.find(x=>x.coin===symbol);
+            const mark=(r.bid+r.ask)/2,qty=size/mark;
+            if(!(r.rate>0 && qty>=(symbol==="BTC"?.001:.01) && qty<=(long?r.askSize:r.bidSize))||Math.abs(Date.now()-r.at)>15000)throw Error();
+            return {name,mark,cost:size*(r.rate+(r.ask-r.bid)/(2*mark)),note:"Standard fee · Set size in account",open:()=>synthetixPreview(symbol)};
+          }
+          const lib=await htLib();
+          if(name==="Phoenix"){
+            if(!w)throw Error();
+            const p=await api("GET","/api/phoenix/comparison?symbol="+encodeURIComponent(symbol)+"&walletId="+w.id);
+            const cost=lib.openingCosts({phoenix:p,mark:p.mark,usd,lev,long}).phx.total;
+            return {name,mark:p.mark,cost,note:"Solana · USDC",open:()=>openPhxTrade({coin:symbol,price:p.mark,direct:true},back,null,draft)};
+          }
+          if(!htAddr()||!(await htState()).agreed||HT.trade.closed||(await lib.where()).closed)throw Error();
+          const [a,q]=await Promise.all([htAcct(true),lib.market(symbol)]);
+          if(!a||a.address!==htAddr()||[...a.trades,...a.waiting].some(x=>x.coin===symbol))throw Error();
+          const plan=lib.plan({...q,usd,lev,long,rate:a.rate,cap:htCap()});
+          if(Math.abs(plan.notional/size-1)>.02)throw Error();
+          const cost=lib.openingCosts({plan,book:q.book,mark:q.m.mark,usd,lev,long,free:a.free}).hl.total;
+          return {name,mark:q.m.mark,cost,note:"Hyperliquid · USDC",open:()=>openHlTrade(draft)};
+        }catch{return {name};}
+      }));
+      if(id!==seq||!body.isConnected)return;
+      const valid=results.filter(x=>Number.isFinite(x.cost)&&x.cost>=0&&x.mark>0).sort((a,b)=>a.cost-b.cost);
+      const comparable=long && valid.length>1 && Math.max(...valid.map(x=>x.mark))/Math.min(...valid.map(x=>x.mark))<1.03;
+      const best=comparable && Math.round(valid[0].cost*100)<Math.round(valid[1].cost*100)?valid[0]:null;
+      const expire=()=>output.replaceChildren(cpNote("Estimates expired."),cpBtn("Refresh",schedule));
+      if(Date.now()-start>=15000)return expire();
+      output.replaceChildren(cpNote(long?usd2(size)+" position · Excludes network and ongoing costs":"Different borrowing amounts. Check size before signing."),
+        ...valid.map(x=>cpRow(x.name,x===best?"Lowest estimate · "+x.note:x.note,cpBtn(usd2(x.cost),x.open,x===best))),
+        ...results.filter(x=>!valid.includes(x)).map(x=>cpNote(x.name+" · No comparable quote")));
+      expiry=setTimeout(expire,15000-(Date.now()-start));
+    },600);
+  }
+  amount.oninput=schedule;
+  body.append(cpSeg("Side",[["long","Long"],["short","Short"]],side,x=>{side=x;schedule();}),
+    cpNote("Your money in USD"),amount,cpSeg("Leverage",[2,3,5,10].map(x=>[x,x+"×"]),2,x=>{lev=x;schedule();}),output,cpFoot(cpBtn("Back",back)));
 }
 function tokenMarkets(t,tab="lev") {
   if (!canTradeToken() || !enabledChain(t.network)) return;
@@ -10645,6 +11069,7 @@ function tokenMarkets(t,tab="lev") {
     list.append(cpNote("Choose a market. Leverage increases gains and losses."));
     const live=el("div");
     list.append(live);
+    if(gainsOn() && ["ETH","BTC"].includes(symbol))list.append(routeRow("base","Gains","Base · USDC · Long or short",()=>gainsTicket(symbol)));
     if(snOn() && ["ETH","BTC"].includes(symbol))list.append(routeRow("ethereum","Synthetix","Ethereum · All trades share USDT collateral",()=>synthetixPreview(symbol)));
     const other=el("div");
     list.append(other,cpFoot(cpBtn("All markets",()=>{closeBig();openMarket(null,null,"trade")})));
@@ -10678,6 +11103,8 @@ function tokenMarkets(t,tab="lev") {
       })());
     }
     Promise.all(matches).then(()=>{
+      const venues=Array.from(list.querySelectorAll(".route-choice b"),b=>b.textContent);
+      if(venues.length>1)list.insertBefore(cpFoot(cpBtn("Compare costs",()=>compareEntry(symbol,venues,back))),live);
       if(!list.querySelector(".route-choice"))list.prepend(cpNote("No matching leverage market available right now."));
     });
   }
@@ -10685,18 +11112,20 @@ function tokenMarkets(t,tab="lev") {
   draw(tab);
 }
 // One search across enabled exchanges. Keep unmatched markets separate, even for identical tickers.
-async function leverageMarkets(pane, sol, hl, initial = "", mor = false, sn = false) {
+async function leverageMarkets(pane, sol, hl, initial = "", mor = false, sn = false, gains = false) {
   const [ps, hs, ms] = await Promise.all([sol ? phxMarkets() : [], hl ? perpMarkets().catch(() => []) : [], mor ? morMarkets().then((x) => x.list).catch(() => []) : []]);
   if (!pane.isConnected) return;
   const rows = hs.map(h => ({symbol:h.coin,name:h.coin,price:h.price,h}));
   for (const p of ps) rows.push({...p,p});
+  if(gains) for(const symbol of ["ETH","BTC"])rows.push({symbol,name:symbol,gains:true});
   if(sn) for (const symbol of ["ETH","BTC"]) rows.push({symbol,name:symbol,sn:true});
   // Morpho on Ethereum: one row per coin, long and short together, kept apart from the perp venues.
   for (const coin of [...new Set(ms.map((x) => x.coin))]) { const mm = ms.filter((x) => x.coin === coin); rows.push({ symbol: coin, name: coin, price: mm[0].priceUsd, mor: mm }); }
   const q = el("input", { type:"search", class:"field px-q", placeholder:"Search markets", "aria-label":"Search markets" });
   q.value = initial;
   const list = el("div", { class:"ps-list px-list" });
-  const choose = ({ h, p, mor: mm, sn, symbol }) => {
+  const choose = ({ h, p, mor: mm, sn, gains, symbol }) => {
+    if(gains)return gainsTicket(symbol);
     if (sn) return synthetixPreview(symbol);
     if (mm) return openMorTrade({ coin: mm[0].coin, side: mm.some((x) => x.side === "long") ? "long" : "short" });
     if (h && htOn() && !S.me?.judge) return openHlTrade({ coin:h.coin, onlyHl:!sol });
@@ -10710,9 +11139,9 @@ async function leverageMarkets(pane, sol, hl, initial = "", mor = false, sn = fa
     const hits=(exact.length?exact:rows.filter(x=>[x.symbol,x.name].some(t=>t?.toLowerCase().includes(term))))
       .sort((a,b)=>a.symbol.localeCompare(b.symbol));
     list.replaceChildren(...hits.map(x=>{
-      const venue=x.sn?"Synthetix":x.mor?"Morpho":x.h?"Hyperliquid":"Phoenix";
-      const network=x.h?PERP:x.p?"solana":"ethereum";
-      const detail=x.sn?"Ethereum · USDT":x.mor?"Ethereum · Borrow":"USDC · "+(x.h?"Hyperliquid":"Solana");
+      const venue=x.gains?"Gains":x.sn?"Synthetix":x.mor?"Morpho":x.h?"Hyperliquid":"Phoenix";
+      const network=x.gains?"base":x.h?PERP:x.p?"solana":"ethereum";
+      const detail=x.gains?"Base · USDC":x.sn?"Ethereum · USDT":x.mor?"Ethereum · Borrow":"USDC · "+(x.h?"Hyperliquid":"Solana");
       return el("button",{type:"button",class:"ps-coin px-row",onclick:()=>choose(x),disabled:!!S.me?.judge&&!x.h},
         el("span",{class:"lg pf-face"},x.p?phxIcon(x.p):perpIcon(x.symbol,30),pinDisc(network)),
         el("span",{class:"ps-coin-t"},el("b",{text:x.symbol+" · "+venue}),el("small",{text:detail})),
@@ -10722,7 +11151,7 @@ async function leverageMarkets(pane, sol, hl, initial = "", mor = false, sn = fa
   };
   q.oninput = draw;
   pane.replaceChildren(q,list);
-  if ((sol && !ps.length) || (hl && !hs.length) || (mor && !ms.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl,q.value,mor,sn)));
+  if ((sol && !ps.length) || (hl && !hs.length) || (mor && !ms.length)) pane.prepend(cpNote("Some markets could not load."), cpBtn("Retry", () => leverageMarkets(pane,sol,hl,q.value,mor,sn,gains)));
   draw();
 }
 
@@ -11690,6 +12119,7 @@ function renderPerps() {
   if (!n) box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Go long or short on crypto, stocks, gold and more with leverage, signed by your own wallet."));
   else box.querySelector(".pp-h h3").append(infoDot("About leveraged trades", "Tap a trade to see it or close it."));
   const hlLink = perpsOn() ? el("button", { type: "button", class: "p5-link", onclick: openHlPositions }, chainLogo(PERP), el("span", { class: "grow" }, el("b", { text: htOn() ? "Hyperliquid" : "Hyperliquid positions" }), el("small", { text: htOn() ? "Your trades and balance" : "View only" })), icon("chev", 16)) : "";
+  if (!S.me?.judge && (morOn() || perpsOn() || snOn())) box.append(cpBtn("All positions",tradingPanel));
   if (n) box.append(el("ul", { class: "pp-list" }, ...xs.map(phxRow), ...js.map((p) => perpRow(p, () => openPosition(p)))));
   // Money left on Phoenix after a close: one tap sends it back to the wallet.
   if (spare >= 0.01) {

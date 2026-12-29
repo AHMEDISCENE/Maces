@@ -1,16 +1,25 @@
+import { gains, gainsRequest } from "../evm/gains.js";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
-import { call, ChainError, CHAINS, EVM_NETWORKS, NATIVE, units, wrappedOf } from "../evm/chain.js";
+import { word, call, ChainError, CHAINS, EVM_NETWORKS, NATIVE, units, wrappedOf } from "../evm/chain.js";
 import { SwapError } from "../evm/kyber.js";
 import type { EvmSwaps } from "../evm/swaps.js";
 import type { EvmWallets } from "../evm/wallets.js";
 import { EVM_MAJORS, type EvmNetwork } from "../market/networks.js";
+import { accounts } from "./synthetix.js";
 import type { WalletRef, WalletSync } from "../trades/sync.js";
 
 const ADDRESS = z.string().transform((a) => a.toLowerCase()).pipe(z.string().regex(/^0x[0-9a-f]{40}$/));
 const HASH = z.string().transform((a) => a.toLowerCase()).pipe(z.string().regex(/^0x[0-9a-f]{64}$/));
 const NET = z.enum(EVM_NETWORKS);
+const USDT="0xdac17f958d2ee523a2206206994597c13d831ec7";
+const DEPOSIT="0xd62595c3c23b690baee0935e107a209cb1dbd37b";
+// One USDT deposit to the caller's own master account, no permit.
+// https://developers.synthetix.io/deposits
+export function depositData(who:string,amount:bigint){
+  return "0xb5e45738"+[32,1,32,USDT,amount,who,0,160,0,0,0,0,160,0].map(word).join("");
+}
 const PER_MINUTE = 40;
 
 /** Coins, quotes and swaps on Ethereum-style chains. */
@@ -39,12 +48,13 @@ export async function registerEvmRoutes(app: FastifyInstance, ctx: { db: Db; syn
   app.get("/api/evm/limits/balance", async (req, reply) => {
     const uid = user(req,reply);
     if (uid == null) return;
-    const q = z.object({net:z.enum(["ethereum","base","bsc"]),token:ADDRESS,walletId:z.coerce.number().int().positive()}).safeParse(req.query);
+    const q = z.object({net:NET,venue:z.enum(["cow","orbs"]).default("cow"),token:ADDRESS,walletId:z.coerce.number().int().positive()}).safeParse(req.query);
     if (!q.success) return reply.code(400).send({error:"Check the network and wallet."});
     const {net, token, walletId} = q.data;
     const w = await own(uid,walletId);
     if (!w) return reply.code(404).send({error:"Link this wallet first."});
-    const relayer = "0xc92e8bdf79f0507f65a392b0ab4667716bfe0110";
+    if(net==="hyperevm" && q.data.venue==="cow")return reply.code(400).send({error:"CoW unavailable"});
+    const relayer = q.data.venue==="orbs"?"0x00002a9c4d9497df5bd31768ec5d30eef5405000":"0xc92e8bdf79f0507f65a392b0ab4667716bfe0110";
     try {
       const [balance,allowed] = await wallets!.chains.read(net, [
         {to:token,data:call.balanceOf(w.address)}, {to:token,data:call.allowance(w.address,relayer)}
@@ -61,6 +71,70 @@ export async function registerEvmRoutes(app: FastifyInstance, ctx: { db: Db; syn
     const f = facts.get(address), p = priced?.get(at);
     return f ? { network: n, address, isNative: address === NATIVE, symbol: f.symbol ?? p?.symbol ?? null, name: f.name ?? p?.name ?? null, decimals: f.decimals, priceUsd: p?.price ?? null, imageUrl: p?.image ?? null } : null;
   }
+
+  app.post("/api/evm/gains",async(req,reply)=>{
+    const uid=user(req,reply);
+    if(uid==null)return;
+    const parsed=gainsRequest.safeParse(req.body);
+    if(!parsed.success || !swaps)return reply.code(400).send({error:"Check your Base trade."});
+    const w=await own(uid,parsed.data.walletId);
+    if(!w)return reply.code(403).send({error:"Choose a linked wallet."});
+    reply.header("cache-control","no-store");
+    try{return await gains(wallets!.chains,w.address.toLowerCase(),parsed.data);}
+    catch{return reply.code(502).send({error:"Could not verify this Base request. Check your funds and the market on Gains."});}
+  });
+  app.post("/api/evm/synthetix-deposit",async(req,reply)=>{
+    const uid=user(req,reply);
+    if(uid==null)return;
+    const q=z.object({walletId:z.number().int().positive(),amount:z.string().regex(/^[1-9]\d{0,15}$/)}).strict().safeParse(req.body);
+    if(!q.success)return reply.code(400).send({error:"Check the deposit amount."});
+    const w=await own(uid,q.data.walletId);
+    if(!w)return reply.code(403).send({error:"Choose a linked wallet."});
+    try {
+      if(!(await accounts(w.address)).allowed)return reply.code(403).send({error:"Deposits unavailable."});
+      const amount=BigInt(q.data.amount);
+      const [balance,allowance]=await wallets!.chains.read("ethereum",[
+        {to:USDT,data:call.balanceOf(w.address)},{to:USDT,data:call.allowance(w.address,DEPOSIT)}]);
+      if(balance==null||allowance==null)throw Error();
+      if(balance<amount)return reply.code(400).send({error:"Not enough USDT on Ethereum."});
+      const step=allowance>=amount?"deposit":allowance>0n?"clear":"approve";
+      const tx=step==="deposit"?{to:DEPOSIT,data:depositData(w.address,amount),value:"0x0"}:
+        {to:USDT,data:call.approve(DEPOSIT,step==="clear"?0n:amount),value:"0x0"};
+      const gas=await wallets!.chains.rpc("ethereum","eth_estimateGas",[{from:w.address,...tx}]);
+      if(typeof gas!=="string"||!/^0x[0-9a-f]+$/i.test(gas)||BigInt(gas)<=0n)throw Error();
+      return {step,tx};
+    }catch{return reply.code(502).send({error:"Could not check this step. Check your balance and deposit limits."});}
+  });
+
+  // Standard read methods are optional. Silence never means an unrestricted token.
+  app.get("/api/evm/hyperevm/controls", async (req, reply) => {
+    if (user(req, reply) == null) return;
+    const q = z.object({token:ADDRESS}).safeParse(req.query);
+    if (!q.success || q.data.token === NATIVE) return reply.code(400).send({error:"Choose a token"});
+    const read = async (data:string) => {
+      try {
+        const value = await wallets!.chains.rpc("hyperevm","eth_call",[{to:q.data.token,data},"latest"]);
+        return typeof value === "string" && /^0x[0-9a-f]{64}$/i.test(value) ? value : null;
+      } catch { return null; }
+    };
+    const [pause,owner] = await Promise.all([read("0x5c975abb"),read("0x8da5cb5b")]);
+    return {
+      paused: pause && BigInt(pause)<=1n ? BigInt(pause)===1n : null,
+      owner: owner && /^0x0{24}/.test(owner) ? "0x"+owner.slice(-40) : null,
+    };
+  });
+
+  app.post("/api/evm/check-sale", async (req, reply) => {
+    const uid = user(req, reply);
+    if (uid == null) return;
+    if (!swaps) return reply.code(503).send({error:"Sale checks unavailable"});
+    const q = z.object({network:NET,token:ADDRESS,walletId:z.number().int().positive()}).strict().safeParse(req.body);
+    if (!q.success || q.data.token === NATIVE) return reply.code(400).send({error:"Choose a token and wallet"});
+    const w = await own(uid,q.data.walletId);
+    if (!w) return reply.code(404).send({error:"Wallet not found"});
+    try { return await swaps.checkSale(q.data.network,q.data.token,w.address); }
+    catch { return {status:"unknown"}; }
+  });
 
   // The coins a swap usually starts from on a chain: its own coin and the big stablecoins.
   app.get<{ Params: { net: string } }>("/api/evm/:net/coins", async (req, reply) => {
