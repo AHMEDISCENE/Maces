@@ -16,7 +16,7 @@ const ADDRESS = z.string().transform((a) => a.toLowerCase()).pipe(z.string().reg
  * isn't signed in to Maces, so the account makes a one-time link that adds a wallet and nothing else.
  * The same link adds a Solana wallet (src/app.ts), through what this returns.
  */
-export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: ReturnType<typeof installDevices>; origin: URL; verifyAgain: string; on: boolean; linked: (w: WalletRef) => void }) {
+export function installEvmSignIn(app: FastifyInstance, ctx: { maintenance:()=>boolean; owner:(uid:number)=>Promise<boolean>; db: Db; devices: ReturnType<typeof installDevices>; origin: URL; verifyAgain: string; on: boolean; linked: (w: WalletRef) => void }) {
   const { db, devices, origin } = ctx;
   const links = new Map<string, { uid: number; until: number }>(), forLink = new Map<string, string>();
   const link = (t: unknown) => { const l = typeof t === "string" ? links.get(t) : undefined; return l && l.until > Date.now() ? l : null; };
@@ -74,6 +74,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     const owner = (await db.query<{ uid: number }>("SELECT user_id::int AS uid FROM wallets WHERE network = 'evm' AND address = $1", [address])).rows[0]?.uid ?? null;
     const me = l?.uid ?? devices.userId(req);
     if (owner != null && me != null && owner !== me) return reply.code(409).send({ error: "This wallet is already linked to another Maces account" });
+    if (ctx.maintenance() && (owner == null || !await ctx.owner(owner) || l)) return reply.code(503).send({error:"Maces is temporarily paused."});
     if (owner == null) {
       if (me == null) return reply.code(404).send({ error: "This wallet isn't linked to Maces yet. Sign in with your Solana wallet first, then add this one in Settings." });
       if (!l && !devices.recent(req)) return reply.code(403).send({ error: ctx.verifyAgain, verifyWallet: true });
@@ -84,7 +85,7 @@ export function installEvmSignIn(app: FastifyInstance, ctx: { db: Db; devices: R
     }
     // The one-time link only adds a wallet: it never signs that browser in.
     if (l) { links.delete(token!); return { userId: null, added: owner == null }; }
-    if (owner != null) await devices.issue(req, reply, owner);
+    if (owner != null) await devices.issue(req, reply, owner, false, address);
     return { userId: me ?? owner, added: owner == null };
   });
   return { uidOf: (t: unknown) => link(t)?.uid ?? null, used: (t: string) => { links.delete(t); }, statementFor };

@@ -36,9 +36,11 @@ import { owners, Watchdog } from "./lib/watchdog.js";
 import { PhoenixWatch } from "./perps/phoenix-watch.js";
 import { chatAudience, Push, pushTo, setPush } from "./lib/push.js";
 
+import { Controls } from "./management.js";
 const config = loadConfig();
 const db = createPool(config.DATABASE_URL);
 await migrate(db);
+const controls=new Controls(db,config.OWNER_WALLET);
 
 const warn = (m: string) => console.warn(m);
 const usage = new UsageMeter(db, config.COINGECKO_DAILY_BUDGET, config.COINGECKO_TOTAL_BUDGET, warn);
@@ -130,25 +132,36 @@ evmCalls.on("call", (c: { id: string; conversation_id: string; network: string; 
   const symbol = c.symbol ?? (await db.query<{ symbol: string }>("SELECT symbol FROM evm_quotes WHERE network = $1 AND address = $2", [c.network, c.address])).rows[0]?.symbol ?? null;
   await social.onCall({ conversationId: Number(c.conversation_id), network: c.network, address: c.address, symbol, direction: c.direction, callerName: c.caller_name, planned: !!c.plan, userId: c.pinned_by == null ? null : Number(c.pinned_by), pn: c.caller_pn, lid: c.caller_lid }, await copyCall("e" + c.id));
 })().catch(callFailed));
-const app = await buildApp({ config, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, nfts, card, polyTrading });
+const app = await buildApp({ config, controls, db, sync, wa, tg, calls, helius, alerts, evm: evmWallets && { wallets: evmWallets, swaps: evmSwaps }, market, hyper: perpCalls, predictions, nfts, card, polyTrading });
 copy = app.copies;
-const copyTimer = setInterval(() => void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
+const copyTimer = setInterval(() => !controls.paused("copy") && void copy?.tick().catch(() => logger.warn("copies not updated")), 30_000);
 
 await app.listen({ port: config.PORT, host: "0.0.0.0" });
 await wa?.restoreAll();
 await tg?.restoreAll();
-const evmTimer=setInterval(()=>void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
+const evmTimer=setInterval(()=> !controls.paused("evm") && void refreshEvm(db,(u,t,b)=>alerts.deliver(u,t,"price_target",b)).catch(()=>logger.warn("EVM refresh failed")),60_000);
 void evmSwaps?.resume().catch(() => logger.warn("swaps in flight not resumed"));
 // Remembers when each coin first shows up as trending, so "your chats were early" is only ever said from our own record.
-const perpTimer = setInterval(() => void perpCalls?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "perp calls not updated")), 60_000);
-const predictionTimer = setInterval(() => void predictions?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "predictions not updated")), 60_000);
-const nftTimer = setInterval(() => void nfts?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "floors not updated")), 60_000);
+const perpTimer = setInterval(() => !controls.paused("perps") && void perpCalls?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "perp calls not updated")), 60_000);
+const predictionTimer = setInterval(() => !controls.paused("predictions") && void predictions?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "predictions not updated")), 60_000);
+const nftTimer = setInterval(() => !controls.paused("nft") && void nfts?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch((e) => logger.warn({ err: String(e) }, "floors not updated")), 60_000);
 const phoenixWatch = app.phoenix && new PhoenixWatch(db, app.phoenix);
-const phoenixTimer = setInterval(() => void phoenixWatch?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch(() => logger.warn({}, "Phoenix trades not checked")), 60_000);
+const phoenixTimer = setInterval(() => !controls.paused("phoenix") && void phoenixWatch?.tick((u, t, b) => alerts.deliver(u, t, "price_target", b)).catch(() => logger.warn({}, "Phoenix trades not checked")), 60_000);
 const linkTimer = setInterval(() => void tg?.checkLinks().catch(() => logger.warn({}, "Telegram links not checked")), 10 * 60_000);
-const trendTimer = setInterval(() => void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
-free.warm(); // Explore lists for Ethereum, Base and BNB Chain
-alerts.start(); // checks holdings of people with alerts on, every 5 minutes
+const trendTimer = setInterval(() => !controls.paused("trends") && void social.recordTrending(chainOn() ? undefined : ["solana"]).catch(() => logger.warn("trending not recorded")), 10 * 60_000);
+let warming=false;
+function updateJobs(){
+  const enabled=!controls.paused("explore");
+  if(warming!==enabled){
+    warming=enabled;
+    if(warming)free.warm(); else free.stopWarming();
+  }
+  if(controls.paused("alerts"))alerts.stop(); else alerts.start();
+}
+controls.onChange(updateJobs);
+updateJobs();
+const controlTimer=config.OWNER_WALLET.length ? setInterval(()=>void controls.refresh().catch(()=>logger.warn("Could not refresh management settings")),15000):null;
+controlTimer?.unref();
 // Stickers and GIFs are kept a few days; clear the old ones every hour.
 if (wa) setInterval(() => void wa.purgeMedia(), 60 * 60_000).unref();
 
@@ -181,6 +194,7 @@ const shutdown = async () => {
   clearInterval(nftTimer);
   clearInterval(perpTimer);
   clearInterval(copyTimer);
+  if(controlTimer)clearInterval(controlTimer);
   free.stopWarming();
   alerts.stop();
   await wa?.shutdown();

@@ -15,7 +15,7 @@ function deviceLabel(ua: string) {
   return os ? browser + " on " + os : browser;
 }
 
-type Session = { id: string; uid: number; judge: boolean; verified: Date };
+type Session = { id: string; uid: number; judge: boolean; verified: Date; signer:string|null };
 
 export function installDevices(app: FastifyInstance, db: Db, secret: string, secure: boolean, demoId: number, code: string) {
   const judgeSecret = secret + ":judge:" + digest(code);
@@ -34,7 +34,7 @@ export function installDevices(app: FastifyInstance, db: Db, secret: string, sec
       const uid = readSession(judge ? judgeSecret : secret, raw);
       if (!uid || (judge && (code.length < 12 || uid !== demoId))) continue;
       const { rows } = await db.query<Session & { seen: Date }>(
-        "SELECT id, user_id::int AS uid, judge, created_at AS verified, last_seen AS seen FROM device_sessions WHERE token_hash=$1 AND user_id=$2 AND judge=$3 AND expires_at > now()",
+        "SELECT id, user_id::int AS uid, judge, verified_wallet AS signer, created_at AS verified, last_seen AS seen FROM device_sessions WHERE token_hash=$1 AND user_id=$2 AND judge=$3 AND expires_at > now()",
         [digest(raw), uid, judge]);
       const row = rows[0];
       if (!row) continue;
@@ -57,19 +57,19 @@ export function installDevices(app: FastifyInstance, db: Db, secret: string, sec
     reply.clearCookie(SESSION_COOKIE, { path: "/" });
     reply.clearCookie(JUDGE_COOKIE, { path: "/" });
   }
-  async function issue(req: FastifyRequest, reply: FastifyReply, uid: number, judge = false) {
+  async function issue(req: FastifyRequest, reply: FastifyReply, uid: number, judge = false, signer:string|null=null) {
     const ttl = judge ? JUDGE_TTL : SESSION_TTL_MS;
     const raw = signSession(judge ? judgeSecret : secret, uid, Date.now(), ttl);
     await db.query("DELETE FROM device_sessions WHERE expires_at <= now()");
     const previous = active.get(req);
     if (!judge && previous && !previous.judge && previous.uid === uid) {
       // Keep this browser's push subscription when refreshing its signature.
-      const updated = await db.query("UPDATE device_sessions SET token_hash=$1, created_at=now(), expires_at=$2 WHERE id=$3 AND expires_at>now()",
-        [digest(raw), new Date(Date.now()+ttl), previous.id]);
+      const updated = await db.query("UPDATE device_sessions SET token_hash=$1, verified_wallet=$4, created_at=now(), expires_at=$2 WHERE id=$3 AND expires_at>now()",
+        [digest(raw), new Date(Date.now()+ttl), previous.id, signer]);
       if (!updated.rowCount) throw new Error("Session ended during verification");
     } else {
-      await db.query("INSERT INTO device_sessions(id,user_id,token_hash,judge,label,expires_at) VALUES ($1,$2,$3,$4,$5,$6)",
-      [randomUUID(), uid, digest(raw), judge, deviceLabel(req.headers["user-agent"] || ""), new Date(Date.now()+ttl)]);
+      await db.query("INSERT INTO device_sessions(id,user_id,token_hash,judge,label,expires_at,verified_wallet) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+      [randomUUID(), uid, digest(raw), judge, deviceLabel(req.headers["user-agent"] || ""), new Date(Date.now()+ttl), signer]);
       await revoke(req);
     }
     reply.setCookie(judge ? JUDGE_COOKIE : SESSION_COOKIE, raw, {
@@ -102,6 +102,6 @@ export function installDevices(app: FastifyInstance, db: Db, secret: string, sec
     if (all || s.id === id) clear(reply);
     return { ok: true };
   });
-  return { sessionId: (req: FastifyRequest) => active.get(req)?.id, userId, judgeId, issue, clear, recent, stillActive: async (req: FastifyRequest) =>
+  return { signer:(req:FastifyRequest)=>active.get(req)?.signer, sessionId: (req: FastifyRequest) => active.get(req)?.id, userId, judgeId, issue, clear, recent, stillActive: async (req: FastifyRequest) =>
     (await lookup(req))?.id === active.get(req)?.id && active.has(req) };
 }

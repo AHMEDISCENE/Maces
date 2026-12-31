@@ -460,7 +460,9 @@ export class FreeMarket extends CoinGecko {
    * Keeps the Explore lists for these chains ready, so nobody waits for GeckoTerminal. One list every
    * 25 seconds, the most used first, which leaves most of its small limit for charts.
    */
+  private runId=0;
   warm(everyMs = 25_000) {
+    const run=++this.runId;
     const jobs = ([["trending", "h1"], ["volume", "h24"], ["new", "h24"], ["trending", "h24"], ["trending", "h6"], ["trending", "m5"]] as [string, W][])
       .flatMap(([sort, w]) => (["ethereum", "base", "bsc", "hyperevm"] as EvmChain[]).map((n) => ({ n, sort, w })));
     // Further pages, a few times a day: they teach Maces more coins, which make every list longer.
@@ -474,7 +476,7 @@ export class FreeMarket extends CoinGecko {
     step();
     this.warming = setInterval(step, everyMs);
     this.warming.unref?.();
-    const sweepAll = async () => { for (const n of ["hyperevm", "base", "bsc", "ethereum"] as EvmChain[]) await this.sweep(n).catch(() => this.o.sleep(90_000).then(() => this.sweep(n))).catch(() => {}); };
+    const sweepAll = async () => { for (const n of ["hyperevm", "base", "bsc", "ethereum"] as EvmChain[]) { if(run!==this.runId)return; await this.sweep(n).catch(async()=>{ if(run!==this.runId)return; await this.o.sleep(90_000); if(run===this.runId)await this.sweep(n); }).catch(()=>{}); } };
     this.sweeping = setInterval(() => void sweepAll(), HOUR);
     this.sweeping.unref?.();
     void sweepAll();
@@ -483,10 +485,12 @@ export class FreeMarket extends CoinGecko {
   private leaders(n: EvmChain): Promise<string[]> { return this.keep(`top|${n}`, 365 * 24 * HOUR, async () => [] as string[], { save: true }); }
   /** Looks every listed coin of a chain up on DEX Screener, 30 at a time, and keeps the 250 with the most trading. Twice a day, unhurried. */
   async sweep(n: EvmChain, pauseMs = 1000): Promise<number> {
+    const run=this.runId;
     return this.keep(`swept|${n}`, 12 * HOUR, async () => {
       const all = Object.keys(await this.coinList(n)), live: Coin[] = [];
       let asked = 0, failed = 0;
       for (let i = 0; i < all.length; i += 30, asked++) {
+        if(run!==this.runId)throw unavailable("paused");
         const chunk = all.slice(i, i + 30);
         const rows = await this.ask("dex", `${DEX}/tokens/v1/${n}/${chunk.join(",")}`, {}, true).catch(() => { failed++; return null; });
         if (Array.isArray(rows)) for (const a of chunk) { const c = fromPairs(a, rows); if (c && (c.liquidity ?? 0) >= 5000 && (c.volume.h24 ?? 0) > 0) live.push(c); }
@@ -507,7 +511,7 @@ export class FreeMarket extends CoinGecko {
     }, { save: true });
   }
   private sweeping: ReturnType<typeof setInterval> | null = null;
-  stopWarming() { if (this.warming) clearInterval(this.warming); if (this.sweeping) clearInterval(this.sweeping); }
+  stopWarming() { this.runId++; if (this.warming) clearInterval(this.warming); if (this.sweeping) clearInterval(this.sweeping); }
 
   /** Waits a few seconds for a list. One still queued carries on loading and is there on the next look. */
   private async soon<T>(list: Promise<T>, ms = 6000): Promise<T> {

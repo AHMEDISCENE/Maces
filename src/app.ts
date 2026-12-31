@@ -66,7 +66,9 @@ import { registerPlanRoutes } from "./routes/plans.js";
 import { BudgetError } from "./lib/usage.js";
 import { AVATAR_IDS, AVATAR_PACKS, avatarDir, NFT_PICTURE, picFor } from "./lib/pics.js";
 
+import { Controls } from "./management.js";
 export interface AppDeps {
+  controls?:Controls;
   config: Config;
   db: Db;
   sync: WalletSync;
@@ -100,7 +102,7 @@ export interface AppDeps {
   evm?: { wallets: EvmWallets; swaps: EvmSwaps | null } | null;
 }
 
-export async function buildApp({ config, db, sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, polyTrading = null, card = null, nfts = null, predictions = null }: AppDeps) {
+export async function buildApp({ config, db, controls=new Controls(db,config.OWNER_WALLET), sync, wa = null, tg = null, calls = null, helius = null, alerts = null, market = null, jupiter, perps, phoenix, giphy, transfers, trigger, evm = null, hyper = null, polyTrading = null, card = null, nfts = null, predictions = null }: AppDeps) {
   const app = Fastify({
     ...httpLogging(config.NODE_ENV === "test"),
     trustProxy: true,
@@ -126,6 +128,8 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const judgeOn = config.JUDGE_ACCESS_CODE.length >= 12 && config.JUDGE_USER_ID > 0;
   const devices = installDevices(app, db, config.SESSION_SECRET, secureCookie, config.JUDGE_USER_ID, config.JUDGE_ACCESS_CODE);
   const { userId, judgeId } = devices;
+  if(config.OWNER_WALLET.length) await controls.refresh();
+  controls.routes(app,devices,config.JUDGE_USER_ID,origin.origin);
   const verifyAgain = "Verify a linked wallet again before changing this setting.";
   app.addHook("preHandler", async (req, reply) => {
     if (userId(req) != null && !devices.recent(req) && req.method === "PUT" && req.routeOptions.url === "/api/pay/receiving")
@@ -232,6 +236,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const html = "text/html; charset=utf-8";
   // The workspace has no inline script at all.
   app.get("/", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://app.hyperliquid.xyz https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*%WC%; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
+  app.get("/manage", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://app.hyperliquid.xyz https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self' ws://localhost:*%WC%; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/judge", page("app.html", html, "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://phoenixcdn.trade https://coin-images.coingecko.com https://assets.coingecko.com https://static.datapi.jup.ag https://cdn.dexscreener.com https://app.hyperliquid.xyz https://media.giphy.com https://media0.giphy.com https://media1.giphy.com https://media2.giphy.com https://media3.giphy.com https://media4.giphy.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"));
   app.get("/assets/app.js", page("app.js", "text/javascript; charset=utf-8", "default-src 'none'"));
   app.get("/assets/app.css", page("app.css", "text/css; charset=utf-8", "default-src 'none'"));
@@ -301,7 +306,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   app.get("/healthz", async () => {
     await db.query("SELECT 1");
     // Whether the optional ID arrived, never its value: "missing" also covers a misspelt name or one that wasn't deployed.
-    return { ok: true, walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
+    return { ok: true, management: config.OWNER_WALLET.length ? "configured" : "off", walletConnect: config.WALLETCONNECT_PROJECT_ID ? "on" : process.env.WALLETCONNECT_PROJECT_ID?.trim() ? "wrong format" : "missing",
       predictionTrades: polyTrading ? polyTrading.keyState() : (["KEY", "SECRET", "PASSPHRASE"] as const).some((k) => config[`POLYMARKET_BUILDER_${k}`]) ? "missing a value" : "off",
       morphoTrades: Array.isArray(morTrades) ? "testers" : morTrades === "on" ? "on" : config.MORPHO_TRADES !== "off" && !config.ZEROEX_API_KEY ? "missing ZEROEX_API_KEY" : /^(off)?$/i.test(process.env.MORPHO_TRADES?.trim() ?? "") ? "off" : "wrong format",
       hyperliquidTrades: Array.isArray(hlTrades) ? "testers" : hlTrades === "on" ? "on" : /^(off)?$/i.test(process.env.HYPERLIQUID_TRADES?.trim() ?? "") ? "off" : "wrong format",
@@ -371,6 +376,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       [address],
     );
     let uid = existing.rows[0]?.user_id ?? null;
+    if(controls.paused("site") && (how.joins!=null || !await controls.owner(uid)))return {status:503,error:"Maces is temporarily paused."};
     const signedIn = how.joins ?? userId(req);
     if (uid == null && signedIn != null && how.joins == null && !how.confirmed && !devices.recent(req)) return { status: 403, error: verifyAgain };
     if (uid == null) {
@@ -386,17 +392,17 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
       return { status: 409, error: "This wallet is already linked to another Maces account" };
     }
 
-    if (how.joins == null && (signedIn == null || existing.rows.length)) await devices.issue(req, reply, uid);
+    if (how.joins == null && (signedIn == null || existing.rows.length)) await devices.issue(req, reply, uid, false, address);
     return { status: 200, body: { userId: uid, added: existing.rows.length === 0 && signedIn != null } };
   }
 
-  const addLinks = installEvmSignIn(app, { db, devices, origin, verifyAgain, on: !!evm, linked: (w) => { void sync.refreshSnapshots(w, true).catch(() => app.log.warn({ macesEvent: "first wallet read failed" })); } });
+  const addLinks = installEvmSignIn(app, { maintenance:()=>controls.paused("site"), owner:uid=>controls.owner(uid), db, devices, origin, verifyAgain, on: !!evm, linked: (w) => { void sync.refreshSnapshots(w, true).catch(() => app.log.warn({ macesEvent: "first wallet read failed" })); } });
 
   // ---- Sign in from a phone browser with the Phantom or Solflare app, then come back ----
   // 1. The page asks for the two connect links. 2. The wallet returns to /connected with the account;
   // the page then shows one "Sign" button. 3. The wallet returns to /signed with the signature.
   const handshakes = new Handshakes();
-  const back = (reply: FastifyReply, q: Record<string, string>) => reply.redirect("/?" + new URLSearchParams(q).toString());
+  const back = (reply: FastifyReply, q: Record<string, string>) => reply.redirect((controls.paused("site")?"/manage?":"/?") + new URLSearchParams(q).toString());
   // Signed in already, it confirms a linked wallet or adds a new one. Then only the browser that started
   // may finish: a link sent to someone else must never put a stranger's wallet in their account.
   const otherBrowser = "That came back in a different browser, so nothing was changed. Open Maces where you started and try again.";
@@ -441,7 +447,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
     if (!v || typeof v.signature !== "string") return back(reply, { mw_err: "The wallet's reply didn't check out. Try again." });
     const r = await finishSignIn(req, reply, { address: h.address, nonce: h.authNonce, signature: v.signature }, { confirmed: h.confirmed });
     if (r.error !== undefined) return back(reply, { mw_err: r.status === 403 ? "That wallet isn't linked to this account yet. Confirm with one that is." : r.error });
-    return h.session ? back(reply, { mw_ok: r.body.added ? "added" : "confirmed" }) : reply.redirect("/");
+    return h.session ? back(reply, { mw_ok: r.body.added ? "added" : "confirmed" }) : reply.redirect(controls.paused("site") ? "/manage" : "/");
   });
 
   // Judge sign-in with the access code from the submission README. Few tries, to stop guessing.
@@ -472,7 +478,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
        LEFT JOIN LATERAL (SELECT pn_jid, lid_jid, platform, display_name FROM chat_identities WHERE user_id = u.id ORDER BY platform = 'whatsapp' DESC LIMIT 1) ci ON true WHERE u.id = $1 LIMIT 1`, [uid]);
     const r = u.rows[0];
     return {
-      userId: uid, displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
+      userId: uid, ...(judgeId(req)==null && await controls.owner(uid)?{management:true}:{}), displayName: r?.display_name ?? null, wallets: wallets.rows, judge: judgeId(req) != null,
       waNickname: r?.platform === "whatsapp" ? r.wa_name : null,
       avatar: r?.avatar ?? null, pic: picFor(r?.avatar, r?.pn_jid ?? r?.lid_jid), waPic: r?.platform === "whatsapp" ? picFor(null, r.pn_jid ?? r.lid_jid) : null,
       gifs: !!config.GIPHY_API_KEY || !!giphy,
@@ -715,7 +721,7 @@ export async function buildApp({ config, db, sync, wa = null, tg = null, calls =
   const perpsApi = perps !== undefined ? perps : config.PERPS === "off" || config.NODE_ENV === "test" ? null : new JupiterPerps({ baseUrl: config.PERPS_API_URL });
   const social = calls ? new SocialService(db, calls, sharing, market ?? null) : null;
   if (social) await registerSocialRoutes(app, { db, social, requireUser });
-  await registerChatRoutes(app, { db, sharing, wa, tg, calls, social, perps: perpsApi, hyper, appOrigin: origin.origin, requireUser, stillActive: devices.stillActive });
+  await registerChatRoutes(app, { db, sharing, wa, tg, calls, social, perps: perpsApi, hyper, appOrigin: origin.origin, requireUser, stillActive: async req=>await devices.stillActive(req) && (!controls.paused("site") || (judgeId(req)==null && await controls.owner(userId(req)))) });
   // Only the signed companion, never the build directory or signing material.
   app.get("/api/widgets/android", (req, reply) => {
     if (requireUser(req, reply) == null) return;

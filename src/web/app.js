@@ -30,6 +30,12 @@ const dataSrc = () => credit.replace("Data by ", "");
 async function api(method, url, body) {
   const res = await fetch(url, { method, headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 503 && data.maintenance && location.pathname !== "/manage") {
+    if(location.search!=="?maintenance=1")location.replace("/?maintenance=1");
+    else document.body.textContent="Maces is temporarily paused.";
+    liveSrc?.close();
+    for(const id of Object.values(timers))clearInterval(id);
+  }
   if (res.status === 401 && data.error === "Sign in first" && S.me) location.reload();
   if (typeof data.attribution === "string" && data.attribution.startsWith("Data by ")) credit = data.attribution;
   if (!res.ok) { const e = new Error(data.error || `Request failed (${res.status})`); e.status = res.status; e.data = data; throw e; }
@@ -356,6 +362,12 @@ const timers = {};
 
 // ================= Boot =================
 async function boot() {
+  if(location.pathname==="/manage"){
+    try{S.me=await api("GET","/api/me");}
+    catch(e){showOnboarding(1);return;}
+    if(S.me.management){$("onboarding").hidden=true;S.booted=true;await openManagement();walletReturn();return;}
+    location.replace("/");return;
+  }
   // Ask for everything at once: on a phone each round trip costs time, and these don't depend on each other.
   const waP = api("GET", "/api/whatsapp/status").catch(() => null), tgP = loadTg(),
     cvP = api("GET", "/api/conversations").catch(() => ({ conversations: [] }));
@@ -7131,6 +7143,7 @@ function openDrawer() {
 function openDrawerRaw() { $("drawer")._out?.cancel(); undockDrawer(); giveBack(); $("ob-continue").textContent = "Continue"; $("dim").hidden = false; $("drawer").classList.remove("market", "pnl", "settings", "notes-all", "wa-link", "perp-pos"); $("drawer-body").textContent = ""; $("drawer").scrollTop = 0; drawerNew = $("drawer").hidden; showDialog($("drawer")); return $("drawer-body"); }
 // Market keeps its place in the column while it fades, with the overview already back underneath.
 function closeDrawer() {
+  if(location.pathname==="/manage" && S.me?.management && !$("drawer").hidden){location.assign("/");return;}
   const d = $("drawer"), tidy = () => { undockDrawer(); d.classList.remove("settings"); giveBack(); }; navBack();
   if (d.hidden || !motionOk()) tidy(); else { if (d.classList.contains("docked")) d._out = d.animate(foldBack(d), { duration: 260, easing: EASE }); $("workspace").classList.remove("mk-docked"); setTimeout(() => { if (d.hidden) tidy(); }, 300); }
   clearTimeout(timers.wa); clearTimeout(timers.tg); clearInterval(timers.tgTick); $("ob-continue").textContent = "Continue"; $("dim").hidden = true; hideDialog(d); drawerToken = null;
@@ -9079,7 +9092,7 @@ function walletReturn() {
   if (!S.me) return;
   if (mwErr) { const text = mwErr; mwErr = ""; mwBack = null; openSettings("accounts"); toast(text); }
   else if (mwDone) {
-    const added = mwDone === "added"; mwDone = ""; const next = takeNext(); openSettings("accounts");
+    const added = mwDone === "added"; mwDone = ""; const next = takeNext(); if(next==="management" && S.me.management)return openManagement(); openSettings("accounts");
     if (added) { myCoinsP = null; toast("Wallet added. Its coins join your portfolio in a minute."); }
     else if (next === "add") { toast("Confirmed. Now pick the wallet to add."); openAddWallet(); }
     else toast("Confirmed. Now make your change, within five minutes.");
@@ -9108,6 +9121,7 @@ function openAddWallet(mode, next) {
     // Signing in again as yourself refreshes this browser's session, so the live feed reconnects.
     if (!r.added && liveSrc) { liveSrc.close(); liveSrc = null; startLive(); }
     S.me = await api("GET", "/api/me"); closeModal();
+    if (verifyOnly && next === "management") return openManagement();
     if (verifyOnly && next === "add") { openSettings("accounts"); toast("Confirmed. Now pick the wallet to add."); return openAddWallet(); }
     if (verifyOnly) toast("Confirmed. Now make your change, within five minutes.");
     else if (r.added) { myCoinsP = null; toast(`Added ${short(r.address)}. Its coins join your portfolio in a minute.`); setTimeout(() => { myCoinsP = null; if (isMe()) loadMeFull(); }, 20_000); }
@@ -12348,6 +12362,71 @@ function widgetSettings(row) {
   return box;
 }
 
+// Owner controls use the same drawer, wallet check and confirmation as account settings.
+async function openManagement(){
+  const body=openDrawerRaw();
+  $("drawer").classList.add("settings");
+  const panel=el("div",{"aria-live":"polite"});
+  const back=()=>location.pathname==="/manage"?location.assign("/"):openSettings("accounts");
+  body.append(el("header",{class:"set-head"},
+    el("button",{class:"m-back set-x",type:"button","aria-label":"Back",onclick:back},icon("back",22)),
+    el("h2",{text:"Management"})),panel);
+  const note=text=>el("p",{class:"muted small",text});
+  const section=(title,...kids)=>el("section",{class:"set-sec"},el("h3",{text:title}),...kids);
+  const button=(text,onclick)=>el("button",{type:"button",class:"btn small",text,onclick});
+  const groups=[
+    ["explore","Explore lists","Every 25 seconds and wider scans","People can still search. Lists may take longer to open."],
+    ["trends","Trending history","Every 10 minutes","Comparisons with chat calls will have gaps."],
+    ["copy","Copy follow-ups","Every 30 seconds","Practice trades and reminders may fall behind. New call and trade events can still arrive."],
+    ["evm","Multichain calls","Every minute","Prices and alerts for Ethereum, Base, BNB Chain and HyperEVM may be missed."],
+    ["perps","Hyperliquid calls","Every minute","Call tracking and alerts may be missed."],
+    ["phoenix","Phoenix positions","Every minute","Position updates and alerts may be missed."],
+    ["predictions","Prediction markets","Every minute","Changes in odds and alerts may be missed."],
+    ["nft","NFT floors","Every minute","Floor changes and alerts may be missed."],
+    ["alerts","Portfolio and price alerts","Every 5 minutes","Scheduled price and risk checks stop. You and other users may miss warnings."]
+  ];
+  let busy=false;
+  async function load(){
+    panel.replaceChildren(note("Checking activity…"));
+    try{
+      const data=await api("GET","/api/management"),s=data.stats;
+      const metric=(label,value)=>el("div",{class:"setting"},label,el("b",{text:String(value)}));
+      function control([service,label,freq,warning]){
+        const paused=data.paused.includes(service),site=service==="site";
+        const action=site?(paused?"Reopen":"Close site"):(paused?"Resume":"Pause");
+        const btn=button(action,async()=>{
+          if(busy)return;
+          if(!data.verified)return openAddWallet(true,"management");
+          busy=true;
+          try{
+            if(!await confirmBox({title:site?action+"?":action+" "+label+"?",body:paused?
+              (site?"Everyone can use Maces again. Paused checks stay paused.":"Checks resume on the next cycle. Missed alerts may not be recovered."):
+              warning,ok:action}))return;
+            btn.disabled=true;
+            await api("PUT","/api/management",{service,pause:!paused,revision:data.revision});
+            await load();
+          }catch(e){toast(errText(e));await load();}
+          finally{busy=false;btn.disabled=false;}
+        });
+        btn.setAttribute("aria-label",action+" "+label);
+        return el("div",{class:"setting"},el("div",{},el("b",{text:label})," ",infoDot(label,warning),
+          el("div",{class:"d",text:site?(paused?"Closed to visitors":"Open to visitors"):(paused?"Paused":"On, "+freq.toLowerCase())})),btn);
+      }
+      const site=control(["site","Public access","","Visitors lose access, including to positions in Maces. Orders stay active. Checks and messaging connections keep running. Use /manage with your owner wallet to reopen."]);
+      panel.replaceChildren(section("Activity",button("Refresh",load),
+        metric("Other accounts",s.accounts),metric("Signups in 24 hours",s.new_day),metric("Signups in 7 days",s.new_week),
+        metric("Active in 15 minutes",s.recent),metric("Active in 24 hours",s.day),metric("Active in 7 days",s.week),
+        note(s.latest?"Last account activity "+new Date(s.latest).toLocaleString():"No recorded account activity."),
+        note("Excludes owners and the demo account. Activity includes app refreshes. Signed-out visits are not counted.")),
+        section("Site",site,note("Use /manage to return. Closing access keeps the server and database online.")),
+        section("Background checks",note("Pauses apply to everyone. Work already started may finish. Orders stay active."),
+          ...groups.map(control),note(data.changed_at?"Last change "+new Date(data.changed_at).toLocaleString():"No changes yet.")),
+        !data.verified?note("To change a setting, verify your owner wallet and try again within five minutes."):"");
+    }catch(e){panel.replaceChildren(note(errText(e)),button("Retry",load));}
+  }
+  await load();
+}
+
 async function openSettings(goTo = null) {
   const body = openDrawer();
   $("drawer").classList.add("settings");
@@ -12664,6 +12743,7 @@ async function openSettings(goTo = null) {
     };
     void loadDevices();
   }
+  if(S.me?.management)panes.accounts.append(sec("management","Management",row("Activity and services",["Owner only","Check signups, pause background checks or close public access."],el("button",{class:"btn small",text:"Manage",onclick:openManagement}))));
   panes.accounts.append(sec("accounts", "Wallets",
     walletList(),
     row("Sync my wallets", "Fetch balances and trades now instead of waiting for the next check.", syncBtn),
